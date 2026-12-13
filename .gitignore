@@ -1,0 +1,29 @@
+# build output
+/build/
+/out/
+/dist/
+/.vs/
+/.vscode/
+/.idea/
+CMakeUserPresets.json
+*.user
+*.suo
+
+# Yamaha's emulator DLLs and other proprietary reference material never enter the repository
+# (they live in D:/GitHub/edifon-ref and are copied next to the build by tools/fetch-engines)
+/engines/
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.obj
+*.o
+*.a
+*.lib
+!third_party/**/*.lib
+
+# local scratch
+/.scratch/
+*.tmp
+*.log
+Thumbs.db

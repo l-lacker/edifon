@@ -552,15 +552,18 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 for (int k = 0; k < 2; k++) targets.push_back(std::make_pair(s.event[k], (std::int64_t)s.tick[k]));
         std::map<std::size_t, std::int64_t> before;  // item index, the tick of a NOP to put in front of it
         std::int64_t atEnd = -1;
+        // the first item of each rank, looked up once: a scan of every item for every target made thousands of
+        // phrase records over a long track take minutes, as on import
+        std::map<std::size_t, std::size_t> itemOfRank;
+        for (std::size_t i = 0; i < b.items.size(); i++) itemOfRank.insert(std::make_pair(b.items[i].rank, i));
         for (const auto& t : targets) {
             if (t.first == -1) atEnd = t.second;
             if (t.first < 0) continue;
-            for (std::size_t i = 0; i < b.items.size(); i++)
-                if (b.items[i].rank == (std::size_t)t.first) {
-                    const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
-                    if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
-                    break;
-                }
+            const auto found = itemOfRank.find((std::size_t)t.first);
+            if (found == itemOfRank.end()) continue;
+            const std::size_t i = found->second;
+            const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
+            if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
         }
         if (!before.empty()) {
             std::vector<Item> withNops;

@@ -1,6 +1,7 @@
 #include "core/convert/smaf_import.h"
 
 #include <algorithm>
+#include <map>
 #include <limits>
 #include <memory>
 #include <string>
@@ -328,17 +329,42 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         // event but the end mark goes there, below, in sequence order)
         {
             const std::size_t orderBase = source->order.size();
-            // the event at an offset, and the time the offset names (the tick before that event's duration)
-            auto eventAt = [&](std::uint32_t offset, std::uint64_t* tick) -> std::int64_t {
+            // The event at each offset, and the time the offset names (the tick before that event's duration), looked
+            // up once: a scan of the whole sequence for every seek record, and of every record for each tag, made a
+            // file of thousands of records and a long sequence take minutes to open.
+            struct At {
+                std::int64_t event;  // a place in SourceFile::order; -1 the end mark
+                std::uint64_t tick;
+            };
+            std::map<std::uint32_t, At> byOffset;
+            {
                 std::size_t n = 0;
                 for (const Event& e : seq.events) {
-                    if (e.offset == offset) *tick = e.tick >= e.duration ? e.tick - e.duration : 0;
-                    if (e.kind == EventKind::EndOfSequence) return e.offset == offset ? -1 : -2;
-                    if (e.offset == offset) return (std::int64_t)(orderBase + n);
+                    const std::uint64_t before = e.tick >= e.duration ? e.tick - e.duration : 0;
+                    if (e.kind == EventKind::EndOfSequence) {
+                        byOffset.insert(std::make_pair(e.offset, At{-1, before}));
+                        break;
+                    }
+                    byOffset.insert(std::make_pair(e.offset, At{(std::int64_t)(orderBase + n), before}));
                     n++;
                 }
-                return -2;
+            }
+            auto eventAt = [&](std::uint32_t offset, std::uint64_t* tick) -> std::int64_t {
+                const auto it = byOffset.find(offset);
+                if (it == byOffset.end()) return -2;
+                *tick = it->second.tick;
+                return it->second.event;
             };
+            // the first phrase record of each tag, as SeekInfo::phrase finds it
+            std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> phraseOf;
+            for (const smaf::SeekRecord& r : t.seek.records) {
+                if (!r.colon || r.value.size() != 8 || phraseOf.count(r.tag) != 0) continue;
+                // this record is the first of its tag: read it alone, as SeekInfo::phrase reads it
+                smaf::SeekInfo one;
+                one.records.push_back(r);
+                std::uint32_t a = 0, b = 0;
+                if (one.phrase(r.tag, &a, &b)) phraseOf[r.tag] = std::make_pair(a, b);
+            }
             if (t.hasStart) st.startEvent = eventAt(t.startOffset, &st.startTick);
             if (t.hasStop) st.stopEvent = eventAt(t.stopOffset, &st.stopTick);
             for (const smaf::SeekRecord& r : t.seek.records) {
@@ -346,7 +372,12 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                 SourceSeek s;
                 s.record = r;
                 std::uint32_t a = 0, b = 0;
-                s.phrase = t.seek.phrase(r.tag, &a, &b);
+                const auto found = phraseOf.find(r.tag);
+                s.phrase = found != phraseOf.end();
+                if (s.phrase) {
+                    a = found->second.first;
+                    b = found->second.second;
+                }
                 if (s.phrase) {
                     s.event[0] = eventAt(a, &s.tick[0]);
                     s.event[1] = eventAt(b, &s.tick[1]);

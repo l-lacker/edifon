@@ -1,0 +1,55 @@
+#include "app/files_ringtone.h"
+
+#include "core/convert/phrase_export.h"
+#include "core/convert/phrase_import.h"
+#include "core/convert/smaf_export.h"
+#include "core/convert/smaf_import.h"
+#include "core/convert/tempo_detect.h"
+
+namespace edifon::app {
+
+bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase) {
+    core::Findings local;
+    core::Findings& f = findings != nullptr ? *findings : local;
+    const core::ByteSpan data(bytes);
+    const bool isPhrase = core::isPhraseFile(data);
+    if (phrase != nullptr) *phrase = isPhrase;
+    if (isPhrase) {
+        *song = core::importPhrase(data, &f);
+        return !f.hasErrors();
+    }
+    core::SmafImportOptions options;
+    // A ringtone knows only milliseconds. Where the notes show their beat, the bars and the grid of the editors
+    // follow it; no event moves in real time, so an unchanged tune is still saved byte for byte.
+    options.afterImport = [](core::Song& s) {
+        core::TempoDetectOptions o;
+        if (s.target.timebaseMs > 0) o.gridMicros = (std::int64_t)s.target.timebaseMs * 1000;
+        const core::TempoGuess guess = core::detectTempo(core::timedNotesOf(s), o);
+        if (guess.found && guess.confidence >= core::kTempoConfidenceThreshold) core::applyTempo(s, guess);
+    };
+    *song = core::importSmaf(data, options, &f);
+    return !f.hasErrors();
+}
+
+bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written) {
+    core::Findings local;
+    core::Findings& f = findings != nullptr ? *findings : local;
+    core::SmafExportReport report;
+    *bytes = core::exportSmaf(song, core::SmafExportOptions(), &f, &report);
+    if (written != nullptr) {
+        written->bytes = bytes->size();
+        written->identical = report.identical;
+    }
+    return !bytes->empty() && !f.hasErrors();
+}
+
+bool writePhrase(const core::Song& song, const std::vector<std::uint8_t>* original, std::vector<std::uint8_t>* bytes, core::Findings* findings) {
+    core::Findings local;
+    core::Findings& f = findings != nullptr ? *findings : local;
+    core::PhraseExportOptions options;
+    options.original = original;
+    *bytes = core::exportPhrase(song, options, &f);
+    return !bytes->empty() && !f.hasErrors();
+}
+
+}  // namespace edifon::app

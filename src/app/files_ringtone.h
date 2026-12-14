@@ -1,0 +1,28 @@
+// Ringtone and phrase files to songs and back, for the document (files.cpp) and the batch window (formats.cpp).
+// In a file of its own so that the converters' headers stay out of the rest of the application.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/findings.h"
+#include "core/model/song.h"
+
+namespace edifon::app {
+
+// A SMAF file as a song. A phrase file (.spf) is told from a ringtone by its contents; *phrase says which it was.
+// A ringtone gets its musical time back when the tempo can be told from its notes (the events stay where they
+// are in real time); a phrase stays in milliseconds.
+bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase = nullptr);
+
+struct RingtoneWritten {
+    std::size_t bytes = 0;
+    bool identical = false;  // the file is the one the song was opened from, byte for byte
+};
+
+// A song as a ringtone (.mmf).
+bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written = nullptr);
+// A song as a phrase (.spf). original: the file it was opened from, when that is known.
+bool writePhrase(const core::Song& song, const std::vector<std::uint8_t>* original, std::vector<std::uint8_t>* bytes, core::Findings* findings);
+
+}  // namespace edifon::app

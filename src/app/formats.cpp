@@ -1,5 +1,6 @@
 #include "app/formats.h"
 
+#include "app/files_ringtone.h"
 #include "app/tr.h"
 #include "platform/file.h"
 
@@ -7,9 +8,9 @@ namespace edifon::app {
 
 namespace {
 
-// SMAF: made true when the importer and exporter are registered in batchHooks().
-const bool kSmafRead = false;
-const bool kSmafWrite = false;
+// SMAF: the importer and exporter are registered in batchHooks().
+const bool kSmafRead = true;
+const bool kSmafWrite = true;
 
 }  // namespace
 
@@ -69,7 +70,13 @@ core::BatchHooks batchHooks() {
         return true;
     };
     h.makeFolder = [](const std::string& folder, std::string* error) { return platform::makeDirs(folder, error); };
-    // SMAF: set h.readSmaf and h.writeSmaf here (see core/batch.h)
+    h.readSmaf = [](core::ByteSpan data, const core::Target&, core::Song* song, core::Findings* findings) {
+        const std::vector<std::uint8_t> bytes(data.data, data.data + data.size);
+        return readRingtone(bytes, song, findings);
+    };
+    h.writeSmaf = [](const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings) {
+        return song.target.phrase != 0 ? writePhrase(song, nullptr, bytes, findings) : writeRingtone(song, bytes, findings);
+    };
     return h;
 }
 

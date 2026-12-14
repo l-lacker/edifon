@@ -1,4 +1,5 @@
 #include "app/files.h"
+#include "app/files_ringtone.h"
 
 #include <cstdio>
 #include <cstring>
@@ -20,12 +21,6 @@
 
 #include "core/convert/smf_import.h"
 #define EDIFON_HAVE_SMF_IMPORT 1
-// The SMAF importer is on its way; when its header appears this file must be compiled again (touch it): the build
-// does not notice a header that did not exist before.
-#if __has_include("core/convert/smaf_import.h")
-#include "core/convert/smaf_import.h"
-#define EDIFON_HAVE_SMAF_IMPORT 1
-#endif
 
 namespace edifon::app {
 
@@ -36,6 +31,11 @@ namespace {
 Problem g_problem;
 bool g_problemRaise = false;
 std::string g_openRequest;
+
+// The phrase file the document was opened from, for writing it back byte for byte while nothing changed (a
+// ringtone carries its file in Song::source; a phrase song does not yet).
+std::string g_phrasePath;
+std::vector<std::uint8_t> g_phraseBytes;
 
 std::string findingsText(const core::Findings& findings) {
     std::string out;
@@ -71,7 +71,7 @@ FileKind sniffFile(const std::vector<std::uint8_t>& b, const std::string& path) 
     if (starts("FORM") && b.size() >= 12 && std::memcmp(b.data() + 8, "AIF", 3) == 0) return FileKind::Wave;
     if (starts("EDIFON")) return FileKind::Project;
     const std::string ext = platform::extension(path);
-    if (ext == ".mmf" || ext == ".smaf") return FileKind::Smaf;
+    if (ext == ".mmf" || ext == ".smaf" || ext == ".spf") return FileKind::Smaf;
     if (ext == ".mid" || ext == ".midi" || ext == ".rmi" || ext == ".kar") return FileKind::Midi;
     if (ext == ".edifon") return FileKind::Project;
     if (ext == ".wav" || ext == ".aif" || ext == ".aiff") return FileKind::Wave;
@@ -147,6 +147,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     core::ProjectExtras extras;  // the rack's drum lines travel here (channel_rack/drum_lines.h)
     core::Song song;
     bool ok = false;
+    bool phrase = false;
     switch (kind) {
         case FileKind::Midi: {
 #ifdef EDIFON_HAVE_SMF_IMPORT
@@ -167,17 +168,11 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             break;
         }
         case FileKind::Smaf:
-#ifdef EDIFON_HAVE_SMAF_IMPORT
-            song = core::importSmaf(core::ByteSpan(bytes), core::SmafImportOptions(), &findings);
-            ok = !findings.hasErrors();
+            ok = readRingtone(bytes, &song, &findings, &phrase);
             if (!ok) {
                 p.title = TR("This ringtone could not be read.");
-                p.text = TR("It may be damaged or cut short.");
+                p.text = TR("It may be damaged or cut short. The Inspector (F12) shows what is inside the file.");
             }
-#else
-            p.title = TR("Ringtone files cannot be opened yet.");
-            p.text = TR("This part of the program is still being built.");
-#endif
             break;
         case FileKind::Wave:
             p.title = TR("This is a sound recording, not a tune.");
@@ -193,7 +188,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             break;
         case FileKind::Unknown:
             p.title = TR("Edifon does not know this kind of file.");
-            p.text = TR("It opens ringtones (.mmf), MIDI files (.mid) and its own projects (.edifon).");
+            p.text = TR("It opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its own projects (.edifon).");
             break;
     }
     if (!ok) {
@@ -202,6 +197,9 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     }
     if (song.info.title.empty()) song.info.title = platform::stem(path);
     app.doc.reset(std::move(song), path);
+    g_phrasePath = phrase ? path : std::string();
+    if (phrase) g_phraseBytes = bytes;
+    else g_phraseBytes.clear();
     rack::drumLinesFromExtras(kind == FileKind::Project ? &extras : nullptr);
     app.view.pattern = 0;
     app.view.channel = 0;
@@ -220,6 +218,8 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
 SaveKind saveKindOf(const std::string& path) {
     const std::string ext = platform::extension(path);
     if (ext == ".mid" || ext == ".midi") return SaveKind::Midi;
+    if (ext == ".mmf" || ext == ".smaf") return SaveKind::Ringtone;
+    if (ext == ".spf") return SaveKind::Phrase;
     return SaveKind::Project;
 }
 
@@ -249,6 +249,17 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
         core::ProjectExtras extras;
         rack::drumLinesToExtras(&extras);
         bytes = core::saveProject(app.doc.song(), &extras, &findings);
+    }
+    else if (kind == SaveKind::Ringtone || kind == SaveKind::Phrase) {
+        const bool written = kind == SaveKind::Ringtone ? writeRingtone(app.doc.song(), &bytes, &findings)
+                                                        : writePhrase(app.doc.song(), !g_phrasePath.empty() && g_phrasePath == app.doc.path() ? &g_phraseBytes : nullptr, &bytes, &findings);
+        if (!written) {
+            // the tune itself stands in the way, not the disk: say so, and where to look
+            p.title = kind == SaveKind::Ringtone ? TR("This tune cannot be written as a ringtone as it is.") : TR("This tune cannot be written as a sound effect as it is.");
+            p.text = TR("Something in it has no place in that kind of file. The Problems window (F11) lists what the chip cannot take and offers fixes; the details below name what stopped the writing. The tune is still open here.");
+            p.details = path + "\n" + findingsText(findings);
+            return false;
+        }
     }
     else {
         const core::smf::File midi = core::exportSmf(app.doc.song(), core::SmfExportOptions(), &findings);
@@ -286,8 +297,27 @@ std::string askSavePath(const App& app, SaveKind* kind) {
     platform::FileFilter midi;
     midi.name = TR("MIDI file (*.mid)");
     midi.pattern = "*.mid";
-    o.filters = {project, midi};
-    o.defaultExtension = "edifon";
+    platform::FileFilter ringtone;
+    ringtone.name = TR("Ringtone (*.mmf)");
+    ringtone.pattern = "*.mmf";
+    platform::FileFilter effect;
+    effect.name = TR("Sound effect (*.spf)");
+    effect.pattern = "*.spf";
+    // The kind the tune already is comes first: a ringtone that was opened is saved as a ringtone, a phrase as a
+    // phrase, and a tune made here as a project, which keeps its patterns and names (a ringtone file cannot).
+    const SaveKind now = app.doc.path().empty() ? SaveKind::Project : saveKindOf(app.doc.path());
+    if (app.doc.song().target.phrase != 0) {
+        o.filters = {effect, project, midi};
+        o.defaultExtension = "spf";
+    }
+    else if (now == SaveKind::Ringtone) {
+        o.filters = {ringtone, project, midi};
+        o.defaultExtension = "mmf";
+    }
+    else {
+        o.filters = {project, ringtone, midi};
+        o.defaultExtension = "edifon";
+    }
     o.startDir = !settings().projectFolder.empty() ? settings().projectFolder : settings().lastFolder;
     if (app.doc.path().empty() && !app.doc.suggestedPath().empty()) o.startDir = platform::dirName(app.doc.suggestedPath());  // a recovered tune
     std::string name = app.doc.path().empty() ? app.doc.song().info.title : platform::stem(app.doc.path());
@@ -305,10 +335,10 @@ std::string askOpenPath(bool midiOnly) {
     o.title = midiOnly ? TR("Choose a MIDI file") : TR("Open");
     platform::FileFilter all;
     all.name = TR("Ringtones, MIDI files and projects");
-    all.pattern = "*.mmf;*.mid;*.midi;*.rmi;*.kar;*.edifon";
+    all.pattern = "*.mmf;*.spf;*.mid;*.midi;*.rmi;*.kar;*.edifon";
     platform::FileFilter mmf;
-    mmf.name = TR("Ringtones (*.mmf)");
-    mmf.pattern = "*.mmf";
+    mmf.name = TR("Ringtones and sound effects (*.mmf, *.spf)");
+    mmf.pattern = "*.mmf;*.spf";
     platform::FileFilter mid;
     mid.name = TR("MIDI files (*.mid)");
     mid.pattern = "*.mid;*.midi;*.rmi;*.kar";

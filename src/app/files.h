@@ -8,13 +8,13 @@
 
 namespace edifon::app {
 
-enum class FileKind { Unknown, Smaf, Midi, Project, Wave };
+enum class FileKind { Unknown, Smaf, Midi, Project, Wave };  // Smaf: a ringtone or a phrase file
 
 // What a file is, by its first bytes, and by its name when the bytes do not say.
 FileKind sniffFile(const std::vector<std::uint8_t>& bytes, const std::string& path);
 
 // The kinds of file the document can be saved as.
-enum class SaveKind { Project, Midi };
+enum class SaveKind { Project, Midi, Ringtone, Phrase };
 
 // A message for the user about something that went wrong: what happened, and what can be done.
 struct Problem {

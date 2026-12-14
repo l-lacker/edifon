@@ -1,5 +1,6 @@
 #include "core/convert/phrase_import.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/model/edit.h"
@@ -138,7 +139,8 @@ Song importPhrase(const phrase::PhraseFile& file, Findings* f) {
         editPart(song, pattern, channel).raw.push_back(r);
     };
     for (const PhraseEvent& e : file.events) {
-        const Tick t = (Tick)e.tick * tb;
+        // held to kMaxTick, the limit every time of a song keeps (model/time.h): a phrase may say 4e9 ticks of 255 ms
+        const Tick t = std::min<Tick>((Tick)e.tick * tb, kMaxTick);
         const int ch = e.channel & 3;
         switch (e.kind) {
             case PhraseEvent::Kind::Note: {
@@ -150,7 +152,7 @@ Song importPhrase(const phrase::PhraseFile& file, Findings* f) {
                 key = key < 0 ? 0 : (key > 127 ? 127 : key);
                 Note n;
                 n.start = t;
-                n.length = (Tick)e.gate * tb;
+                n.length = std::min<Tick>((Tick)e.gate * tb, kMaxTick - t);
                 n.key = (std::uint8_t)key;
                 n.velocity = 127;
                 addNote(editPart(song, pattern, ch), n);
@@ -204,7 +206,7 @@ Song importPhrase(const phrase::PhraseFile& file, Findings* f) {
         if (part->empty()) editPattern(song, pattern).parts[(std::size_t)c].reset();
         else normalize(editPart(song, pattern, c));
     }
-    editPattern(song, pattern).length = std::max<Tick>(1, (Tick)file.lengthTicks * tb);
+    editPattern(song, pattern).length = std::min<Tick>(std::max<Tick>(1, (Tick)file.lengthTicks * tb), kMaxTick);
     if (f != nullptr) {
         if (gateZero > 0) f->note("convert.phrase.gate_zero", std::to_string(gateZero) + " notes with gate 0 were left out");
         if (!file.sequenceTrailing.empty()) f->warn("convert.phrase.trailing", std::to_string(file.sequenceTrailing.size()) + " bytes after the last whole event were left out");

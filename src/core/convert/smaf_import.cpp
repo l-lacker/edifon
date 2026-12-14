@@ -307,9 +307,9 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             for (const Event& e : seq.events)
                 if (e.kind == EventKind::Note && e.tick + e.gate > endTick) endTick = e.tick + e.gate;
         // a stop point at the end of the pass is kept too: written back, the file has it again
-        if (hasStop && (stopTick < endTick || (!fromProfile && stopTick == endTick))) stopMs = std::max<Tick>(stopMs, (Tick)stopTick * d);
-        endMs = std::max<Tick>(endMs, (Tick)endTick * d);
-        if (hasStart) startMs = std::max<Tick>(startMs, (Tick)startTick * d);
+        if (hasStop && (stopTick < endTick || (!fromProfile && stopTick == endTick))) stopMs = std::max<Tick>(stopMs, std::min<Tick>((Tick)stopTick * d, kMaxTick));
+        endMs = std::max<Tick>(endMs, std::min<Tick>((Tick)endTick * d, kMaxTick));
+        if (hasStart) startMs = std::max<Tick>(startMs, std::min<Tick>((Tick)startTick * d, kMaxTick));
 
         auto channelOf = [&](const Event& e) { return st.firstChannel + (int)e.channel; };
 
@@ -366,7 +366,9 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             }
             const bool pre = preroll(e);
             // an event before the start point keeps its time: written back before the start point, it is set up as before
-            const Tick at = (Tick)e.tick * d;
+            // held to kMaxTick, the limit every time of a song keeps (model/time.h): durations of 2^28 steps of 50 ms
+            // added up to ticks far past it, and code that works in raw ticks went wrong
+            const Tick at = std::min<Tick>((Tick)e.tick * d, kMaxTick);
             const int c = channelOf(e);
             if (e.kind == EventKind::Exclusive) {
                 RawEvent r;
@@ -388,7 +390,8 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                     if (e.gate == 0) { counts.zeroGate++; break; }
                     Note n;
                     n.start = at;
-                    n.length = (Tick)e.gate * g;
+                    n.length = std::min<Tick>((Tick)e.gate * g, kMaxTick - at);
+                    if (n.length < 1) n.length = 1;
                     n.key = (std::uint8_t)(e.key & 0x7F);
                     n.velocity = hps ? 127 : (std::uint8_t)std::max(1, e.velocity & 0x7F);
                     s.notes.push_back(n);
@@ -590,7 +593,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         for (const VoiceChange& v : p->voiceChanges) lastEventMs = std::max(lastEventMs, v.tick);
         for (const RawEvent& r : p->raw) lastEventMs = std::max(lastEventMs, r.tick);
     }
-    pattern->length = std::max(std::max(endMs, noteEnd), lastEventMs + 1);
+    pattern->length = std::min<Tick>(std::max(std::max(endMs, noteEnd), lastEventMs + 1), kMaxTick);
     song.patterns[0] = pattern;
     song.markers.start = startMs;
     song.markers.stop = stopMs > startMs ? stopMs : pattern->length > endMs && endMs > startMs ? endMs : -1;

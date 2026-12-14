@@ -436,7 +436,7 @@ void columnCaptions(const Layout& L) {
     x += L.lampW + px(2.0f);
     caption(TR("Pan"), x + L.knobD * 0.5f, 0.5f);
     x += L.knobD + px(2.0f);
-    caption(TR("Volume"), x + L.knobD * 0.5f, 0.5f);
+    caption(TR("Vol"), x + L.knobD * 0.5f, 0.5f);
     x += L.knobD + px(6.0f);
     caption(TR("Channel"), x + px(13.0f), 0.0f);
     if (L.stepsW > 0.0f) caption(TR("Notes"), L.stepsX, 0.0f);
@@ -523,7 +523,7 @@ void headerRow(App& app, int patternCount) {
         const std::string n = newName;
         const core::Tick length = p != nullptr ? p->length : 0;
         int added = -1;
-        app.doc.edit("Add pattern", [&](core::Song& s) {
+        app.doc.edit("Add new pattern", [&](core::Song& s) {
             added = core::addPattern(s, n);
             core::editPattern(s, added).length = length;  // as long as the one being edited
         });
@@ -654,7 +654,7 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
     hint(TR("Remove this channel's notes from this pattern"));
     ImGui::Separator();
     if (ImGui::MenuItem(TR("Remove channel"), nullptr, false, !rack::hasNotes(song, channel))) {
-        app.doc.edit("Remove channel", [channel](core::Song& s) { rack::removeChannel(s, channel); });
+        app.doc.edit("Take out the channel", [channel](core::Song& s) { rack::removeChannel(s, channel); });
         // the selection moves to the nearest channel still listed
         if (app.view.channel == channel) {
             const std::vector<int> used = rack::channelsInUse(app.doc.song());
@@ -786,14 +786,14 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     kp.diameterAt100 = 24.0f;
     kp.bipolar = true;
     kp.color = t.c.info;
-    channelKnob(app, "##pan", channel, &core::Channel::pan, -64, -64.0f, 63.0f, 0.0f, kp, "Pan");
+    channelKnob(app, "##pan", channel, &core::Channel::pan, -64, -64.0f, 63.0f, 0.0f, kp, "Change pan");
     hint(TR("Pan: drag up or down. Double-click for the middle"));
     x += L.knobD + px(2.0f);
 
     at(x, mid(L.knobD));
     KnobOptions kv;
     kv.diameterAt100 = 24.0f;
-    channelKnob(app, "##vol", channel, &core::Channel::volume, 0, 0.0f, 127.0f, 100.0f, kv, "Volume");
+    channelKnob(app, "##vol", channel, &core::Channel::volume, 0, 0.0f, 127.0f, 100.0f, kv, "Change volume");
     hint(TR("Volume: drag up or down. Double-click for the default"));
     x += L.knobD + px(6.0f);
 

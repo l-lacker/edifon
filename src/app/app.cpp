@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/tr.h"
 
 #include <cstdio>
 
@@ -26,7 +27,7 @@ std::string channelLabel(const core::Song& song, int channel) {
     if (channel >= 0 && channel < (int)song.channels.size() && !song.channels[(std::size_t)channel].name.empty())
         return song.channels[(std::size_t)channel].name;
     char buf[32];
-    std::snprintf(buf, sizeof buf, "Channel %d", channel + 1);
+    std::snprintf(buf, sizeof buf, TR("Channel %d"), channel + 1);
     return buf;
 }
 

@@ -1,4 +1,5 @@
 #include "app/document.h"
+#include "app/tr.h"
 
 namespace edifon::app {
 
@@ -118,7 +119,7 @@ void Document::markSaved() {
 }
 
 std::string Document::title() const {
-    if (path_.empty()) return "Untitled";
+    if (path_.empty()) return TR("Untitled");
     const std::size_t slash = path_.find_last_of("\\/");
     return slash == std::string::npos ? path_ : path_.substr(slash + 1);
 }

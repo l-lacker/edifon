@@ -243,7 +243,7 @@ void chipOptions(App& app, float indent) {
     if (target.chip == core::Chip::MA3) {
         bool compress = target.compress;
         if (ImGui::Checkbox(TR("Compress the file"), &compress))
-            app.doc.edit("Compress the file", [compress](core::Song& s) { s.target.compress = compress; });
+            app.doc.edit("Change compression", [compress](core::Song& s) { s.target.compress = compress; });
         hint(TR("Writes the notes packed (Mobile Standard, compressed). The file gets smaller and sounds the same"));
     }
     ImGui::Unindent(indent);

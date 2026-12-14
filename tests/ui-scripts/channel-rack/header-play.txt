@@ -1,0 +1,35 @@
+# The header: add a pattern, rename it, step back and forth, open the chooser, make it 64 steps. Then play.
+5 move 613 111
+8 click
+12 shot header-1-added.png
+14 move 380 111
+16 dblclick
+22 key ctrl down
+23 press a
+24 key ctrl up
+26 text Chorus
+28 press enter
+32 shot header-2-renamed.png
+34 move 252 111
+36 click
+40 shot header-3-prev.png
+42 move 510 111
+44 click
+48 shot header-4-chooser.png
+50 press escape
+54 move 1254 111
+56 click
+60 shot header-5-64.png
+62 move 300 320
+64 click
+68 move 330 349
+70 click
+74 move 386 277
+76 click 1
+80 move 440 436
+82 click
+86 press space
+120 shot play-1.png
+150 shot play-2.png
+152 press space
+154 quit

@@ -1,5 +1,7 @@
 #include "core/convert/smf_words.h"
 
+#include <algorithm>
+
 #include "core/gfx/gtr_lyrics.h"
 #include "core/smf/tempo.h"
 
@@ -14,9 +16,21 @@ std::shared_ptr<const gfx::GtrTrack> wordsTrack(const smf::File& file, const smf
     }
     if (words.syllables.empty()) return nullptr;
     const smf::TempoMap map = smf::TempoMap::fromFile(file);
+    // The words of a song are a few kilobytes. A file may carry far more (one lyric event of 60 KB, or tens of
+    // thousands of them): breaking them into lines and adding each line to the track (which lays the sequence out
+    // again each time) then took minutes while a MIDI file was being opened. What is past these limits is left out.
+    const std::size_t kMaxBytes = 8 * 1024;
+    const std::size_t kMaxLines = 400;
+    std::size_t bytes = 0;
+    bool cut = false;
     std::vector<gfx::TimedSyllable> timed;
-    timed.reserve(words.syllables.size());
+    timed.reserve(std::min<std::size_t>(words.syllables.size(), kMaxBytes));
     for (const smf::Syllable& s : words.syllables) {
+        if (bytes + s.text.size() > kMaxBytes) {
+            cut = true;
+            break;
+        }
+        bytes += s.text.size();
         gfx::TimedSyllable t;
         const std::uint64_t ms = map.tickToMicros(s.tick) / 1000;
         t.ms = (std::int32_t)std::min<std::uint64_t>(ms, 1663900);  // the longest a graphics track can say (16,639 ticks of 100 ms)
@@ -25,8 +39,14 @@ std::shared_ptr<const gfx::GtrTrack> wordsTrack(const smf::File& file, const smf
         t.newPage = s.newPage;
         timed.push_back(t);
     }
-    const std::vector<gfx::LyricLine> lines = gfx::breakLyrics(timed, lineLength);
+    std::vector<gfx::LyricLine> lines = gfx::breakLyrics(timed, lineLength);
+    if (lines.size() > kMaxLines) {
+        lines.resize(kMaxLines);
+        cut = true;
+    }
     if (lines.empty()) return nullptr;
+    if (cut && f != nullptr)
+        f->warn("convert.smf.words_cut", "the words are longer than a ringtone's screen can sensibly show; only the first " + std::to_string(lines.size()) + " lines were kept");
     const bool utf8 = !gfx::fitsShiftJis(timed);
     auto track = std::make_shared<gfx::GtrTrack>(gfx::newWordsTrack(utf8));
     gfx::addLyrics(*track, lines);

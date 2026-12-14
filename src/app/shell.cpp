@@ -767,10 +767,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures"};
+                                   "speech", "samples", "pictures", "batch"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }

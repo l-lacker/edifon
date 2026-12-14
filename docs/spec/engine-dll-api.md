@@ -106,7 +106,7 @@ Argument counts: read from the export thunks (`tools/argcount.py`); names and ty
 | 15..17 | MaSound_Stop / Pause / Restart | 3 | `(conv, file, ext)` |
 | 18, 19 | MaSound_Close / Unload | 3 | `(conv, file, ext)` |
 | 20 | MaSound_Delete | 1 | `(conv)` |
-| 21..42 | Phrase_* | 0..4 | the SMAF Phrase API of masound.h (`Phrase_Initialize(void)`, `Phrase_SetData(ch, data, len, check)`, `Phrase_Play(ch, loop)`, ...); not exercised |
+| 21..42 | Phrase_* | 0..4 | the SMAF Phrase API of maphrwrp.h (`Phrase_Initialize(void)`, `Phrase_SetData(ch, data, len, check)`, `Phrase_Play(ch, loop)`, ...); section 13, read, not exercised |
 | 43 | SetMidiMsg | 2 | `long (uchar *msg, ulong len)`, section 4 |
 | 44 | GetMidiMsg | 3 | only for back-end 3; -1 otherwise (read) |
 | 45 | malib_MakeCRC | 2 | (assumed: `(data, size)`, the SMAF CRC) |
@@ -952,3 +952,100 @@ debug and release builds of the program on this PC unless marked:
   host getting ready) rendered nothing after a start until a reader came, which delayed the player's start by
   1.5 s. A host can render ahead from a position (Start in render mode with a position) and then switch to playing
   in real time (SetMode) keeping what it rendered: the player uses that to switch to an edited version without a gap.
+
+## 13. SMAF Phrase through the emulators
+
+How a host would play a SMAF Phrase file (.spf, docs/spec/smaf-phrase.md) on the emulator DLLs. **Nothing in this
+section was run**: it is read from the export tables and the code of M5_EmuSmw5.dll 2.0.1.4 and M7_EmuSmw7.dll 1.6.0.2
+(pefile and capstone) and from the MA-3 middleware sources (`maphrwrp.h` 1.4.7.0, `maphrcnv.c` 1.6.0.0, folder
+`YMU762` of the public wegi1 repository), which the MA-5 builds inherit (assumed: same function names, argument counts
+and table order).
+
+### 13.1 Not through MaSound_Create
+
+The converter id for phrases, 2 (`MASMW_CNVID_PHR`), is refused by every build: -4 on MA-5, -1 on MA-7 (measured,
+section 3.1). In the middleware the phrase player does not go through the converter table at all: it creates its own
+sequencer when the phrase interface is initialised (read: `maphrcnv.c` `ResourceCreate`, which calls
+`MaSndDrv_Create(1, 20, 0x15, 16, 0, MaPhrCnv_Convert, ...)` for 20 ms ticks, and a second, audio sequencer). A
+phrase is loaded and played with the Phrase functions.
+
+### 13.2 The MA-5 exports
+
+M5_EmuSmw5.dll exports the whole application interface of `maphrwrp.h` (ordinals 21..42) and the file checker
+`malib_smafphrase_checker` (48). All are cdecl (the export thunks end in a plain `ret`, read); the argument counts
+read from the thunks (`argcount.py`) agree with the header:
+
+| Ord | Function (maphrwrp.h) | Table slot |
+| --- | --- | --- |
+| 21 | `int Phrase_Initialize(void)` | +0x04 |
+| 42 | `int Phrase_Terminate(void)` | +0x08 |
+| 22 | `int Phrase_GetInfo(struct info* dat)` | +0x0C |
+| 23 | `int Phrase_CheckData(unsigned char* data, unsigned long len)` | +0x10 |
+| 24 | `int Phrase_SetData(int ch, unsigned char* data, unsigned long len, int check)` | +0x14 |
+| 25 | `int Phrase_Seek(int ch, long pos)` (ms) | +0x18 |
+| 26 | `int Phrase_Play(int ch, int loop)` | +0x1C |
+| 29 | `int Phrase_Stop(int ch)` | +0x20 |
+| 27, 28 | `int Phrase_Pause(int ch)`, `int Phrase_Restart(int ch)` | +0x24, +0x28 |
+| 31 | `int Phrase_Kill(void)` | +0x2C |
+| 38, 35 | `void Phrase_SetVolume(int ch, int vol)`, `int Phrase_GetVolume(int ch)` | +0x30, +0x34 |
+| 39, 36 | `void Phrase_SetPanpot(int ch, int pan)`, `int Phrase_GetPanpot(int ch)` | +0x38, +0x3C |
+| 32 | `int Phrase_GetStatus(int ch)` | +0x40 |
+| 33, 34 | `long Phrase_GetPosition(int ch)`, `long Phrase_GetLength(int ch)` (ms) | +0x44, +0x48 |
+| 30 | `int Phrase_RemoveData(int ch)` | +0x4C |
+| 41 | `int Phrase_SetEvHandler(void (*func)(struct event*))` | +0x50 |
+| 40, 37 | `int Phrase_SetLink(int ch, unsigned long slave)`, `unsigned long Phrase_GetLink(int ch)` | +0x54, +0x58 |
+| 48 | `long malib_smafphrase_checker(unsigned char* data, unsigned long size, void* info)` | +0x64 |
+
+How the DLL dispatches them (read, 2.0.1.4): every export calls a method of the one global object (0x1023B6E0) that
+enters the object's lock (EnterCriticalSection at +0x4E68), returns -1 when the byte at +0xC4 is 0xFF (assumed: the
+emulator is not initialised), and otherwise calls through a table of 28 pointers at 0x10391D30 ("table slot" above).
+`MaSound_EmuInitialize` fills that table from the middleware build its `user` argument chooses (RVA 0xAA320, section
+1.6); the builds of user 0 (fill code at RVA 0xCE290) and user 2 (RVA 0x81940) set all 28 slots (read). So the phrase
+functions exist in each build, behind the same lock as the MaSound functions.
+
+What they do, from the middleware source (read; assumed the same in the DLL):
+
+- `Phrase_Initialize` creates the phrase sequencer (20 ms ticks, "MA-1/2 compatible" drums, mono) and sets the master
+  volume to 127. It must come after `MaSound_Initialize`. `Phrase_Terminate` stops and removes everything.
+- Up to 4 phrases are loaded at once, `ch` 0..3; phrase n plays on synthesizer channels 4n..4n+3.
+- `Phrase_SetData(ch, data, len, check)` loads (the file checker runs when check is 1) and makes the phrase ready. It
+  returns 0 or -1; the checker's own codes (smaf-phrase.md: -16 file, -17 class, -18 type, -22 length ...) come from
+  `malib_smafphrase_checker(data, len, NULL)`, which a host should call first so that it can say why. The data must
+  stay valid until `Phrase_RemoveData` (assumed, as for MaSound_Load).
+- `Phrase_Play(ch, loop)`: 0 plays endlessly, n plays n passes. `Phrase_GetStatus` gives 1 no data, 2 ready, 3 playing,
+  4 ending, 5 paused, plus 0x10 for a linked slave.
+- The event handler gets `struct event { int ch; int mode; }`: mode -1 at the end of the last pass (the phrase is ready
+  again), -2 at the end of a pass that repeats, 0..15 for the user events FF 1n of the sequence. It is called from the
+  sequencer, so on the thread that runs the pump (assumed).
+- `Phrase_GetInfo` fills `struct info { long MakerID; int DeviceID; int VersionID; int MaxVoice; int MaxChannel; int
+  SupportSMAF; long Latency; }`; the MA-3 source says DeviceID 6, 4 voices, 4 channels, SupportSMAF 1 (L1 only).
+  Whether the MA-5 builds play L2 files was not established.
+- A phrase and a ringtone loaded with MaSound_Create(1) use different sequencers and can play together (read: the
+  middleware creates them apart; not measured).
+
+### 13.3 The MA-7 exports
+
+M7_EmuSmw7.dll exports `Mapi_Phrase_GetInfo` (53), `_CheckData` (54), `_SetData` (55), `_Seek` (56), `_Play` (57),
+`_Pause` (58), `_Restart` (59), `_Stop` (60), `_RemoveData` (61), `_Kill` (62), `_GetStatus` (63), `_GetPosition` (64),
+`_GetLength` (65), `_GetVolume` (66), `_GetPanpot` (67), `_GetLink` (68), `_SetVolume` (69), `_SetPanpot` (70),
+`_SetLink` (71), `_SetEvHandler` (72), and `Mapi_Phrase_Audio{Load, Open, Control, Standby, Start, Stop, Seek, Close,
+Unload}` (73..81) (read). There is no `Mapi_Phrase_Initialize` or `_Terminate`: the phrase part is presumably set up
+by `Mapi_Initialize` (assumed). The names follow maphrwrp.h, so the arguments probably do too, but the x86 thunks go
+through further objects and their argument counts were not read.
+
+### 13.4 Calling sequence for the engine host (MA-5; assumed, to be measured)
+
+1. Load the pair, find the pump, initialise offline (`MaSound_EmuInitialize(48000, 2, 0)`), `MaSound_Initialize` and
+   the device controls, as in section 8 steps 1 to 5. No `MaSound_Create`.
+2. `Phrase_Initialize()`; `Phrase_SetEvHandler(handler)`.
+3. `malib_smafphrase_checker(data, size, NULL)` for a reason when it fails; `Phrase_SetData(0, data, size, 1)`.
+4. `Phrase_SetVolume(0, 127)`, `Phrase_SetPanpot(0, 64)` (the application's expression and pan; the player's own
+   channel volume starts at 100).
+5. `Phrase_Play(0, passes)`.
+6. Each block: `MaSound_Generate(480)`, the pump, `Phrase_GetPosition(0)` for the position; stop when the handler has
+   seen mode -1 or `Phrase_GetStatus(0) & 0x0F` is 2 again. User events arrive as modes 0..15.
+7. `Phrase_Stop(0)`, `Phrase_RemoveData(0)`, `Phrase_Terminate()`, then the teardown of section 8 step 9.
+
+What to measure first: that `Phrase_Initialize` succeeds after the offline initialisation; that the pump drives the
+phrase sequencer (the position advances while generating); which USER builds accept L2 files; when the end event
+comes against the play length; and whether a phrase and a ringtone sound together.

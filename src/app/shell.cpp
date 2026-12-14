@@ -1054,6 +1054,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
+        else if (choice == StartChoice::Batch) a.view.showBatch = true;
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
         // the tools that need no tune float over the start page
         const ImGuiViewport* vp = ImGui::GetMainViewport();

@@ -1,5 +1,6 @@
 #include "core/model/edit.h"
 
+#include "core/model/script.h"
 #include "core/model/voice.h"
 
 #include <algorithm>
@@ -113,6 +114,24 @@ Voice& editVoice(Song& song, int index) {
 int addVoice(Song& song, const Voice& voice) {
     song.voices.push_back(std::make_shared<const Voice>(voice));
     return (int)song.voices.size() - 1;
+}
+
+Script& editScript(Song& song, int index) {
+    std::shared_ptr<const Script>& slot = song.scripts[(std::size_t)index];
+    auto copy = slot ? std::make_shared<Script>(*slot) : std::make_shared<Script>();
+    Script* raw = copy.get();
+    slot = std::move(copy);
+    return *raw;
+}
+
+int addScript(Song& song, const Script& script) {
+    song.scripts.push_back(std::make_shared<const Script>(script));
+    return (int)song.scripts.size() - 1;
+}
+
+void removeScript(Song& song, int index) {
+    if (index < 0 || index >= (int)song.scripts.size()) return;
+    song.scripts.erase(song.scripts.begin() + index);
 }
 
 int addPattern(Song& song, const std::string& name) {

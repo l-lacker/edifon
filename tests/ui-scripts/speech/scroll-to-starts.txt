@@ -1,0 +1,10 @@
+10 move 120 14
+12 click
+16 move 117 213
+18 click
+24 move 380 505
+26 click
+28 move 900 600
+30 wheel -5
+34 shot out/starts-before.png
+40 quit

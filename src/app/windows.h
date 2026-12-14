@@ -27,6 +27,8 @@ const char* inspectorDevelopmentPath();
 void voiceWindow(App& app, bool* open);
 // The Help window: the pages of the program's help, with a contents, a search and links (app/help/).
 void helpWindow(App& app, bool* open);
+// The Speech window: the tune's HV scripts, written, checked, drawn on a time line and started in the tune.
+void speechWindow(App& app, bool* open);
 
 // The toolbar's light for the state of the tune: green when nothing is wrong for its chip, amber for warnings, red
 // when the file would not play. A click opens the Problems window.

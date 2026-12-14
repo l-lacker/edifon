@@ -1,0 +1,17 @@
+10 move 120 14
+12 click
+16 move 117 213
+18 click
+24 move 920 400
+26 click
+32 shot out/conv-romaji.png
+34 move 760 400
+36 click
+40 shot out/conv-combo.png
+42 move 760 460
+44 click
+48 shot out/conv-chinese.png
+50 move 380 762
+52 click
+56 shot out/deleted.png
+60 quit

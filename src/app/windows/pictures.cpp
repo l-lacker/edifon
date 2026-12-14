@@ -65,9 +65,9 @@ struct PictureForm {
 };
 
 struct State {
-    // what the screen shows, made again when the song changes
-    std::uint64_t revision = 0;
-    const gfx::GtrTrack* track = nullptr;
+    // what the screen shows, made again when the song's graphics track is another one (an edit never changes a track
+    // in place, it makes a new one; held, so that a new track cannot take the old one's address)
+    std::shared_ptr<const gfx::GtrTrack> track;
     std::unique_ptr<gfx::GtrScene> scene;
     std::unique_ptr<gfx::GtrRenderer> renderer;
     std::vector<Row> rows;
@@ -77,7 +77,10 @@ struct State {
     int zoom = 0;
     std::int32_t shownMs = -1;
 
+    // the selected event, as indexes into the track they were taken from: when the song's track is another one
+    // (an undo, another tune) and this window did not make it, they no longer name the same event and are dropped
     int selSequence = -1, selEvent = -1;
+    std::shared_ptr<const gfx::GtrTrack> selTrack;
     bool followSelection = false;  // scroll the table to the selected row once
 
     // dragging an event's start: the event as it was when the drag began
@@ -99,6 +102,12 @@ struct State {
 State& st() {
     static State s;
     return s;
+}
+
+// A colour of the track (RGB 3:3:2) for Dear ImGui, which takes red in the low byte: gtrColour gives 0xAARRGGBB.
+ImU32 swatchColour(int colour) {
+    const std::uint32_t p = gfx::gtrColour(colour & 0xFF);
+    return IM_COL32((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF, 0xFF);
 }
 
 void say(App& app, const std::string& text, bool warn) {
@@ -129,12 +138,29 @@ void developmentSong(App& app) {
 
 // --- the scene and the screen -----------------------------------------------------------------------------------------
 
+// Selects an event of the song's track as it is now.
+void selectEvent(App& app, int sequence, int event) {
+    State& s = st();
+    s.selSequence = sequence;
+    s.selEvent = event;
+    s.selTrack = app.doc.song().graphics;
+}
+
 void refreshScene(App& app) {
     State& s = st();
     const core::Song& song = app.doc.song();
-    if (s.revision == app.doc.revision() && s.track == song.graphics.get()) return;
-    s.revision = app.doc.revision();
-    s.track = song.graphics.get();
+    // a drag whose gesture is gone (an undo cancels it) is over
+    if (s.dragging && !app.doc.inGesture()) s.dragging = false;
+    if (s.selTrack != song.graphics) {
+        s.selSequence = s.selEvent = -1;
+        s.selTrack.reset();
+        if (s.dragging) {
+            app.doc.cancelGesture();
+            s.dragging = false;
+        }
+    }
+    if (s.track == song.graphics) return;
+    s.track = song.graphics;
     s.renderer.reset();
     s.scene.reset();
     s.rows.clear();
@@ -211,7 +237,18 @@ void phone(App& app, float columnW, float roomH) {
     const ImVec2 b(a.x + sw, a.y + sh);
     drawSurface(dl, ImVec2(a.x - px(3.0f), a.y - px(3.0f)), ImVec2(b.x + px(3.0f), b.y + px(3.0f)), Surface::Inset, t.c.outline, px(2.0f));
     if (s.screen.ready()) s.screen.draw(dl, a, b);
-    else if (s.screen.framesWaiting() > 2) drawImageFallback(dl, a, w * zoom, h * zoom, s.rgba.data(), 1.0f);
+    else if (s.screen.framesWaiting() > 2) {
+        // no texture: rectangles from the screen's own pixels, each as large as the zoom
+        std::vector<std::uint8_t> one((std::size_t)w * (std::size_t)h * 4);
+        for (std::size_t i = 0; i < s.argb.size() && i * 4 + 3 < one.size(); i++) {
+            const std::uint32_t p = s.argb[i];
+            one[i * 4] = (std::uint8_t)(p >> 16);
+            one[i * 4 + 1] = (std::uint8_t)(p >> 8);
+            one[i * 4 + 2] = (std::uint8_t)p;
+            one[i * 4 + 3] = 255;
+        }
+        drawImageFallback(dl, a, w, h, one.data(), (float)zoom);
+    }
     // the size under the screen
     ImGui::PushFont(nullptr, t.f.smallSize);
     drawTextIn(dl, ImVec2(at.x, b.y + px(4.0f)), ImVec2(at.x + bodyW, at.y + bodyH - px(2.0f)), t.c.textDim, size);
@@ -306,8 +343,7 @@ void timeline(App& app, float height) {
             ImGui::PushID(i);
             const bool isSel = i == selected;
             if (ImGui::Selectable("##row", isSel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
-                s.selSequence = r.sequence;
-                s.selEvent = r.event;
+                selectEvent(app, r.sequence, r.event);
                 app.player.seek(positionOfMs(song, r.ms));
             }
             if (isSel && s.followSelection) {
@@ -328,7 +364,7 @@ void timeline(App& app, float height) {
                 const ImVec2 q = ImGui::GetCursorScreenPos();
                 const float sq = std::floor(ImGui::GetTextLineHeight() * 0.8f);
                 const float y = std::floor(q.y + (ImGui::GetTextLineHeight() - sq) * 0.5f);
-                drawSurface(ImGui::GetWindowDrawList(), ImVec2(q.x, y), ImVec2(q.x + sq, y + sq), Surface::Inset, gfx::gtrColour(r.colour), px(2.0f));
+                drawSurface(ImGui::GetWindowDrawList(), ImVec2(q.x, y), ImVec2(q.x + sq, y + sq), Surface::Inset, swatchColour(r.colour), px(2.0f));
                 ImGui::Dummy(ImVec2(sq + px(4.0f), sq));
                 ImGui::SameLine(0.0f, 0.0f);
             }
@@ -376,9 +412,10 @@ void selectionStrip(App& app) {
         int moved = -1;
         const int seq = s.dragSequence, ev = s.dragEvent;
         app.doc.gestureEdit([&](core::Song& so) { moved = gfx::moveEvent(core::editGraphics(so), seq, ev, tick); });
-        if (moved >= 0) s.selEvent = moved;
+        selectEvent(app, seq, moved >= 0 ? moved : s.selEvent);
     }
-    if (ImGui::IsItemDeactivated() && s.dragging) {
+    // the drag ends when the field lets go, also when it was never told (the window closed under it)
+    if (s.dragging && !ImGui::IsItemActive()) {
         app.doc.endGesture();
         s.dragging = false;
     }
@@ -389,7 +426,7 @@ void selectionStrip(App& app) {
         int moved = -1;
         const int seq = r.sequence, ev = r.event;
         app.doc.edit("Move picture event", [&](core::Song& so) { moved = gfx::moveEvent(core::editGraphics(so), seq, ev, tick); });
-        if (moved >= 0) s.selEvent = moved;
+        selectEvent(app, seq, moved >= 0 ? moved : ev);
         s.followSelection = true;
     }
     hint(TR("Makes the selected event begin where the play position is."));
@@ -401,7 +438,7 @@ void selectionStrip(App& app) {
             gfx::removeEvent(tr, seq, ev);
             gfx::removeUnusedPictures(tr);
         });
-        s.selSequence = s.selEvent = -1;
+        selectEvent(app, -1, -1);
     }
     hint(TR("Deletes the selected event. A picture no other event shows leaves the file with it. Ctrl+Z brings it back."));
 }
@@ -458,7 +495,7 @@ void colourRow(const char* id, const char* caption, int* colour, float captionW)
         const bool on = *colour == sw.colour;
         drawSurface(dl, a, ImVec2(a.x + side, a.y + side), on ? Surface::Pressed : Surface::Raised, on ? t.c.accent : t.c.raised, t.rounding);
         const float in = on ? px(4.0f) : px(3.0f);
-        dl->AddRectFilled(ImVec2(a.x + in, a.y + in), ImVec2(a.x + side - in, a.y + side - in), gfx::gtrColour(sw.colour), px(1.0f));
+        dl->AddRectFilled(ImVec2(a.x + in, a.y + in), ImVec2(a.x + side - in, a.y + side - in), swatchColour(sw.colour), px(1.0f));
         ImGui::SameLine(0.0f, px(3.0f));
         ImGui::PopID();
     }
@@ -488,8 +525,7 @@ void addWordsNow(App& app) {
         sequence = gfx::sequenceFor(tr, 0x20);
         added = gfx::addEvent(tr, sequence, trackTickOfMs(tr, ms), 0x40, body);
     });
-    s.selSequence = sequence;
-    s.selEvent = added;
+    selectEvent(app, sequence, added);
     s.followSelection = true;
     if (lossy) say(app, TR("Some characters cannot be stored in this track's text and were written as question marks."), true);
     f.words[0] = 0;
@@ -615,8 +651,7 @@ void addPictureNow(App& app) {
         say(app, TR("The track holds 256 pictures already, which is all it can. Delete one first."), true);
         return;
     }
-    s.selSequence = sequence;
-    s.selEvent = added;
+    selectEvent(app, sequence, added);
     s.followSelection = true;
 }
 

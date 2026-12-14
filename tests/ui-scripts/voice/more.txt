@@ -1,25 +1,28 @@
-# Rename the tune's own voice by double-clicking its name, change its octave with the wheel, compare with the
-# voice as it was, duplicate it (run with --size 1280x1400).
+# Rename the tune's own voice by double-clicking its name, change its octave with the wheel, compare with the voice
+# as it was, duplicate it, open the chooser (EDIFON_VOICE_TUNE=ma5:0).
 5 press f4
-10 move 303 653
-12 click
-18 move 370 525
-20 dblclick
-26 key ctrl down
-27 press a
-28 key ctrl up
-30 text Soft bell
-32 press enter
-36 shot more-1-renamed.png
-40 move 585 645
-42 wheel 1
-46 shot more-2-changed.png
-50 move 1204 1012
-52 click
-56 shot more-3-compare.png
-58 move 1204 1012
-60 click
-62 move 614 519
-64 click
-70 shot more-4-duplicated.png
-72 quit
+7 press f6
+9 press f8
+14 move 100 164
+16 dblclick
+20 key ctrl down
+21 press a
+22 key ctrl up
+24 text Soft bell
+26 press enter
+30 shot more-1-renamed.png
+32 move 354 284
+34 wheel 1
+38 shot more-2-changed.png
+40 move 1203 1012
+42 click
+46 shot more-3-compare.png
+48 move 1203 1012
+50 click
+52 move 246 158
+54 click
+58 shot more-4-duplicated.png
+60 move 437 111
+62 click
+68 shot more-5-chooser.png
+70 quit

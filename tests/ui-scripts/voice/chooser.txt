@@ -1,22 +1,25 @@
-# The voice chooser: open it, search for "bass", choose two voices one after the other, close, undo.
+# The voice chooser (EDIFON_VOICE_TUNE=ma5:0): open it, search for "bass", choose two voices one after the other,
+# close, undo.
 5 press f4
-10 move 600 411
-12 click
-18 shot chooser-1-open.png
-20 move 990 442
-22 click
-24 text bass
-28 shot chooser-2-search.png
-30 move 900 474
-32 click
-36 shot chooser-3-chosen.png
-38 move 900 495
-40 click
-44 shot chooser-4-second.png
-46 press escape
+7 press f6
+9 press f8
+12 move 437 111
+14 click
+20 shot chooser-1-open.png
+22 move 828 157
+24 click
+26 text bass
+30 shot chooser-2-search.png
+32 move 760 189
+34 click
+38 shot chooser-3-chosen.png
+40 move 760 210
+42 click
+46 shot chooser-4-second.png
 48 press escape
-50 key ctrl down
-51 press z
-53 key ctrl up
-56 shot chooser-5-undone.png
-58 quit
+50 press escape
+52 key ctrl down
+53 press z
+55 key ctrl up
+58 shot chooser-5-undone.png
+60 quit

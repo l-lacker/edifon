@@ -18,9 +18,9 @@ namespace edifon::app::voiceui {
 // --- the envelope -------------------------------------------------------------------------------------------------
 //
 // The picture is not a measurement of the chip's timing: it shows the shape the parameters give. Time runs from 0 to
-// 1 across the picture: the attack takes up to 0.2 (none at rate 15), the decay up to 0.25 (rate 0: no decay), the
-// key is held until 0.6 whatever the rates, and the release takes 0.02 (rate 15) to 0.4 (rate 1); rate 0 releases
-// never. Levels run from 0 to 1: the peak is the operator's level (TL 0 is 1, TL 63 is 0), the sustain level SL is a
+// 1 across the picture: the attack takes up to 0.2 (none at the fastest rate, 15, or 31 on MA-7), the decay up to
+// 0.25 (rate 0: no decay), the key is held until 0.6 whatever the rates, and the release takes 0.02 (the fastest
+// rate) to 0.4 (rate 1); rate 0 releases never. Levels run from 0 to 1: the peak is the operator's level (TL 0 is 1, TL 63 is 0), the sustain level SL is a
 // fifteenth of it per step lower, and the sustain rate SR takes the level down by a fifteenth per step while the key
 // is held. Linear steps keep every point draggable back to the parameter it came from.
 
@@ -32,6 +32,7 @@ const float kReleaseSpan = 0.38f;
 
 struct EnvParams {
     int ar = 15, dr = 0, sr = 0, rr = 8, sl = 0, tl = 0;
+    int rateMax = 15;   // the fastest rate: 15, or 31 for MA-7's 5-bit rates
     bool hasSr = true;  // MA-1 and MA-2 have no SR; EGT says whether the tone holds or dies away instead
     bool egt = true;
 };
@@ -60,11 +61,22 @@ inline float peakLevel(int tl) {
     return (float)(63 - clampInt(tl, 0, 63)) / 63.0f;
 }
 
+// How far a rate's part of the picture reaches: the whole span at rate 1 (or 0), none at the fastest rate.
+inline float rateSpan(int rate, int rateMax, float span) {
+    const int top = rateMax > 1 ? rateMax : 1;
+    return (float)(top - clampInt(rate, 0, top)) / (float)top * span;
+}
+
+inline int rateFromSpan(float d, int rateMax, float span, int lowest) {
+    return clampInt(roundInt((float)rateMax - d / span * (float)rateMax), lowest, rateMax);
+}
+
 inline EnvShape envelopeShape(const EnvParams& e) {
     EnvShape s;
+    const int top = e.rateMax;
     s.silent = e.ar <= 0;
     const float a = peakLevel(e.tl);
-    const float xa = (float)(15 - clampInt(e.ar, 0, 15)) / 15.0f * kAttackSpan;
+    const float xa = rateSpan(e.ar, top, kAttackSpan);
     s.p[0] = {0.0f, 0.0f};
     s.p[1] = {xa, a};
     if (e.dr <= 0) {
@@ -72,16 +84,16 @@ inline EnvShape envelopeShape(const EnvParams& e) {
         s.p[2] = {kKeyOff, a};
         s.p[3] = {kKeyOff, a};
     } else {
-        const float xd = (float)(15 - clampInt(e.dr, 1, 15)) / 15.0f * kDecaySpan;
+        const float xd = rateSpan(clampInt(e.dr, 1, top), top, kDecaySpan);
         const float level = a * (1.0f - (float)clampInt(e.sl, 0, 15) / 15.0f);
         s.p[2] = {xa + xd, level};
         float drop = 0.0f;
-        if (e.hasSr) drop = (float)clampInt(e.sr, 0, 15) / 15.0f;
-        else if (!e.egt) drop = (float)clampInt(e.rr, 0, 15) / 15.0f;  // a decaying tone falls on while held
+        if (e.hasSr) drop = (float)clampInt(e.sr, 0, top) / (float)top;
+        else if (!e.egt) drop = (float)clampInt(e.rr, 0, top) / (float)top;  // a decaying tone falls on while held
         s.p[3] = {kKeyOff, level * (1.0f - drop)};
     }
     if (e.rr <= 0) s.p[4] = {1.0f, s.p[3].y};
-    else s.p[4] = {kKeyOff + kReleaseMin + (float)(15 - clampInt(e.rr, 1, 15)) / 15.0f * kReleaseSpan, 0.0f};
+    else s.p[4] = {kKeyOff + kReleaseMin + rateSpan(clampInt(e.rr, 1, top), top, kReleaseSpan), 0.0f};
     return s;
 }
 
@@ -97,29 +109,30 @@ inline bool handleDraggable(const EnvParams& e, int handle) {
 // of the release RR.
 inline EnvParams dragEnvelope(const EnvParams& e, int handle, float x, float y) {
     EnvParams r = e;
+    const int top = e.rateMax;
     const float a = peakLevel(e.tl);
     switch (handle) {
         case EnvPeak:
-            r.ar = clampInt(roundInt(15.0f - x / kAttackSpan * 15.0f), 0, 15);
+            r.ar = rateFromSpan(x, top, kAttackSpan, 0);
             r.tl = clampInt(roundInt((1.0f - y) * 63.0f), 0, 63);
             break;
         case EnvDecayEnd: {
-            const float xa = (float)(15 - clampInt(e.ar, 0, 15)) / 15.0f * kAttackSpan;
+            const float xa = rateSpan(e.ar, top, kAttackSpan);
             const float d = x - xa;
             if (d > kDecaySpan + 0.03f) r.dr = 0;
-            else r.dr = clampInt(roundInt(15.0f - d / kDecaySpan * 15.0f), 1, 15);
+            else r.dr = rateFromSpan(d, top, kDecaySpan, 1);
             if (a > 0.0f && (r.dr > 0 || e.dr > 0)) r.sl = clampInt(roundInt((1.0f - y / a) * 15.0f), 0, 15);
             break;
         }
         case EnvSustainEnd: {
             if (!handleDraggable(e, handle)) break;
             const float level = a * (1.0f - (float)clampInt(e.sl, 0, 15) / 15.0f);
-            if (level > 0.0f) r.sr = clampInt(roundInt((1.0f - y / level) * 15.0f), 0, 15);
+            if (level > 0.0f) r.sr = clampInt(roundInt((1.0f - y / level) * (float)top), 0, top);
             break;
         }
         case EnvReleaseEnd:
-            if (x >= 0.985f) r.rr = 0;
-            else r.rr = clampInt(roundInt(15.0f - (x - kKeyOff - kReleaseMin) / kReleaseSpan * 15.0f), 1, 15);
+            if (x >= 0.995f) r.rr = 0;
+            else r.rr = rateFromSpan(x - kKeyOff - kReleaseMin, top, kReleaseSpan, 1);
             break;
         default:
             break;
@@ -136,6 +149,92 @@ inline const char* handleLabel(int handle) {
         case EnvReleaseEnd: return "Change release rate";
         default: return "Change envelope";
     }
+}
+
+// --- the filter's and the pitch's envelopes -----------------------------------------------------------------------
+//
+// MA-7 (and the MA-5 AL block) give the filter's cutoff, and the pitch of a type 07 wave voice, an envelope of five
+// levels joined by four rates (docs/spec/smaf-voices.md 3.3.4, 3.3.5): level 0 at key-on, the attack rate to level 1,
+// the decay rate to level 2, the sustain rate on to level 3 while the key is held, and after key-off the release
+// rate to level 4. As with the operators' envelope the picture shows the shape, not the chip's timing: each rate
+// takes up to its span (the whole span at rate 1, none at the fastest), the key is let go at 0.6. A rate of 0 is
+// taken as never: the level stays where it is, and the points after it are not reached (drawn hollow, the point of
+// the rate 0 itself a little past its span, the release's at the right edge) but can still be dragged.
+
+const float kEgSpan[4] = {0.16f, 0.18f, 0.18f, 0.38f};  // attack, decay, sustain, release
+const float kEgNever = 0.025f;  // how far past its span the point of a rate 0 is shown
+
+struct Eg5 {
+    int level[5] = {0, 0, 0, 0, 0};
+    int rate[4] = {31, 31, 31, 31};
+    int levelMin = 0, levelMax = 127;
+    int rateMax = 31;
+};
+
+// The handles: one per level. Handle 0 moves level 0 only; handles 1 to 4 move their level and the rate before it.
+struct Eg5Shape {
+    EnvPoint p[5];           // where each level is shown
+    bool reached[5] = {true, true, true, true, true};
+    EnvPoint curve[7];       // the line drawn: through the reached points, the key-off and the end
+    int curveCount = 0;
+};
+
+inline float eg5Level(const Eg5& e, int i) {
+    const int span = e.levelMax - e.levelMin;
+    return span <= 0 ? 0.0f : (float)(clampInt(e.level[i], e.levelMin, e.levelMax) - e.levelMin) / (float)span;
+}
+
+inline Eg5Shape eg5Shape(const Eg5& e) {
+    Eg5Shape s;
+    float x = 0.0f, current = eg5Level(e, 0);
+    bool alive = true;
+    s.p[0] = {0.0f, current};
+    s.curve[s.curveCount++] = s.p[0];
+    for (int seg = 0; seg < 3; seg++) {
+        const int i = seg + 1;
+        const float w = e.rate[seg] <= 0 ? kEgSpan[seg] + kEgNever : rateSpan(e.rate[seg], e.rateMax, kEgSpan[seg]);
+        x += w;
+        s.p[i] = {x, eg5Level(e, i)};
+        if (alive && e.rate[seg] > 0) {
+            s.curve[s.curveCount++] = s.p[i];
+            current = s.p[i].y;
+        } else {
+            alive = false;
+            s.reached[i] = false;
+        }
+    }
+    s.curve[s.curveCount++] = {kKeyOff, current};
+    s.p[4] = {e.rate[3] <= 0 ? 1.0f : kKeyOff + rateSpan(e.rate[3], e.rateMax, kEgSpan[3]), eg5Level(e, 4)};
+    if (e.rate[3] > 0) s.curve[s.curveCount++] = s.p[4];
+    else {
+        s.reached[4] = false;
+        s.curve[s.curveCount++] = {1.0f, current};
+    }
+    return s;
+}
+
+// The envelope after handle h was dragged to (x, y), in the units of the picture.
+inline Eg5 dragEg5(const Eg5& e, int h, float x, float y) {
+    Eg5 r = e;
+    if (h < 0 || h > 4) return r;
+    const float yy = y < 0.0f ? 0.0f : (y > 1.0f ? 1.0f : y);
+    r.level[h] = clampInt(roundInt((float)e.levelMin + yy * (float)(e.levelMax - e.levelMin)), e.levelMin, e.levelMax);
+    if (h == 0) return r;
+    const Eg5Shape s = eg5Shape(e);
+    const int seg = h - 1;
+    const float from = h == 4 ? kKeyOff : s.p[h - 1].x;
+    const float d = x - from;
+    if (h == 4 ? x >= 0.995f : d > kEgSpan[seg] + kEgNever * 0.5f) r.rate[seg] = 0;
+    else r.rate[seg] = rateFromSpan(d, e.rateMax, kEgSpan[seg], 1);
+    return r;
+}
+
+inline bool sameEg5(const Eg5& a, const Eg5& b) {
+    for (int i = 0; i < 5; i++)
+        if (a.level[i] != b.level[i]) return false;
+    for (int i = 0; i < 4; i++)
+        if (a.rate[i] != b.rate[i]) return false;
+    return true;
 }
 
 // --- the algorithms -----------------------------------------------------------------------------------------------

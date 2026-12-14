@@ -23,6 +23,23 @@ bool swatchItem(const char* id, ImU32 swatch, const char* text, bool selected, b
 // A small raised plate with a picture, just below and right of the mouse: says which tool a click would use.
 void cursorBadge(Icon icon);
 
+// --- keyboards ---------------------------------------------------------------------------------------------------
+
+// Keys are physical things: ivory and ebony in every theme, lit amber where a key sounds and a little amber under
+// the mouse. The piano roll's keyboard and the Voice window's draw their keys with these.
+struct KeyInks {
+    ImU32 ivory, ebony, gap, hot;
+};
+KeyInks keyInks();
+ImU32 keyFace(const KeyInks& k, bool black, bool lit, bool hovered);
+
+// A keyboard lying across: whites white keys of width whiteWidth from firstKey (a C) at a, black keys over them,
+// each shaded from its hinge at the top to its front, the Cs named the way the piano roll names them (middle C,
+// key 60, is C5). lit (128 entries, may be null) marks the keys that sound; hoverKey is the key under the mouse or -1.
+void paintKeysAcross(ImDrawList* dl, ImVec2 a, float whiteWidth, float height, int firstKey, int whites, const bool* lit, int hoverKey);
+// The key of such a keyboard under a point, black keys first, or -1.
+int keyAcrossAt(ImVec2 a, float whiteWidth, float height, int firstKey, int whites, ImVec2 point);
+
 // --- scroll bars --------------------------------------------------------------------------------------------------
 
 // A scroll bar over [a, b] for a value from 0 to content - visible, in any unit; "resolution" is how many steps a

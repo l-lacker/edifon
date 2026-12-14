@@ -1,11 +1,22 @@
 @title = Voice
-@keywords = instrument, preset, library, fm, operator, wavetable, editor, make it my own, compare, keep, al
+@keywords = instrument, preset, library, fm, operator, wavetable, editor, make it my own, compare, keep, al, filter, envelope, zone, copy, paste, voice file
 
 The Voice window shows the voice of the selected channel, the instrument it plays, and lets you choose another or edit one that belongs to the tune. Press [F4] to show or hide it, or double-click a channel's name.
 
+# The tool row
+
+| Part | What it does |
+| --- | --- |
+| Copy | puts the voice on the clipboard as text, to paste it into another tune |
+| Paste | gives this channel a voice copied in Edifon, as a voice of this tune |
+| Save | writes the voice to a voice file of Yamaha's tools: .vma for MA-2, .vm3 for MA-3, .vm5 for MA-5 |
+| Load | reads a voice file (.vma, .vm3, .vm5, .m7p) and gives one of its voices to this channel; a file with several voices shows a list |
+| Channel | the channel whose voice is shown |
+| Choose a voice | the list described below |
+
 # Choosing a voice
 
-At the top you see which channel and what its voice is: a preset of the chip with its bank and program, or "This tune's own voice". **Choose a voice** opens a list. At the left are groups: the chip's banks and drum kits by their names, with the General MIDI families as captions; then the tune's own voices; then one group for each file of Yamaha's voice libraries. A click chooses the voice and plays a note, and the list stays open so that you can try the next one. The search box finds a voice by part of its name in every group.
+Under the tool row you see which channel and what its voice is: a preset of the chip with its bank and program, or "This tune's own voice". **Choose a voice** opens a list. At the left are groups: the chip's banks and drum kits by their names, with the General MIDI families as captions; then the tune's own voices; then one group for each file of Yamaha's voice libraries. A click chooses the voice and plays a note, and the list stays open so that you can try the next one. The search box finds a voice by part of its name in every group.
 
 A library voice is copied into the tune when you choose it; one the chip cannot play is refused with a sentence, and one made for another chip says it was adapted. Library voices are offered on melody channels only; a drum channel plays a whole kit.
 
@@ -13,7 +24,7 @@ A library voice is copied into the tune when you choose it; one the chip cannot 
 
 # The tune's own voices
 
-A preset is built into the chip and cannot be changed. **Make it my own** copies the preset, with its settings when Yamaha's default voice list has them, into the tune, and gives the copy to the channel; for an FM voice you can choose 2 or 4 operators (4 is richer but leaves fewer notes at once). **Duplicate** makes a second voice from this one. Double-click the voice's name to rename it. The window says when other channels use the same voice; a change then changes them too.
+A preset is built into the chip and cannot be changed itself. When Yamaha's default voice list has its settings, the editor shows them at once: change anything and the preset becomes the tune's own copy, given to the channel, which a line under the name says. Undo takes it back to the preset in one step. A preset whose settings are not known (a ROM voice, an MA-7 preset) offers **Make it my own** instead, which starts a voice of the tune with its name; for an FM voice you can choose 2 or 4 operators (4 is richer but leaves fewer notes at once). **Duplicate** makes a second voice from this one. Double-click the voice's name to rename it. The window says when other channels use the same voice; a change then changes them too.
 
 # Editing an FM voice
 
@@ -25,18 +36,26 @@ The editor is built from the chip's own parameters, so each chip has its own con
 | Each operator | an envelope you can draw by dragging its points (attack, decay, sustain, fade, release, level), the pitch multiply and detune, feedback, modulation (vibrato, tremolo, depth), key scaling, waveform, and what happens when the key is released |
 | The whole voice | LFO speed, octave, pan, and for a drum voice its key |
 
-Click the keys at the bottom to try the voice; with the window active, Z to M and Q to U play two octaves from middle C. **Velocity** sets how hard the keys are struck. **Keep** remembers the voice as it is; **Compare** (held) shows it as it was, so that you hear what you changed.
+On MA-7 the rates of the envelopes go to 31 and every operator has a fixed frequency: switched on, the operator ignores the note and sounds at its own octave and number. A small amber dot on a control means that what the value does is assumed, not established; its hint says so.
 
-; REVISE: the MA-7 voice editor is being extended in parallel; revise this table when that is in main.
+# Other voices
+
+| Part | What it is |
+| --- | --- |
+| The wave | the wave a wavetable voice plays: one built into the chip, by number, or a wave of the tune, drawn with its loop and end. Its rate, loop and end are displays to drag |
+| Filter | MA-7 voices and MA-5 AL voices: the cutoff as an envelope of five points to drag (at key-on, after attack, after decay, at key-up, at the end), its four rates, resonance, key follow and the filter's own LFO |
+| Pitch envelope | MA-7 wave voices: how the pitch moves while a note sounds. It needs the filter, which comes on with it, open |
+| Key zones | an MA-7 voice made of zones of keys: click a zone on the map to edit the voice of those keys |
+| The AL part | MA-5 AL voices: the source, noise and the filter, and a fixed frequency on each operator |
+
+Click the keys at the bottom to try the voice; with the window active, Z to M and Q to U play two octaves from middle C. **Velocity** sets how hard the keys are struck. **Keep** remembers the voice as it is; **Compare** (held) shows it as it was, so that you hear what you changed.
 
 # What you cannot edit yet
 
 | Kind | Why |
 | --- | --- |
-| A preset | built into the chip: make it your own first |
 | A drum kit | a kit is many voices, one for each key; editing them comes later |
-| A wavetable voice | the sample editor comes later; the wave plays as the file has it. Make one from a recording in [[samples]] |
-| An AL filter voice (MA-5) | kept as it is; what each value does is partly assumed |
-| An MA-7 voice | kept as the file stores it, byte for byte; its sound cannot be edited yet |
+| The sound of a wave | the wave plays as the file has it. Make one from a recording in [[samples]] |
+| A voice kept as raw bytes | its layout is not known, so it is kept byte for byte |
 
 > See [[words-voices]] for what FM, operators and wavetable voices are.

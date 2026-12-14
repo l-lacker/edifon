@@ -43,7 +43,7 @@
 namespace edifon::core {
 
 constexpr std::uint16_t kProjectMajor = 1;
-constexpr std::uint16_t kProjectMinor = 3;  // 1.1: the graphics track; 1.2: target.phrase; 1.3: samples and scripts
+constexpr std::uint16_t kProjectMinor = 4;  // 1.1: the graphics track; 1.2: target.phrase; 1.3: samples and scripts; 1.4: voices
 
 struct ProjectExtras {
     // Keys this version does not know, by the place they were found: "" is the top level, then "target", "time",

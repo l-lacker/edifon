@@ -601,7 +601,7 @@ void exportDialog(App& app, bool* open) {
     const float bodyH = ImGui::GetContentRegionAvail().y - footerH;
 
     // the kinds of output
-    ImGui::BeginChild("##kinds", ImVec2(navW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##kinds", ImVec2(navW, bodyH), kDialogChild, ImGuiWindowFlags_NoScrollbar);
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         drawSurface(ImGui::GetWindowDrawList(), p, p + ImVec2(navW, bodyH), Surface::Inset, mix(t.c.inset, t.c.panel, 0.5f), t.rounding);
@@ -627,7 +627,7 @@ void exportDialog(App& app, bool* open) {
 
     // the options of the chosen kind, or what is going on
     ImGui::SameLine(0, px(14.0f));
-    ImGui::BeginChild("##page", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    ImGui::BeginChild("##page", ImVec2(0, bodyH), kDialogChild, ImGuiWindowFlags_None);
     switch (g.page) {
         case PRendering: renderingPage(); break;
         case PDone: donePage(); break;
@@ -694,11 +694,12 @@ void exportDialog(App& app, bool* open) {
             hint(TR("Closes this dialog"));
         }
 
-        // Enter exports, Escape closes
-        if (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            if (g.page == POptions && canExport && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) primary = true;
-            if (!busy && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closeNow = true;
-        }
+        // Enter exports (on the result pages it closes), Escape closes; while rendering Escape cancels the render
+        const bool enter = dialogEnter(), escape = dialogEscape();
+        if (enter && g.page == POptions && canExport) primary = true;
+        else if (enter && g.page != POptions && !busy) closeNow = true;
+        if (escape && !busy) closeNow = true;
+        else if (escape && g.page == PRendering) cancel = true;
         if (primary) {
             if (g.kind == KMidi) exportMidi(app);
             else if (g.kind == KWav) exportWav(app);

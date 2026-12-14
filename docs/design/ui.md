@@ -123,6 +123,11 @@ narrow; last, in a window narrower than about 1024 pixels at 100 %, the displays
 | Play, stop | Space |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 | Pattern and song, windows | F5 to F8 as in the table above |
+| In a dialog | Enter presses the main button, Escape Cancel or Close, Tab goes from the top left to the buttons |
+
+Every dialog answers the same keys, through `ui::dialogEnter()` and `ui::dialogEscape()`: they leave the key to a
+text field being typed in, to a list or menu opened over the dialog, and Enter to the control that Tab has put the
+keyboard cursor on. A dialog's inner panels are opened with `ui::kDialogChild`, so that Tab goes through them.
 
 ## Look
 

@@ -108,13 +108,13 @@ void changeDialog(App& app) {
     const float bw = px(140.0f), gap = px(6.0f);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - gap - px(16.0f));
     bool close = false;
-    if (primaryButton(TR("Change the chip"), ImVec2(bw, 0))) {
+    if (primaryButton(TR("Change the chip"), ImVec2(bw, 0)) || dialogEnter()) {
         applyFitted(app, g_change.fitted, g_change.target);
         close = true;
     }
     hint(TR("Make these changes and write the tune for the new chip. Undo takes them back"));
     ImGui::SameLine(0, gap);
-    if (button(TR("Cancel"), ImVec2(bw, 0)) || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())) close = true;
+    if (button(TR("Cancel"), ImVec2(bw, 0)) || dialogEscape()) close = true;
     hint(TR("Keep the chip as it is"));
     if (close) {
         g_change.open = false;

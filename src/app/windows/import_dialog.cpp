@@ -132,7 +132,7 @@ void midiImportDialog(App& app) {
     const float leftW = std::floor(std::min(px(470.0f), (ImGui::GetContentRegionAvail().x - gap) * 0.5f));
 
     // step 1: the chip
-    ImGui::BeginChild("##chips", ImVec2(leftW, bodyH), ImGuiChildFlags_None);
+    ImGui::BeginChild("##chips", ImVec2(leftW, bodyH), kDialogChild);
     stepCaption("1", TR("Which chip is the phone's?"));
     const float rowW = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize;
     for (core::Chip chip : chips::kChips) {
@@ -155,7 +155,7 @@ void midiImportDialog(App& app) {
 
     // step 2: what will change
     ImGui::SameLine(0, gap);
-    ImGui::BeginChild("##changes", ImVec2(0, bodyH), ImGuiChildFlags_None);
+    ImGui::BeginChild("##changes", ImVec2(0, bodyH), kDialogChild);
     stepCaption("2", TR("What will change"));
     std::snprintf(text, sizeof text, g.report.empty() ? TR("The tune plays on %s as it is.") : TR("So that the tune plays on %s:"), fit::targetName(g.target).c_str());
     chips::wrappedDim(text);
@@ -170,13 +170,13 @@ void midiImportDialog(App& app) {
     const float bw = px(150.0f), bgap = px(6.0f);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - bgap - px(16.0f));
     bool close = false;
-    if (primaryButton(TR("Open the tune"), ImVec2(bw, 0))) {
+    if (primaryButton(TR("Open the tune"), ImVec2(bw, 0)) || dialogEnter()) {
         openImportedSong(app, std::move(g.fitted), g.path);
         close = true;
     }
     hint(TR("Open the tune fitted to this chip as a new, unsaved tune. The Problems window lists what is still open"));
     ImGui::SameLine(0, bgap);
-    if (button(TR("Cancel"), ImVec2(bw, 0)) || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())) close = true;
+    if (button(TR("Cancel"), ImVec2(bw, 0)) || dialogEscape()) close = true;
     hint(TR("Leave the MIDI file and go back"));
     if (close) {
         g = ImportState();

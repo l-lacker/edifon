@@ -212,7 +212,7 @@ void drawFiles(State& s, float width, float height) {
     const Theme& t = theme();
     char title[64];
     std::snprintf(title, sizeof title, TR("Files (%u)"), (unsigned)s.list.files().size());
-    ImGui::BeginChild("##files", ImVec2(width, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::BeginChild("##files", ImVec2(width, height), kDialogChild, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     section(title);
     if (iconTextButton(TR("Add files..."), Icon::Plus)) chooseFiles(s);
     hint(TR("Choose ringtones, MIDI files or projects to add to the list"));
@@ -628,7 +628,7 @@ void recipeButtons(State& s) {
 }
 
 void drawPlan(State& s, float width, float height) {
-    ImGui::BeginChild("##plan", ImVec2(width, height), ImGuiChildFlags_None);
+    ImGui::BeginChild("##plan", ImVec2(width, height), kDialogChild);
     section(TR("What to do"));
     recipeButtons(s);
     ImGui::Dummy(ImVec2(0, px(4.0f)));
@@ -673,7 +673,7 @@ void changesList(const bm::ResultRow& r, const char* none) {
 
 void drawResults(State& s, float width, float height) {
     const Theme& t = theme();
-    ImGui::BeginChild("##results", ImVec2(width, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::BeginChild("##results", ImVec2(width, height), kDialogChild, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     section(TR("Results"));
     if (s.view == ResultsView::Nothing) {
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
@@ -850,7 +850,7 @@ void drawBar(State& s) {
     hint(TR("Run the steps on the chosen file, or on the first one, without writing anything, and list what they change"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!ok);
-    if (primaryButton(run, ImVec2(runW, h))) startRun(s);
+    if ((primaryButton(run, ImVec2(runW, h)) || dialogEnter()) && ok) startRun(s);
     ImGui::EndDisabled();
     hint(ok ? TR("Run the steps on every file in the list and write the results") : TR("Add files first"));
 }
@@ -870,7 +870,7 @@ void drawEmpty(State& s) {
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(0, px(10.0f)));
-    if (primaryButton(TR("Add files..."), ImVec2(px(180.0f), 0))) chooseFiles(s);
+    if (primaryButton(TR("Add files..."), ImVec2(px(180.0f), 0)) || dialogEnter()) chooseFiles(s);
     hint(TR("Choose ringtones, MIDI files or projects to convert"));
     ImGui::SameLine();
     if (button(TR("Add a folder..."), ImVec2(px(160.0f), 0))) chooseFolderToAdd(s);
@@ -945,7 +945,7 @@ void batchWindow(App&, bool* open) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowSize(ImVec2(std::min(px(1120.0f), vp->WorkSize.x - px(40.0f)), std::min(px(660.0f), vp->WorkSize.y - px(40.0f))), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-    const bool visible = beginWindow(WindowTitle("Convert many files", "batch"), open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNavInputs);
+    const bool visible = beginWindow(WindowTitle("Convert many files", "batch"), open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings);
     if (visible) {
         s.drawnFrame = ImGui::GetFrameCount();
         s.winPos = ImGui::GetWindowPos();
@@ -970,6 +970,8 @@ void batchWindow(App&, bool* open) {
             ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + bodyH + px(4.0f)));
             drawBar(s);
         }
+        // Escape closes it, as every dialog (a run goes on to its end with Cancel only)
+        if (!s.running && dialogEscape()) *open = false;
         // files dropped from the browser anywhere on the window
         if (!s.running) {
             const ImRect whole(s.winPos, s.winPos + s.winSize);

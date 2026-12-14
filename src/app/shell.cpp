@@ -213,7 +213,7 @@ void unsavedBox(App& a) {
         const float w = px(110);
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - (w * 3 + px(6) * 2) - px(16));
         bool close = false;
-        if (primaryButton(TR("Save"), ImVec2(w, 0))) {
+        if (primaryButton(TR("Save"), ImVec2(w, 0)) || dialogEnter()) {
             close = true;
             if (saveCurrent(a)) perform(a, g_pending.after, g_pending.path);
         }
@@ -225,7 +225,7 @@ void unsavedBox(App& a) {
         }
         hint(TR("Go on and lose the changes"));
         ImGui::SameLine(0, px(6));
-        if (button(TR("Cancel"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+        if (button(TR("Cancel"), ImVec2(w, 0)) || dialogEscape()) close = true;
         hint(TR("Go back to the tune"));
         if (close) {
             g_pending = Pending();

@@ -603,4 +603,28 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
     return pressed;
 }
 
+// --- dialogs ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool dialogHasKeys() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.ActiveId != 0 || g.ActiveIdPreviousFrame != 0) return false;
+    // a popup opened from the dialog (a chooser's list, a menu) is not part of it here: Escape closes that first
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
+}
+
+}  // namespace
+
+bool dialogEnter() {
+    if (!dialogHasKeys()) return false;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.NavCursorVisible && g.NavId != 0) return false;  // Dear ImGui presses the control under the keyboard cursor
+    return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+}
+
+bool dialogEscape() {
+    return dialogHasKeys() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
 }  // namespace edifon::ui

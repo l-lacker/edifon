@@ -330,7 +330,7 @@ void problemBox() {
         ImGui::Dummy(ImVec2(0, px(8)));
         const float w = px(90);
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - w - px(16));
-        if (primaryButton(TR("OK"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+        if (primaryButton(TR("OK"), ImVec2(w, 0)) || dialogEnter() || dialogEscape()) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
     ImGui::PopStyleVar();

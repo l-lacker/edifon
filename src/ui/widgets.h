@@ -70,4 +70,15 @@ void toolbarDivider();
 // A step of the step sequencer: lit when on; every fourth beat group is shaded differently.
 bool stepButton(const char* id, bool* on, int index, ImVec2 sizeAt100, ImU32 color);
 
+// --- dialogs ------------------------------------------------------------------------------------------------------
+// Every dialog answers the same keys: Enter presses its primary button, Escape its Cancel or Close, and Tab walks
+// through its controls from the top left to the buttons at the bottom right. Ask inside the dialog's window, once
+// a frame. A key goes to something else first: both to a control being used (a text field takes them itself, and the
+// frame after it lets go too), both to a menu or list opened over the dialog, and Enter to the control the keyboard
+// cursor is on after Tab (Enter presses that one).
+bool dialogEnter();
+bool dialogEscape();
+// The flags for a child window of a dialog, so that Tab and the arrows go through it and on to the rest.
+constexpr int kDialogChild = ImGuiChildFlags_NavFlattened;
+
 }  // namespace edifon::ui

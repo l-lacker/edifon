@@ -26,7 +26,7 @@ void drawReport(const Report& report, float height) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.c.inset);
     // as tall as the rows need, up to the height given; then it scrolls
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, px(40.0f)), ImVec2(FLT_MAX, height > 0.0f ? height : FLT_MAX));
-    ImGui::BeginChild("##report", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+    ImGui::BeginChild("##report", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ui::kDialogChild);
     if (report.empty()) {
         ImGui::Dummy(ImVec2(0, px(4.0f)));
         drawIcon(ImGui::GetWindowDrawList(), Icon::Check, ImGui::GetCursorScreenPos() + ImVec2(px(10.0f), ImGui::GetTextLineHeight() * 0.5f), px(16.0f), t.c.good);

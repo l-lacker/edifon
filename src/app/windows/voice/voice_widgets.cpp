@@ -225,6 +225,10 @@ void refreshVoice(VoiceCtx& c) {
     c.voice = *s.voices[(std::size_t)vi];
 }
 
+bool editorDragging() {
+    return g_drag.id != 0 || g_env.active || eg5Dragging();
+}
+
 CopyNote& copyNote() {
     static CopyNote note;
     return note;
@@ -247,6 +251,7 @@ void changeVoice(VoiceCtx& c, const char* label, const std::function<void(core::
         n.channel = c.channel;
         n.voice = now;
         n.name = t.preset->name;
+        n.preset = t.preset;
     }
 }
 
@@ -669,7 +674,10 @@ void keyboard(App& app, int channel, int velocity, float width) {
     const bool active = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // the key under the mouse: black keys lie on top
-    const int under = (ImGui::IsItemHovered() || active) ? keyAcrossAt(a, ww, h, kFirstKey, whites, ImGui::GetIO().MousePos) : -1;
+    // while the button is held the mouse glides along the keys even above or below them
+    ImVec2 m = ImGui::GetIO().MousePos;
+    if (active) m.y = std::max(a.y, std::min(a.y + h - 1.0f, m.y));
+    const int under = (ImGui::IsItemHovered() || active) ? keyAcrossAt(a, ww, h, kFirstKey, whites, m) : -1;
     // the mouse plays one key at a time and glides across them while held
     const int want = active ? under : -1;
     if (want != g_keys.mouseKey) {

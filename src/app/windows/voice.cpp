@@ -45,6 +45,7 @@ struct State {
     // the voice as it was when the window showed it first, or at the last "Keep", for Compare
     int snapshotChannel = -1;
     core::VoiceRef snapshotRef;
+    int snapshotVoice = -1;  // the tune's voice the snapshot is of (a zone of a multi-zone voice may be shown)
     bool haveSnapshot = false;
     core::Voice snapshot;
     bool comparing = false;
@@ -60,6 +61,7 @@ struct State {
     // the settings of the preset the channel plays, from the default voices; kept as they are while a drag goes on
     std::shared_ptr<const core::Voice> preset;
     bool showingPreset = false;  // the editor showed the preset when the drag in progress began
+    int presetChannel = -1;      // the channel they are for
     // the zone of a multi-zone voice that the editor shows (a voice of the tune), or -1
     int zone = -1;
     // what the last action of the tool row has to say, for the channel it was done on
@@ -120,6 +122,7 @@ void takeSnapshot(const core::Song& song, int channel) {
     g.snapshotRef = song.channels[(std::size_t)channel].voice;
     const core::Voice* v = songVoice(song, g.snapshotRef);
     g.haveSnapshot = v != nullptr;
+    g.snapshotVoice = v != nullptr ? g.snapshotRef.voice : -1;
     if (v != nullptr) g.snapshot = *v;
     g.comparing = false;
 }
@@ -408,6 +411,11 @@ void header(App& app, int channel) {
         if (iconTextButton(TR("Duplicate"), Icon::Plus, ImVec2(0, bh))) {
             core::Voice copy = *own;
             copy.name = core::voiceLabel(song, ref) + TR(" copy");
+            // a copy of one zone of a multi-zone voice is a voice of its own, not a second zone at the same keys
+            if (copy.chip == core::Chip::MA7 && (copy.place.key & 0x80) != 0) {
+                copy.place.key = 0;
+                copy.zoneHigh = 0;
+            }
             app.doc.edit("Duplicate voice", [channel, copy](core::Song& s) {
                 const int idx = core::addVoice(s, copy);
                 s.channels[(std::size_t)channel].voice = core::VoiceRef::song(idx);
@@ -719,7 +727,15 @@ void footer(App& app, int channel, bool own) {
         if (toggleButton(TR("Compare"), &cmp, ImVec2(bw, t.rowHeight))) g.comparing = cmp;
         ImGui::EndDisabled();
         hint(TR("Switch between the voice as it was when you opened it (or pressed Keep) and as it is now"));
-        if (button(TR("Keep"), ImVec2(bw, t.rowHeight))) takeSnapshot(app.doc.song(), channel);
+        if (button(TR("Keep"), ImVec2(bw, t.rowHeight))) {
+            takeSnapshot(app.doc.song(), channel);
+            // the zone shown, when it is not the one the channel names
+            const core::Song& s = app.doc.song();
+            if (g.zone >= 0 && g.zone < (int)s.voices.size() && s.voices[(std::size_t)g.zone] && g.zone != g.snapshotVoice) {
+                g.snapshot = *s.voices[(std::size_t)g.zone];
+                g.snapshotVoice = g.zone;
+            }
+        }
         hint(TR("Remember the voice as it is now, for Compare"));
         ImGui::EndGroup();
     }
@@ -743,9 +759,10 @@ void voiceWindow(App& app, bool* open) {
         const core::VoiceRef ref0 = song.channels[(std::size_t)channel].voice;
         const core::Voice* own0 = songVoice(song, ref0);
 
-        // the preset's settings, read from the default voices as Make it my own did; kept while a drag goes on, since
-        // the drag starts again from the song in which the channel still plays the preset
-        if (!app.doc.inGesture()) {
+        // the preset's settings, read from the default voices as Make it my own did; kept while a drag of the editor
+        // goes on, since every step of the drag starts again from the song in which the channel still plays the preset
+        const bool dragging = editorDragging() && g.presetChannel == channel;
+        if (!dragging) {
             g.preset.reset();
             core::Voice def;
             if (own0 == nullptr && !isDrumChannel(song, channel) && presetDefinition(song, ref0, defaultVoicesFor(song.target), &def)) {
@@ -753,6 +770,10 @@ void voiceWindow(App& app, bool* open) {
                 g.preset = std::make_shared<const core::Voice>(def);
             }
             g.showingPreset = own0 == nullptr && g.preset != nullptr;
+            g.presetChannel = channel;
+            // the line about a copy just made goes once the channel plays something else (Undo brings the preset back)
+            CopyNote& n = copyNote();
+            if (n.channel == channel && (own0 == nullptr || ref0.voice != n.voice)) n = CopyNote();
         }
 
         if (g.snapshotChannel != channel || !(g.snapshotRef == ref0)) {
@@ -761,9 +782,10 @@ void voiceWindow(App& app, bool* open) {
             if (g.toolMessageChannel != channel) g.toolMessage.clear();
             // a copy just made of the preset compares with the preset
             const CopyNote& n = copyNote();
-            if (own0 != nullptr && n.channel == channel && n.voice == ref0.voice && g.preset) {
-                g.snapshot = *g.preset;
+            if (own0 != nullptr && n.channel == channel && n.voice == ref0.voice && n.preset) {
+                g.snapshot = *n.preset;
                 g.haveSnapshot = true;
+                g.snapshotVoice = ref0.voice;
             }
         }
 
@@ -783,7 +805,7 @@ void voiceWindow(App& app, bool* open) {
         const core::VoiceRef ref = now.channels[(std::size_t)channel].voice;
         const core::Voice* own = songVoice(now, ref);
         ImGui::BeginChild("##editor", ImVec2(0, std::max(px(80.0f), ImGui::GetContentRegionAvail().y - footerH)), ImGuiChildFlags_None);
-        const bool presetMode = app.doc.inGesture() ? g.showingPreset : (own == nullptr && g.preset != nullptr);
+        const bool presetMode = dragging ? g.showingPreset : (own == nullptr && g.preset != nullptr);
         if (own == nullptr && !presetMode) {
             presetBody(app, channel);
         } else {
@@ -805,6 +827,12 @@ void voiceWindow(App& app, bool* open) {
                     c.voice = *now.voices[(std::size_t)g.zone];
                 }
                 c.target.voice = c.voiceIndex;
+                // Compare and Keep work on the zone shown
+                if (g.haveSnapshot && g.snapshotVoice != c.voiceIndex) {
+                    g.snapshot = c.voice;
+                    g.snapshotVoice = c.voiceIndex;
+                    g.comparing = false;
+                }
             } else {
                 c.voice = *g.preset;
             }

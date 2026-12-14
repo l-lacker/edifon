@@ -3,6 +3,7 @@
 // FM, wavetable, filter, pitch and AL voices (voice_widgets.cpp, voice_panels.cpp). voice.cpp lays them out.
 #pragma once
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -39,8 +40,14 @@ struct CopyNote {
     int channel = -1;
     int voice = -1;
     std::string name;
+    std::shared_ptr<const core::Voice> preset;  // the preset's settings, for Compare
 };
 CopyNote& copyNote();
+
+// True while a control of the editor is being dragged (a knob, a display, an envelope's point): what the window
+// showed when the drag began stays, since every step of a drag starts again from the song before it.
+bool editorDragging();
+bool eg5Dragging();
 
 // Panels side by side: begin a row, and end it below its tallest panel. flowPanel puts the next panel of a given
 // width beside the last one when it fits, else starts a new row under them.

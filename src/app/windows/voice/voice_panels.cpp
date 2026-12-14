@@ -63,6 +63,14 @@ struct Eg5Drag {
 };
 Eg5Drag g_eg;
 
+}  // namespace
+
+bool eg5Dragging() {
+    return g_eg.active;
+}
+
+namespace {
+
 void applyEg5(VoiceCtx& c, Eg5Kind kind, const Eg5& e, bool gesture, const char* label) {
     const Eg5Ids ids = eg5Ids(kind);
     changeVoice(c, label, [ids, e](core::Voice& v) {

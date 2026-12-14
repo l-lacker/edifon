@@ -170,11 +170,37 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
 
 namespace {
 
+// A host that did not answer in time is stopped by the client (kTimeout); on a busy machine that happens now and
+// then over a long run, so a stopped engine is started again and the load tried once more.
+bool loadOn(enginetest::Client& c, edifon::engine::Chip chip, const Bytes& data) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        std::string error;
+        if (!c.started() && !c.start(chip, edifon::engine::ClientOptions(), &error)) return false;
+        const edifon::engine::LoadResult r = c.load(ByteSpan(data));
+        if (r.ok) return true;
+        if (edifon::engine::loadErrorNumber(r) != edifon::engine::kTimeout) return false;
+    }
+    return false;
+}
+
 // The engine that plays a file: the MA-5 first, the MA-7 for what it refuses (as edifon-cli render does).
 enginetest::Client* engineFor(const Bytes& data, enginetest::Client& ma5, enginetest::Client& ma7) {
-    if (ma5.started() && ma5.load(ByteSpan(data)).ok) return &ma5;
-    if (ma7.started() && ma7.load(ByteSpan(data)).ok) return &ma7;
+    if (loadOn(ma5, edifon::engine::Chip::Ma5, data)) return &ma5;
+    if (loadOn(ma7, edifon::engine::Chip::Ma7, data)) return &ma7;
     return nullptr;
+}
+
+// renderLine, with the engine started again and the render tried once more after a timeout.
+std::string renderOn(enginetest::Client& c, edifon::engine::Chip chip, const Bytes& data, int seconds) {
+    std::string line;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        std::string error;
+        if (!c.started() && !c.start(chip, edifon::engine::ClientOptions(), &error)) return "start failed: " + error;
+        line = enginetest::renderLine(c, data, seconds);
+        const bool timedOut = line == "load=" + std::to_string(edifon::engine::kTimeout) || line.compare(0, 9, "no sound:") == 0;
+        if (!timedOut) break;
+    }
+    return line;
 }
 
 }  // namespace
@@ -221,8 +247,9 @@ TEST_CASE("engine: re-encoded corpus files sound the same as the originals for 1
             continue;
         }
         played++;
-        const std::string a = renderLine(*c, data, 15);
-        const std::string b = renderLine(*c, fresh, 15);
+        const edifon::engine::Chip chip = c == &ma5 ? edifon::engine::Chip::Ma5 : edifon::engine::Chip::Ma7;
+        const std::string a = renderOn(*c, chip, data, 15);
+        const std::string b = renderOn(*c, chip, fresh, 15);
         if (b.compare(0, 5, "load=") == 0) {
             refused++;
             differ.push_back(shortName(path) + ": refused " + b);

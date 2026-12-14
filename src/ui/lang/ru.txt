@@ -3119,3 +3119,25 @@ Voices folder = Папка голосов
 A ringtone in another maker's format. Edifon cannot open it; double click to see what it is. = Рингтон в формате другого производителя. Edifon не может его открыть; двойной щелчок покажет, что это такое.
 This is a ringtone in the %s format. = Это рингтон в формате %s.
 Edifon works with Yamaha's SMAF ringtones (.mmf) and with MIDI files, not with this format. = Edifon работает с рингтонами Yamaha SMAF (.mmf) и файлами MIDI, но не с этим форматом.
+
+# The browser: the player strip
+Nothing is playing = Ничего не играет
+This file cannot be moved through while it plays. = По этому файлу нельзя перемещаться, пока он играет.
+Drag to move to another place in the file = Потяните, чтобы перейти к другому месту в файле
+Play the file before this one in its folder = Играть файл перед этим в его папке
+Pause the file; press again to go on = Приостановить файл; нажмите ещё раз, чтобы продолжить
+Go on playing the file = Продолжить играть файл
+Play the selected file = Играть выбранный файл
+Stop the file = Остановить файл
+Play the file after this one in its folder = Играть файл после этого в его папке
+Play this file again and again until you stop it = Играть этот файл снова и снова, пока вы его не остановите
+The volume of what you hear here. Double click for full volume. = Громкость того, что вы слушаете здесь. Двойной щелчок вернёт полную громкость.
+Play on = Дальше подряд
+When a file ends, play the next one in its folder = Когда файл кончается, играть следующий в его папке
+More = Ещё
+Show the key and the speed of what you hear = Показать тональность и скорость того, что вы слушаете
+KEY = ТОН
+SPEED = ТЕМП
+Raise or lower what you hear by semitones. Drag up or down. = Поднять или понизить звучание на полутоны. Потяните вверх или вниз.
+This file cannot be changed in key or speed. = У этого файла нельзя менять тональность и скорость.
+Play faster or slower, in percent. Drag up or down. = Играть быстрее или медленнее, в процентах. Потяните вверх или вниз.

@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "app/windows/browser/browser_files.h"
+#include "app/windows/browser/browser_player.h"
 #include "app/windows/browser/browser_tree.h"
 #include "doctest.h"
 #include "platform/file.h"
@@ -247,4 +248,34 @@ TEST_CASE("browser: places keep what was read when the list changes") {
     CHECK(tree.places()[1].get() == first);
     tree.setPlaces({});
     CHECK(tree.places().empty());
+}
+
+TEST_CASE("browser player: the next file, the clock and the seek bar") {
+    const std::vector<Kind> kinds = {Kind::Folder, Kind::Ringtone, Kind::Other, Kind::Midi, Kind::Foreign, Kind::Phrase, Kind::Sound};
+    CHECK(playableKind(Kind::Ringtone));
+    CHECK(playableKind(Kind::Midi));
+    CHECK(playableKind(Kind::Phrase));
+    CHECK_FALSE(playableKind(Kind::Foreign));
+    CHECK_FALSE(playableKind(Kind::Folder));
+    CHECK(stepPlayable(kinds, -1, 1) == 1);
+    CHECK(stepPlayable(kinds, 1, 1) == 3);   // an unplayable file between is skipped
+    CHECK(stepPlayable(kinds, 3, 1) == 5);
+    CHECK(stepPlayable(kinds, 5, 1) == -1);  // the last one: none after it
+    CHECK(stepPlayable(kinds, 3, -1) == 1);
+    CHECK(stepPlayable(kinds, 1, -1) == -1);
+    CHECK(stepPlayable(kinds, (int)kinds.size(), -1) == 5);
+    CHECK(stepPlayable({}, -1, 1) == -1);
+
+    CHECK(clockText(0) == "0:00");
+    CHECK(clockText(7499) == "0:07");
+    CHECK(clockText(723000) == "12:03");
+    CHECK(clockText(3723000) == "1:02:03");
+    CHECK(clockText(-5) == "0:00");
+
+    CHECK(seekFraction(500, 1000) == doctest::Approx(0.5f));
+    CHECK(seekFraction(2000, 1000) == 1.0f);
+    CHECK(seekFraction(5, 0) == 0.0f);
+    CHECK(seekMs(0.25f, 2000) == 500);
+    CHECK(seekMs(1.5f, 2000) == 2000);
+    CHECK(seekMs(-1.0f, 2000) == 0);
 }

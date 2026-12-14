@@ -13,6 +13,10 @@ enum class FileKind { Unknown, Smaf, Midi, Project, Wave };  // Smaf: a ringtone
 // What a file is, by its first bytes, and by its name when the bytes do not say.
 FileKind sniffFile(const std::vector<std::uint8_t>& bytes, const std::string& path);
 
+// The name of a ringtone format of another maker (i-melody, PMD, ...) that a file with Unknown kind is, by its first
+// bytes or its name; "" when it is none. Names of formats are not translated.
+std::string foreignRingtoneName(const std::vector<std::uint8_t>& bytes, const std::string& path);
+
 // The kinds of file the document can be saved as.
 enum class SaveKind { Project, Midi, Ringtone, Phrase };
 

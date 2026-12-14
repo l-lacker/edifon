@@ -485,3 +485,53 @@ TEST_CASE("voicelib: the MA-7 default voices keep every zone") {
     for (const Voice& v : voices) CHECK(!(!v.isDrum() && v.place.program == 45));
     CHECK(melody >= 120);
 }
+
+TEST_CASE("voicelib: a scan skips linked folders and stops when it is asked to") {
+    // a tree where "loop" is a junction that leads back to the root, and a folder with a voice file in it
+    int listCalls = 0;
+    LibraryFs fs;
+    fs.list = [&listCalls](const std::string& folder, std::vector<LibraryEntry>* out) {
+        listCalls++;
+        out->clear();
+        if (folder == "root") {
+            LibraryEntry loop;
+            loop.name = "loop";
+            loop.isDir = true;
+            loop.link = true;
+            LibraryEntry real;
+            real.name = "real";
+            real.isDir = true;
+            out->push_back(loop);
+            out->push_back(real);
+        } else if (folder == "root/real") {
+            LibraryEntry f;
+            f.name = "a.vm3";
+            f.size = 10;
+            out->push_back(f);
+        }
+        return true;
+    };
+    fs.read = [](const std::string&, std::vector<std::uint8_t>*, std::uint64_t) { return false; };
+    VoiceCatalogue cat(fs);
+    cat.scan("root");
+    CHECK(cat.files().size() == 1);
+    CHECK(listCalls == 2);  // root and real; the junction was not entered
+
+    // asked to stop before the first folder: nothing is listed at all
+    listCalls = 0;
+    ScanLimits limits;
+    limits.cancelled = [] { return true; };
+    VoiceCatalogue stopped(fs);
+    stopped.scan("root", nullptr, limits);
+    CHECK(listCalls == 0);
+    CHECK(stopped.files().empty());
+
+    // asked to stop after the root: the sub-folder is not read
+    listCalls = 0;
+    ScanLimits later;
+    later.cancelled = [&listCalls] { return listCalls >= 1; };
+    VoiceCatalogue partial(fs);
+    partial.scan("root", nullptr, later);
+    CHECK(listCalls == 1);
+    CHECK(partial.files().empty());
+}

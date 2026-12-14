@@ -22,6 +22,7 @@ inline core::LibraryFs voiceLibraryFs() {
             core::LibraryEntry l;
             l.name = e.name;
             l.isDir = e.isDir;
+            l.link = e.link;
             l.size = e.size;
             out->push_back(l);
         }

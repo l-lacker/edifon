@@ -317,6 +317,11 @@ struct Player::Impl {
         int volume = -1, pan = -1;
     } liveChannels[16];
     bool songVoiceNoted = false;
+    struct TimedOff {
+        int channel, key;
+        double atMs;
+    };
+    std::vector<TimedOff> timedOffs;  // main thread
 
     // play worker: a preview's host while it is paused (the callback does not read it; its ring keeps what it rendered)
     engine::Client* pausedClient = nullptr;
@@ -1826,10 +1831,22 @@ void Player::stopPreview() {
     m.playWorker.post([&m] { m.stopSound(); });
 }
 
+void Player::noteOffAfter(int channel, int key, double seconds) {
+    impl_->timedOffs.push_back({channel, key, nowMs() + seconds * 1000.0});
+}
+
 void Player::advance(const core::Song& song, bool songMode, int pattern, double seconds) {
     Impl& m = *impl_;
     App& a = app();
     const double now = nowMs();
+    for (std::size_t i = 0; i < m.timedOffs.size();) {
+        if (now >= m.timedOffs[i].atMs) {
+            noteOff(m.timedOffs[i].channel, m.timedOffs[i].key);
+            m.timedOffs.erase(m.timedOffs.begin() + (std::ptrdiff_t)i);
+        } else {
+            i++;
+        }
+    }
     m.handleEvents();
     m.updateSize(a, now);
 

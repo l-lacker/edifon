@@ -2,6 +2,8 @@
 
 #include "app/app.h"
 #include "app/files.h"
+#include "app/recovery.h"
+#include "app/recovery_ui.h"
 #include "app/live_input.h"
 #include "app/help/help_pages.h"
 #include "app/settings.h"
@@ -11,11 +13,14 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/file.h"
+#include "platform/path.h"
+#include "platform/time.h"
 #include "ui/draw.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 
 #include <windows.h>
@@ -138,7 +143,10 @@ bool saveAs(App& a) {
     const std::string path = askSavePath(a, &kind);
     if (path.empty()) return false;
     Problem problem;
-    if (saveDocument(a, path, kind, &problem)) return true;
+    if (saveDocument(a, path, kind, &problem)) {
+        recovery::autosaver().saved();
+        return true;
+    }
     showProblem(problem);
     return false;
 }
@@ -151,7 +159,10 @@ bool saveCurrent(App& a) {
     const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) return true;
+    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+        recovery::autosaver().saved();
+        return true;
+    }
     showProblem(problem);
     return false;
 }
@@ -169,7 +180,10 @@ Pending g_pending;
 bool g_quit = false;
 
 void perform(App& a, After after, const std::string& path) {
-    if (after == After::Quit) g_quit = true;
+    if (after == After::Quit) {
+        recovery::autosaver().discard();  // saved, or given up on purpose: no copy is kept
+        g_quit = true;
+    }
     else if (after == After::New) newTune(a);
     else if (after == After::Open) openPath(a, path);
     else if (after == After::ImportMidi) beginMidiImport(a, path);
@@ -310,6 +324,7 @@ void menuBar(App& a, bool* quit) {
         }
         if (ImGui::MenuItem(TR("Save"), "Ctrl+S", false, a.haveDocument)) saveCurrent(a);
         if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
+        if (ImGui::MenuItem(TR("Revert to saved"), nullptr, false, a.haveDocument && a.doc.modified() && !revertPath(a).empty())) requestRevert();
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Import MIDI..."))) attempt(a, After::ImportMidi, askOpenPath(true));
         if (ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, a.haveDocument)) a.view.showExport = true;
@@ -739,6 +754,7 @@ bool shellWantsFrames() {
 }
 
 void shellShutdown() {
+    recovery::autosaver().shutdown(app().doc);
     app().player.shutdown();
 }
 
@@ -754,6 +770,13 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         a.view.showPlaylist = settings().showPlaylist;
         a.view.showSong = settings().showSong;
         if (inspectorDevelopmentPath()[0] != 0) a.view.showInspector = true;
+        // recovery copies: a hidden or scripted run neither reads nor writes the user's own
+        if (!options.automated) {
+            const std::string folder = platform::join(settingsFolder(), "recovery");
+            recovery::autosaver().enable(folder);
+            recovery::findLeftovers(folder, platform::unixMillis());
+        }
+        if (std::getenv("EDIFON_RECOVERY_DEMO") != nullptr) recovery::showDemoLeftovers();
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
             a.haveDocument = true;
@@ -785,6 +808,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         while (a.player.takeProblem(&problem)) showProblem(problem);
     }
 
+    if (a.haveDocument) recovery::autosaver().frame(a.doc, a.doc.inGesture(), a.player.playing(), platform::monotonicMillis());
     menuBar(a, &quit);
     toolbar(a);
     statusBar(a);
@@ -842,7 +866,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         }
     } else {
         std::string recentPath;
-        const StartChoice choice = startPage(&recentPath);
+        RecoveryChoice recoveryChoice;
+        const StartChoice choice = startPage(&recentPath, &recoveryChoice);
+        if (recoveryChoice.what == RecoveryChoice::What::Open) openRecovered(a, recoveryChoice.id);
+        else if (recoveryChoice.what == RecoveryChoice::What::Discard) recovery::forget(recoveryChoice.id);
         if (choice == StartChoice::New) newTune(a);
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
@@ -860,6 +887,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);
+    revertBox(a);
     problemBox();
     midiImportDialog(a);
     if (!frameIsMaximized()) {

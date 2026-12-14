@@ -591,6 +591,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     shell.openPath = edifon::platform::narrow(options.openPath);
     shell.windows = edifon::platform::narrow(options.windows);
     shell.newTune = options.newTune;
+    shell.automated = automated;
     const std::int64_t idleStart = edifon::platform::monotonicMicros();
     int idleFrames = 0;
 

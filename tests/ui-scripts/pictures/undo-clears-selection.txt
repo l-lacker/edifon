@@ -2,12 +2,12 @@
 12 click
 16 move 119 276
 18 click
-24 move 321 473
+24 move 321 463
 26 click
 32 text Hap-py birth-day
 40 move 423 511
 42 click
-50 move 283 755
+50 move 283 659
 52 click
 58 text Second
 62 move 423 511

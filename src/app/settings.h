@@ -23,6 +23,7 @@ struct Settings {
     std::string lastExportFolder;          // where the last MIDI file or sound was exported
     std::vector<std::string> browserFolders;  // the folders the browser lists, in the user's order
     std::string projectFolder;             // where a new project is saved first; empty = the Documents folder
+    int newTuneChip = 3;                   // the chip a new tune is written for: 2, 3, 5 or 7 (core::Chip)
     // sound
     std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500

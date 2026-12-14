@@ -13,7 +13,8 @@ target_include_directories(imgui PUBLIC imgui imgui/backends "${CMAKE_SOURCE_DIR
 target_compile_definitions(imgui PUBLIC IMGUI_USER_CONFIG="edifon_imconfig.h")
 target_link_libraries(imgui PUBLIC d3d9 imm32)
 if(NOT MSVC)
-  target_link_libraries(imgui PUBLIC gdi32 dwmapi)
+  # no dwmapi: it does not exist on Windows XP, and the patched Win32 backend looks its functions up at run time
+  target_link_libraries(imgui PUBLIC gdi32)
 endif()
 
 add_library(stb INTERFACE)

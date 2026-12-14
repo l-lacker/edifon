@@ -32,6 +32,15 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "mingw-i686-sse2",
+      "displayName": "MinGW-w64 i686 Release with SSE2 (check build: the tests must pass both ways)",
+      "inherits": "mingw-i686-release",
+      "binaryDir": "${sourceDir}/build/mingw-i686-sse2",
+      "cacheVariables": {
+        "EDIFON_SSE2": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -46,6 +55,10 @@
     {
       "name": "mingw-i686-release",
       "configurePreset": "mingw-i686-release"
+    },
+    {
+      "name": "mingw-i686-sse2",
+      "configurePreset": "mingw-i686-sse2"
     }
   ],
   "testPresets": [
@@ -66,6 +79,13 @@
     {
       "name": "mingw-i686-release",
       "configurePreset": "mingw-i686-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mingw-i686-sse2",
+      "configurePreset": "mingw-i686-sse2",
       "output": {
         "outputOnFailure": true
       }

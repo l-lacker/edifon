@@ -75,7 +75,7 @@ Set by `cmake/toolchain-mingw-i686.cmake`:
 | `-DNTDDI_VERSION=0x05010300` | Windows XP SP3. |
 | `-static -static-libgcc -static-libstdc++` | No `libgcc_s_dw2-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll` next to the exe (measured: the probes import only system DLLs). |
 | `-Wl,--major/minor-subsystem-version,5,1`, `--major/minor-os-version,5,1` | The XP loader refuses subsystem version 6.0 (assumed from Microsoft's XP targeting notes; not run on XP). ld's own default is 4.00 (measured), which XP also accepts; 5.01 states the real minimum. |
-| `EDIFON_SSE2=ON` (option, default OFF) | Adds `-msse2 -mfpmath=sse`. Owner decision, see "Open decisions". |
+| `EDIFON_SSE2=ON` (option, default OFF; preset `mingw-i686-sse2`) | Adds `-msse2 -mfpmath=sse -fno-tree-vectorize -fno-tree-slp-vectorize -mstackrealign`. The owner decided that the shipped build stays plain i686 without SSE2 and that the tests must pass both ways, so the SSE2 build is a check build. The vectoriser is off because of the TLS alignment trap (Known traps); `-mstackrealign` because Windows hands callbacks a stack aligned to 4 bytes only (assumed from the x86 Windows calling convention, not measured). |
 
 Not set, on purpose: `-ffunction-sections -Wl,--gc-sections` does not remove the unused ImGui DWM function and
 its `dwmapi.dll` import (measured), so it is no fix for import problems.
@@ -191,7 +191,7 @@ After the patch: 0 violations against both baselines, for the example and for `e
 else the backend needs beyond XP is already looked up at run time (read: `imgui_impl_win32.cpp`): XInput,
 `RtlVerifyVersionInfo`, `shcore.dll` (`SetProcessDpiAwareness`, `GetDpiForMonitor`), `SetProcessDpiAwarenessContext`,
 `SetThreadDpiAwarenessContext`, `GetThreadDpiAwarenessContext`, `AreDpiAwarenessContextsEqual`, `AdjustWindowRectExForDpi`.
-After the patch `third_party/README.md` must list the local change.
+The patch is applied in `third_party/imgui` and listed in `third_party/README.md`.
 
 What the DirectX 9 backend uses (read: `backends/imgui_impl_dx9.cpp`): only `d3d9.dll!Direct3DCreate9` is imported (by the
 example, measured); fixed-function pipeline with `SetPixelShader(nullptr)`/`SetVertexShader(nullptr)`, FVF
@@ -223,25 +223,39 @@ WASAPI is Vista+ and is skipped when `mmdevapi` does not load (assumed). Without
 | user32 / gdi32 / shell newer than XP | Absent from the XP baseline (measured): `SetProcessDPIAware`, `ChangeWindowMessageFilter(Ex)`, `RegisterPowerSettingNotification`, `GetDpiFor*`, `SHGetKnownFolderPath`, `TaskDialog`; the Vista `IFileDialog` COM interface is newer too but invisible in imports; XP has no `dwmapi`, `avrt`, `mmdevapi` or `propsys` at all (measured); `shcore`, `d2d1`, `dwrite` are newer still | Same: run-time lookup or COM with a fallback (`GetOpenFileNameW`, `SHGetFolderPathW` exist on XP). COM interfaces are invisible to the audit. |
 | WinLibs i686 | Its prebuilt `libstdc++.a` and `libgcc_eh.a` contain SSE2 code; every program linked with it needs SSE2 regardless of our flags (measured). | Use the mingw-builds archive named above. |
 | win32 thread model | Vista condition variables in libstdc++ (measured). | Use posix. |
-| x87 excess precision (i686 without SSE2) | A `double` returned in a register can compare unequal to the same value stored in memory (measured with `strtod`). Results can differ from the MSVC build in the last bits. | Tests compare floating point with a tolerance or after storing to a `double`; or decide for SSE2. |
+| x87 excess precision (i686 without SSE2) | A `double` returned in a register can compare unequal to the same value stored in memory (measured with `strtod`; stored to memory the bits are identical). `-fexcess-precision=standard` does not help with values returned by library functions such as `strtod` (measured). On 2026-12-14 the whole unit test program gave the same result in the MSVC, x87 MinGW and SSE2 MinGW builds: 122 test cases, 1407895 assertions, identical messages (measured). `Ini::getDouble` is safe because the parsed value goes through an out-parameter in memory before it is returned. | Tests compare floating point with a tolerance or after storing to a `double`. |
 | Exceptions through Win32 callbacks | A C++ exception thrown in a `WndProc` and caught around `SendMessageW` calls `std::terminate` (measured: exit code 3) because DWARF-2 unwinding cannot pass user32's frames. The same applies to miniaudio's audio callback and any C callback. | Catch everything inside every callback. |
 | `thread_local` with a destructor on old GCC | Crash at exit with GCC 8.1 (measured); fine with 16.2 (measured). | Only an issue if someone downgrades. |
-| Implicit TLS in DLLs | XP does not set up `__declspec(thread)`/static TLS for DLLs loaded with `LoadLibrary` (assumed, well-known XP loader limitation). Our EXE has a TLS directory from winpthreads/emutls, which is fine in an EXE. | Do not build our own DLLs with static TLS. The engine host loads Yamaha's DLLs, which is their business. |
+| Implicit TLS in DLLs | XP does not set up `__declspec(thread)`/static TLS for DLLs loaded with `LoadLibrary` (assumed, well-known XP loader limitation). GCC 16 puts `thread_local` variables into the native `.tls` section (measured: `@secrel32` addressing in the assembly), so our EXEs have a TLS directory; in an EXE that is fine. |
+| Over-aligned `thread_local` with SSE2 | GCC gives large `thread_local` objects 16-byte alignment and, with `-msse2`, initialises them with `movaps`. The Windows loader allocates each thread's TLS block with 8-byte alignment only, so the store faults. Measured: `edifon_tests.exe` of the SSE2 build crashed in doctest's `__tls_init` (`movaps %xmm0,0x110(%eax)`), and a 10-line program with two `thread_local` structs crashed the same way; the second object sat at an address with remainder 8 modulo 16. `-malign-data=abi` and `-mstackrealign` do not help, GCC 16 has no `-femulated-tls` for this target; `-fno-tree-slp-vectorize` (and `-fno-tree-vectorize`) removes the `movaps` and both programs run. The x87 build emits no SSE and is not affected. | Keep the vectoriser off in SSE2 builds (the toolchain file does). Avoid `thread_local` in our own code. | Do not build our own DLLs with static TLS. The engine host loads Yamaha's DLLs, which is their business. |
 | Subsystem version below 6.0 | On Vista and later, Windows reports some window frame metrics differently for programs whose subsystem version is below 6.0 (assumed from DWM documentation; not measured). This cannot be avoided while XP must load the exe. | Compute frame sizes with `AdjustWindowRectEx` at run time, never hard-code them. |
 | `-ffunction-sections -Wl,--gc-sections` | Does not drop an unused function's imports from the PE import table here (measured). | Fix imports at the source. |
 
 ## The audit
 
-`tools/compat/audit.py` (Python 3, only `pefile`):
+`tools/compat/audit.py` (Python 3, only `pefile`).
+
+In the MinGW presets it runs as the ctest test `compat-audit`, next to the unit tests:
+
+    tools\dev\build-mingw.cmd
+    ctest --preset mingw-i686-release --output-on-failure      (or: cd build\mingw-i686-release && ctest)
+    ctest --preset mingw-i686-release -R compat-audit -V       (only the audit, with its full report)
+
+The test audits every executable target of the build against both baselines (the list comes from CMake, so a new
+program such as `edifon-engine.exe` is included without a change; set up in `cmake/compat_audit.cmake`) and fails on
+any violation. Without a Python 3, or with a Python that has no `pefile`, it is reported as skipped with the reason,
+not as passed (measured all three ways: a venv without pefile, a nonexistent `EDIFON_PYTHON`, the edifon-ref venv).
+Python is `EDIFON_PYTHON` if set, else `D:/GitHub/edifon-ref/tools/venv`, else Python 3 on PATH.
+`tools\dev\package.cmd` runs it once more and refuses to package when it cannot run.
+
+By hand:
 
     D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe tools/compat/audit.py --baseline xp-sp3 --baseline win7-sp1 build/mingw-i686-release/bin/edifon.exe
     D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe tools/compat/audit.py --self-test
 
 Options: `--list` prints every import, `--allow-dll NAME` accepts a DLL we ship, `--machine`, `--no-strings`,
-`--exports-dir`. Exit status 0 = clean, 1 = violation, 2 = unreadable file. In CMake,
-`edifon_compat_audit(<target>)` (defined in the toolchain file) runs it after every link and fails the build on a
-violation; the target then stays out of date, so the next build links and audits it again (measured on a test project
-with a target that imports `GetTickCount64`).
+`--exports-dir`. Exit status 0 = clean, 1 = violation, 2 = unreadable file, 77 = could not run (no `pefile`; the
+message starts with "SKIPPED:").
 
 It checks, per file and baseline: machine type (i386, PE32); subsystem and OS version (at most 5.01 for XP, 6.01 for
 Windows 7); every import and delay import, by name or ordinal, against the baseline export list of that DLL; a DLL with
@@ -266,22 +280,33 @@ Windows 7 SP1 (virtual machines from the ISOs in `D:/ISO`) is still owed.
 
 ### Baselines
 
-`tools/compat/exports/<baseline>/<dll>.txt`: one export per line, sorted, ordinal-only exports as `#n`.
-`_forwarders.txt` lists forwarded exports, `_sources.txt` names the file and file version each list was read from (or why a
-DLL was skipped: no exports, 16-bit, wrong machine).
+`tools/compat/exports/<baseline>/<dll>.txt`: one export per line, sorted, ordinal-only exports as `#n`. The
+repository keeps the DLLs a desktop program may import: 58 for XP SP3 (370 KB), 70 for Windows 7 SP1 (513 KB).
+`_forwarders.txt` lists the forwarded exports of those DLLs (343 and 825). A chain that passes through a DLL outside
+the set (an API-set stub, `sechost.dll` and the like) was followed when the lists were made and is recorded by its
+final target; a chain that ends in a real export outside the set is not recorded, it was checked then. `_sources.txt`
+names the file and file version each list was read from.
 
-| Baseline | Source | Lists |
-| --- | --- | --- |
-| `xp-sp3` | `D:/ISO/Windows XP.ver.SP3.Russian.iso`, `I386`: all `*.DL_`/`*.DLL`/`*.DR_`/`*.DRV` (cabinets expanded with 7-Zip), `SP3.CAB` over the loose files over `DRIVER.CAB`, plus the side-by-side assemblies in `I386/ASMS` merged in (comctl32 5.82 and 6.0, gdiplus, msvcrt). Core files are 5.1.2600.5512, the SP3 release (measured). Some DRIVER.CAB files are installed only with matching hardware, so the set is a superset of an installed system. | 1945 files, 5.0 MB |
-| `win7-sp1` | `D:/ISO/Windows 7 SP1 26in1 (x86-x64) by Eagle123 (01.2024)/...iso`. Its `install7.esd` image 10 (Ultimate x86) is serviced to 6.1.7601.26910, so it is not SP1 as released. To get release builds, three sources are used in this order: the System32 of `boot7x86.wim` image 2 (Setup), which still holds 6.1.7601.17514 files (kernel32, user32, gdi32, ntdll, advapi32, ole32, shell32, winmm...); then WinSxS of image 10, taking the oldest copy whose *file* version is at least 7601.17514 (the folder name is not trusted: the `..._6.1.7601.17514_...` kernel32 folder holds 6.1.7601.24545, measured); then image 10's System32. Result: 1234 DLLs at a release build, 765 later (measured from `_sources.txt`). Of the DLLs a desktop program normally imports, only `dsound.dll` (6.1.7601.26614), `ksuser.dll` and `opengl32.dll` are serviced copies. Update-only DLLs (for example `api-ms-win-crt-*`, newer `api-ms-win-core-*-l1-2-0`) are in the list; importing them is a violation anyway. | 2001 files, 7.3 MB |
+| Baseline | Source |
+| --- | --- |
+| `xp-sp3` | `D:/ISO/Windows XP.ver.SP3.Russian.iso`, `I386`: all `*.DL_`/`*.DLL`/`*.DR_`/`*.DRV` (cabinets expanded with 7-Zip), `SP3.CAB` over the loose files over `DRIVER.CAB`, plus the side-by-side assemblies in `I386/ASMS` merged in (comctl32 5.82 and 6.0, gdiplus, msvcrt). Core files are 5.1.2600.5512, the SP3 release (measured). |
+| `win7-sp1` | `D:/ISO/Windows 7 SP1 26in1 (x86-x64) by Eagle123 (01.2024)/...iso`. Its `install7.esd` image 10 (Ultimate x86) is serviced to 6.1.7601.26910, so it is not SP1 as released. To get release builds, three sources are used in this order: the System32 of `boot7x86.wim` image 2 (Setup), which still holds 6.1.7601.17514 files (kernel32, user32, gdi32, ntdll, advapi32, ole32, shell32, winmm...); then WinSxS of image 10, taking the oldest copy whose *file* version is at least 7601.17514 (the folder name is not trusted: the `..._6.1.7601.17514_...` kernel32 folder holds 6.1.7601.24545, measured); then image 10's System32. Of the 70 DLLs kept, 64 are at a release build; `apphelp`, `dsound` (6.1.7601.26614), `glu32`, `opengl32`, `oleacc` and `riched20` are serviced copies (measured from `_sources.txt`). |
 
 The DLL files themselves are outside the repository, in `D:/GitHub/edifon-ref/winsys/xp-sp3/` and
-`D:/GitHub/edifon-ref/winsys/win7-sp1-x86/` (plus `winsys/win7-boot/`). To regenerate the lists:
+`D:/GitHub/edifon-ref/winsys/win7-sp1-x86/` (plus `winsys/win7-boot/`). To regenerate the lists that are there
+(`--only-existing` keeps the set of DLLs as it is; drop it and delete the folder's lists to get every DLL):
 
     PY=D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe
     W=D:/GitHub/edifon-ref/winsys
-    $PY tools/compat/extract_exports.py --out tools/compat/exports/xp-sp3         --dir $W/xp-sp3/sp3cab --dir $W/xp-sp3/dll --dir $W/xp-sp3/drivercab         $(for d in $W/xp-sp3/asms/*; do echo --merge-dir $d; done)
-    $PY tools/compat/extract_exports.py --out tools/compat/exports/win7-sp1         --prefer-dir $W/win7-boot/sys32-2 --dir $W/win7-sp1-x86/sys32         --winsxs $W/win7-sp1-x86/winsxs-x/10/Windows/winsxs
+    $PY tools/compat/extract_exports.py --only-existing --out tools/compat/exports/xp-sp3 \
+        --dir $W/xp-sp3/sp3cab --dir $W/xp-sp3/dll --dir $W/xp-sp3/drivercab \
+        $(for d in $W/xp-sp3/asms/*; do echo --merge-dir $d; done)
+    $PY tools/compat/extract_exports.py --only-existing --out tools/compat/exports/win7-sp1 \
+        --prefer-dir $W/win7-boot/sys32-2 --dir $W/win7-sp1-x86/sys32 \
+        --winsxs $W/win7-sp1-x86/winsxs-x/10/Windows/winsxs
+
+Run on 2026-12-14, this reproduced every committed list byte for byte and wrote the forwarder and source files
+(measured). The Windows 7 run takes about five minutes because it reads the version of every WinSxS DLL.
 
 How those folders were filled (7-Zip only): `7z x <xp iso> I386 -r`, then `7z e` of every `*.DL_`/`*.DR_` into `dll/`,
 of `SP3.CAB` and `DRIVER.CAB` into `sp3cab/` and `drivercab/`, and of each `I386/ASMS` assembly into `asms/<n>_<name>/`;
@@ -291,13 +316,13 @@ for Windows 7, `7z e <iso> JINN/WinSetup/install7.esd` and `boot7x86.wim`, then
 `7z e -r- boot7x86.wim "2\Windows\System32\*.dll" "2\Windows\System32\*.drv"`. Image indexes come from the WIM's
 `[1].xml`.
 
-## Open decisions for the owner
+## Decisions taken
 
-1. **SSE2 or not.** Default here is plain i686 with x87 (runs on Pentium II/III and Athlon XP). `EDIFON_SSE2=ON`
-   gives reproducible double results that match the MSVC build and faster float code, and drops CPUs older than
-   Pentium 4 / Athlon 64. Yamaha's emulator DLLs set their own requirement, which nobody has checked yet.
-2. **Patch ImGui** as described (two functions in `imgui_impl_win32.cpp`, one line in `third_party/CMakeLists.txt`)
-   and record it in `third_party/README.md`. Without it the MinGW `edifon.exe` does not load on XP.
-3. **Size of the baselines in the repository**: about 3950 small text files, 12 MB. They could be cut to the DLLs a
-   desktop program may import (a few dozen) if that is preferred; the audit then reports any other DLL as unknown.
-4. **A real XP SP3 and Windows 7 SP1 run** (virtual machine) before calling the XP goal met.
+The owner decided on 2026-12-14:
+
+1. The shipped build stays plain i686 without SSE2. The `mingw-i686-sse2` preset exists so that the tests are run
+   both ways.
+2. Dear ImGui is patched as described (done, see `third_party/README.md`).
+3. The export baselines were cut to about 60 desktop DLLs per system.
+4. A run on a real Windows XP SP3 or Windows 7 SP1 has to wait. It has **not** been done; every compatibility
+   statement on this page is a static audit plus a run on Windows 11.

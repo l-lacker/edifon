@@ -52,11 +52,6 @@ bool place(ImVec2 size, ImGuiID id, ImRect* bb, float baselineY = -1.0f) {
     return ImGui::ItemAdd(*bb, id);
 }
 
-void textShadowed(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 color, const char* text, ImFont* font = nullptr) {
-    drawTextIn(dl, a + ImVec2(0, 1), b + ImVec2(0, 1), theme().c.textShade, text, ImVec2(0.5f, 0.5f), font);
-    drawTextIn(dl, a, b, color, text, ImVec2(0.5f, 0.5f), font);
-}
-
 bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Icon icon) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return false;

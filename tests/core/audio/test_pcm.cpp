@@ -12,11 +12,14 @@ using namespace edifon::core;
 using namespace edifon::core::audio;
 using namespace audiotest;
 
+// The samples are given as whole vectors (not "= {...}"): assigning a braced list instantiates vector::_M_assign_aux,
+// in which GCC 16 at -O2 reports a false -Wnonnull for the empty start.
+
 TEST_CASE("pcm: raw encodings in and out") {
     Sound s;
     s.rate = 8000;
     s.channels = 2;
-    s.samples = {0, -1, 32767, -32768, 128, -129, 1000, -1000};
+    s.samples = std::vector<std::int16_t>{0, -1, 32767, -32768, 128, -129, 1000, -1000};
     for (PcmEncoding e : {PcmEncoding::Signed16LE, PcmEncoding::Signed16BE}) {
         const std::vector<std::uint8_t> b = soundToPcm(s, e);
         CHECK(b.size() == 16);
@@ -43,7 +46,7 @@ TEST_CASE("pcm: mixing, gain, normalising, trimming, fades, silence") {
     Sound s;
     s.rate = 1000;
     s.channels = 2;
-    s.samples = {100, 300, -100, -301, 32767, 32767, -32768, -32768};
+    s.samples = std::vector<std::int16_t>{100, 300, -100, -301, 32767, 32767, -32768, -32768};
     const Sound m = mixToMono(s);
     CHECK(m.samples == std::vector<std::int16_t>({200, -201, 32767, -32768}));
 
@@ -52,15 +55,15 @@ TEST_CASE("pcm: mixing, gain, normalising, trimming, fades, silence") {
     CHECK(g.samples == std::vector<std::int16_t>({400, -402, 32767, -32768}));
 
     Sound n;
-    n.samples = {1000, -2000, 500};
+    n.samples = std::vector<std::int16_t>{1000, -2000, 500};
     normalizePeak(n, 20000);
     CHECK(n.samples == std::vector<std::int16_t>({10000, -20000, 5000}));
     Sound silent;
-    silent.samples = {0, 0};
+    silent.samples = std::vector<std::int16_t>{0, 0};
     CHECK(normalizePeak(silent) == 1.0);
 
     Sound t;
-    t.samples = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    t.samples = std::vector<std::int16_t>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
     t.loops = {Loop{2, 5}, Loop{6, 9}};
     trim(t, 1, 6);
     CHECK(t.samples == std::vector<std::int16_t>({1, 2, 3, 4, 5, 6}));

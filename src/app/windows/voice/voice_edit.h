@@ -66,4 +66,13 @@ std::vector<std::uint8_t> voiceFileBytes(const core::Voice& voice, core::Finding
 // when the file has none.
 std::vector<core::Voice> voicesInFile(const std::string& name, const std::vector<std::uint8_t>& data, core::Findings* findings);
 
+// --- a tune to look at ---------------------------------------------------------------------------------------------
+
+// For development and the scripted pictures (EDIFON_VOICE_TUNE in voice.cpp): a made-up tune for a chip with one
+// voice of each kind it has, each on its own channel from channel 0, then a channel playing a preset whose settings
+// Yamaha's default voice list has, then a drum channel. MA-3, MA-5 and MA-7 get a wave voice playing a wave built
+// into the chip and one playing a wave of the tune (a short made-up sample); MA-5 an AL voice over FM and one over a
+// wave; MA-7 voices with the filter, one with the pitch envelope, a multi-zone voice of three zones and a raw one.
+core::Song voiceDemoTune(core::Chip chip);
+
 }  // namespace edifon::app::voiceui

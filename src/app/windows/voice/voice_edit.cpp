@@ -1,8 +1,10 @@
 #include "app/windows/voice/voice_edit.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/model/edit.h"
+#include "core/model/sample.h"
 #include "core/voicefile/vma.h"
 #include "core/voicefile/voice_list.h"
 #include "core/voicelib.h"
@@ -124,6 +126,129 @@ std::vector<core::Voice> voicesInFile(const std::string& name, const std::vector
     }
     if (out.empty() && findings != nullptr && !findings->hasErrors()) findings->error("voicelib.no_voices", leaf + " holds no voices");
     return out;
+}
+
+namespace {
+
+void named(core::Song& s, int channel, core::Voice v, const char* name) {
+    v.name = name;
+    const int idx = core::addVoice(s, v);
+    if (channel < (int)s.channels.size()) s.channels[(std::size_t)channel].voice = core::VoiceRef::song(idx);
+}
+
+// An interesting filter: closed at the start, opening in the attack, half way while held, closing after.
+void sweep(core::Voice* v) {
+    using P = core::VoiceParam;
+    core::setVoiceParam(v, P::FilterResonance, 18);
+    const int fc[5] = {900, 7600, 4200, 3000, 400};
+    const P ids[5] = {P::FilterFc0, P::FilterFc1, P::FilterFc2, P::FilterFc3, P::FilterFc4};
+    for (int i = 0; i < 5; i++) core::setVoiceParam(v, ids[i], fc[i]);
+    core::setVoiceParam(v, P::FilterAr, 24);
+    core::setVoiceParam(v, P::FilterDr, 18);
+    core::setVoiceParam(v, P::FilterSr, 6);
+    core::setVoiceParam(v, P::FilterRr, 20);
+    core::setVoiceParam(v, P::FilterLfoDepth, 2);
+    core::setVoiceParam(v, P::FilterLfoFreq, 3);
+}
+
+}  // namespace
+
+core::Song voiceDemoTune(core::Chip chip) {
+    using P = core::VoiceParam;
+    using K = core::VoiceKind;
+    core::Target target;
+    target.chip = chip;
+    core::Song s = core::makeEmptySong(target);
+    int ch = 0;
+    core::Voice four = core::makeVoice(chip, K::Fm, chip == core::Chip::MA1 ? 2 : 4);
+    if (chip != core::Chip::MA1) core::setVoiceParam(&four, P::Alg, chip == core::Chip::MA2 ? 4 : 5);
+    if (chip == core::Chip::MA7) {
+        core::setVoiceParam(&four, P::FmFilterOn, 1);
+        sweep(&four);
+        core::setVoiceParam(&four, P::FixOn, 1, 0);
+    }
+    named(s, ch++, four, chip == core::Chip::MA1 ? "FM" : "FM four");
+    if (chip != core::Chip::MA1) named(s, ch++, core::makeVoice(chip, K::Fm, 2), "FM two");
+    const bool waves = chip == core::Chip::MA3 || chip == core::Chip::MA5 || chip == core::Chip::MA7;
+    if (waves) {
+        core::Voice rom = core::makeVoice(chip, K::Wave);
+        core::setVoiceParam(&rom, P::WaveRom, 1);
+        core::setVoiceParam(&rom, P::WaveId, 3);
+        if (chip == core::Chip::MA7) {
+            core::setVoiceParam(&rom, P::WaveFilterOn, 1);
+            sweep(&rom);
+        }
+        named(s, ch++, rom, "Built-in wave");
+        // a wave of the tune: a decaying tone with a loop
+        core::Sample sample;
+        sample.name = "Pluck";
+        sample.use = core::Sample::Use::VoiceWave;
+        sample.waveNumber = 1;
+        sample.sound.rate = 16000;
+        sample.sound.samples.resize(4000);
+        for (std::size_t i = 0; i < sample.sound.samples.size(); i++) {
+            const double t = (double)i / 16000.0;
+            const double env = i < 1600 ? std::exp(-t * 6.0) : std::exp(-0.6);
+            sample.sound.samples[i] = (std::int16_t)(26000.0 * env * std::sin(2.0 * 3.14159265358979 * 440.0 * t) * (1.0 + 0.3 * std::sin(2.0 * 3.14159265358979 * 1320.0 * t)) / 1.3);
+        }
+        core::addSample(s, sample);
+        core::Voice ram = core::makeVoice(chip, K::Wave);
+        core::setVoiceParam(&ram, P::WaveRom, 0);
+        core::setVoiceParam(&ram, P::WaveId, 1);
+        core::setVoiceParam(&ram, P::WaveFs, 16000);
+        core::setVoiceParam(&ram, P::WaveLoop, 1600);
+        core::setVoiceParam(&ram, P::WaveEnd, 3999);
+        if (chip == core::Chip::MA7) {
+            core::setVoiceParam(&ram, P::WaveFilterOn, 1);
+            core::setVoiceParam(&ram, P::WavePitchEgOn, 1);
+            const int levels[5] = {100, 64, 60, 64, 40};
+            const P ids[5] = {P::PitchLevel0, P::PitchLevel1, P::PitchLevel2, P::PitchLevel3, P::PitchLevel4};
+            for (int i = 0; i < 5; i++) core::setVoiceParam(&ram, ids[i], levels[i]);
+            core::setVoiceParam(&ram, P::PitchAr, 20);
+            core::setVoiceParam(&ram, P::PitchDr, 12);
+            core::setVoiceParam(&ram, P::PitchSr, 0);
+            core::setVoiceParam(&ram, P::PitchRr, 16);
+        }
+        named(s, ch++, ram, chip == core::Chip::MA7 ? "Pitch bend wave" : "Pluck wave");
+    }
+    if (chip == core::Chip::MA5) {
+        named(s, ch++, core::makeVoice(chip, K::AlFm, 4), "AL over FM");
+        core::Voice alw = core::makeVoice(chip, K::AlWave);
+        core::setVoiceParam(&alw, P::WaveRom, 1);
+        core::setVoiceParam(&alw, P::AlNoise, 1);
+        named(s, ch++, alw, "AL over a wave");
+    }
+    if (chip == core::Chip::MA7) {
+        // a multi-zone voice: three zones of one program
+        const int lows[3] = {0, 53, 72}, highs[3] = {52, 71, 127}, roms[3] = {5, 9, 14};
+        int first = -1;
+        for (int z = 0; z < 3; z++) {
+            core::Voice v = core::makeVoice(chip, K::Wave);
+            v.name = "Zones";
+            v.place.bankMsb = 0x7C;
+            v.place.bankLsb = 2;
+            v.place.program = 7;
+            v.place.key = (std::uint8_t)(0x80 | lows[z]);
+            v.zoneHigh = (std::uint8_t)highs[z];
+            core::setVoiceParam(&v, P::WaveRom, 1);
+            core::setVoiceParam(&v, P::WaveId, roms[z]);
+            const int idx = core::addVoice(s, v);
+            if (first < 0) first = idx;
+        }
+        s.channels[(std::size_t)ch++].voice = core::VoiceRef::song(first);
+        core::Voice raw = core::makeVoice(chip, K::Raw);
+        raw.rawType = 0x10;
+        raw.extra = {1, 2, 3, 4, 5, 6};
+        named(s, ch++, raw, "Kept as stored");
+    }
+    // a preset: SquareLd, program 80 of the General MIDI order
+    if (ch < (int)s.channels.size())
+        s.channels[(std::size_t)ch++].voice = chip == core::Chip::MA2 ? core::VoiceRef::preset(122, 0, 80) : core::VoiceRef::preset(124, 0, 80);
+    // drums on the last channel
+    core::Channel& drums = s.channels.back();
+    drums.role = core::ChannelRole::Drums;
+    drums.voice = chip == core::Chip::MA2 ? core::VoiceRef::preset(0x80, 0, 0) : core::VoiceRef::preset(125, 0, 0);
+    return s;
 }
 
 }  // namespace edifon::app::voiceui

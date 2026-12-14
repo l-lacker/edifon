@@ -4,6 +4,7 @@
 #include "app/windows/voice/voice_edit.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
+#include "core/smaf/voice_msg.h"
 
 using namespace edifon;
 using namespace edifon::app::voiceui;
@@ -133,4 +134,37 @@ TEST_CASE("voice edit: a voice saved to a file reads back the same") {
     core::Findings d;
     CHECK(voicesInFile("broken.vm5", {'V', 'O', 'M', '5', 9, 9}, &d).empty());
     CHECK(!d.empty());
+}
+
+TEST_CASE("voice edit: the made-up tunes have a voice of each kind, every one writable") {
+    const core::Chip chips[] = {core::Chip::MA1, core::Chip::MA2, core::Chip::MA3, core::Chip::MA5, core::Chip::MA7};
+    for (core::Chip chip : chips) {
+        const core::Song s = voiceDemoTune(chip);
+        const int chipNumber = (int)chip;
+        CAPTURE(chipNumber);
+        CHECK(!s.voices.empty());
+        for (const std::shared_ptr<const core::Voice>& v : s.voices) {
+            REQUIRE(static_cast<bool>(v));
+            CHECK(v->chip == chip);
+            core::Voice c = *v;
+            CHECK(core::clampVoice(&c, chip));
+            CHECK(c == *v);  // already in range
+            CHECK(!core::smaf::encodeVoiceMessage(*v).empty());
+        }
+        CHECK(s.channels.back().role == core::ChannelRole::Drums);
+    }
+    const core::Song ma7 = voiceDemoTune(core::Chip::MA7);
+    int zoned = -1;
+    for (int i = 0; i < (int)ma7.voices.size(); i++)
+        if (!zonesOf(ma7, i).empty()) zoned = i;
+    REQUIRE(zoned >= 0);
+    CHECK(zonesOf(ma7, zoned).size() == 3);
+    bool pitch = false, filter = false;
+    for (const std::shared_ptr<const core::Voice>& v : ma7.voices) {
+        pitch = pitch || v->hasPitchEg;
+        filter = filter || v->hasFilter;
+    }
+    CHECK(pitch);
+    CHECK(filter);
+    CHECK(voiceDemoTune(core::Chip::MA5).samples.size() == 1);
 }

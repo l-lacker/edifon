@@ -1,0 +1,10 @@
+// edifon-cli's resources: a manifest, the icon and the version.
+#include <winver.h>
+
+1 24 "edifon-cli.exe.manifest"
+1 ICON "../app/edifon.ico"
+
+#define EDIFON_RC_DESCRIPTION "Edifon command line"
+#define EDIFON_RC_NAME "edifon-cli"
+#define EDIFON_RC_FILE "edifon-cli.exe"
+#include "../core/version.rc"

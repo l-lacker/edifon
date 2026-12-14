@@ -1,0 +1,33 @@
+// The version resource of every Edifon program, numbers from core/version.h. A program's resource script defines
+// EDIFON_RC_DESCRIPTION, EDIFON_RC_NAME (without ".exe") and EDIFON_RC_FILE before it includes this file.
+#include <winver.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION EDIFON_VERSION_MAJOR, EDIFON_VERSION_MINOR, EDIFON_VERSION_PATCH, 0
+PRODUCTVERSION EDIFON_VERSION_MAJOR, EDIFON_VERSION_MINOR, EDIFON_VERSION_PATCH, 0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Edifon"
+            VALUE "FileDescription", EDIFON_RC_DESCRIPTION
+            VALUE "FileVersion", EDIFON_VERSION_STRING
+            VALUE "InternalName", EDIFON_RC_NAME
+            VALUE "LegalCopyright", "Edifon"
+            VALUE "OriginalFilename", EDIFON_RC_FILE
+            VALUE "ProductName", "Edifon"
+            VALUE "ProductVersion", EDIFON_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
-project(Edifon VERSION 0.1.0 LANGUAGES C CXX)
+
+# The version is written once, in src/core/version.h.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/version.h" _edifon_version_lines REGEX "^#define EDIFON_VERSION_(MAJOR|MINOR|PATCH) ")
+foreach(_part MAJOR MINOR PATCH)
+  string(REGEX MATCH "EDIFON_VERSION_${_part} ([0-9]+)" _match "${_edifon_version_lines}")
+  set(_edifon_${_part} "${CMAKE_MATCH_1}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/version.h")
+project(Edifon VERSION ${_edifon_MAJOR}.${_edifon_MINOR}.${_edifon_PATCH} LANGUAGES C CXX)
 
 # The Yamaha emulator DLLs are 32-bit x86, and one 32-bit program runs on every Windows from XP on.
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)

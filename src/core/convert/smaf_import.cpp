@@ -833,7 +833,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     // The speech scripts (Mthv) and the pictures (GTR) go into the song here, before the snapshot, so that
     // SourceFile::imported holds them too and the exporter can tell an edited script or picture from an unedited one
     // (smaf_media.h). The speech channel's role (Speech) and its start events (the pressure lane) are made above.
-    importSmafMedia(file, &song, &fin);
+    importSmafMedia(file, &song, &fin, source.get());
     source->imported = song;
     song.source = source;
     if (options.afterImport) options.afterImport(song);

@@ -2303,7 +2303,8 @@ Tick to let Edifon play this build, which is not the one it is measured against 
 The voice lists are in place: the 128 preset voices of MA-2 can be edited and are written into MA-2 ringtones. = Списки голосов на месте: 128 готовых голосов MA-2 можно править, и они записываются в рингтоны MA-2.
 Yamaha's voice lists are missing: MA-2 tunes cannot be written as ringtones, and the voice chooser offers the chips' own voices only. = Списков голосов Yamaha нет: мелодии MA-2 нельзя записать как рингтоны, а выбор голоса предлагает только встроенные голоса чипов.
 The voice lists are there = Списки голосов на месте
-The voice lists are not there yet = Списков голосов пока нет
+The voice lists are not all there yet = Списков голосов пока не хватает
+Some of Yamaha's voice lists are in place, but not the one for MA-2 (fm_temp.vma, from ATS-MA2-SMAF): MA-2 tunes cannot be written as ringtones yet. = Часть списков голосов Yamaha на месте, но нет списка для MA-2 (fm_temp.vma из ATS-MA2-SMAF): мелодии MA-2 пока нельзя записать как рингтоны.
 %d files of Yamaha's voice libraries are in %s. = Файлов библиотек голосов Yamaha: %d, в %s.
 Found the default voice lists of Yamaha's tools: the 128 preset voices of MA-2 can then be edited and are written into MA-2 ringtones. = Найдены стандартные списки голосов инструментов Yamaha: с ними 128 готовых голосов MA-2 можно править, и они записываются в рингтоны MA-2.
 Found the default voice lists of Yamaha's tools. = Найдены стандартные списки голосов инструментов Yamaha.

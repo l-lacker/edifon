@@ -262,8 +262,10 @@ void voiceRows() {
     const vs::Summary& f = g.voicesFound;
     char text[600];
     if (now.ma2Set) std::snprintf(text, sizeof text, "%s", TR("The voice lists are in place: the 128 preset voices of MA-2 can be edited and are written into MA-2 ringtones."));
+    else if (now.any())
+        std::snprintf(text, sizeof text, "%s", TR("Some of Yamaha's voice lists are in place, but not the one for MA-2 (fm_temp.vma, from ATS-MA2-SMAF): MA-2 tunes cannot be written as ringtones yet."));
     else std::snprintf(text, sizeof text, "%s", TR("Yamaha's voice lists are missing: MA-2 tunes cannot be written as ringtones, and the voice chooser offers the chips' own voices only."));
-    lampLine("##voices", now.ma2Set ? t.c.good : t.c.warn, text, now.ma2Set ? TR("The voice lists are there") : TR("The voice lists are not there yet"));
+    lampLine("##voices", now.ma2Set ? t.c.good : t.c.warn, text, now.ma2Set ? TR("The voice lists are there") : TR("The voice lists are not all there yet"));
     if (now.libraryFiles > 0) {
         std::snprintf(text, sizeof text, TR("%d files of Yamaha's voice libraries are in %s."), now.libraryFiles, g.voicesFolderNow.c_str());
         ImGui::Indent(px(22.0f));
@@ -311,14 +313,15 @@ void engineSetupDialog(App&, bool* open) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowSize(ImVec2(std::min(px(640.0f), vp->WorkSize.x - px(20.0f)), std::min(px(500.0f), vp->WorkSize.y - px(20.0f))), ImGuiCond_Always);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove)) {
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar)) {
         g_engines.cancel();
         g_voices.cancel();
         g.opened = false;
         *open = false;
         return;
     }
-    const float footerH = t.rowHeight + px(2.0f) + px(16.0f);
+    // the etched line, the buttons and the spacing around them
+    const float footerH = t.rowHeight + px(2.0f) + px(12.0f) + ImGui::GetStyle().ItemSpacing.y * 2.0f + px(2.0f);
     ImGui::BeginChild("##body", ImVec2(0, ImGui::GetContentRegionAvail().y - footerH), kDialogChild);
     wrapped(TR("Edifon plays through Yamaha's own emulators of the sound chips, the engines, and writes MA-2 ringtones with Yamaha's voice lists. Both come with Yamaha's authoring tools and are not part of Edifon, so Edifon looks for them on this computer and copies what it needs."), true);
     ImGui::Dummy(ImVec2(0, px(6.0f)));

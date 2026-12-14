@@ -55,10 +55,18 @@ std::string sentence(const core::Issue& issue, Translate translate) {
         // the arguments that are words (a kind of control, a kind of channel, lamp or motor) are translated too;
         // numbers and names have no translation and come back as they are
         for (std::string& a : shown.args) {
-            int bar = 0, beat = 0;
+            int bar = 0, beat = 0, used = 0;
             if (std::sscanf(a.c_str(), "bar %d, beat %d", &bar, &beat) == 2) {
                 char buf[96];
                 std::snprintf(buf, sizeof buf, translate("bar %d, beat %d"), bar, beat);
+                a = buf;
+            } else if (std::sscanf(a.c_str(), "%d to %d%n", &bar, &beat, &used) == 2 && a.size() == (std::size_t)used) {
+                char buf[96];
+                std::snprintf(buf, sizeof buf, translate("%d to %d"), bar, beat);  // a range of keys
+                a = buf;
+            } else if (std::sscanf(a.c_str(), "%d ms%n", &bar, &used) == 1 && a.size() == (std::size_t)used) {
+                char buf[96];
+                std::snprintf(buf, sizeof buf, translate("%d ms"), bar);
                 a = buf;
             } else {
                 a = translate(a.c_str());

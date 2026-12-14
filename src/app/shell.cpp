@@ -1010,15 +1010,33 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
             if (!plays) a.view.showEngineSetup = true;
         }
+        // for pictures of a second start: EDIFON_RECENT_DEMO=<path>|<path>|... fills the recent files (a hidden run never
+        // saves the settings, so the user's list is not touched)
+        {
+            const char* recent = std::getenv("EDIFON_RECENT_DEMO");
+            if (recent != nullptr && recent[0] != 0) {
+                std::vector<std::string> paths;
+                std::string all = recent;
+                for (std::size_t at = 0; at <= all.size();) {
+                    std::size_t end = all.find('|', at);
+                    if (end == std::string::npos) end = all.size();
+                    if (end > at) paths.push_back(all.substr(at, end - at));
+                    at = end + 1;
+                }
+                settings().recentFiles = paths;
+            }
+        }
         if (!options.windows.empty()) {
             // for pictures of one window at a time: exactly the windows named
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory,
+                             &v.showTuneTools, &v.showPatternize};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history",
+                                   "tunetools", "patternize"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }

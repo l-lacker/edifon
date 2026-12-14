@@ -31,7 +31,8 @@
 //   --lang <code>       en or ru
 //   --uiscale <s>       the user's interface scale (1 = 100 %)
 //   --windows <list>    show only these windows and dialogs, comma separated (browser, channels, pianoroll,
-//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export)
+//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export,
+//                       speech, samples, pictures, batch, enginesetup, tempo, history, tunetools, patternize)
 //   --new               start with an empty tune open (to look at empty states)
 //   --layout <file>     keep the window layout in this file also in a hidden or scripted run (to test it)
 //   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error

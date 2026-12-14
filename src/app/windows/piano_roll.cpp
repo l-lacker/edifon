@@ -313,10 +313,10 @@ void toolRow(State& st, const Ctx& c) {
         const char* hint;
     };
     static const ToolButton tools[] = {
-        {Tool::Draw, Icon::Pencil, "##draw", "Draw (P): click the grid to add a note and drag it into place, drag a note to move it, drag its right end to change its length"},
-        {Tool::Paint, Icon::Brush, "##paint", "Paint (B): drag across the grid to lay down notes one after another"},
+        {Tool::Draw, Icon::Pencil, "##draw", "Draw (P): click to add a note, drag a note to move it, drag its end to lengthen it"},
+        {Tool::Paint, Icon::Brush, "##paint", "Paint (B): drag to lay down notes one after another"},
         {Tool::Erase, Icon::Eraser, "##erase", "Erase (D): click or drag over notes to delete them"},
-        {Tool::Select, Icon::Select, "##select", "Select (E): drag a rectangle around notes to select them, then move, copy or delete them together"},
+        {Tool::Select, Icon::Select, "##select", "Select (E): drag a rectangle around notes to select them"},
     };
     for (int i = 0; i < 4; i++) {
         if (i > 0) ImGui::SameLine(0, gap);
@@ -343,7 +343,7 @@ void toolRow(State& st, const Ctx& c) {
     }
     ImRect bb;
     if (chooser("##snapchooser", 0, snapText, 84, &bb)) ImGui::OpenPopup("##snapmenu");
-    hint(TR("Snap: the grid notes are placed and moved on. Hold Alt while dragging to place them freely"));
+    hint(TR("The grid that notes snap to. Hold Alt while dragging to place them freely"));
     ImGui::SetNextWindowPos(ImVec2(bb.Min.x, bb.Max.y + px(2.0f)), ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##snapmenu")) {
         for (const SnapChoice& s : kSnaps) {
@@ -357,9 +357,11 @@ void toolRow(State& st, const Ctx& c) {
 
     // channel
     ImGui::SameLine(0, gap);
+    rowLabel(TR("Channel"));
+    ImGui::SameLine(0, px(5.0f));
     const std::string name = channelLabel(*c.song, c.channel);
     if (chooser("##channelchooser", roll::channelInk(*c.song, c.channel), name.c_str(), 150, &bb)) ImGui::OpenPopup("##channelmenu");
-    hint(TR("The channel whose notes are shown and edited here"));
+    hint(TR("The channel whose notes are edited here"));
     ImGui::SetNextWindowPos(ImVec2(bb.Min.x, bb.Max.y + px(2.0f)), ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##channelmenu")) {
         // the channels in use first, then the silent ones
@@ -381,7 +383,7 @@ void toolRow(State& st, const Ctx& c) {
     }
     ImGui::SameLine(0, px(6.0f));
     toggleButton(TR("Other channels"), &st.ghosts, ImVec2(0, h));
-    hint(TR("Show the notes of the other channels faintly behind these"));
+    hint(TR("Show the other channels' notes faintly behind these"));
     ImGui::SameLine(0, px(8.0f));
     toolbarDivider();
 
@@ -390,7 +392,7 @@ void toolRow(State& st, const Ctx& c) {
     rowLabel(TR("Lane"));
     ImGui::SameLine(0, px(5.0f));
     if (chooser("##lanechooser", 0, TR(roll::laneName(st.lane)), 96, &bb)) ImGui::OpenPopup("##lanemenu");
-    hint(TR("What the lane under the notes shows: the velocity of the notes or a controller of the channel"));
+    hint(TR("What the lane under the notes shows: velocity or a controller"));
     ImGui::SetNextWindowPos(ImVec2(bb.Min.x, bb.Max.y + px(2.0f)), ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##lanemenu")) {
         for (int i = 0; i < roll::kLaneKinds; i++) {
@@ -682,20 +684,20 @@ void releaseGrid(State& st, const Ctx& c) {
 // The sentence for the hint bar: what the buttons do where the mouse is, with the tool in hand.
 const char* gridHint(const State& st, const Ctx& c, const roll::Hit& hit, bool ctrl) {
     const Tool tool = c.app->view.tool;
-    if (ctrl) return TR("Drag to add the notes in a rectangle to the selection, click a note to add it to the selection or take it out");
-    if (tool == Tool::Erase) return TR("Left or right button deletes the notes it touches");
+    if (ctrl) return TR("Drag to add notes to the selection, click a note to add or remove it");
+    if (tool == Tool::Erase) return TR("Click or drag over notes to delete them");
     if (hit.index >= 0) {
         const bool selected = hit.index < (int)st.sel.size() && (st.sel[(std::size_t)hit.index] & roll::kSelected) != 0;
         if (hit.part == roll::HitPart::End)
-            return selected ? TR("Drag to change the length of the selected notes, right button deletes this one")
-                            : TR("Drag to change the length of the note, right button deletes it");
-        return selected ? TR("Drag to move the selected notes, with Shift a copy of them; right button deletes this one")
-                        : TR("Drag to move the note, with Shift a copy of it; right button deletes it");
+            return selected ? TR("Drag to change the length of the selected notes, right-click deletes")
+                            : TR("Drag to change the length, right-click deletes");
+        return selected ? TR("Drag to move the selected notes (Shift copies), right-click deletes")
+                        : TR("Drag to move the note (Shift copies), right-click deletes");
     }
     switch (tool) {
-        case Tool::Paint: return TR("Drag to paint notes one after another, right button deletes the notes it crosses");
-        case Tool::Select: return TR("Drag to select the notes in a rectangle, click to clear the selection, right button deletes notes");
-        default: return TR("Click to add a note and drag it into place, right button deletes the notes it crosses, Ctrl+drag selects");
+        case Tool::Paint: return TR("Drag to paint notes, right-drag deletes");
+        case Tool::Select: return TR("Drag to select notes, click to clear the selection");
+        default: return TR("Click to add a note, right-drag deletes, Ctrl+drag selects");
     }
 }
 
@@ -757,6 +759,41 @@ void shortcuts(State& st, const Ctx& c) {
 }
 
 // --- the editor ---------------------------------------------------------------------------------------------------
+
+// What to do in an empty part, in the middle of the grid: one sentence and the control that does it. With a
+// drawing tool in hand the grid itself is that control; with another tool a button takes up the Draw tool.
+void emptyHelp(App& app, const ImRect& grid) {
+    const Theme& t = theme();
+    const Tool tool = app.view.tool;
+    const bool drawing = tool == Tool::Draw || tool == Tool::Paint;
+    const char* text = tool == Tool::Paint ? TR("Drag across the grid to paint notes.")
+                     : drawing             ? TR("Click in the grid to draw a note.")
+                                           : TR("There are no notes here yet.");
+    const char* action = TR("Draw notes");
+    const float pad = px(12.0f), icon = px(16.0f), gap = px(8.0f);
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    float buttonW = 0.0f;
+    if (!drawing) buttonW = ImGui::CalcTextSize(action).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f) + icon + px(5.0f);
+    const float w = std::floor(pad + icon + gap + ts.x + (drawing ? 0.0f : gap + buttonW) + pad);
+    const float h = std::floor(t.rowHeight + px(14.0f));
+    if (w > grid.GetWidth() - px(8.0f) || h > grid.GetHeight() - px(8.0f)) return;
+    const ImVec2 a(std::floor(grid.GetCenter().x - w * 0.5f), std::floor(grid.GetCenter().y - h * 0.5f));
+    const ImVec2 b(a.x + w, a.y + h);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    drawShadow(dl, a, b, px(4.0f), px(6.0f), 0.45f);
+    drawSurface(dl, a, b, Surface::Raised, t.c.panel, px(4.0f));
+    const float cy = std::floor((a.y + b.y) * 0.5f);
+    drawIcon(dl, tool == Tool::Paint ? Icon::Brush : Icon::Pencil, ImVec2(a.x + pad + icon * 0.5f, cy + 0.5f), icon, t.c.accent);
+    const ImVec2 ta(a.x + pad + icon + gap, a.y), tb(ta.x + ts.x + 1.0f, b.y);
+    drawTextIn(dl, ta + ImVec2(0, 1), tb + ImVec2(0, 1), t.c.textShade, text, ImVec2(0.0f, 0.5f));
+    drawTextIn(dl, ta, tb, t.c.textBright, text, ImVec2(0.0f, 0.5f));
+    if (!drawing) {
+        ImGui::SetCursorScreenPos(ImVec2(tb.x + gap, std::floor(cy - t.rowHeight * 0.5f)));
+        // the main action of an empty piano roll
+        if (primaryButton(action, ImVec2(buttonW, t.rowHeight))) app.view.tool = Tool::Draw;
+        hint(TR("Take the Draw tool to add notes"));
+    }
+}
 
 Layout layoutEditor(ImVec2 origin, ImVec2 avail, float laneH) {
     const float kw = px(64.0f), rulerH = px(20.0f), divH = px(6.0f);
@@ -859,11 +896,13 @@ void editor(State& st, Ctx c) {
         silence(st, app, c.channel);
         st.drag = Drag();
     }
-    hint(TR("Click a key to hear it on this channel"));
+    hint(TR("Click a key to hear it"));
 
     // the grid
     ImGui::SetCursorScreenPos(L.grid.Min);
-    ImGui::InvisibleButton("##grid", L.grid.GetSize(), ImGuiButtonFlags_MouseButtonMask_);
+    // an empty part shows a button over the grid (see emptyHelp): it must be able to take the mouse
+    const bool emptyButton = c.notes->empty() && (app.view.tool == Tool::Erase || app.view.tool == Tool::Select);
+    ImGui::InvisibleButton("##grid", L.grid.GetSize(), ImGuiButtonFlags_MouseButtonMask_ | (emptyButton ? ImGuiButtonFlags_AllowOverlap : 0));
     const ImGuiID gridId = ImGui::GetItemID();
     const bool gridHovered = ImGui::IsItemHovered();
     if (ImGui::IsItemActivated()) {
@@ -890,7 +929,7 @@ void editor(State& st, Ctx c) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
         dividerHot = true;
     }
-    hint(TR("Drag to make the lane under the notes taller or shorter"));
+    hint(TR("Drag to make the lane taller or shorter"));
 
     // the lane: velocities or a controller
     roll::PaintFrame f;
@@ -952,8 +991,8 @@ void editor(State& st, Ctx c) {
     }
     if (st.lane == LaneKind::Velocity)
         hint(roll::anyFlag(st.sel, roll::kSelected) ? TR("Drag across the bars to set the velocity of the selected notes")
-                                                   : TR("Drag across the bars to set the velocity of the notes under the mouse"));
-    else hint(TR("Left button draws the controller on the snap grid, right button removes its points"));
+                                                   : TR("Drag across the bars to set velocities"));
+    else hint(TR("Left button draws the curve, right button removes points"));
 
     // Escape during a drag is ours (it takes the drag back), not Dear ImGui's, which would let go of the item and
     // so keep what the drag did
@@ -1021,7 +1060,7 @@ void editor(State& st, Ctx c) {
             cv.origin = (double)h;
             cv.touched = true;
         }
-        hint(TR("Drag to scroll through time. Shift and the wheel do the same over the notes"));
+        hint(TR("Scroll through time (Shift and the wheel)"));
         ImS64 v = (ImS64)std::floor((128.0 - cv.top) * 100.0 + 0.5);
         const ImS64 vBefore = v;
         ImGui::ScrollbarEx(L.vscroll, ImGui::GetID("##vscroll"), ImGuiAxis_Y, &v, (ImS64)(visibleRows * 100.0), 12800, ImDrawFlags_RoundNone);
@@ -1029,7 +1068,7 @@ void editor(State& st, Ctx c) {
             cv.top = ui::clampTop(128.0 - (double)v / 100.0, visibleRows);
             cv.touched = true;
         }
-        hint(TR("Drag to scroll up and down through the keys. The wheel does the same over the notes"));
+        hint(TR("Scroll through the keys (the wheel)"));
         ImGui::PopStyleColor(4);
     }
     axes();
@@ -1068,6 +1107,8 @@ void editor(State& st, Ctx c) {
     roll::paintLane(dl, f);
     dl->AddRectFilled(ImVec2(L.vscroll.Min.x, L.ruler.Min.y), ImVec2(L.vscroll.Max.x, L.ruler.Max.y), t.c.panel);
     dl->AddRectFilled(L.scrollCorner.Min, L.scrollCorner.Max, t.c.panel);
+
+    if (c.notes->empty() && st.drag.kind == DragKind::None) emptyHelp(app, L.grid);
 
     // the cursor says what a drag would do; a small badge beside the arrow names the tool
     Icon badge = Icon::None;

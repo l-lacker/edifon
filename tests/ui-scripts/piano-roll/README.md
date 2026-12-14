@@ -15,4 +15,5 @@ The coordinates assume 1280x800 at scale 1; look.txt also works with `--theme si
 | zoom_scroll.txt | Ctrl+wheel, Alt+wheel, wheel, Shift+wheel and the middle button |
 | paint_erase_copy.txt | the Paint tool, deleting with a right-button drag, Shift+drag copies, the Erase tool |
 | channels_play.txt | the channel chooser, the first view of another channel, the keyboard, the view following playback |
+| empty.txt | what an empty channel says, the Draw notes button |
 | look.txt | the window at rest, for judging themes and scales |

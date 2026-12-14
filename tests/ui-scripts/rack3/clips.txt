@@ -6,7 +6,7 @@
 15 click
 20 press enter
 24 press escape
-30 move 560 520
+30 move 560 568
 60 shot build/ui-shots/rack3/clip-hint.png
 62 dblclick
 70 shot build/ui-shots/rack3/clip-open.png

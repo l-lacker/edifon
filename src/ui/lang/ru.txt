@@ -3427,6 +3427,60 @@ Join into one pattern = объединение в один паттерн
 The tune has nothing in it to split. = В мелодии нечего разбивать.
 The tune is too long to split into sections. = Мелодия слишком длинная, чтобы разбить её на части.
 Muted clips (%d) and patterns that no clip plays (%d) do not sound, so they are left out. = Выключенные клипы (%d) и паттерны, которые не стоят ни в одном клипе (%d), не звучат, поэтому они не войдут.
+
+# About this tune
+About this tune = О мелодии
+The channels = Каналы
+Click to choose this channel in the channel rack and the piano roll. = Нажмите, чтобы выбрать этот канал в списке каналов и в пиано-ролле.
+Open or start a tune and what it is made of is listed here. = Откройте или начните мелодию, и здесь будет написано, из чего она состоит.
+This tune has no notes yet. = В этой мелодии пока нет нот.
+Shows the piano roll, where you draw the first notes. = Показывает пиано-ролл, где рисуются первые ноты.
+When it has notes, this window says how many, how high and how loud, and whether the chip can play them all at once. = Когда в мелодии появятся ноты, здесь будет сказано, сколько их, как высоко и как громко они звучат и сможет ли чип сыграть их все сразу.
+Puts the table on the clipboard as text, to paste into a message or a document. = Кладёт таблицу в буфер обмена текстом, чтобы вставить в письмо или документ.
+%d of %d = %d из %d
+Length %s, %d {1#bar|bars}, %lld {2#note|notes} in %d {3#channel|channels}. = Длина %s, %d {1#такт|такта|тактов}, %lld {2#нота|ноты|нот} в %d {3#канале|каналах|каналах}.
+Tempo %.0f beats per minute. = Темп %.0f ударов в минуту.
+Tempo from %.0f to %.0f beats per minute, %d {#change|changes}. = Темп от %.0f до %.0f ударов в минуту, %d {#смена|смены|смен}.
+Most notes at once: %s, first at bar %s. = Больше всего нот сразу: %s, впервые в такте %s.
+The chip plays at most %d notes at once; this tune has %d at one moment. = Чип играет не больше %d нот сразу, а в этой мелодии бывает %d.
+FM notes at once: %s = Нот FM сразу: %s
+Wave notes at once: %s = Нот с волной сразу: %s
+Recorded sounds at once: %s = Записанных звуков сразу: %s
+Speech notes at once: %s = Нот речи сразу: %s
+The chip has %d voices of this kind; the tune sounds %d at one moment. = У чипа %d голосов такого рода, а мелодия звучит %d сразу.
+Operators sounding at once: %s = Операторов сразу: %s
+The chip has %d operators; the tune needs %d at one moment. = У чипа %d операторов, а мелодии нужно %d сразу.
+Uses no voices yet. = Голосов пока не использует.
+Uses: %s. = Использует: %s.
+FM voices of 2 operators = голоса FM из 2 операторов
+FM voices of 4 operators = голоса FM из 4 операторов
+wave voices = голоса с волной
+File size %u bytes: sequence %u, voices %u, waves %u. = Размер файла %u байт: нотная запись %u, голоса %u, звуки %u.
+The chip allows %d. = Чип допускает %d.
+The file is larger than the chip takes. = Файл больше, чем принимает чип.
+Keys = Клавиши
+At once = Сразу
+First = Первая
+Last = Последняя
+Controls = Контроллеры
+Lamp, motor = Лампа, вибро
+The channel's number and name. Click a row to choose the channel. = Номер и название канала. Нажмите на строку, чтобы выбрать канал.
+The voice the channel starts with. = Голос, с которого канал начинает.
+How many notes the channel plays in the whole tune. = Сколько нот канал играет во всей мелодии.
+The lowest and the highest key the channel plays. = Самая низкая и самая высокая клавиша канала.
+The softest and the loudest note, from 1 to 127. = Самая тихая и самая громкая нота, от 1 до 127.
+The most notes of this channel that sound together. = Больше всего нот этого канала, звучащих вместе.
+The bar and beat where the first note starts. = Такт и доля, где начинается первая нота.
+The bar and beat where the last note starts. = Такт и доля, где начинается последняя нота.
+The controls the channel changes: volume, pan, pitch bend and so on. = Контроллеры, которые канал меняет: громкость, панорама, питч-бенд и другие.
+Whether the channel's notes light the handset's lamp or run its motor. = Зажигают ли ноты канала лампу телефона или включают его мотор.
+to = до
+voice changes = смены голоса
+The chip plays this kind of channel from %s to %s; some notes are outside. = Чип играет на таком канале от %s до %s, часть нот выходит за эти пределы.
+Some notes are outside the keys the chip plays on this kind of channel. = Часть нот вне клавиш, которые чип играет на таком канале.
+The chip plays %d notes of this kind at once; this channel has %d. = Чип играет %d нот такого рода сразу, а в этом канале их %d.
+
+
 # The browser: voices
 
 # The browser: the player strip

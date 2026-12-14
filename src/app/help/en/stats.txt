@@ -1,0 +1,20 @@
+@title = About this tune
+@keywords = statistics, notes, channels, polyphony, limits, size, length, tempo, voices, lamp, motor, copy
+
+The "About this tune" window says what the tune is made of. Open it from the View menu. It counts again whenever the tune changes.
+
+# The whole tune
+
+At the top, a few plain lines: how long the tune is, its tempo (or the range of its tempos), how many notes it has in how many channels, and the most notes that sound at once with the bar where that first happens. Under it come the most notes at once for each kind of voice (FM, wave, recorded sound, speech) set against what the chip can play, the features of the chip the tune uses, and the size the ringtone file would have, with its parts: the sequence, the voices and the waves.
+
+A number in red is above what the chip allows. Point at it to read why.
+
+# The channels
+
+The table has one row for each channel that plays something: its voice, how many notes it has, the lowest and the highest key, the softest and the loudest note, the most notes that sound together, the bar and beat of its first and last note, the controls it changes (volume, pan, pitch bend and the like), and whether its notes light the handset's lamp or run its motor.
+
+Click a column's title to sort by it, and again to reverse the order. Click a row to choose that channel for the piano roll and the voice window. A red key range means some notes lie outside the keys the chip plays on that kind of channel; a red number under **At once** means the channel alone has more notes sounding together than the chip has voices of that kind.
+
+**Copy as text** puts the table on the clipboard, one line for each channel with the cells separated by tabs, so that it pastes into a message or a spreadsheet.
+
+> The same numbers are printed by edifon-cli song-info for a MIDI file, a ringtone or a project. See [[problems]] for what to do about a number that is too high.

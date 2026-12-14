@@ -107,6 +107,7 @@ std::string helpTopicFor(const char* windowName) {
         {"addwords", "pictures"},       {"addpicture", "pictures"},   {"inspector", "inspector"},   {"batch", "batch"},
         {"export", "export"},           {"tunetools", "tunetools"},   {"settings", "settings"},     {"midiimport", "walk-midi"},
         {"soundtune", "walk-sound"},    {"chipchange", "chipchooser"}, {"chipchooser", "chipchooser"}, {"firststeps", "firststeps"},
+        {"stats", "stats"},
         {"help", "start"},  // in the help itself F1 closes it (the shell tests for "start")
     };
     std::string id;

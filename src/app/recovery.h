@@ -36,6 +36,9 @@ struct Entry {
     std::string title;
     std::int64_t savedMillis = 0;    // when the copy was written, milliseconds since 1970 (UTC)
     std::string version;             // of the program that wrote it
+    // A scan lists a copy before it may remove it for its age: a clock that was wrong when the copy was written (a dead
+    // battery) makes a young copy look old, and the only copy of a tune must not go before its owner has been shown it.
+    bool seen = false;
     bool damaged = false;            // the project file cannot be read; reason says why, in English, for the log
     std::string reason;
 };

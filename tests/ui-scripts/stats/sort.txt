@@ -1,0 +1,6 @@
+10 move 480 418
+12 click
+20 shot out/stats-sort-notes.png
+22 click
+30 shot out/stats-sort-notes-reversed.png
+32 quit

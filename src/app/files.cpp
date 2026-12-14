@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 
 #include "app/settings.h"
 #include "app/shell.h"
@@ -17,6 +18,7 @@
 #include "platform/dialogs.h"
 #include "platform/file.h"
 #include "platform/path.h"
+#include "platform/thread.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -32,6 +34,11 @@ namespace {
 Problem g_problem;
 bool g_problemRaise = false;
 std::string g_openRequest;
+
+// What a project file holds that this version does not know (keys and pieces of a newer minor version): kept for as long
+// as the document it was read with is open, and written back by the next project save.
+core::ProjectExtras g_extras;
+std::uint64_t g_extrasGeneration = 0;
 
 // The phrase file the document was opened from, for writing it back byte for byte while nothing changed (a
 // ringtone carries its file in Song::source; a phrase song does not yet).
@@ -62,13 +69,75 @@ std::string foreignRingtoneName(const std::vector<std::uint8_t>& b, const std::s
     return browser::foreignKindName(path);
 }
 
+namespace {
+
+// The paths other processes handed over, checked on a thread of their own. Never destroyed: a thread stuck on a share that
+// does not answer must not keep the program from ending.
+struct Forwarded {
+    platform::Mutex lock;
+    platform::Event work;
+    platform::Thread thread;
+    std::deque<std::string> waiting;  // to be looked at
+    std::deque<std::string> ready;    // found to be files
+    bool started = false;
+    Forwarded() : work(false, false) {}
+};
+
+Forwarded& forwarded() {
+    static Forwarded* f = new Forwarded;
+    return *f;
+}
+
+void forwardedWorker() {
+    Forwarded& f = forwarded();
+    for (;;) {
+        f.work.wait();
+        for (;;) {
+            std::string path;
+            {
+                platform::LockGuard g(f.lock);
+                if (f.waiting.empty()) break;
+                path = f.waiting.front();
+                f.waiting.pop_front();
+            }
+            const bool isFile = platform::fileExists(path);  // may take as long as the network takes
+            platform::LockGuard g(f.lock);
+            if (isFile && f.ready.size() < 16) f.ready.push_back(path);
+        }
+    }
+}
+
+}  // namespace
+
 void requestOpen(const std::string& path) {
     g_openRequest = path;
+}
+
+void requestOpenForwarded(const std::string& path) {
+    Forwarded& f = forwarded();
+    {
+        platform::LockGuard g(f.lock);
+        if (f.waiting.size() >= 16) return;
+        f.waiting.push_back(path);
+        if (!f.started) f.started = f.thread.start(forwardedWorker, "forwarded paths");
+        if (!f.started) {
+            f.waiting.pop_back();
+            return;
+        }
+    }
+    f.work.set();
 }
 
 std::string takeOpenRequest() {
     std::string path;
     path.swap(g_openRequest);
+    if (!path.empty()) return path;
+    Forwarded& f = forwarded();
+    platform::LockGuard g(f.lock);
+    if (!f.ready.empty()) {
+        path = f.ready.front();
+        f.ready.pop_front();
+    }
     return path;
 }
 
@@ -159,6 +228,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     bool ok = false;
     bool phrase = false;
     bool tempoTold = true;
+    core::ProjectExtras loadedExtras;
     switch (kind) {
         case FileKind::Midi: {
 #ifdef EDIFON_HAVE_SMF_IMPORT
@@ -190,7 +260,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             p.text = TR("Open or start a tune first, then drop the recording onto its playlist.");
             break;
         case FileKind::Project:
-            song = core::loadProject(core::ByteSpan(bytes), &findings);
+            song = core::loadProject(core::ByteSpan(bytes), &findings, &loadedExtras);
             ok = !findings.hasErrors();
             if (!ok) {
                 p.title = TR("This project could not be read.");
@@ -218,6 +288,8 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     }
     if (song.info.title.empty()) song.info.title = platform::stem(path);
     app.doc.reset(std::move(song), path);
+    g_extras = kind == FileKind::Project ? loadedExtras : core::ProjectExtras();
+    g_extrasGeneration = app.doc.generation();
     g_phrasePath = phrase ? path : std::string();
     if (phrase) g_phraseBytes = bytes;
     else g_phraseBytes.clear();
@@ -275,7 +347,7 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
     p = Problem();
     core::Findings findings;
     std::vector<std::uint8_t> bytes;
-    if (kind == SaveKind::Project) bytes = core::saveProject(app.doc.song(), nullptr, &findings);
+    if (kind == SaveKind::Project) bytes = core::saveProject(app.doc.song(), g_extrasGeneration == app.doc.generation() ? &g_extras : nullptr, &findings);
     else if (kind == SaveKind::Ringtone || kind == SaveKind::Phrase) {
         const bool written = kind == SaveKind::Ringtone ? writeRingtone(app.doc.song(), &bytes, &findings)
                                                         : writePhrase(app.doc.song(), !g_phrasePath.empty() && g_phrasePath == app.doc.path() ? &g_phraseBytes : nullptr, &bytes, &findings);

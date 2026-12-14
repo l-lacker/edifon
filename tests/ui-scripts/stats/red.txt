@@ -1,0 +1,3 @@
+10 move 673 507
+60 shot out/stats-red-hint.png
+62 quit

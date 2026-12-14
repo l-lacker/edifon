@@ -66,6 +66,9 @@ struct View {
 
     // pictures: the Pictures window, the graphics track shown on a phone's screen
     bool showPictures = false;
+
+    // stats: the "About this tune" window, what the tune is made of
+    bool showStats = false;
 };
 
 struct App {

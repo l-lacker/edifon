@@ -53,6 +53,10 @@ std::string askSavePath(const App& app, SaveKind* kind);
 // Asks for a file to be opened as the document at the start of the next frame (from a window, a drop, the
 // browser). The shell opens it and shows a problem box if it cannot be opened.
 void requestOpen(const std::string& path);
+// Asks for a file that another process handed over (a second copy started from Explorer). Such a path may name a slow or
+// dead network share, and looking at it must not stop the window: a worker thread checks that the file is there, and only
+// then does the path reach takeOpenRequest. A path that is not a file never does. At most 16 wait at once.
+void requestOpenForwarded(const std::string& path);
 // The path asked for since the last call, or an empty string.
 std::string takeOpenRequest();
 

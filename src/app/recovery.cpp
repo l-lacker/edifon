@@ -31,6 +31,7 @@ std::string iniText(const Entry& e) {
     ini.set("recovery", "title", e.title);
     ini.set("recovery", "saved", std::to_string(e.savedMillis));
     ini.set("recovery", "version", e.version);
+    if (e.seen) ini.set("recovery", "seen", "1");
     return ini.serialise();
 }
 
@@ -43,7 +44,10 @@ bool readEntry(const std::string& path, Entry* e) {
     e->originalPath = ini.getString("recovery", "original");
     e->title = ini.getString("recovery", "title");
     e->version = ini.getString("recovery", "version");
-    e->savedMillis = std::strtoll(ini.getString("recovery", "saved").c_str(), nullptr, 10);
+    // a hand-edited or damaged value stays inside what a time can be, so that the age below cannot overflow
+    const long long kLimit = 1000000000000000ll;
+    e->savedMillis = std::max(-kLimit, std::min(kLimit, (long long)std::strtoll(ini.getString("recovery", "saved").c_str(), nullptr, 10)));
+    e->seen = ini.getString("recovery", "seen") == "1";
     return true;
 }
 
@@ -110,8 +114,15 @@ std::vector<Entry> scan(const std::string& folder, std::int64_t nowMillis) {
         e.savedMillis = kv.second.copyModified;  // without an entry, the time the file system knows
         if (kv.second.index) readEntry(indexPath(folder, id), &e);
         if (nowMillis - e.savedMillis > (std::int64_t)kKeepDays * kDayMillis) {
-            removeCopy(folder, id);
-            continue;
+            if (e.seen) {
+                removeCopy(folder, id);
+                continue;
+            }
+            // too old by the clock, but never listed: list it now and remember that it was, so that a wrong clock cannot
+            // take the only copy of a tune before its owner has seen it
+            e.seen = true;
+            const std::string text = iniText(e);
+            platform::writeFileAtomic(indexPath(folder, id), text.data(), text.size(), nullptr);
         }
         core::Song song;
         core::Findings findings;

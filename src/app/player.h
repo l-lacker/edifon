@@ -25,6 +25,10 @@ public:
     bool playing() const;
     // Plays the document from position(): the pattern being edited, or the song (View::songMode, View::loop).
     void play();
+    // play() after bars of count-in: the clicks of the meter in force at the start (the first beat of a bar higher),
+    // made in the mixer whether the metronome is on or not; the tune begins on the frame the count-in ends. For
+    // recording. The position stays at the start during the count-in.
+    void playCountIn(int bars);
     // Stops the sound and keeps the position.
     void pause();
     // Stops the sound. Pressed while playing: back to where play was started. Pressed while stopped: back to the start.

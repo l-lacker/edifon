@@ -418,6 +418,23 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     CHECK(p.position() == core::kTicksPerQuarter * 4);  // back to where play was last started
     p.stop();
     CHECK(p.position() == 0);
+    // a bar of count-in before the tune: four clicks at 120 in 4/4, the position held at the start for 2 s
+    {
+        p.resetStats();
+        const std::int64_t countAt = platform::monotonicMillis();
+        p.playCountIn(1);
+        CHECK(p.playing());
+        CHECK(waitFor([&] { return p.position() > 0; }, 15000));
+        const std::int64_t countMs = platform::monotonicMillis() - countAt;
+        CHECK(countMs >= 1900);  // never sooner than the bar; later on a busy machine is fine
+        CHECK(p.stats().clicks >= 4);
+        CHECK(p.stats().accents >= 1);
+        p.stop();
+        p.stop();
+        char text[120];
+        std::snprintf(text, sizeof text, "count-in of one bar at 120: the tune moved after %d ms", (int)countMs);
+        MESSAGE(text);
+    }
     // play again, the hosts running: the delay of a press of Play
     frames(300);
     p.play();

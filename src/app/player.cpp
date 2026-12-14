@@ -16,7 +16,6 @@
 #include "app/player_compile.h"
 #include "app/settings.h"
 #include "app/tr.h"
-#include "audio/midi_in.h"
 #include "audio/output.h"
 #include "core/audio/pcm.h"
 #include "core/check/check.h"
@@ -111,6 +110,7 @@ struct PlayJob {
     int passes = 0;
     double requestedAt = 0.0;
     std::uint64_t serial = 0;    // a job with a newer one queued behind it is skipped
+    int countInBars = 0;         // bars of clicks before the tune starts (a fresh start only)
     std::shared_ptr<const core::Song> played;
 };
 
@@ -192,9 +192,6 @@ struct Player::Impl {
     std::string deviceOverride;
     std::vector<std::string> problemsShown;
     std::vector<app::Problem> pendingProblems;
-    std::unique_ptr<audio::MidiInput> midiIn;
-    std::string midiInId;
-    bool midiInFailed = false;
     double lastFrameMs = 0.0;
     platform::Queue<WorkerEvent> events;
     std::uint32_t recompiles = 0;
@@ -228,6 +225,13 @@ struct Player::Impl {
     // host is not being read), and the click sounds. Clicks are put on the exact frames of the beats with the
     // position marks of Client::read.
     std::atomic<bool> metronome{false};
+    // A count-in before a start: the play worker sets these, then puts the new host in pendingClient instead of
+    // playClient; the callback clicks the count-in itself and switches to the host on the frame it ends.
+    std::atomic<engine::Client*> pendingClient{nullptr};
+    std::uint32_t countInTotal = 0, countInBeat = 0, countInBar = 4;  // frames, frames, beats
+    std::uint32_t countInAt = 0;                                       // the callback's
+    void countInClicks(std::int16_t* out, std::uint32_t n);
+    int countInBars = 0;         // main thread: for the next play()
     std::atomic<std::uint32_t> clicks{0}, accents{0};  // started, for the tests
     std::vector<Beat> beats[2][2];
     double beatOffsetMs[2][2] = {{0.0, 0.0}, {0.0, 0.0}};
@@ -377,14 +381,46 @@ void Player::Impl::mixClicks(engine::Client* p, std::int16_t* out, std::uint32_t
     }
 }
 
+void Player::Impl::countInClicks(std::int16_t* out, std::uint32_t n) {
+    for (std::uint32_t i = 0; i < n; i++, countInAt++) {
+        if (countInBeat > 0 && countInAt % countInBeat == 0) {
+            const std::uint32_t beat = countInAt / countInBeat;
+            const bool accent = countInBar > 0 && beat % countInBar == 0;
+            click = accent ? &clickAccent : &clickBeat;
+            clickAt = 0;
+            clicks.fetch_add(1, std::memory_order_relaxed);
+            if (accent) accents.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (click == nullptr) continue;
+        const std::int16_t v = (*click)[clickAt];
+        out[2 * i] = v;
+        out[2 * i + 1] = v;
+        if (++clickAt >= click->size()) click = nullptr;
+    }
+}
+
 void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
     inCallback.store(1);
     engine::Client* p = playClient.load();
     engine::Client* l = liveClient.load();
     engine::Client::ReadMark marks[64];
     unsigned markCount = 0;
-    if (p != nullptr) p->read(out, frames, marks, 64, &markCount);
-    else std::memset(out, 0, (std::size_t)frames * 4);
+    std::uint32_t lead = 0;  // frames of count-in at the start of this buffer
+    engine::Client* pend = pendingClient.load();
+    if (pend != nullptr && p == nullptr) {
+        const std::uint32_t at = countInAt;
+        lead = countInTotal > at ? (frames < countInTotal - at ? frames : countInTotal - at) : 0;
+        std::memset(out, 0, (std::size_t)lead * 4);
+        countInClicks(out, lead);
+        if (countInAt >= countInTotal && pendingClient.compare_exchange_strong(pend, nullptr)) {
+            playClient.store(pend);  // the tune begins on the frame the count-in ends
+            p = pend;
+        }
+    }
+    if (lead < frames) {
+        if (p != nullptr) p->read(out + (std::size_t)lead * 2, frames - lead, marks, 64, &markCount);
+        else std::memset(out + (std::size_t)lead * 2, 0, (std::size_t)(frames - lead) * 4);
+    }
     if (l != nullptr) {
         std::uint32_t done = 0;
         while (done < frames) {
@@ -414,7 +450,7 @@ void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
         // counted on past the end, so that the main thread sees when the end has left the device's buffer
         soundPos.store(at + frames, std::memory_order_relaxed);
     }
-    if (p != nullptr || click != nullptr) mixClicks(p, out, frames, marks, markCount);
+    if ((p != nullptr || click != nullptr) && lead < frames) mixClicks(p, out + (std::size_t)lead * 2, frames - lead, marks, markCount);
     inCallback.store(0);
     std::uint64_t loud = 0;
     std::uint32_t run = silentRun.load(std::memory_order_relaxed), longest = longestSilence.load(std::memory_order_relaxed);
@@ -502,12 +538,18 @@ engine::Client* Player::Impl::ensureHost(int chip, int slot) {
 }
 
 void Player::Impl::stopSound() {
-    engine::Client* p = playClient.load();
-    playClient.store(nullptr);
+    engine::Client* q = pendingClient.exchange(nullptr);
+    engine::Client* p = playClient.exchange(nullptr);
     SoundPlay* sp = soundPlay.exchange(nullptr);
     waitCallback();
+    // a callback that ended a count-in just then may have switched to the pending host after the exchange above
+    if (engine::Client* late = playClient.exchange(nullptr)) {
+        p = late;
+        waitCallback();
+    }
     delete sp;
     if (p != nullptr && p->started()) p->stop();
+    if (q != nullptr && q != p && q->started()) q->stop();
     activeChip = activeSlot = -1;
 }
 
@@ -745,10 +787,23 @@ void Player::Impl::runPlay(PlayJob job) {
     for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
     setBeats(chip, slot, program, offsetMs);
     engine::Client* old = playClient.load();
-    playClient.store(c);
-    if (old != nullptr && old != c) {
-        waitCallback();
-        old->stop();
+    if (job.countInBars > 0 && old == nullptr) {
+        // a count-in first: the bar (or bars) in force at the start, clicked by the callback, which then switches
+        const core::TimeMap& tm = program.song.time;
+        const core::Tick from = job.fromTick, beat = tm.ticksPerBeatAt(from) > 0 ? tm.ticksPerBeatAt(from) : core::kTicksPerQuarter;
+        const core::Tick bar = tm.ticksPerBarAt(from) > 0 ? tm.ticksPerBarAt(from) : 4 * beat;
+        const double beatMs = tm.ticksToMs(from + beat) - tm.ticksToMs(from);
+        countInBar = (std::uint32_t)(bar / beat > 0 ? bar / beat : 1);
+        countInBeat = (std::uint32_t)(beatMs * (double)kMixRate / 1000.0 + 0.5);
+        countInTotal = countInBeat * countInBar * (std::uint32_t)job.countInBars;
+        countInAt = 0;
+        pendingClient.store(c);
+    } else {
+        playClient.store(c);
+        if (old != nullptr && old != c) {
+            waitCallback();
+            old->stop();
+        }
     }
     activeChip = chip;
     activeSlot = slot;
@@ -870,6 +925,7 @@ void Player::Impl::playIdle() {
     note("the engine host ended (" + p->lastError() + "); starting it again");
     PlayJob job = lastJob;
     job.followCurrent = false;
+    job.countInBars = 0;
     job.fromTick = job.song.time.msToTicks(s.positionMs + lastJobOffsetMs);
     job.requestedAt = nowMs();
     job.serial = latestSerial.load();  // not replaced by anything queued: that runs after it
@@ -970,6 +1026,8 @@ void Player::Impl::startPlay(core::Tick fromTick, bool followCurrent) {
     job.pattern = pattern;
     job.fromTick = fromTick;
     job.followCurrent = followCurrent;
+    job.countInBars = followCurrent ? 0 : countInBars;
+    countInBars = 0;
     // pattern mode repeats without end; song mode plays once unless the loop switch is on
     passes = (songMode && !a.view.loop) ? 1 : 0;
     job.passes = passes;
@@ -1120,6 +1178,12 @@ void Player::play() {
     m.playPressedAt = nowMs();
     m.lastStartMs = 0.0;
     m.startPlay(m.stoppedAt, false);
+}
+
+void Player::playCountIn(int bars) {
+    impl_->countInBars = bars < 0 ? 0 : (bars > 4 ? 4 : bars);
+    play();
+    impl_->countInBars = 0;  // also when play() did not start
 }
 
 void Player::pause() {
@@ -1401,33 +1465,6 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
     m.handleEvents();
     m.updateSize(a, now);
 
-    // MIDI keyboard: plays the selected channel
-    const std::string& wanted = settings().midiInput;
-    if (wanted != m.midiInId) {
-        m.midiIn.reset();
-        m.midiInId = wanted;
-        m.midiInFailed = false;
-        if (!wanted.empty()) {
-            m.midiIn.reset(new audio::MidiInput());
-            std::string error;
-            if (!m.midiIn->open(wanted, &error)) {
-                m.midiInFailed = true;
-                note("the MIDI keyboard could not be opened: " + error);
-                m.midiIn.reset();
-            }
-        }
-    }
-    if (m.midiIn) {
-        std::vector<audio::MidiEvent> in;
-        m.midiIn->drain(&in);
-        for (const audio::MidiEvent& e : in) {
-            if (e.sysex) continue;
-            const int kind = e.status & 0xF0;
-            if (kind == 0x90 && e.data2 > 0) noteOn(a.view.channel, e.data1, e.data2);
-            else if (kind == 0x80 || kind == 0x90) noteOff(a.view.channel, e.data1);
-        }
-    }
-
     // what is heard
     engine::PlayStatus st;
     bool haveStatus = false;
@@ -1522,7 +1559,6 @@ void Player::shutdown() {
     m.previewKind = Impl::PreviewKind::None;
     m.bump();
     m.expect = Impl::Expect();
-    m.midiIn.reset();
     if (m.liveWorker.running()) {
         m.liveWorker.post([&m] { m.closeLive(); });
         m.liveWorker.stop();

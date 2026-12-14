@@ -1,5 +1,5 @@
 @title = Piano roll
-@keywords = notes, draw, erase, select, snap, velocity, grid, keyboard, lane, controller
+@keywords = notes, draw, erase, select, snap, velocity, grid, keyboard, lane, controller, key, scale, chord, major, minor
 
 The Piano roll is where the notes of one channel in one pattern are written. Keys run up the left side like a piano, time runs across, and a note is a bar. The other channels show faintly behind. Press [F7] to show or hide the window.
 
@@ -8,13 +8,20 @@ The Piano roll is where the notes of one channel in one pattern are written. Key
 | Part | What it does |
 | --- | --- |
 | Draw [P] | click to add a note, drag a note to move it, drag its end to make it longer or shorter |
+| Chord | beside the pencil: what it draws, one note or a whole chord on the note you click (major, minor, seventh and others). A chord is one step to undo |
 | Paint [B] | drag to lay down notes one after another |
 | Erase [D] | click or drag over notes to delete them |
 | Select [E] | drag a rectangle around notes to select them; Ctrl and drag adds to the selection |
 | Snap | the grid that notes snap to, from a bar to an eighth of a beat. None places them freely. Hold Alt while dragging to ignore the grid once |
+| Key | the key the tune is in. The rows outside it are shaded darker and the keyboard marks its notes with dots, the root with a larger one. "Guess from the notes" picks the key most of the tune's notes belong to |
+| Stay in key | pulls the notes you draw and move up or down to the nearest note of the key, and keeps chords inside it |
 | Channel | the channel whose notes you edit |
 | Other channels | shows the notes of the other channels faintly behind, or hides them |
 | Lane | what the strip under the grid shows: Velocity, Expression, Modulation or Pitch bend |
+
+# If you cannot read music
+
+Choose a key, for example C major or A minor, and turn on Stay in key: every note you draw then belongs to the key, so nothing sounds wrong. Choose Major chord or Minor chord beside the pencil and click on a row to put down a whole chord; inside the key it becomes the key's own chord on that note. Pentatonic and blues keys have fewer notes still, and almost any tune drawn in them sounds fine.
 
 # Working with notes
 

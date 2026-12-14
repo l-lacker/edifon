@@ -17,6 +17,6 @@ The toolbar runs along the top of the window. Point at any part of it to read wh
 | SIZE | the size of the finished file |
 | The level meter | how loud the chip plays; the red lamps light when it clips |
 | Two small lamps | the handset's lamp and its vibration motor, lit as the tune drives them. See [[words-lamp]] |
-| Window buttons | Browser, Channels, Piano roll, Playlist, Voice and Song; each shows or hides its window. When the window is narrow they shrink to pictures |
+| Window buttons | Browser, Channels, Piano roll, Playlist, Voice and Song; each shows or hides its window. When they do not fit beside the rest, they move to a row of their own under the toolbar; View > Window buttons hides that row |
 
 > The VOICES and SIZE displays and the level meter will show real numbers when the sound and the file writer are connected. Until then they stay at zero.

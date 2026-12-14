@@ -1,0 +1,10 @@
+enable_language(RC)
+file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+add_executable(edifon WIN32 ${sources} edifon.rc)
+target_include_directories(edifon PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(edifon PRIVATE ${EDIFON_WARNINGS})
+target_link_libraries(edifon PRIVATE edifon_ui edifon_audio edifon_engine edifon_core edifon_platform stb)
+if(MSVC)
+  # the manifest comes from the resource script, the same way for every compiler
+  target_link_options(edifon PRIVATE /MANIFEST:NO)
+endif()

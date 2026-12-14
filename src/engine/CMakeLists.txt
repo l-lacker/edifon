@@ -1,0 +1,2 @@
+edifon_module(edifon_engine)
+target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core)

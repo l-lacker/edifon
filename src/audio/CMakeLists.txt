@@ -1,0 +1,2 @@
+edifon_module(edifon_audio)
+target_link_libraries(edifon_audio PUBLIC edifon_platform miniaudio)

@@ -1,0 +1,5 @@
+file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+add_executable(edifon-cli ${sources})
+target_include_directories(edifon-cli PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(edifon-cli PRIVATE ${EDIFON_WARNINGS})
+target_link_libraries(edifon-cli PRIVATE edifon_engine edifon_audio edifon_core edifon_platform shell32)

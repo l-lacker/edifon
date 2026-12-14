@@ -1,30 +1,15 @@
-add_library(edifon_platform STATIC
-  platform/win32_util.cpp
-)
-target_include_directories(edifon_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_options(edifon_platform PRIVATE ${EDIFON_WARNINGS})
+# One library per module. Sources are globbed, so adding a file needs no edit here.
+function(edifon_module name)
+  file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.c" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+  add_library(${name} STATIC ${sources})
+  target_include_directories(${name} PUBLIC "${CMAKE_SOURCE_DIR}/src")
+  target_compile_options(${name} PRIVATE ${EDIFON_WARNINGS})
+endfunction()
 
-add_library(edifon_ui STATIC
-  ui/font_gdi.cpp
-  ui/theme.cpp
-  ui/draw.cpp
-  ui/widgets.cpp
-  ui/icons.cpp
-)
-target_include_directories(edifon_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_options(edifon_ui PRIVATE ${EDIFON_WARNINGS})
-target_link_libraries(edifon_ui PUBLIC imgui edifon_platform)
-
-enable_language(RC)
-add_executable(edifon WIN32
-  app/main.cpp
-  app/shell.cpp
-  app/gallery.cpp
-  app/edifon.rc
-)
-target_compile_options(edifon PRIVATE ${EDIFON_WARNINGS})
-target_link_libraries(edifon PRIVATE edifon_ui stb shell32)
-if(MSVC)
-  # the manifest comes from the resource script, the same way for every compiler
-  target_link_options(edifon PRIVATE /MANIFEST:NO)
-endif()
+add_subdirectory(platform)
+add_subdirectory(core)
+add_subdirectory(engine)
+add_subdirectory(audio)
+add_subdirectory(ui)
+add_subdirectory(app)
+add_subdirectory(cli)

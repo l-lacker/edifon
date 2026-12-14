@@ -246,6 +246,13 @@ private:
     std::uint16_t flushes_ = 0;
 };
 
+// The watchdog thread: waits for the client's process to end, then ends this one at once.
+DWORD WINAPI watchParent(LPVOID parent) {
+    WaitForSingleObject((HANDLE)parent, INFINITE);
+    TerminateProcess(GetCurrentProcess(), 9);
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -276,15 +283,7 @@ int main() {
     }
     // The watchdog: when the client's process ends, this one ends too, even while its main thread hangs in a call
     // into a vendor DLL and never looks at the pipe again.
-    static ipc::Handle parentProcess = h.parent;
-    HANDLE watchdog = CreateThread(
-        nullptr, 64 * 1024,
-        [](LPVOID) -> DWORD {
-            WaitForSingleObject((HANDLE)parentProcess, INFINITE);
-            TerminateProcess(GetCurrentProcess(), 9);
-            return 0;
-        },
-        nullptr, 0, nullptr);
+    HANDLE watchdog = CreateThread(nullptr, 64 * 1024, watchParent, (LPVOID)h.parent, 0, nullptr);
     if (watchdog != nullptr) CloseHandle(watchdog);
     void* memory = ipc::mapView(h.memory, sharedMemoryBytes(kRingBlocks));
     if (memory == nullptr) return 3;

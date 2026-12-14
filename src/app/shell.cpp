@@ -7,6 +7,7 @@
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/import_dialog.h"
+#include "app/windows/sound_import.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/file.h"
@@ -158,7 +159,7 @@ bool saveCurrent(App& a) {
 // --- things that would lose unsaved changes ---------------------------------------------------------------------
 // New, Open and closing the window first ask what to do with a changed tune.
 
-enum class After { Nothing, Quit, New, Open, ImportMidi };
+enum class After { Nothing, Quit, New, Open, ImportMidi, SoundTune };
 struct Pending {
     After after = After::Nothing;
     std::string path;
@@ -172,10 +173,11 @@ void perform(App& a, After after, const std::string& path) {
     else if (after == After::New) newTune(a);
     else if (after == After::Open) openPath(a, path);
     else if (after == After::ImportMidi) beginMidiImport(a, path);
+    else if (after == After::SoundTune) beginSoundTune(a, path);
 }
 
 void attempt(App& a, After after, const std::string& path = std::string()) {
-    if ((after == After::Open || after == After::ImportMidi) && path.empty()) return;
+    if ((after == After::Open || after == After::ImportMidi || after == After::SoundTune) && path.empty()) return;
     if (a.haveDocument && a.doc.modified()) {
         g_pending.after = after;
         g_pending.path = path;
@@ -311,6 +313,7 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Import MIDI..."))) attempt(a, After::ImportMidi, askOpenPath(true));
+        if (ImGui::MenuItem(TR("Ringtone from a sound..."))) attempt(a, After::SoundTune, askSoundPath());
         if (ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, a.haveDocument)) a.view.showExport = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) attempt(a, After::Quit);
@@ -837,6 +840,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (choice == StartChoice::New) newTune(a);
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
+        else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
@@ -852,6 +856,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     unsavedBox(a);
     problemBox();
     midiImportDialog(a);
+    soundTuneDialog(a);
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one
         const ImGuiViewport* vp = ImGui::GetMainViewport();

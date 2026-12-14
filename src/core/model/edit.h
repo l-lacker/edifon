@@ -1,0 +1,45 @@
+// Changing a song.
+//
+// A Song is copied and the copy is changed; the pieces behind shared pointers are cloned at the moment they are
+// first written to. These helpers do the cloning, keep the sorted orders the model promises, and are the only way
+// code should change a pattern or a part.
+#pragma once
+#include "core/model/song.h"
+
+namespace edifon::core {
+
+// A pattern of the song that may be written to: cloned if it is shared with another Song. The index must exist.
+Pattern& editPattern(Song& song, int pattern);
+
+// The part of a channel in a pattern, created empty when there is none, cloned if shared.
+Part& editPart(Song& song, int pattern, int channel);
+
+// Puts a part's notes and events back into the promised order after free editing.
+void normalize(Part& part);
+
+// --- notes ------------------------------------------------------------------------------------------------------
+
+// Adds a note and returns its index in the sorted list.
+int addNote(Part& part, const Note& note);
+// Removes the notes at the given indices (any order, duplicates allowed).
+void removeNotes(Part& part, const std::vector<int>& indices);
+// The index of the note sounding at a tick on a key, or -1. The last one that starts at or before the tick wins.
+int noteAt(const Part& part, Tick tick, int key);
+
+// --- control lanes ----------------------------------------------------------------------------------------------
+
+// Sets a control's value from a tick on: replaces a point at that tick or adds one.
+void setControl(Part& part, ControlId control, Tick tick, int value);
+// Removes the points of a control in [from, to).
+void clearControl(Part& part, ControlId control, Tick from, Tick to);
+// The value in force at a tick: the last point at or before it, else fallback.
+int controlAt(const Part& part, ControlId control, Tick tick, int fallback);
+
+// --- patterns and clips -----------------------------------------------------------------------------------------
+
+// Adds an empty pattern and returns its index.
+int addPattern(Song& song, const std::string& name);
+// Places a pattern; keeps the playlist sorted. Returns the clip's index.
+int addClip(Song& song, const Clip& clip);
+
+}  // namespace edifon::core

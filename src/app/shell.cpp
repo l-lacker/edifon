@@ -561,8 +561,28 @@ void toolbar(App& a) {
         lcd("##voices", voices, 50, captions ? TR("VOICES") : nullptr);
         hint(TR("Voices sounding now, and the most this chip can play at once"));
         ImGui::SameLine(0, px(4));
-        lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
-        hint(TR("Size of the finished file"));
+        {
+            // the size of the file as it would be saved: a dash until it is known, never a false number
+            const Player::FileSize fs = a.player.fileSize();
+            char size[24];
+            if (!fs.known) std::snprintf(size, sizeof size, "-");
+            else if (fs.bytes < 1024) std::snprintf(size, sizeof size, "%d B", (int)fs.bytes);
+            else if (fs.bytes < 1024 * 1024) std::snprintf(size, sizeof size, "%.1f KB", fs.bytes / 1024.0);
+            else std::snprintf(size, sizeof size, "%.2f MB", fs.bytes / (1024.0 * 1024.0));
+            const ImU32 color = !fs.known ? t.c.lcdDim : (fs.over ? t.c.bad : (fs.current ? 0 : t.c.lcdDim));
+            lcd("##size", size, 56, captions ? TR("SIZE") : nullptr, color);
+            char limit[32];
+            if (fs.limit >= 1024) std::snprintf(limit, sizeof limit, "%.1f KB", fs.limit / 1024.0);
+            else std::snprintf(limit, sizeof limit, "%d B", fs.limit);
+            char text[300];
+            if (!fs.known) std::snprintf(text, sizeof text, "%s", TR("Size of the finished file: not known yet"));
+            else if (fs.limit > 0 && fs.over)
+                std::snprintf(text, sizeof text, TR("Size of the finished file: larger than the %s takes (%s)"), core::chipName(a.doc.song().target.chip), limit);
+            else if (fs.limit > 0)
+                std::snprintf(text, sizeof text, TR("Size of the finished file. The %s takes files up to %s"), core::chipName(a.doc.song().target.chip), limit);
+            else std::snprintf(text, sizeof text, "%s", TR("Size of the finished file"));
+            hint(text);
+        }
         if (level < 4) {
             ImGui::SameLine(0, px(8));
             ImGui::BeginGroup();

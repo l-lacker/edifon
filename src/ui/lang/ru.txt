@@ -542,6 +542,10 @@ What is wrong with the tune for its chip comes here. = Здесь будет с�
 Nothing is wrong with the tune for its chip = С мелодией для её чипа всё в порядке
 
 # Player
+Size of the finished file: not known yet = Размер готового файла: пока неизвестен
+Size of the finished file: larger than the %s takes (%s) = Размер готового файла: больше, чем принимает %s (%s)
+Size of the finished file. The %s takes files up to %s = Размер готового файла. %s принимает файлы до %s
+The tune plays as a MIDI file with the chip's preset voices: it could not be written as SMAF. = Мелодия играет как MIDI-файл со встроенными голосами чипа: её не удалось записать как SMAF.
 The %s has no voice: only MA-5 and MA-7 phones speak. = У %s нет голоса: говорят только телефоны с MA-5 и MA-7.
 The %s engine is missing: put its files into the folder engines\\%s beside edifon.exe. = Нет движка %s: положите его файлы в папку engines\\%s рядом с edifon.exe.
 The engine would not speak the script. = Движок не стал произносить скрипт.

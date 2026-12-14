@@ -11,45 +11,13 @@
 #include "core/smaf/sequence.h"
 #include "core/smaf/text.h"
 #include "core/smaf/views.h"
-#include "platform/codepage.h"
 #include "platform/file.h"
+#include "cli/smaf_text.h"
 
 namespace {
 
 using namespace edifon::core;
 using namespace edifon::core::smaf;
-
-// --- text in the code pages core has no tables for --------------------------------------------------------------
-
-unsigned windowsCodePage(std::uint8_t codeType) {
-    switch (codeType) {
-        case code::kShiftJis: return 932;
-        case code::kEucKr: return 949;
-        case code::kGb2312: return 936;
-        case code::kBig5: return 950;
-        case code::kKoi8r: return 20866;
-        case code::kTcvn: return 1258;
-        case code::kUtf7: return 65000;
-        default: return 0;
-    }
-}
-
-bool toUtf8(std::uint8_t codeType, ByteSpan in, std::string* utf8) {
-    const unsigned cp = windowsCodePage(codeType);
-    return cp != 0 && edifon::platform::codePageToUtf8(cp, in.data, in.size, utf8);
-}
-
-bool fromUtf8(std::uint8_t codeType, const std::string& utf8, std::vector<std::uint8_t>* out) {
-    const unsigned cp = windowsCodePage(codeType);
-    return cp != 0 && edifon::platform::utf8ToCodePage(cp, utf8, out);
-}
-
-const CodePageConverter* converter() {
-    static CodePageConverter c;
-    c.toUtf8 = toUtf8;
-    c.fromUtf8 = fromUtf8;
-    return &c;
-}
 
 // --- helpers -------------------------------------------------------------------------------------------------------
 
@@ -100,7 +68,7 @@ bool load(const std::string& path, File* file, Findings* findings, std::vector<s
         std::fprintf(stderr, "edifon-cli: cannot read \"%s\": %s\n", path.c_str(), error.c_str());
         return false;
     }
-    setCodePageConverter(converter());
+    setCodePageConverter(edifon::cli::windowsCodePages());
     *file = read(ByteSpan(*raw), findings);
     if (!file->valid) {
         printFindings(*findings, stderr);

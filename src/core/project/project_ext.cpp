@@ -1,5 +1,8 @@
 #include "core/project/project_ext.h"
 
+#include "core/convert/smaf_import.h"
+#include "core/convert/smaf_source.h"
+
 namespace edifon::core {
 
 bool PieceSet::add(const std::string& name, std::vector<std::uint8_t> data) {
@@ -50,13 +53,26 @@ bool scriptFromJson(const json::Value&, std::size_t index, PieceSet*, std::share
     if (findings != nullptr) findings->warn("project.script_not_loaded", "script " + std::to_string(index) + " cannot be loaded yet");
     return false;
 }
-bool sourceToPieces(const SourceFile&, PieceSet*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.source_not_saved", "the source file of the song cannot be saved yet");
-    return false;
+// The source file is kept as its bytes: everything else in it is what import makes of them, so loading imports
+// them again (conversion.md). The import is the one of the program that loads the project; if it reads a file
+// differently from the one that saved it, saving only treats more parts as edited.
+bool sourceToPieces(const SourceFile& source, PieceSet* pieces, Findings* findings) {
+    if (!pieces->add("source/smaf", source.bytes)) {
+        if (findings != nullptr) findings->warn("project.source_not_saved", "the source file of the song could not be stored");
+        return false;
+    }
+    return true;
 }
-bool sourceFromPieces(PieceSet*, std::shared_ptr<const SourceFile>*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.source_not_loaded", "the source file of the song cannot be loaded yet");
-    return false;
+bool sourceFromPieces(PieceSet* pieces, std::shared_ptr<const SourceFile>* out, Findings* findings) {
+    const std::vector<std::uint8_t>* bytes = pieces->use("source/smaf");
+    Findings quiet;
+    const Song song = bytes != nullptr ? importSmaf(ByteSpan(*bytes), SmafImportOptions(), &quiet) : Song();
+    if (song.source == nullptr) {
+        if (findings != nullptr) findings->warn("project.source_not_loaded", "the source file of the song is missing or cannot be read; saving writes every part afresh");
+        return false;
+    }
+    *out = song.source;
+    return true;
 }
 
 }  // namespace edifon::core

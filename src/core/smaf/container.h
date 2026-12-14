@@ -91,6 +91,8 @@ struct Chunk {
     // first three bytes match).
     const Chunk* child(ChunkId childId) const;
     Chunk* child(ChunkId childId);
+    // The last child with this ID: the one Yamaha's libraries use when an ID occurs twice (smaf-container.md 3).
+    const Chunk* lastChild(ChunkId childId) const;
     const Chunk* childWithPrefix(ChunkId prefix) const;
     // The data as written: for a leaf its data, for a container the header, the sub-chunks and the tail.
     std::vector<std::uint8_t> body() const;

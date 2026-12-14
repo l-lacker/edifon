@@ -264,6 +264,13 @@ Chunk* Chunk::child(ChunkId childId) {
     return nullptr;
 }
 
+const Chunk* Chunk::lastChild(ChunkId childId) const {
+    const Chunk* found = nullptr;
+    for (const Chunk& c : children)
+        if (c.id == childId) found = &c;
+    return found;
+}
+
 const Chunk* Chunk::childWithPrefix(ChunkId prefix) const {
     for (const Chunk& c : children)
         if (chunkPrefix(c.id) == prefix) return &c;

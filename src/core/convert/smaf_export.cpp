@@ -1426,6 +1426,22 @@ bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
         const Voice* y = b.voices[i].get();
         if ((x == nullptr) != (y == nullptr) || (x != nullptr && !(*x == *y))) return false;
     }
+    // the recorded sounds, the speech and the pictures too: an MA-1 file's audio track is read into samples, and an
+    // edited sound was taken for no change, the file written back as it was and the edit lost without a word
+    if (a.samples.size() != b.samples.size() || a.scripts.size() != b.scripts.size()) return false;
+    for (std::size_t i = 0; i < a.samples.size(); i++) {
+        const Sample* x = a.samples[i].get();
+        const Sample* y = b.samples[i].get();
+        if ((x == nullptr) != (y == nullptr) || (x != nullptr && x != y && !contentEqualSample(*x, *y))) return false;
+    }
+    for (std::size_t i = 0; i < a.scripts.size(); i++) {
+        const Script* x = a.scripts[i].get();
+        const Script* y = b.scripts[i].get();
+        if ((x == nullptr) != (y == nullptr) || (x != nullptr && x != y && !contentEqualScript(*x, *y))) return false;
+    }
+    if ((a.graphics == nullptr) != (b.graphics == nullptr) ||
+        (a.graphics != nullptr && a.graphics != b.graphics && !contentEqualGraphics(*a.graphics, *b.graphics)))
+        return false;
     const std::int64_t step = (std::int64_t)gridMs * 1000;
     auto at = [step](const Song& s, Tick t) { return (s.time.ticksToMicros(t) + step / 2) / step; };
     if (at(a, a.markers.start) != at(b, b.markers.start)) return false;
@@ -1898,6 +1914,10 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
                     out.chunks.push_back(atrSame ? c : atr);
                     countPart(atrSame);
                     lastScore = out.chunks.size();
+                } else {
+                    // every sound was removed: the track goes, and that is a change (the file came back as it was,
+                    // removed sounds and all, when nothing else had changed)
+                    countPart(false);
                 }
                 haveAtr = false;
                 continue;
@@ -1949,12 +1969,24 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     }
     report.keptParts = kept;
     report.encodedParts = encoded;
-    // what the dialog shows
+    // what the dialog shows: each chunk compared with the source's chunks of its id and size, each of those matched
+    // once (every output chunk against every source chunk made a file of 200,000 small chunks take hours to save)
+    std::map<std::pair<smaf::ChunkId, std::size_t>, std::vector<const smaf::Chunk*>> sourceChunks;
+    if (src != nullptr)
+        for (const smaf::Chunk& s : src->file.chunks) sourceChunks[std::make_pair(s.id, s.size())].push_back(&s);
     for (const smaf::Chunk& c : out.chunks) {
         bool same = false;
-        if (src != nullptr)
-            for (const smaf::Chunk& s : src->file.chunks)
-                if (s.id == c.id && s == c) same = true;
+        const auto bucket = sourceChunks.find(std::make_pair(c.id, c.size()));
+        if (bucket != sourceChunks.end()) {
+            std::vector<const smaf::Chunk*>& list = bucket->second;
+            for (std::size_t k = 0; k < list.size(); k++)
+                if (*list[k] == c) {
+                    same = true;
+                    list[k] = list.back();
+                    list.pop_back();
+                    break;
+                }
+        }
         report.parts.push_back(smaf::chunkIdText(c.id) + (same ? ": as it was" : ": written from the song"));
         if (c.hasPrefix(smaf::id::kScoreTrack)) {
             if (!c.data.empty() && c.data[0] == smaf::kFormatCompressed) report.compressed = true;

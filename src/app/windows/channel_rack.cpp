@@ -101,10 +101,6 @@ float g_stepScroll = 0.0f;  // how far the steps are scrolled sideways when they
 // --- small helpers ----------------------------------------------------------------------------------------------
 
 // Channel colours are kept in the song as 0xAARRGGBB; Dear ImGui packs them the other way round.
-ImU32 fromArgb(std::uint32_t c) {
-    return IM_COL32((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
-}
-
 std::uint32_t toArgb(ImU32 c) {
     return 0xFF000000u | ((c & 0xFF) << 16) | (((c >> 8) & 0xFF) << 8) | ((c >> 16) & 0xFF);
 }

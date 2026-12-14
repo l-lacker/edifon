@@ -506,7 +506,6 @@ TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOpt
 
     guess.found = true;
     double previousBpm = 0.0;
-    double weightedFit = 0.0;
     for (std::size_t p = 0; p < pieces.size(); p++) {
         const RangeFit f = pieces.size() == 1 ? whole : fitRange(on, pieces[p].a, pieces[p].b, options);
         if (!f.ok) continue;
@@ -524,7 +523,6 @@ TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOpt
             guess.meterNumerator = m.beatsPerBar;
             // the tempo and the phase come from the segment, the beat as the lattice found it
         }
-        weightedFit += f.fit * (double)(pieces[p].b - pieces[p].a);
         guess.segments.push_back(seg);
     }
     if (guess.segments.empty()) {

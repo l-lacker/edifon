@@ -6,6 +6,9 @@
 // ours, so its warnings are not shown.
 #ifdef _MSC_VER
 #pragma warning(push, 0)
+#else
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"  // as a static copy, every function we do not call is reported
 #endif
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -17,6 +20,8 @@
 #include "stb_image.h"
 #ifdef _MSC_VER
 #pragma warning(pop)
+#else
+#pragma GCC diagnostic pop
 #endif
 
 namespace edifon::app::pictures {

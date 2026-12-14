@@ -67,12 +67,6 @@ std::string bytePoint(unsigned at) {
     return b;
 }
 
-std::string positionText(std::size_t at) {
-    char b[48];
-    std::snprintf(b, sizeof b, TR("byte %u (0x%X)"), (unsigned)at, (unsigned)at);
-    return b;
-}
-
 // --- contents information --------------------------------------------------------------------------------------------
 
 std::string contentsClassText(std::uint8_t c) {

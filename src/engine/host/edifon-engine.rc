@@ -1,0 +1,10 @@
+// The engine host's resources: a manifest, the icon and the version.
+#include <winver.h>
+
+1 24 "edifon-engine.exe.manifest"
+1 ICON "../../app/edifon.ico"
+
+#define EDIFON_RC_DESCRIPTION "Edifon engine host"
+#define EDIFON_RC_NAME "edifon-engine"
+#define EDIFON_RC_FILE "edifon-engine.exe"
+#include "../../core/version.rc"

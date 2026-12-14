@@ -25,6 +25,12 @@
 //   --layout <file>     keep the window layout in this file also in a hidden or scripted run (to test it)
 //   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error
 //                       and quit (to measure what keeps the program awake)
+//   --new-instance      run as a second copy instead of handing the file to the copy that already runs
+//
+// One running copy: a normal start claims a named mutex. When another copy holds it, the file of the command line
+// (or nothing, which only brings that copy to the front) goes to its window with WM_COPYDATA and this copy ends;
+// the running copy opens it through requestOpen, so it asks about unsaved changes as File, Open does. Hidden and
+// scripted runs never take part.
 #include <windows.h>
 
 #include <d3d9.h>
@@ -36,12 +42,16 @@
 #include <string>
 #include <vector>
 
+#include "app/files.h"
+#include "app/recovery.h"
+#include "core/version.h"
 #include "app/settings.h"
 #include "app/shell.h"
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/crash.h"
+#include "platform/instance.h"
 #include "platform/path.h"
 #include "platform/time.h"
 #include "platform/win32_util.h"
@@ -74,6 +84,7 @@ struct Options {
     bool newTune = false;
     double idleSeconds = 0.0;
     std::wstring layoutFile;
+    bool newInstance = false;
 };
 
 IDirect3D9* g_d3d = nullptr;
@@ -118,6 +129,7 @@ Options parseOptions() {
         else if (a == L"--new") o.newTune = true;
         else if (a == L"--layout" && more) o.layoutFile = argv[++i];
         else if (a == L"--idle-test" && more) o.idleSeconds = _wtof(argv[++i]);
+        else if (a == L"--new-instance") o.newInstance = true;
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
@@ -389,6 +401,16 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_closeRequested = true;
             g_wakeFrames = 3;
             return 0;
+        case WM_COPYDATA: {
+            // a file opened while this copy runs (from Explorer, say): open it as File, Open would
+            std::string path;
+            if (!edifon::platform::readForwardedPath((const void*)lParam, &path)) break;
+            if (!path.empty()) edifon::app::requestOpen(path);
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+            g_wakeFrames = 3;
+            return TRUE;
+        }
         case WM_DROPFILES: {
             HDROP drop = (HDROP)wParam;
             const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
@@ -498,6 +520,22 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     // A run that only takes pictures or plays back a script neither reads nor writes the user's settings.
     const bool automated = shot || !options.script.empty() || options.hidden;
     if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
+    else {
+        // A crash in a run a person watches leaves a report (and a minidump) in %APPDATA%\Edifon\crashes, runs the
+        // recovery hook, and says so in one box.
+        const std::string data = edifon::platform::appDataDir();
+        const std::string base = data.empty() ? edifon::platform::tempDir() : data;
+        edifon::platform::installCrashHandler(edifon::platform::join(base, data.empty() ? "edifon-crashes" : "crashes"), edifon::core::versionString());
+        // the tune's last recovery copy is written once more before the box, so that the next start can offer it
+        edifon::platform::setCrashHook(edifon::app::writeRecoveryNow);
+    }
+    static edifon::platform::InstanceLock singleCopy;
+    if (!automated && !options.newInstance && !singleCopy.claim("Local\\Edifon.Workstation")) {
+        // Another copy runs: it opens the file. Should it not answer (still starting, or hung), this one runs.
+        // The path is made whole here: the other copy has another current folder.
+        const std::string open = options.openPath.empty() ? std::string() : edifon::platform::absolutePath(edifon::platform::narrow(options.openPath));
+        if (edifon::platform::forwardToInstance("EdifonMainWindow", open, 5000)) return 0;
+    }
     edifon::app::Settings& settings = edifon::app::settings();
     std::string settingsFile;
     if (!automated) settingsFile = edifon::app::loadSettings();
@@ -531,6 +569,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Edifon", style, x, y, w, h, nullptr, nullptr, instance, nullptr);
     if (hwnd == nullptr) return 1;
     g_hwnd = hwnd;
+    if (singleCopy.held()) edifon::platform::markInstanceWindow(hwnd);
     if (restorePlacement) {
         // The saved rectangle came from GetWindowPlacement, in workspace coordinates: they differ from screen
         // coordinates by a taskbar at the top or the left, and given to CreateWindow they moved the window by the

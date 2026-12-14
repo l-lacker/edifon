@@ -467,7 +467,7 @@ struct Builder {
             const bool soundChannel = !handy() && source == nullptr && ch.role == ChannelRole::Audio && ch.voice == VoiceRef();
             if (was != nullptr && was->voice == ch.voice && keptAny(SourceStateEvent::Voice)) writeKept(SourceStateEvent::Voice);
             else if (soundChannel && !(g % 16 == 9 && ch.voice == def)) addVoice(0, k, VoiceRef::preset(0x7D, 0, 0));
-            else if (handy() && ma2DrumKit(ch, ch.voice) >= 0) {
+            else if (handy() && source == nullptr && ma2DrumKit(ch, ch.voice) >= 0) {
                 // an MA-2 drum channel selects a voice before each key (below)
             } else if (!(ch.voice == def)) addVoice(0, k, ch.voice);
             if (was != nullptr && was->volume == ch.volume && keptAny(SourceStateEvent::Volume)) writeKept(SourceStateEvent::Volume);
@@ -498,7 +498,7 @@ struct Builder {
                         o.value = s.value;
                         push((std::int64_t)s.tick, 5, o);
                     }
-            const int drumKit = handy() ? ma2DrumKit(ch, ch.voice) : -1;
+            const int drumKit = handy() && source == nullptr ? ma2DrumKit(ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
             int lastDrumKey = -1;
             for (const Note& n : f.notes) {
                 const std::int64_t start = ticks(n.start);
@@ -632,7 +632,26 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
         }
     }
 
-    // the sequence
+    // No sound channel in the song (import found no free channel for the audio track's notes): the source file's
+    // audio sequence is kept as it was, with the waves of the song.
+    const smaf::Chunk* sourceAtr = source != nullptr && source->audioTrack >= 0 ? &source->file.chunks[(std::size_t)source->audioTrack] : nullptr;
+    if (channel < 0 && sourceAtr != nullptr) {
+        out->id = smaf::chunkId3("ATR", 0);
+        out->container = true;
+        out->children.clear();
+        out->data = sourceAtr->data;
+        out->data[4] = timebase;
+        out->data[5] = timebase;
+        if (allAsFile && !waves.empty() && waves.begin()->second->fileHeader.size() == 2) {
+            out->data[2] = waves.begin()->second->fileHeader[0];
+            out->data[3] = waves.begin()->second->fileHeader[1];
+        } else {
+            out->data[2] = (std::uint8_t)(0x10 | rateCode);
+            out->data[3] = 0x00;
+        }
+        for (const smaf::Chunk& k : sourceAtr->children)
+            if (!k.hasPrefix(smaf::id::kAudioWave)) out->children.push_back(k);
+    } else {
     smaf::Sequence seq;
     seq.format = smaf::kFormatHandyPhone;
     struct AItem {
@@ -760,6 +779,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
     sq.id = smaf::chunkId('A', 't', 's', 'q');
     sq.data = plain;
     out->children.push_back(sq);
+    }
     for (const auto& w : waves) {
         smaf::Chunk c;
         c.id = smaf::chunkId3("Awa", (std::uint8_t)w.first);

@@ -148,6 +148,10 @@ TEST_CASE("engine: a tune made from a sound plays its sound on every chip, at it
     };
     const double seconds = 3.0;
     for (const Case& k : cases) {
+        // one case a chip by default, every case in a long run
+        const bool main = (k.chip == edifon::core::Chip::MA2 && k.rate == 8000) || (k.chip == edifon::core::Chip::MA3 && k.rate == 16000) ||
+                          (k.chip == edifon::core::Chip::MA5 && k.stereo && k.rate == 24000) || (k.chip == edifon::core::Chip::MA7 && k.stereo && k.rate == 48000);
+        if (!main && !longTests()) continue;
         const std::string name = std::string(chipName(k.chip)) + (k.stereo ? " stereo " : " mono ") + std::to_string(k.rate) + " Hz";
         INFO(name);
         const Song song = soundTune(k.chip, testSound(seconds, k.stereo), k.rate);

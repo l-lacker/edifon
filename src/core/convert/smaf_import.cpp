@@ -267,10 +267,12 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         }
         source->tracks.push_back(std::move(st));
 
-        // stream waves (Mtsp; the first chunk of a wave number counts, smaf-audio.md 3.3)
+        // stream waves (Mtsp; the last chunk of a wave number counts, as the engines play it: smaf-audio.md 3.3)
         if (const smaf::Chunk* sp = chunk.lastChild(smaf::id::kStreamPcm)) {
             std::set<int> seen;
-            for (const smaf::Chunk& w : sp->children) {
+            const std::size_t firstStream = song.samples.size();
+            for (std::size_t wi = sp->children.size(); wi-- > 0;) {
+                const smaf::Chunk& w = sp->children[wi];
                 const int n = w.number();
                 if (!w.hasPrefix(smaf::chunkId3("Mwa", 0)) || n < 1 || n > 32 || !seen.insert(n).second) continue;
                 Sample s;
@@ -291,7 +293,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                 } else {
                     s.fileHeader = w.data;  // shorter than a header: kept as it was
                 }
-                song.samples.push_back(std::make_shared<const Sample>(s));
+                song.samples.insert(song.samples.begin() + (std::ptrdiff_t)firstStream, std::make_shared<const Sample>(s));  // file order
             }
         }
     }
@@ -637,7 +639,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             if (isFree(i)) audioChannel = i;
         const smaf::Chunk* sq = atr.lastChild(smaf::chunkId('A', 't', 's', 'q'));
         if (audioChannel < 0) {
-            fin.warn("convert.smaf.audio_no_channel", "every channel is used by the score, so the audio track's notes were not imported (its waves were)");
+            fin.note("convert.smaf.audio_no_channel", "every channel is used by the score, so the audio track's wave events stay as the file has them (its waves are the tune's sounds)");
         } else if (sq != nullptr) {
             ChanState& s = chans[(std::size_t)audioChannel];
             s.volume = 99;  // the audio track's default (smaf-audio.md 2.3)

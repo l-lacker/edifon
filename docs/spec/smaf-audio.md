@@ -323,7 +323,10 @@ the end, `90 00 7F 82 7D` (wave 1, gate 381 ticks).
 ### 3.3 Reader rules
 
 - Read `Mtsp` from any Mobile Standard track; report a track number that does not match the content type.
-- Ignore `Mwa` chunks with ID 0 or above 32, and chunks shorter than the 3-byte header. Keep the first chunk of an ID.
+- Ignore `Mwa` chunks with ID 0 or above 32, and chunks shorter than the 3-byte header. Of two chunks of one ID the
+  later one plays (measured EMU5, 2026-12-14: Yamaha's tests `07.ChunkOverlap/multi09.mmf` (an 80-byte `Mwa\x01`, then
+  the full one) and `multi15.mmf` play the full wave, `multi10.mmf` (the full one, then 88 bytes) plays the short one;
+  this corrects "keep the first", which was assumed).
 - Keep a wave whose header is unknown or out of range, but mark it as not playable; never reject the file for it.
 - PCM payload length must be a multiple of the frame size (1 byte mono, 2 bytes stereo); ignore a trailing odd byte
   (assumed: the engines' handling of it was not measured).

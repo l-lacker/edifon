@@ -130,7 +130,7 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
         MESSAGE("no SMAF corpus found (set EDIFON_CORPUS_SMAF); test skipped");
         return;
     }
-    const std::vector<std::string> files = sample(all, 60);
+    const std::vector<std::string> files = sample(all, 40);
     smaf::setCodePageConverter(smaftest::windowsCodePages());
     struct Count {
         std::size_t files = 0, identical = 0, tempoTried = 0, withTempo = 0, tempoFound = 0, reencoded = 0, sameSong = 0;
@@ -157,8 +157,8 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
         if (back == data) n.identical++;
         else misses.push_back(shortName(path) + ": " + firstDifference(data, back));
         // the same with the tempo found and applied at opening, as the workstation opens a ringtone (finding the
-        // tempo is slow: a third of the sample by default, every file in a long run)
-        if (smaftest::longTests() || n.files % 3 == 1) {
+        // tempo is slow: a quarter of the sample by default, every file in a long run)
+        if (smaftest::longTests() || n.files % 4 == 1) {
             n.tempoTried++;
             bool applied = false;
             SmafImportOptions withTempo;

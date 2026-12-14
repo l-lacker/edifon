@@ -65,6 +65,7 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.set("files", "folder", s.lastFolder);
     ini.set("files", "projects", s.projectFolder);
     ini.set("files", "export", s.lastExportFolder);
+    ini.setInt("tune", "chip", s.newTuneChip);
     ini.set("sound", "device", s.audioDevice);
     ini.setInt("sound", "buffer", s.audioBufferMs);
     ini.set("midi", "input", s.midiInput);
@@ -121,6 +122,8 @@ std::string loadSettings(const std::string& path) {
         s.lastFolder = g_ini.getString("files", "folder");
         s.projectFolder = g_ini.getString("files", "projects");
         s.lastExportFolder = g_ini.getString("files", "export");
+        s.newTuneChip = g_ini.getInt("tune", "chip", 3);
+        if (s.newTuneChip != 2 && s.newTuneChip != 3 && s.newTuneChip != 5 && s.newTuneChip != 7) s.newTuneChip = 3;
         s.audioDevice = g_ini.getString("sound", "device");
         s.audioBufferMs = g_ini.getInt("sound", "buffer", 40);
         if (s.audioBufferMs < 10) s.audioBufferMs = 10;

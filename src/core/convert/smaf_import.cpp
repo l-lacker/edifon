@@ -271,10 +271,22 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         if (const smaf::Chunk* sp = chunk.lastChild(smaf::id::kStreamPcm)) {
             std::set<int> seen;
             const std::size_t firstStream = song.samples.size();
+            // a wave of 20 ms or less is skipped by the engines, so an earlier chunk of its number plays instead
+            auto playable = [](const smaf::Chunk& w) {
+                audio::StreamWaveHeader h;
+                audio::WaveDescription d;
+                if (!audio::parseStreamWaveHeader(ByteSpan(w.data), &h) || !audio::headerToDescription(h, &d)) return false;
+                return audio::waveFramesInBytes(d, w.data.size() - 3) * 50 > d.rate;
+            };
+            std::set<int> withPlayable;
+            for (const smaf::Chunk& w : sp->children)
+                if (w.hasPrefix(smaf::chunkId3("Mwa", 0)) && playable(w)) withPlayable.insert(w.number());
             for (std::size_t wi = sp->children.size(); wi-- > 0;) {
                 const smaf::Chunk& w = sp->children[wi];
                 const int n = w.number();
-                if (!w.hasPrefix(smaf::chunkId3("Mwa", 0)) || n < 1 || n > 32 || !seen.insert(n).second) continue;
+                if (!w.hasPrefix(smaf::chunkId3("Mwa", 0)) || n < 1 || n > 32) continue;
+                if (withPlayable.count(n) != 0 && !playable(w)) continue;
+                if (!seen.insert(n).second) continue;
                 Sample s;
                 s.name = "Sound " + std::to_string(n);
                 s.use = Sample::Use::StreamWave;

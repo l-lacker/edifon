@@ -542,6 +542,8 @@ What is wrong with the tune for its chip comes here. = Здесь будет с�
 Nothing is wrong with the tune for its chip = С мелодией для её чипа всё в порядке
 
 # Player
+The sound device went away, so playing stopped. = Звуковое устройство пропало, поэтому воспроизведение остановлено.
+No sound came from the sound device, so playing stopped. = Звуковое устройство не принимало звук, поэтому воспроизведение остановлено.
 Edifon cannot play: the program edifon-engine.exe is missing. = Edifon не может играть: нет программы edifon-engine.exe.
 It belongs in the same folder as edifon.exe. Copy the whole folder of the program again. = Она должна лежать в той же папке, что и edifon.exe. Скопируйте папку программы целиком ещё раз.
 Edifon cannot play: the %s sound engine is missing. = Edifon не может играть: нет звукового движка %s.

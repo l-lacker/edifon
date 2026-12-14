@@ -96,6 +96,7 @@ struct WorkerEvent {
     bool recompile = false;     // Started: after an edit while playing
     bool loopWholeAfter = false; // Started: a cut file plays once; at its end, start the whole from the beginning
     bool sound = false;         // Started: a recorded sound (previewSound) plays
+    double countInMs = 0.0;     // Started: the first block comes after a count-in this long
     std::string fallback;       // Started: the tune plays as MIDI because SMAF could not be: why
 };
 
@@ -115,6 +116,12 @@ struct PlayJob {
 };
 
 const int kChipMa5 = 0, kChipMa7 = 1;
+
+// A position in ms for the engine: rounded, and never past what an int holds (a clip far out in the playlist).
+int msArgument(double ms) {
+    if (ms <= 0.0) return 0;
+    return ms >= 2.0e9 ? 2000000000 : (int)(ms + 0.5);
+}
 
 engine::Chip chipOf(int index) { return index == kChipMa7 ? engine::Chip::Ma7 : engine::Chip::Ma5; }
 
@@ -230,6 +237,7 @@ struct Player::Impl {
     std::atomic<engine::Client*> pendingClient{nullptr};
     std::uint32_t countInTotal = 0, countInBeat = 0, countInBar = 4;  // frames, frames, beats
     std::uint32_t countInAt = 0;                                       // the callback's
+    double countInMsForEvent = 0.0;                                    // the play worker's, for the Started event
     void countInClicks(std::int16_t* out, std::uint32_t n);
     int countInBars = 0;         // main thread: for the next play()
     std::atomic<std::uint32_t> clicks{0}, accents{0};  // started, for the tests
@@ -253,6 +261,7 @@ struct Player::Impl {
     PlayJob lastJob;             // to start again after a host died
     double lastJobOffsetMs = 0.0;
     std::uint64_t restartGeneration = 0;
+    double lastRestartMs = 0.0;
     int restarts = 0;            // of the host, for lastJob's generation
 
     // ---- the live worker ----
@@ -263,11 +272,21 @@ struct Player::Impl {
         bool valid = false;
         core::VoiceRef voice;
         int songVoice = -1;
+        std::vector<std::uint8_t> define;  // the voice message sent, so that an edited song voice is sent again
         int volume = -1, pan = -1;
     } liveChannels[16];
     bool songVoiceNoted = false;
 
-    void post(const WorkerEvent& e) { events.push(e); }
+    // play worker: the start the device plays now, to end it when its host or the device fails
+    std::uint64_t soundingGeneration = 0;
+    bool soundingPreview = false;
+    void post(const WorkerEvent& e) {
+        if (e.type == WorkerEvent::Started) {
+            soundingGeneration = e.generation;
+            soundingPreview = e.preview;
+        }
+        events.push(e);
+    }
     void problem(const std::string& key, std::function<app::Problem()> make) {
         WorkerEvent e;
         e.type = WorkerEvent::Problem;
@@ -285,9 +304,14 @@ struct Player::Impl {
     }
 
     // waits until the device's callback is not inside a read: after this, a client it no longer points at is free
+    // Without a limit: going on while the callback is inside a read would stop or free a client under it. The
+    // callback only copies memory, so only a starved device thread keeps it long.
     void waitCallback() {
         for (int i = 0; i < 200 && inCallback.load() != 0; i++) platform::sleepMs(0);
-        for (int i = 0; i < 100 && inCallback.load() != 0; i++) platform::sleepMs(1);
+        for (int i = 0; inCallback.load() != 0; i++) {
+            if (i == 2000) note("the sound device's thread has been inside a read for two seconds");
+            platform::sleepMs(1);
+        }
     }
 
     void mix(std::int16_t* out, std::uint32_t frames);
@@ -666,13 +690,17 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     const int slot = 1 - activeSlot;
     engine::Client* c = ensureHost(chip, slot);
     if (c == nullptr || !c->load(core::ByteSpan(program.bytes)).ok) return false;
-    if (c->render(loopWholeAfter ? 1 : job.passes, cut ? -1 : (int)(startMs + 0.5)) != 0) return false;
+    if (c->render(loopWholeAfter ? 1 : job.passes, cut ? -1 : msArgument(startMs)) != 0) return false;
     // ahead as fast as the host renders, up to the target
     engine::BlockRecord b;
     double newPos = startMs;
+    // with a limit: a sequence that ends early or turns at a loop never reaches the target
+    const double prerollUntil = nowMs() + prerollMs + 3000.0;
     while (newPos < targetMs - 10.0) {
-        if (quitting.load() || !c->readBlock(&b, 2000)) return false;
-        newPos = b.positionMs + offsetMs;
+        if (quitting.load() || nowMs() > prerollUntil || !c->readBlock(&b, 2000) || !b.playing) return false;
+        const double pos = b.positionMs + offsetMs;
+        if (pos < newPos - 20.0) return false;  // it went back: a loop
+        newPos = pos;
     }
     // where the sound being taken is now, in milliseconds of the new version
     auto oldNow = [&] { return newTime.ticksToMs(oldTime.msToTicks(old->status(false).positionMs + lastJobOffsetMs)); };
@@ -770,7 +798,7 @@ void Player::Impl::runPlay(PlayJob job) {
         return;
     }
     const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
-    int pr = c->play(loopWholeAfter ? 1 : job.passes, seekMs > 0.0 ? (int)(seekMs + 0.5) : -1);
+    int pr = c->play(loopWholeAfter ? 1 : job.passes, seekMs > 0.0 ? msArgument(seekMs) : -1);
     if (pr != 0) {
         const std::string d = "code " + std::to_string(pr) + ": " + c->lastError();
         problem("start", [d] {
@@ -797,6 +825,7 @@ void Player::Impl::runPlay(PlayJob job) {
         countInBeat = (std::uint32_t)(beatMs * (double)kMixRate / 1000.0 + 0.5);
         countInTotal = countInBeat * countInBar * (std::uint32_t)job.countInBars;
         countInAt = 0;
+        countInMsForEvent = (double)countInTotal * 1000.0 / (double)kMixRate;
         pendingClient.store(c);
     } else {
         playClient.store(c);
@@ -821,6 +850,7 @@ void Player::Impl::runPlay(PlayJob job) {
     e.loopWholeAfter = loopWholeAfter;
     e.played = job.played;
     e.fallback = program.fallback;
+    e.countInMs = job.countInBars > 0 ? countInMsForEvent : 0.0;
     post(e);
     // the other host of this chip takes the next edit: start it now, while the sound plays, so that an edit does not
     // wait for a host to start
@@ -896,7 +926,24 @@ void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGenerati
 }
 
 void Player::Impl::playIdle() {
-    if (outputOpen) output.poll();
+    if (outputOpen && output.poll()) {
+        if (output.state() == audio::OutputState::Failed) {
+            // the device went away and none could replace it: nothing is heard, so nothing plays
+            const std::string why = output.message();
+            output.close();
+            outputOpen = false;
+            problem("device-lost", [why] {
+                app::Problem pr;
+                pr.title = TR("The sound device went away, so playing stopped.");
+                pr.text = TR("Check that a sound device is connected and enabled, or choose another one in Settings, Sound.");
+                pr.details = why;
+                return pr;
+            });
+            failed(soundingGeneration, soundingPreview);
+            return;
+        }
+        latencyMs.store((int)(output.latencyMs() + 0.5));  // another device took over: its own delay
+    }
     engine::Client* p = playClient.load();
     if (p == nullptr || p->alive()) return;
     // the host of what is playing died: start it again and go on from where the sound was
@@ -904,11 +951,17 @@ void Player::Impl::playIdle() {
     playClient.store(nullptr);
     waitCallback();
     activeChip = activeSlot = -1;
-    if (!haveLastJob) return;  // a preview: let it end
-    if (restartGeneration != lastJob.generation) {
+    if (!haveLastJob) {  // a preview: it ends here
+        note("the engine host ended during a preview (" + p->lastError() + ")");
+        failed(soundingGeneration, true);
+        return;
+    }
+    // three deaths in one start stop it; after ten quiet seconds the count starts again
+    if (restartGeneration != lastJob.generation || nowMs() - lastRestartMs > 10000.0) {
         restartGeneration = lastJob.generation;
         restarts = 0;
     }
+    lastRestartMs = nowMs();
     if (++restarts > 3) {
         // the engine dies on this tune every time: stop instead of starting it again and again
         note("the engine host ended again (" + p->lastError() + "); playing stopped");
@@ -1081,7 +1134,7 @@ void Player::Impl::handleEvents() {
             expect.flush = e.flush;
             expect.offsetMs = e.offsetMs;
             expect.sawPlaying = false;
-            expect.since = nowMs();
+            expect.since = nowMs() + e.countInMs;
             if (e.recompile && e.played) {
                 // the edited version sounds now: its time map counts from here, and the position goes on from where it was
                 lastSwitchMs = e.switchMs;
@@ -1092,6 +1145,7 @@ void Player::Impl::handleEvents() {
             thenLoopWhole = e.loopWholeAfter;
             if (e.sound) soundStarted = true;
         } else if (e.type == WorkerEvent::Restarted) {
+            expect = Expect();  // the dead host's status is not the sound; the restart's Started brings the new one
             statusLine = TR("The engine stopped and was started again.");
         }
     }
@@ -1224,6 +1278,10 @@ void Player::reset() {
     m.startedAt = 0;
     m.heardTick = 0;
     m.statusLine.clear();
+    // another tune: its channels' voices are sent again with their next key
+    if (m.liveWorker.running()) m.liveWorker.post([&m] {
+        for (Impl::LiveChannel& c : m.liveChannels) c = Impl::LiveChannel();
+    });
 }
 
 core::Tick Player::position() const { return impl_->playing ? impl_->heardTick : impl_->stoppedAt; }
@@ -1265,7 +1323,7 @@ void Player::noteOn(int channel, int key, int velocity) {
             m.live.midi(b, n);
         };
         const int voiceIndex = songVoice ? ref.voice : -1;
-        if (!lc.valid || lc.voice != ref || lc.songVoice != voiceIndex) {
+        if (!lc.valid || lc.voice != ref || lc.songVoice != voiceIndex || lc.define != define) {
             if (songVoice && !define.empty()) {
                 m.live.midi(define.data(), define.size());
                 send({0xB0 | midi, 0, 0x7C});
@@ -1287,6 +1345,7 @@ void Player::noteOn(int channel, int key, int velocity) {
             lc.valid = true;
             lc.voice = ref;
             lc.songVoice = voiceIndex;
+            lc.define = define;
         }
         if (lc.volume != volume) {
             send({0xB0 | midi, 7, volume & 0x7F});
@@ -1473,6 +1532,20 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
         haveStatus = st.valid && st.flushCount == m.expect.flush;
     }
     m.clock.setLatency((double)m.latencyMs.load());
+    if ((m.playing || m.previewing) && m.expect.valid && !haveStatus && now - m.expect.since > 8000.0) {
+        // started, but the device never took a block of it (a device that stopped without saying so)
+        note("no block of the start was taken by the sound device in 8 s; playing stopped");
+        m.statusLine = TR("No sound came from the sound device, so playing stopped.");
+        if (m.previewing) {
+            stopPreview();
+        } else {
+            m.playing = false;
+            m.bump();
+            m.expect = Impl::Expect();
+            m.stoppedAt = m.startedAt;
+            m.playWorker.post([&m] { m.stopSound(); });
+        }
+    }
     if (haveStatus) {
         m.clock.onStatus(st.blockIndex, st.positionMs + m.expect.offsetMs, now);
         if (m.lastStartMs == 0.0 && m.playing) m.lastStartMs = now - m.playPressedAt;

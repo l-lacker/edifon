@@ -261,6 +261,7 @@ bool listDir(const std::string& path, std::vector<DirEntry>* out, std::string* e
         e.name = narrow(name);
         e.isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
         e.hidden = (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+        e.link = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
         e.size = e.isDir ? 0 : (((std::uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow);
         e.modified = toUnixMs(fd.ftLastWriteTime);
         out->push_back(std::move(e));

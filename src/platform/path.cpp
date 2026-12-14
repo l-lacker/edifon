@@ -183,6 +183,28 @@ std::string absolutePath(const std::string& path) {
     return narrow(std::wstring_view(buf.data(), got));
 }
 
+std::string placeKey(const std::string& path) {
+    std::wstring w = widen(normalise(absolutePath(path)));
+    // the long form of the longest part that exists: a file still to be written has no long name of its own
+    std::wstring tail;
+    for (int guard = 0; guard < 64 && !w.empty(); guard++) {
+        const DWORD n = GetLongPathNameW(w.c_str(), nullptr, 0);
+        if (n != 0) {
+            std::vector<wchar_t> buf((std::size_t)n + 1);
+            const DWORD got = GetLongPathNameW(w.c_str(), buf.data(), (DWORD)buf.size());
+            if (got != 0 && got < buf.size()) w.assign(buf.data(), got);
+            break;
+        }
+        const std::size_t slash = w.find_last_of(L'\\');
+        if (slash == std::wstring::npos || slash == 0) break;
+        tail.insert(0, w.substr(slash));
+        w.resize(slash);
+    }
+    w += tail;
+    if (!w.empty()) CharLowerBuffW(&w[0], (DWORD)w.size());
+    return narrow(w);
+}
+
 std::wstring toWidePath(std::string_view utf8) {
     std::wstring w = widen(utf8);
     // MAX_PATH is 260 including the terminator, and folders are limited to 248; stay clear of both. The system adds

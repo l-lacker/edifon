@@ -1,0 +1,19 @@
+# Make it my own on a preset: the copy starts from the preset's settings in Yamaha's default voice list (the voices
+# folder must hold Default/DefMA3_16.vm3). Then a ROM preset, whose settings are not known: the plain-voice sentence.
+5 press f4
+10 move 300 545
+12 click
+18 shot own-1-default.png
+20 key ctrl down
+21 press z
+23 key ctrl up
+26 move 600 411
+28 click
+32 move 700 489
+34 click
+38 move 872 530
+40 click
+44 press escape
+45 press escape
+48 shot own-2-rom.png
+50 quit

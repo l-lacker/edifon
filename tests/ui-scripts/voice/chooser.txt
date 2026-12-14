@@ -1,24 +1,22 @@
-# The voice chooser: open it, show the basses, choose two voices one after the other, search, close, undo.
+# The voice chooser: open it, search for "bass", choose two voices one after the other, close, undo.
 5 press f4
 10 move 600 411
 12 click
 18 shot chooser-1-open.png
-20 move 650 545
+20 move 990 442
 22 click
-26 move 850 552
-28 click
-32 shot chooser-2-chosen.png
-34 move 850 573
-36 click
-40 shot chooser-3-second.png
-42 move 940 457
-44 click
-46 text bass
-50 shot chooser-4-search.png
-52 press escape
-54 press escape
-56 key ctrl down
-57 press z
-59 key ctrl up
-62 shot chooser-5-undone.png
-64 quit
+24 text bass
+28 shot chooser-2-search.png
+30 move 900 474
+32 click
+36 shot chooser-3-chosen.png
+38 move 900 495
+40 click
+44 shot chooser-4-second.png
+46 press escape
+48 press escape
+50 key ctrl down
+51 press z
+53 key ctrl up
+56 shot chooser-5-undone.png
+58 quit

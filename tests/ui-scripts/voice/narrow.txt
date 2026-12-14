@@ -1,6 +1,6 @@
 # A narrow window (run with --size 720x1000): the operators stack in one column and the editor scrolls.
 5 press f4
-10 move 440 649
+10 move 202 617
 12 click
 18 shot narrow-1.png
 20 move 400 750

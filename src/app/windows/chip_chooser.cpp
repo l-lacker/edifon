@@ -4,6 +4,9 @@
 #include "app/windows.h"
 
 #include "app/tr.h"
+#include "app/windows/chips/chip_rows.h"
+#include "app/windows/fit/fit_report.h"
+#include "app/windows/fit/fit_report_ui.h"
 #include "core/model/song.h"
 #include "core/target.h"
 #include "imgui.h"
@@ -23,168 +26,102 @@
 namespace edifon::app {
 
 using namespace edifon::ui;
+using namespace edifon::app::chips;
 
 namespace {
 
-const core::Chip kChips[5] = {core::Chip::MA1, core::Chip::MA2, core::Chip::MA3, core::Chip::MA5, core::Chip::MA7};
+// A change of chip or mode waiting for the user's word: the tune fitted to the new target and what that changes.
+struct PendingChange {
+    bool raise = false;       // open the dialog in the next frame (the chooser closes first)
+    bool open = false;
+    core::Target target;
+    core::FitOptions options;
+    fit::Report report;
+    core::Song fitted;
+    bool details = false;
+    std::string done;         // after a change that needed nothing: a line for the chooser
+};
+PendingChange g_change;
 
-// MA-1 files are played and imported, but nothing writes them yet.
-bool canTarget(core::Chip chip) {
-    return chip != core::Chip::MA1;
+void applyFitted(App& app, const core::Song& fitted, const core::Target& target) {
+    const std::string label = fit::changeChipLabel(target);
+    app.doc.edit(label.c_str(), [&fitted](core::Song& s) { s = fitted; });
 }
 
-std::string chipLabel(const core::Target& t) {
-    std::string s = core::chipName(t.chip);
-    const int mode = t.fmMode < core::modeCount(t.chip) ? t.fmMode : 0;
-    const char* m = core::modeName(t.chip, mode);
-    if (m != nullptr && *m != 0) {
-        s += ' ';
-        s += m;
+// A new chip or mode was chosen: fit the tune to it. When nothing changes (or the tune has no notes yet), the switch
+// happens at once; otherwise the dialog shows what would change first.
+void requestChange(App& app, const core::Target& target) {
+    const core::Song& song = app.doc.song();
+    core::FitOptions options = g_change.options;
+    core::Song fitted;
+    fit::Report report = fit::fitReport(song, target, options, fit::translate, &fitted);
+    if (report.empty() || !tuneHasNotes(song)) {
+        applyFitted(app, fitted, target);
+        char text[160];
+        std::snprintf(text, sizeof text, TR("Now written for %s. Nothing needed to change."), fit::targetName(target).c_str());
+        g_change.done = report.empty() ? text : std::string();
+        return;
     }
-    return s;
+    g_change.target = target;
+    g_change.report = std::move(report);
+    g_change.fitted = std::move(fitted);
+    g_change.raise = true;
+    g_change.done.clear();
 }
 
-// The chip's description without the "MA-3: " it starts with, since the row shows the name above it, and with a
-// capital letter at the start of what is left.
-std::string descriptionText(core::Chip chip) {
-    const char* d = TR(core::chipDescription(chip));
-    const char* colon = std::strstr(d, ": ");
-    std::string s = colon != nullptr && colon - d < 8 ? colon + 2 : d;
-    if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = (char)(s[0] - 'a' + 'A');
-    return s;
-}
-
-// Notes of voices (FM and sampled) at once, as the descriptions count them; streams and speech are extra.
-int notesAtOnce(const core::TargetLimits& l) {
-    const int n = (l.fmVoices > 0 ? l.fmVoices : 0) + (l.pcmVoices > 0 ? l.pcmVoices : 0);
-    return n > 0 ? n : (l.totalVoices > 0 ? l.totalVoices : 0);
-}
-
-// A line of facts: notes at once (the most any mode allows), channels, kinds of voice.
-std::string factsText(core::Chip chip) {
-    int notes = 0, channels = 0;
-    core::VoiceTypeMask kinds = 0;
-    bool streams = false;
-    for (int m = 0; m < core::modeCount(chip); m++) {
-        core::Target t;
-        t.chip = chip;
-        t.fmMode = (std::uint8_t)m;
-        const core::TargetLimits l = core::limitsOf(t);
-        notes = std::max(notes, notesAtOnce(l));
-        channels = std::max(channels, l.midiChannels);
-        kinds |= l.voiceTypes;
-        streams = streams || (l.streamVoices > 0 && !(l.voiceTypes & core::kVoiceAdpcm));
-    }
-    char text[256];
-    std::snprintf(text, sizeof text, TR("Up to %d notes at once, %d channels."), notes, channels);
-    std::string s = text;
-    std::vector<const char*> words;
-    if (kinds & (core::kVoiceFm2Op | core::kVoiceFm4Op)) words.push_back(TR("FM"));
-    if (kinds & core::kVoicePcm) words.push_back(TR("sampled"));
-    if (kinds & core::kVoiceAl) words.push_back(TR("filter"));
-    if (kinds & core::kVoiceHv) words.push_back(TR("speech"));
-    if (kinds & core::kVoiceAdpcm) words.push_back(TR("recorded sounds"));
-    if (streams) words.push_back(TR("streams"));
-    if (!words.empty()) {
-        std::string list;
-        for (std::size_t i = 0; i < words.size(); i++) {
-            if (i > 0) list += ", ";
-            list += words[i];
-        }
-        std::snprintf(text, sizeof text, TR(" Voices: %s."), list.c_str());
-        s += text;
-    }
-    return s;
-}
-
-// The target after choosing another chip: the mode, time step and compression are kept where the new chip allows
-// them and set to its first choice where it does not.
-core::Target retarget(const core::Target& from, core::Chip chip) {
-    core::Target t = from;
-    t.chip = chip;
-    if (t.fmMode >= core::modeCount(chip)) t.fmMode = 0;
-    const core::TargetLimits l = core::limitsOf(t);
-    if (!core::timebaseAllowed(l, t.timebaseMs)) {
-        t.timebaseMs = 4;
-        for (int i = 0; i < core::kTimebaseCount; i++)
-            if (core::timebaseAllowed(l, core::kTimebases[i])) {
-                t.timebaseMs = (std::uint8_t)core::kTimebases[i];
-                break;
-            }
-    }
-    if (chip != core::Chip::MA3) t.compress = false;  // only MA-3 plays the compressed Mobile Standard format
-    return t;
-}
-
-bool tuneHasNotes(const core::Song& song) {
-    for (const std::shared_ptr<const core::Pattern>& p : song.patterns) {
-        if (!p) continue;
-        for (const std::shared_ptr<const core::Part>& part : p->parts)
-            if (part && !part->notes.empty()) return true;
-    }
-    return false;
-}
-
-float wrappedHeight(const char* text, float width) {
-    return ImGui::CalcTextSize(text, nullptr, false, width).y;
-}
-
-// One chip of the list: the chip's picture, its name in bold, the description and the facts in the dim colour.
-// The chosen one is latched and ticked; one that cannot be chosen says why at its right.
-bool chipRow(core::Chip chip, bool current, bool enabled, float width) {
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
+void changeDialog(App& app) {
     const Theme& t = theme();
-    const ImGuiID id = window->GetID(core::chipName(chip));
-    const float pad = px(6.0f);
-    const float iconW = px(30.0f);
-    const float textX = pad + iconW;
-    const float rightW = enabled ? px(24.0f) : ImGui::CalcTextSize(TR("Play and import only")).x + pad;
-    const float textW = std::max(px(80.0f), width - textX - rightW - pad);
-    const std::string descriptionString = descriptionText(chip);
-    const char* description = descriptionString.c_str();
-    const std::string facts = factsText(chip);
-    ImGui::PushFont(t.f.bold, 0.0f);
-    const float nameH = ImGui::GetTextLineHeight();
-    ImGui::PopFont();
-    const float descH = wrappedHeight(description, textW);
-    const float factsH = wrappedHeight(facts.c_str(), textW);
-    const float height = std::floor(pad + nameH + px(2.0f) + descH + px(2.0f) + factsH + pad);
-    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + ImVec2(width, height));
-    ImGui::ItemSize(bb.GetSize());
-    if (!ImGui::ItemAdd(bb, id, nullptr, enabled ? 0 : ImGuiItemFlags_Disabled)) return false;
-    bool hovered = false, held = false;
-    const bool pressed = enabled && ImGui::ButtonBehavior(bb, id, &hovered, &held);
-    if (!enabled) hovered = ImGui::IsMouseHoveringRect(bb.Min, bb.Max);
-    ImDrawList* dl = window->DrawList;
-    if (current) drawSurface(dl, bb.Min, bb.Max, Surface::Pressed, mix(t.c.raised, t.c.accent, 0.30f), t.rounding);
-    else if (enabled && hovered) drawSurface(dl, bb.Min, bb.Max, held ? Surface::Pressed : Surface::Raised, t.c.raisedHover, t.rounding);
-    ImGui::RenderNavCursor(bb, id);
-    const ImU32 ink = enabled ? (current ? t.c.textBright : t.c.text) : t.c.textDisabled;
-    const ImU32 dim = enabled ? t.c.textDim : t.c.textDisabled;
-    drawIcon(dl, Icon::Chip, ImVec2(bb.Min.x + pad + iconW * 0.5f - px(4.0f), bb.Min.y + pad + nameH * 0.5f), px(18.0f), current ? t.c.accent : dim);
-    float y = bb.Min.y + pad;
-    ImGui::PushFont(t.f.bold, 0.0f);
-    dl->AddText(ImVec2(bb.Min.x + textX, y), ink, core::chipName(chip));
-    ImGui::PopFont();
-    y += nameH + px(2.0f);
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(bb.Min.x + textX, y), enabled ? t.c.text : t.c.textDisabled, description, nullptr, textW);
-    y += descH + px(2.0f);
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(bb.Min.x + textX, y), dim, facts.c_str(), nullptr, textW);
-    if (current) drawIcon(dl, Icon::Check, ImVec2(bb.Max.x - pad - px(8.0f), bb.Min.y + pad + nameH * 0.5f), px(16.0f), t.c.accent);
-    if (!enabled) {
-        const char* why = TR("Play and import only");
-        const float w = ImGui::CalcTextSize(why).x;
-        dl->AddText(ImVec2(bb.Max.x - pad - w, bb.Min.y + pad), t.c.textDim, why);
+    char title[200];
+    std::snprintf(title, sizeof title, "%s###chipchange", TR("Change the chip"));
+    if (g_change.raise) {
+        ImGui::OpenPopup(title);
+        g_change.raise = false;
+        g_change.open = true;
     }
-    return pressed;
-}
-
-void wrappedDim(const char* text) {
-    ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
-    ImGui::PushTextWrapPos(0.0f);
+    if (!g_change.open) return;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    // centred every frame, so that it stays on the screen when the Details fold makes it taller
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(640.0f), vp->WorkSize.x - px(20.0f)), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16.0f), px(14.0f)));
+    const bool visible = ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    if (!visible) {
+        g_change.open = false;
+        return;
+    }
+    const std::string name = fit::targetName(g_change.target);
+    char text[300];
+    std::snprintf(text, sizeof text, g_change.report.empty() ? TR("Changing to %s changes nothing in this tune") : TR("Changing to %s will change this tune"), name.c_str());
+    ImGui::PushFont(t.f.bold, 0.0f);
     ImGui::TextUnformatted(text);
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    std::snprintf(text, sizeof text, TR("This is what changes so that the tune plays on %s. Nothing changes until you press Change the chip; Undo takes it back."), name.c_str());
+    wrappedDim(text);
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    fit::drawReport(g_change.report, std::min(px(320.0f), vp->WorkSize.y * (g_change.details ? 0.25f : 0.45f)));
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    if (fit::detailsFold(&g_change.options, &g_change.details)) {
+        g_change.report = fit::fitReport(app.doc.song(), g_change.target, g_change.options, fit::translate, &g_change.fitted);
+    }
+    ImGui::Dummy(ImVec2(0, px(10.0f)));
+    const float bw = px(140.0f), gap = px(6.0f);
+    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - gap - px(16.0f));
+    bool close = false;
+    if (primaryButton(TR("Change the chip"), ImVec2(bw, 0))) {
+        applyFitted(app, g_change.fitted, g_change.target);
+        close = true;
+    }
+    hint(TR("Make these changes and write the tune for the new chip. Undo takes them back"));
+    ImGui::SameLine(0, gap);
+    if (button(TR("Cancel"), ImVec2(bw, 0)) || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())) close = true;
+    hint(TR("Keep the chip as it is"));
+    if (close) {
+        g_change.open = false;
+        g_change.fitted = core::Song();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 // The options of the chosen chip, right under its row.
@@ -206,8 +143,12 @@ void chipOptions(App& app, float indent) {
         for (int m = 0; m < modes; m++) {
             bool on = m == mode;
             ImGui::PushID(m);
-            if (toggleButton(core::modeName(target.chip, m), &on, ImVec2(0, h)) && m != mode)
-                app.doc.edit("Change chip mode", [m](core::Song& s) { s.target.fmMode = (std::uint8_t)m; });
+            if (toggleButton(core::modeName(target.chip, m), &on, ImVec2(0, h)) && m != mode) {
+                core::Target next = target;
+                next.fmMode = (std::uint8_t)m;
+                requestChange(app, next);
+                if (g_change.raise) ImGui::CloseCurrentPopup();
+            }
             hint(TR(core::modeDescription(target.chip, m)));
             ImGui::PopID();
             if (m + 1 < modes) ImGui::SameLine(0, 0);
@@ -261,9 +202,11 @@ void chipButton(App& app, float widthAt100) {
     if (iconTextButton((text + "##chip").c_str(), Icon::Chip, ImVec2(width, t.rowHeight + px(2)))) {
         ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + px(2.0f)));
         ImGui::OpenPopup("##chipchooser");
+        g_change.done.clear();
     }
     hint(TR("The sound chip this tune is written for. Click to choose another"));
     if (!app.haveDocument) return;
+    changeDialog(app);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(8.0f), px(8.0f)));
     const bool open = ImGui::BeginPopup("##chipchooser");
@@ -276,13 +219,17 @@ void chipButton(App& app, float widthAt100) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width2);
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
     ImGui::TextUnformatted(TR("The tune is written for one chip and plays as that chip plays it."));
-    if (tuneHasNotes(app.doc.song())) {
+    if (!g_change.done.empty()) {
+        ImGui::PopStyleColor();
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.good);
+        ImGui::TextUnformatted(g_change.done.c_str());
+    } else if (tuneHasNotes(app.doc.song())) {
         ImGui::PopStyleColor();
         // the warning colour is made for dark panels; on a light one it is darkened to stay readable
         const ImU32 p = t.c.panel;
         const bool light = 0.299f * (float)(p & 0xFF) + 0.587f * (float)((p >> 8) & 0xFF) + 0.114f * (float)((p >> 16) & 0xFF) > 140.0f;
         ImGui::PushStyleColor(ImGuiCol_Text, light ? darken(t.c.warn, 0.4f) : t.c.warn);
-        ImGui::TextUnformatted(TR("Changing the chip deletes nothing now. The notes are checked against the new chip's limits."));
+        ImGui::TextUnformatted(TR("Before the chip changes, Edifon shows what has to change so that the tune plays on it."));
     }
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
@@ -293,13 +240,8 @@ void chipButton(App& app, float widthAt100) {
         const bool current = now.chip == chip;
         const bool enabled = canTarget(chip);
         if (chipRow(chip, current, enabled, width2) && !current) {
-            const core::Target next = retarget(now, chip);
-            app.doc.edit("Change chip", [next](core::Song& s) {
-                s.target = next;
-                // a chip with more channels gets them; channels are never taken away here, the checks report them
-                const std::size_t want = (std::size_t)core::channelCount(next);
-                if (s.channels.size() < want) s.channels.resize(want);
-            });
+            requestChange(app, retarget(now, chip));
+            if (g_change.raise) ImGui::CloseCurrentPopup();
         }
         if (enabled) hint(current ? TR("The chip the tune is written for now") : TR("Write the tune for this chip"));
         else hint(TR("MA-1 files can be played and imported, but not yet written"));

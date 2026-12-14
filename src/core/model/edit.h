@@ -46,6 +46,17 @@ Voice& editVoice(Song& song, int index);
 // Adds a voice to the song's own voices and returns its index.
 int addVoice(Song& song, const Voice& voice);
 
+// --- scripts ----------------------------------------------------------------------------------------------------
+
+struct Script;  // core/model/script.h
+
+// A script of the song that may be written to, cloned first. The index must exist.
+Script& editScript(Song& song, int index);
+// Adds a script to the song and returns its index.
+int addScript(Song& song, const Script& script);
+// Removes a script. Its starts (channel pressure points on the speech channel) are left where they are.
+void removeScript(Song& song, int index);
+
 // --- patterns and clips -----------------------------------------------------------------------------------------
 
 // Adds an empty pattern and returns its index.

@@ -489,16 +489,16 @@ TEST_CASE("MA-7 filter block and pitch envelope: every field at its bits") {
     CHECK(ma7With(3, 33, 26, 0xE0).filter.reserved[10] == 0xE0);
     v = ma7With(3, 33, 28, 0x9E);
     CHECK(v.filter.xof);
-    CHECK(v.filter.far == 30);
+    CHECK(v.filter.attackRate == 30);
     v = ma7With(3, 33, 29, 0x81);
     CHECK(v.filter.sus);
-    CHECK(v.filter.fdr == 1);
+    CHECK(v.filter.decayRate == 1);
     v = ma7With(3, 33, 30, 0x85);
     CHECK(v.filter.keyFollow);
-    CHECK(v.filter.fsr == 5);
+    CHECK(v.filter.sustainRate == 5);
     v = ma7With(3, 33, 31, 0xE7);
     CHECK(v.filter.keyFollow2);
-    CHECK(v.filter.frr == 7);
+    CHECK(v.filter.releaseRate == 7);
     CHECK(v.filter.reserved[15] == 0x60);
     // the pitch envelope of type 07 at byte 32, the wave byte last
     v = ma7With(7, 42, 32, 0x8C);
@@ -567,8 +567,8 @@ TEST_CASE("MA-5 AL block: every field at its bits") {
     CHECK(alWith(2, 0x7F).al.filter.fc[0] == 0x3F << 7);  // 6 high bits, then 7 low ones
     CHECK(alWith(3, 0xFF).al.filter.fc[0] == 0x7F);
     CHECK(alWith(10, 0x02).al.filter.fc[4] == 0x100);
-    CHECK(alWith(12, 0xFF).al.filter.far == 31);
-    CHECK(alWith(15, 0x0C).al.filter.frr == 12);
+    CHECK(alWith(12, 0xFF).al.filter.attackRate == 31);
+    CHECK(alWith(15, 0x0C).al.filter.releaseRate == 12);
     v = alWith(16, 0x5D);
     CHECK(v.al.filter.lfoDepth == 5);
     CHECK(v.al.filter.lfoMode);

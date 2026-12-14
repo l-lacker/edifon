@@ -388,7 +388,7 @@ void decodeFilter7(ByteSpan d, FilterData* f) {
         f->reserved[2 + 2 * k] = (std::uint8_t)(d[2 + 2 * k] & 0xE0);
         f->fc[k] = (std::uint16_t)(((d[2 + 2 * k] & 0x1F) << 8) | d[3 + 2 * k]);
     }
-    std::uint8_t* rates[4] = {&f->far, &f->fdr, &f->fsr, &f->frr};
+    std::uint8_t* rates[4] = {&f->attackRate, &f->decayRate, &f->sustainRate, &f->releaseRate};
     bool* flags[4] = {&f->xof, &f->sus, &f->keyFollow, &f->keyFollow2};
     for (int k = 0; k < 4; k++) {
         const std::uint8_t b = d[12 + k];
@@ -405,7 +405,7 @@ void encodeFilter7(const FilterData& f, std::vector<std::uint8_t>* out) {
         out->push_back((std::uint8_t)((f.reserved[2 + 2 * k] & 0xE0) | ((f.fc[k] >> 8) & 0x1F)));
         out->push_back((std::uint8_t)f.fc[k]);
     }
-    const std::uint8_t rates[4] = {f.far, f.fdr, f.fsr, f.frr};
+    const std::uint8_t rates[4] = {f.attackRate, f.decayRate, f.sustainRate, f.releaseRate};
     const bool flags[4] = {f.xof, f.sus, f.keyFollow, f.keyFollow2};
     for (int k = 0; k < 4; k++) out->push_back((std::uint8_t)((flags[k] ? 0x80 : 0) | (f.reserved[12 + k] & 0x60) | (rates[k] & 0x1F)));
 }
@@ -584,7 +584,7 @@ void decodeAl(ByteSpan d, AlData* a) {
         a->reserved[3 + 2 * k] = (std::uint8_t)(lo & 0x80);
         f.fc[k] = (std::uint16_t)(((hi & 0x3F) << 7) | (lo & 0x7F));
     }
-    std::uint8_t* rates[4] = {&f.far, &f.fdr, &f.fsr, &f.frr};
+    std::uint8_t* rates[4] = {&f.attackRate, &f.decayRate, &f.sustainRate, &f.releaseRate};
     for (int k = 0; k < 4; k++) {
         *rates[k] = (std::uint8_t)(d[12 + k] & 0x1F);
         a->reserved[12 + k] = (std::uint8_t)(d[12 + k] & 0xE0);
@@ -615,7 +615,7 @@ void encodeAl(const AlData& a, std::vector<std::uint8_t>* out) {
         out->push_back((std::uint8_t)((a.reserved[2 + 2 * k] & 0xC0) | ((f.fc[k] >> 7) & 0x3F)));
         out->push_back((std::uint8_t)((a.reserved[3 + 2 * k] & 0x80) | (f.fc[k] & 0x7F)));
     }
-    const std::uint8_t rates[4] = {f.far, f.fdr, f.fsr, f.frr};
+    const std::uint8_t rates[4] = {f.attackRate, f.decayRate, f.sustainRate, f.releaseRate};
     for (int k = 0; k < 4; k++) out->push_back((std::uint8_t)((a.reserved[12 + k] & 0xE0) | (rates[k] & 0x1F)));
     out->push_back((std::uint8_t)((a.reserved[16] & 0x80) | ((f.lfoDepth & 7) << 4) | (f.lfoMode ? 0x08 : 0) | (f.lfoFreq & 7)));
     for (int i = 0; i < 4; i++) {

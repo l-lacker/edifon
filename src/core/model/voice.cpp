@@ -169,10 +169,10 @@ AlData defaultAl() {
     a.filter.resonance = 20;
     const std::uint16_t fc[5] = {5212, 8184, 6255, 7402, 312};
     for (int i = 0; i < 5; i++) a.filter.fc[i] = fc[i];
-    a.filter.far = 31;
-    a.filter.fdr = 29;
-    a.filter.fsr = 27;
-    a.filter.frr = 28;
+    a.filter.attackRate = 31;
+    a.filter.decayRate = 29;
+    a.filter.sustainRate = 27;
+    a.filter.releaseRate = 28;
     a.filter.lfoDepth = 5;
     return a;
 }
@@ -507,10 +507,10 @@ int voiceParam(const Voice& v, VoiceParam id, int op) {
         case P::FilterFc2: return filterOf(v).fc[2];
         case P::FilterFc3: return filterOf(v).fc[3];
         case P::FilterFc4: return filterOf(v).fc[4];
-        case P::FilterAr: return filterOf(v).far;
-        case P::FilterDr: return filterOf(v).fdr;
-        case P::FilterSr: return filterOf(v).fsr;
-        case P::FilterRr: return filterOf(v).frr;
+        case P::FilterAr: return filterOf(v).attackRate;
+        case P::FilterDr: return filterOf(v).decayRate;
+        case P::FilterSr: return filterOf(v).sustainRate;
+        case P::FilterRr: return filterOf(v).releaseRate;
         case P::FilterLfoDepth: return filterOf(v).lfoDepth;
         case P::FilterLfoFreq: return filterOf(v).lfoFreq;
         case P::FilterLfoMode: return filterOf(v).lfoMode;
@@ -618,10 +618,10 @@ void storeParam(Voice* v, VoiceParam id, int value, int op) {
         case P::FilterFc2: filterOf(v).fc[2] = (std::uint16_t)value; break;
         case P::FilterFc3: filterOf(v).fc[3] = (std::uint16_t)value; break;
         case P::FilterFc4: filterOf(v).fc[4] = (std::uint16_t)value; break;
-        case P::FilterAr: filterOf(v).far = b; break;
-        case P::FilterDr: filterOf(v).fdr = b; break;
-        case P::FilterSr: filterOf(v).fsr = b; break;
-        case P::FilterRr: filterOf(v).frr = b; break;
+        case P::FilterAr: filterOf(v).attackRate = b; break;
+        case P::FilterDr: filterOf(v).decayRate = b; break;
+        case P::FilterSr: filterOf(v).sustainRate = b; break;
+        case P::FilterRr: filterOf(v).releaseRate = b; break;
         case P::FilterLfoDepth: filterOf(v).lfoDepth = b; break;
         case P::FilterLfoFreq: filterOf(v).lfoFreq = b; break;
         case P::FilterLfoMode: filterOf(v).lfoMode = f; break;

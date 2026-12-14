@@ -62,7 +62,9 @@ struct FilterData {
     // Cutoff at key-on (fc[0]), after the attack, after the decay, at key-off and at the end of the release:
     // 13-bit, 8184 (1FF8) is fully open.
     std::uint16_t fc[5] = {8184, 8184, 8184, 8184, 8184};
-    std::uint8_t far = 31, fdr = 31, fsr = 31, frr = 31;  // rates of the cutoff envelope, 0..31, larger is faster
+    // Rates of the cutoff envelope (Yamaha's FAR, FDR, FSR, FRR), 0..31, larger is faster. Not named far: <windows.h>
+    // defines that word away.
+    std::uint8_t attackRate = 31, decayRate = 31, sustainRate = 31, releaseRate = 31;
     std::uint8_t lfoDepth = 0;   // 0..7, 0 = no filter LFO
     std::uint8_t lfoFreq = 0;    // 0..7
     bool lfoMode = false;        // MA-7: set = random (sample and hold) instead of a smooth wave

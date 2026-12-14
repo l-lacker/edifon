@@ -1,0 +1,121 @@
+# The Edifon project file (.edifon)
+
+What it is: the file "Save as" writes for work in progress. A SMAF or MIDI file cannot hold what a Song holds (patterns,
+the playlist, mute and solo, colours, names of any length); the project file holds all of it. Status of every statement
+here: **designed** (this is our own format, so there is nothing to measure against) and **tested** where the text says
+so (tests/core/project). Code: src/core/project, src/core/json.*, src/core/model/compare.*.
+
+## Layout
+
+All numbers are little-endian. The checksum covers every byte before it.
+
+| Offset | Size | What |
+| --- | --- | --- |
+| 0 | 6 | the ASCII bytes "EDIFON" |
+| 6 | 2 | format major version (now 1) |
+| 8 | 2 | format minor version (now 0) |
+| 10 | 4 | J: length of the JSON part in bytes |
+| 14 | 4 | N: number of binary pieces |
+| 18 | J | the JSON part: UTF-8, one object, written compact with a stable key order |
+| 18 + J | | the piece table: N entries of u16 name length, the name (UTF-8), u32 data length |
+| | | the pieces' data, back to back in table order |
+| end - 4 | 4 | CRC-32 (polynomial 0xEDB88320, as in zip and PNG) of all bytes before it |
+
+Lengths come before the data they describe, and the checksum is last, so a file that was cut off is recognised: the
+reader checks each length against the bytes left, and a missing or wrong checksum is reported.
+
+## Versions
+
+A change that an older reader can ignore without damaging the song (a new key, a new piece) raises the minor version. A
+change that it cannot (a different meaning for a field, a different piece layout) raises the major version. A reader
+refuses a file of a newer major version with the finding project.newer_major and reads one of a newer minor version
+with a note. Everything a reader does not know (keys, pieces) is handed to the caller as ProjectExtras and written back
+by saveProject, so that opening and saving a newer file with an older program does not damage it.
+
+## The JSON part
+
+Keys, all optional on load (a missing key means the default of the model):
+
+- target: chip (1, 2, 3, 5, 7), fmMode, timebaseMs, compress.
+- time: tempos, a list of [tick, microsPerQuarter]; meters, a list of [tick, numerator, denominator].
+- info: the twelve text fields of Info (title, artist, composer, lyricist, arranger, copyright, genre, vendor, carrier,
+  management, created, revised) and the booleans copyAllowed, saveAllowed, editAllowed.
+- markers: start, stop, loopStart, loopEnd (ticks).
+- masterVolume.
+- channels: a list of objects with name, color (0xAARRGGBB as a number), role (0 melody, 1 drums, 2 audio, 3 speech),
+  voice, volume, pan, expression, bendRange, lamp, motor, followsKey, muted, solo. A voice is an object
+  {source (0 none, 1 preset, 2 song), bankMsb, bankLsb, program, voice}.
+- patterns: a list of objects with name, color, length and parts (the number of channel slots). The content of the
+  parts is not in the JSON, see below.
+- playlist: a list of clips with pattern, start, offset, length, row, muted.
+- voices, samples, scripts: lists, one entry per thing, null for a thing that could not be saved. See "Voices, samples,
+  scripts and the source file".
+- source: true when the song has a source file (its bytes are pieces named "source...").
+
+Ticks are 64-bit integers and are written as exact integers. Strings are UTF-8 with the escapes JSON requires.
+
+## Pattern pieces
+
+A pattern with any part is stored as one piece named "pattern/<index>" (index counted from 0 in the patterns list), so
+that a hundred thousand notes do not make the JSON large. A pattern with no parts has no piece. The piece holds one
+record per channel slot, up to "parts" of them; slots after the end of the piece are silent.
+
+    u8 present                       0 = no part (the channel is silent in this pattern), 1 = a part follows
+    if present:
+      varint noteCount
+        noteCount times: zigzag(start - previous start), zigzag(length), u8 key, u8 velocity
+      varint laneCount
+        laneCount times: varint control, varint pointCount,
+          pointCount times: zigzag(tick - previous tick), zigzag(value)
+      varint voiceChangeCount
+        each: zigzag(tick - previous tick), u8 source, u8 bankMsb, u8 bankLsb, u8 program, zigzag(voice)
+      varint rawCount
+        each: zigzag(tick - previous tick), varint byteCount, the bytes
+
+A varint is 7 bits per byte, low bits first, the high bit set on every byte but the last (at most 10 bytes). Zigzag
+maps a signed number n to (n << 1) xor (n >> 63). The "previous" of each list starts at 0, and the subtraction wraps in
+64 bits, so every pair of ticks survives. Notes keep the order of the list as it is in memory.
+
+On load every count is checked against the bytes left (a note takes at least 4 bytes, a point 2, a voice change 6, a
+raw event 2) before anything is allocated. A piece that ends early gives the parts read so far and project.piece_damaged.
+
+## Voices, samples, scripts and the source file
+
+Voices, samples, scripts and the source file are types that other modules define; the project file has a place for
+them and the module that defines a type writes two functions (src/core/project/project_ext.h, stubs in
+project_ext.cpp):
+
+- A thing becomes one JSON value (in the list "voices", "samples" or "scripts", at its index) and any number of binary
+  pieces. Pieces are named "<kind>/<index>" or "<kind>/<index>/<detail>": "voice/3", "sample/0/pcm", "script/2". The
+  source file uses "source" and "source/<detail>".
+- A thing that cannot be saved is written as null so that the other indices stay the same, with a warning. A null on
+  load is an empty slot.
+- Content comparison for tests and for "has this changed" lives in model/compare.h (contentEqualVoice and the like),
+  with the same stub arrangement.
+
+Until the types exist, the three lists are written empty and read empty.
+
+## Unknown keys and pieces
+
+On load, each object this version knows (the top level, target, time, info, markers, one channel, one pattern, one
+clip) is checked for keys it does not know. They are returned in ProjectExtras.unknownKeys together with the place
+they were found ("", "target", "channels/3", "patterns/0", "playlist/2", ...). Pieces nobody asked for are returned in
+unknownPieces. saveProject given the same ProjectExtras writes the keys back to the same place if it still exists
+(places are counted by position, so an unknown key of a channel that was deleted is dropped) and appends the pieces
+after the known ones. Unknown keys inside the lists of voices, samples and scripts belong to the module that owns them.
+
+## What load does with damage
+
+A file that does not start with "EDIFON" gives project.not_project and an empty song. Every other problem is a warning
+and loading goes on with what is there: a truncated file (project.truncated), a wrong checksum (project.checksum), a
+field of the wrong type (project.bad_field, the default is used), JSON that is damaged (the codes of json.h; the JSON
+reader returns what it understood up to the damage). If the JSON part yields no object at all the result is an empty
+song with project.no_song.
+
+## The JSON library
+
+src/core/json.h: a value type (null, bool, number, string, array, object with key order kept), a parser that never
+fails hard, a writer with stable output. A number that is an integer in 64 bits is kept exactly; any other number is a
+double, written with the fewest digits that read back to the same double (15 to 17). NaN and infinity are written as
+null. Nesting deeper than 100 levels and inputs larger than 256 MB are refused. Invalid UTF-8 and bad escapes are
+replaced by U+FFFD with a warning.

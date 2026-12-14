@@ -1,0 +1,29 @@
+10 press f10
+16 move 1015 400
+17 click
+18 text a6
+24 shot out/ev-filter-a6.png
+26 key ctrl down
+27 press a
+28 key ctrl up
+29 press backspace
+30 text control
+34 shot out/ev-filter-control.png
+36 key ctrl down
+37 press a
+38 key ctrl up
+39 press backspace
+40 text zzz
+44 shot out/ev-filter-none.png
+46 move 700 600
+47 click
+48 move 642 400
+49 click
+50 move 1015 400
+51 click
+52 key ctrl down
+53 press a
+54 key ctrl up
+55 press backspace
+58 shot out/ev-kinds.png
+60 quit

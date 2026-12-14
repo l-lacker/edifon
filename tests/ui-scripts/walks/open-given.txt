@@ -1,0 +1,2 @@
+30 shot out/r1-12-reopened.png
+32 quit

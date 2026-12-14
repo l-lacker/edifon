@@ -1,0 +1,17 @@
+40 shot out/r2-01-opened.png
+44 move 400 239
+46 click
+56 shot out/r2-02-voice1.png
+60 move 322 582
+66 down
+70 move 322 575
+74 move 322 568
+78 up
+88 shot out/r2-03-moved.png
+92 move 44 14
+94 click
+104 shot out/r2-04-file-menu.png
+108 move 48 109
+110 click
+126 shot out/r2-05-saved.png
+132 quit

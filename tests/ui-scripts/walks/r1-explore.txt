@@ -1,0 +1,40 @@
+10 move 630 460
+12 click
+28 move 488 203
+30 click
+32 move 574 203
+34 click
+36 move 660 203
+38 click
+40 move 488 239
+42 click
+44 move 546 239
+46 click
+48 move 488 304
+50 click
+52 move 574 304
+54 click
+56 move 660 304
+58 click
+60 move 746 304
+62 click
+64 move 574 329
+66 click
+68 move 746 329
+70 click
+72 move 400 520
+74 click
+76 move 480 500
+78 click
+80 move 560 540
+82 click
+88 shot out/r1-b.png
+90 move 179 49
+92 click
+114 shot out/r1-c.png
+116 move 206 49
+118 click
+126 move 400 239
+128 dblclick
+140 shot out/r1-d.png
+144 quit

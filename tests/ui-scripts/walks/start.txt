@@ -1,0 +1,3 @@
+# The start page as a beginner first sees it.
+10 shot out/start.png
+12 quit

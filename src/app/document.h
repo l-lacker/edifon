@@ -46,9 +46,21 @@ public:
 
     bool modified() const { return index_ != savedIndex_ || savedLost_ || (gesture_ && gestureChanged_); }
     void markSaved();
+    // The tune counts as changed although the history says otherwise: a tune brought back from a recovery copy.
+    void markUnsaved() { savedLost_ = true; }
+
+    // Counts the documents: it changes whenever reset makes the document another tune (new, opened, imported, reverted).
+    std::uint64_t generation() const { return generation_; }
 
     const std::string& path() const { return path_; }
-    void setPath(const std::string& path) { path_ = path; }
+    void setPath(const std::string& path) {
+        path_ = path;
+        suggestedPath_.clear();
+    }
+    // Where a tune that has no file now was saved before (a recovered one): the Save as box starts there. Cleared by
+    // reset and by setPath.
+    const std::string& suggestedPath() const { return suggestedPath_; }
+    void setSuggestedPath(const std::string& path) { suggestedPath_ = path; }
     // The file's name without its folder, or "Untitled".
     std::string title() const;
 
@@ -70,6 +82,8 @@ private:
     bool gestureChanged_ = false;
     std::uint64_t revision_ = 1;
     std::string path_;
+    std::string suggestedPath_;
+    std::uint64_t generation_ = 1;
 };
 
 }  // namespace edifon::app

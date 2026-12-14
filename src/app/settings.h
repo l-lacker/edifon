@@ -41,6 +41,9 @@ std::string loadSettings(const std::string& path = std::string());
 // when the file was there but could not be read (it is then left as it is rather than replaced by defaults).
 bool saveSettings();
 
+// The folder edifon.ini is in (or would be in): where recovery copies and other files of the program's own go.
+std::string settingsFolder();
+
 // Puts a file at the top of the recent list (and removes it further down); the list holds ten.
 void addRecentFile(const std::string& path);
 

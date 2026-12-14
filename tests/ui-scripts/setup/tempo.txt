@@ -1,0 +1,8 @@
+# the guess, then 160 and bar 1 a beat later
+30 shot tempo_1_guess.png
+32 move 503 297
+33 click
+40 move 475 355
+41 click
+50 shot tempo_2_changed.png
+52 quit

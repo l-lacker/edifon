@@ -16,6 +16,7 @@
 #include "app/player_compile.h"
 #include "app/settings.h"
 #include "app/tr.h"
+#include "app/windows.h"
 #include "audio/output.h"
 #include "core/audio/pcm.h"
 #include "core/check/check.h"
@@ -611,8 +612,10 @@ engine::Client* Player::Impl::ensureHost(int chip, int slot) {
             app::Problem p;
             p.title = format(TR("The %s engine is missing, so Edifon cannot play this tune."), name);
             p.text = format(TR("Edifon plays through Yamaha's own emulator, the files %s and %s."), dll.c_str(), middleware.c_str()) + " " +
-                     format(TR("Put them into the folder engines\\%s beside edifon.exe, or into %%EDIFON_ENGINES_DIR%%\\%s."), folder.c_str(), folder.c_str());
-            p.details = details;
+                     TR("They come with Yamaha's authoring tools; Find them looks for them on this computer and copies them where Edifon needs them.");
+            p.details = details + "\nfolder: engines\\" + folder;
+            p.actionLabel = TR("Find them...");
+            p.action = [] { openEngineSetup(); };
             return p;
         });
     } else {
@@ -1125,8 +1128,10 @@ bool Player::Impl::ensureLive() {
             problem("engine-MA-5", [error] {
                 app::Problem p;
                 p.title = TR("The MA-5 engine is missing, so Edifon cannot sound keys.");
-                p.text = TR("Put Yamaha's M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5 beside edifon.exe.");
+                p.text = TR("They come with Yamaha's authoring tools; Find them looks for them on this computer and copies them where Edifon needs them.");
                 p.details = error;
+                p.actionLabel = TR("Find them...");
+                p.action = [] { openEngineSetup(); };
                 return p;
             });
         return false;
@@ -1934,6 +1939,15 @@ bool Player::takeProblem(Problem* out) {
     return true;
 }
 std::string Player::statusLine() const { return impl_->statusLine; }
+
+void Player::enginesChanged() {
+    Impl& m = *impl_;
+    m.statusLine.clear();
+    std::vector<std::string> keep;
+    for (const std::string& k : m.problemsShown)
+        if (k.compare(0, 8, "missing-") != 0) keep.push_back(k);
+    m.problemsShown.swap(keep);
+}
 void Player::setDeviceOverride(const std::string& deviceId) { impl_->deviceOverride = deviceId; }
 
 void Player::shutdown() {

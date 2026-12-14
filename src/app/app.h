@@ -54,6 +54,8 @@ struct View {
     bool showBatch = false;      // the "Convert many files" window
     bool showInspector = false;  // the Inspector window: a ringtone file as it is on disk
     bool showAbout = false;
+    bool showEngineSetup = false;  // the "Set up the sound engines" dialog
+    bool showTempo = false;        // the "Tempo and bars of this tune" dialog
     bool showSettings = false;
     bool showGallery = false;
 

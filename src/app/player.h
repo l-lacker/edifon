@@ -146,6 +146,9 @@ public:
     FileSize fileSize() const;
     // One sentence when something keeps the player from working (no engine, no sound device), else empty.
     std::string statusLine() const;
+    // The engine files changed (the setup dialog copied some): the "missing" messages are forgotten, so that a
+    // failure is told again; the engines are started afresh at the next sound anyway.
+    void enginesChanged();
     // A problem to show the user in a box, each kind once per run (the shell shows it with showProblem).
     bool takeProblem(struct Problem* out);
 

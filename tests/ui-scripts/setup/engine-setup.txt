@@ -1,0 +1,7 @@
+# the search running, what was found, and after Use these
+3 shot setup_1_searching.png
+500 shot setup_2_found.png
+502 move 780 627
+503 click
+540 shot setup_3_done.png
+542 quit

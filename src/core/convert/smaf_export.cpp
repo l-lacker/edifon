@@ -1,0 +1,1264 @@
+#include "core/convert/smaf_export.h"
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+
+#include "core/convert/smaf_source.h"
+#include "core/model/compare.h"
+#include "core/smaf/container.h"
+#include "core/smaf/huffman.h"
+#include "core/smaf/sequence.h"
+#include "core/smaf/text.h"
+#include "core/smaf/views.h"
+#include "core/smaf/voice_msg.h"
+
+namespace edifon::core {
+
+namespace {
+
+using smaf::Event;
+using smaf::EventKind;
+typedef std::vector<std::uint8_t> Bytes;
+
+constexpr std::uint32_t kMaxHandyNumber = 16511;
+
+bool handyChip(Chip c) { return c == Chip::MA1 || c == Chip::MA2; }
+
+smaf::Generation generationOf(Chip c) {
+    switch (c) {
+        case Chip::MA1: return smaf::Generation::MA1;
+        case Chip::MA2: return smaf::Generation::MA2;
+        case Chip::MA5: return smaf::Generation::MA5;
+        case Chip::MA7: return smaf::Generation::MA7;
+        default: return smaf::Generation::MA3;
+    }
+}
+
+// The contents type Yamaha's tools write for a chip and mode (smaf-container.md 4.2).
+std::uint8_t contentsTypeFor(const Target& t) {
+    switch (t.chip) {
+        case Chip::MA1: return 0x00;
+        case Chip::MA2: return 0x01;
+        case Chip::MA5: return 0x34;
+        case Chip::MA7: return 0x39;
+        default: return t.fmMode == 1 ? 0x33 : 0x32;
+    }
+}
+
+bool timebaseCode(int ms, std::uint8_t* code) {
+    switch (ms) {
+        case 4: *code = 0x02; return true;
+        case 5: *code = 0x03; return true;
+        case 10: *code = 0x10; return true;
+        case 20: *code = 0x11; return true;
+        case 40: *code = 0x12; return true;
+        case 50: *code = 0x13; return true;
+        default: return false;
+    }
+}
+
+const char* tagOf(int field) {
+    static const char* tags[] = {"ST", "AN", "SW", "WW", "AW", "CR", "CA", "VN", "CN", "MI", "CD", "UD"};
+    return tags[field];
+}
+const int kInfoFields = 12;
+const std::string& infoField(const Info& info, int field) {
+    switch (field) {
+        case 0: return info.title;
+        case 1: return info.artist;
+        case 2: return info.composer;
+        case 3: return info.lyricist;
+        case 4: return info.arranger;
+        case 5: return info.copyright;
+        case 6: return info.genre;
+        case 7: return info.vendor;
+        case 8: return info.carrier;
+        case 9: return info.management;
+        case 10: return info.created;
+        default: return info.revised;
+    }
+}
+const char* infoFieldName(int field) {
+    static const char* names[] = {"title", "artist", "composer", "lyricist", "arranger", "copyright", "genre", "vendor", "carrier", "management", "created", "revised"};
+    return names[field];
+}
+
+struct Dropped {
+    std::map<std::string, std::size_t> kinds;
+    void add(const std::string& what) { kinds[what]++; }
+};
+
+// --- one score track ---------------------------------------------------------------------------------------------
+
+struct TrackSpec {
+    std::uint8_t number = 5;
+    std::uint8_t format = 2;
+    int first = 0;
+    int count = 16;
+    const SourceTrack* source = nullptr;
+};
+
+struct TrackOut {
+    Bytes header;   // format, sequence type, D, G, channel status
+    Bytes setup;    // Mtsu data; empty: no chunk
+    Bytes seek;     // MspI data; empty: no chunk
+    Bytes plain;    // the sequence, not compressed
+    bool hasSetup = false;
+    std::uint64_t endTick = 0;
+    std::uint64_t startTick = 0, stopTick = 0;  // for the Pro chunk
+    std::size_t voiceBytes = 0, waveBytes = 0;
+};
+
+struct Item {
+    std::int64_t tick = 0;
+    int order = 0;
+    std::size_t rank = (std::size_t)-1;  // its place in the source file's order (SourceFile::order), if it has one
+    int velocityForm = -1;                // a note of the source file: 1 written with velocity (9n), 0 without (8n)
+    std::size_t seq = 0;
+    Event ev;
+};
+
+// An event key and how many equal keys came before it, to the event's place in the source file.
+typedef std::map<std::pair<SourceEventKey, int>, std::size_t> EventRank;
+
+EventRank eventRank(const SourceFile* source) {
+    EventRank rank;
+    if (source == nullptr) return rank;
+    std::map<SourceEventKey, int> seen;
+    for (std::size_t i = 0; i < source->order.size(); i++) {
+        const SourceEventKey& k = source->order[i];
+        rank.emplace(std::make_pair(k, seen[k]++), i);
+    }
+    return rank;
+}
+
+struct Builder {
+    const Song& song;
+    const std::vector<FlatChannel>& flat;
+    const TrackSpec& spec;
+    std::uint8_t timebase = 0x02;
+    int tbMs = 4;
+    Dropped* dropped;
+    std::int64_t* largestMove;
+    std::size_t* clampedGates;
+    std::vector<Item> items;
+    std::size_t counter = 0;
+    const SourceFile* source = nullptr;  // the song's source file: starting state events, octave shifts, NOPs, order
+
+    bool handy() const { return spec.format == smaf::kFormatHandyPhone; }
+    bool ma7() const { return spec.format == smaf::kFormatMa7; }
+
+    std::int64_t ticks(Tick t) {
+        const std::int64_t us = song.time.ticksToMicros(t);
+        const std::int64_t step = (std::int64_t)tbMs * 1000;
+        const std::int64_t n = (us + step / 2) / step;
+        const std::int64_t move = n * step - us;
+        if ((move < 0 ? -move : move) > *largestMove) *largestMove = move < 0 ? -move : move;
+        return n;
+    }
+
+    void push(std::int64_t tick, int order, const Event& e) {
+        Item it;
+        it.tick = tick;
+        it.order = order;
+        it.seq = counter++;
+        it.ev = e;
+        items.push_back(it);
+    }
+
+    Event controller(int ch, int number, int value) {
+        Event e;
+        e.kind = EventKind::Controller;
+        e.channel = (std::uint8_t)ch;
+        e.number = (std::uint8_t)number;
+        e.value = (std::uint8_t)value;
+        if (handy()) e.code = (std::uint8_t)(number == 1 ? 3 : number);  // the HandyPhone control code (modulation: 3)
+        return e;
+    }
+
+    // Bank and program of a voice reference as the format numbers them.
+    void voiceNumbers(const VoiceRef& ref, int* msb, int* lsb, int* program) {
+        *msb = ref.bankMsb;
+        *lsb = ref.bankLsb;
+        *program = ref.program;
+        if (ref.source == VoiceRef::Source::Song && ref.voice >= 0 && ref.voice < (int)song.voices.size() && song.voices[(std::size_t)ref.voice]) {
+            const Voice& v = *song.voices[(std::size_t)ref.voice];
+            *msb = v.place.bankMsb;
+            *lsb = v.place.bankLsb;
+            *program = v.place.program;
+        }
+    }
+
+    // A voice change: bank select and program change, the bank selects at their own times when given (-1: with the
+    // program change).
+    void addVoice(std::int64_t tick, int ch, const VoiceRef& ref, std::int64_t msbTick = -1, std::int64_t lsbTick = -1) {
+        int msb, lsb, program;
+        voiceNumbers(ref, &msb, &lsb, &program);
+        if (msbTick < 0 || msbTick > tick) msbTick = tick;
+        if (lsbTick < 0 || lsbTick > tick) lsbTick = tick;
+        if (handy()) {
+            Event b;
+            b.kind = EventKind::BankSelect;
+            b.channel = (std::uint8_t)ch;
+            b.code = 1;
+            b.value = (std::uint8_t)msb;
+            push(msbTick, 2, b);
+            Event p;
+            p.kind = EventKind::ProgramChange;
+            p.channel = (std::uint8_t)ch;
+            p.code = 0;
+            p.value = (std::uint8_t)(program & 0x7F);
+            push(tick, 2, p);
+            return;
+        }
+        push(msbTick, 2, controller(ch, 0, msb & 0x7F));
+        push(lsbTick, 2, controller(ch, 32, lsb & 0x7F));
+        Event p;
+        p.kind = EventKind::ProgramChange;
+        p.channel = (std::uint8_t)ch;
+        p.value = (std::uint8_t)(program & 0x7F);
+        push(tick, 2, p);
+    }
+
+    void addRpn(std::int64_t tick, int ch, int lsb, int msbValue, int lsbValue, bool withLsb) {
+        push(tick, 3, controller(ch, 101, 0));
+        push(tick, 3, controller(ch, 100, lsb));
+        push(tick, 3, controller(ch, 6, msbValue & 0x7F));
+        if (withLsb) push(tick, 3, controller(ch, 38, lsbValue & 0x7F));
+    }
+
+    void addLanePoint(int ch, ControlId control, std::int64_t tick, int value) {
+        if (handy()) {
+            if (control == kControlModulation || control == kControlVolume || control == kControlPan || control == kControlExpression) {
+                push(tick, 4, controller(ch, control, std::min(127, std::max(0, value))));
+            } else {
+                dropped->add("controllers that HandyPhone files cannot hold (pitch bend, pressure, bend range and others)");
+            }
+            return;
+        }
+        if (control == kControlPitchBend) {
+            const int v = std::min(16383, std::max(0, value + 8192));
+            Event e;
+            e.kind = EventKind::PitchBend;
+            e.channel = (std::uint8_t)ch;
+            e.number = (std::uint8_t)(v & 0x7F);
+            e.value = (std::uint8_t)(v >> 7);
+            push(tick, 5, e);
+        } else if (control == kControlChannelPressure) {
+            Event e;
+            e.kind = EventKind::ChannelPressure;
+            e.channel = (std::uint8_t)ch;
+            e.value = (std::uint8_t)std::min(127, std::max(0, value));
+            push(tick, 5, e);
+        } else if (control == kControlBendRange) {
+            addRpn(tick, ch, 0, std::min(24, std::max(0, value)), 0, false);
+        } else if (control == kControlFineTune) {
+            const int v = std::min(16383, std::max(0, value + 8192));
+            addRpn(tick, ch, 1, v >> 7, v & 0x7F, true);
+        } else if (control == kControlCoarseTune) {
+            addRpn(tick, ch, 2, std::min(127, std::max(0, value + 64)), 0, false);
+        } else if (control == kControlMono) {
+            push(tick, 1, controller(ch, value != 0 ? 126 : 127, value != 0 ? 1 : 0));
+        } else if (control < 128) {
+            const int order = (control == 120 || control == 121 || control == 123) ? 1 : (control == 0 || control == 32) ? 2 : 4;
+            push(tick, order, controller(ch, control, std::min(127, std::max(0, value))));
+        } else {
+            dropped->add("controls the format has no message for");
+        }
+    }
+
+    void addRaw(const RawEvent& r, int ch) {
+        if (r.bytes.empty()) return;
+        const std::int64_t tick = ticks(r.tick);
+        if (r.bytes[0] == 0xF0) {
+            Event e;
+            e.kind = EventKind::Exclusive;
+            e.channel = (std::uint8_t)ch;
+            e.bytes.assign(r.bytes.begin() + 1, r.bytes.end());
+            if (handy() && e.bytes.size() > 255) {
+                dropped->add("exclusive messages longer than a HandyPhone file holds");
+                return;
+            }
+            push(tick, 0, e);
+            return;
+        }
+        // a format's own event kept as bytes: written back only to the same format
+        const bool handyRaw = r.bytes[0] == 0x00 && r.bytes.size() == 3;
+        const bool ma7Raw = (r.bytes[0] & 0xF0) == 0xA0 && r.bytes.size() == 3;
+        if ((handyRaw && handy()) || (ma7Raw && ma7())) {
+            Event e;
+            e.kind = EventKind::Raw;
+            e.bytes = r.bytes;
+            push(tick, 4, e);
+        } else {
+            dropped->add("raw events of another format");
+        }
+    }
+
+    void build() {
+        for (int k = 0; k < spec.count; k++) {
+            const int g = spec.first + k;
+            if (g >= (int)song.channels.size() || g >= (int)flat.size()) break;
+            const Channel& ch = song.channels[(std::size_t)g];
+            const FlatChannel& f = flat[(std::size_t)g];
+            // the starting state: at time 0 where it differs from the defaults; while a value is as imported, the
+            // events that set it in the source file, at their times (SourceStateEvent)
+            const bool known = source != nullptr && g < (int)source->stateEvents.size() && g < (int)source->imported.channels.size();
+            const Channel* was = known ? &source->imported.channels[(std::size_t)g] : nullptr;
+            static const std::vector<SourceStateEvent> none;
+            const std::vector<SourceStateEvent>& kept = known ? source->stateEvents[(std::size_t)g] : none;
+            auto keptAny = [&](SourceStateEvent::Field f) {
+                for (const SourceStateEvent& e : kept)
+                    if (e.field == f) return true;
+                return false;
+            };
+            auto writeKept = [&](SourceStateEvent::Field f) {
+                for (const SourceStateEvent& e : kept) {
+                    if (e.field != f) continue;
+                    const std::int64_t t = ticks(e.tick);
+                    switch (f) {
+                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsb >= 0 ? ticks(e.bankMsb) : -1, e.bankLsb >= 0 ? ticks(e.bankLsb) : -1); break;
+                        case SourceStateEvent::Volume: push(t, 4, controller(k, 7, e.value)); break;
+                        case SourceStateEvent::Pan: push(t, 4, controller(k, 10, e.value)); break;
+                        case SourceStateEvent::Expression: push(t, 4, controller(k, 11, e.value)); break;
+                        case SourceStateEvent::BendRange:
+                            if (!handy()) addRpn(t, k, 0, e.value, 0, false);
+                            break;
+                    }
+                }
+            };
+            const VoiceRef def;
+            if (was != nullptr && was->voice == ch.voice && keptAny(SourceStateEvent::Voice)) writeKept(SourceStateEvent::Voice);
+            else if (!(ch.voice == def)) addVoice(0, k, ch.voice);
+            if (was != nullptr && was->volume == ch.volume && keptAny(SourceStateEvent::Volume)) writeKept(SourceStateEvent::Volume);
+            else if (ch.volume != 100) push(0, 4, controller(k, 7, ch.volume));
+            if (was != nullptr && was->pan == ch.pan && keptAny(SourceStateEvent::Pan)) writeKept(SourceStateEvent::Pan);
+            else if (ch.pan != 64) push(0, 4, controller(k, 10, ch.pan));
+            if (was != nullptr && was->expression == ch.expression && keptAny(SourceStateEvent::Expression)) writeKept(SourceStateEvent::Expression);
+            else if (ch.expression != 127) push(0, 4, controller(k, 11, ch.expression));
+            if (was != nullptr && was->bendRange == ch.bendRange && keptAny(SourceStateEvent::BendRange)) {
+                writeKept(SourceStateEvent::BendRange);
+            } else if (ch.bendRange != 2) {
+                if (handy()) dropped->add("bend ranges (HandyPhone files have no pitch bend)");
+                else addRpn(0, k, 0, std::min<int>(24, ch.bendRange), 0, false);
+            }
+            for (const ControlLane& lane : f.lanes)
+                for (const ControlPoint& p : lane.points) addLanePoint(k, lane.control, ticks(p.tick), p.value);
+            for (const VoiceChange& v : f.voiceChanges) addVoice(ticks(v.tick), k, v.voice);
+            for (const RawEvent& r : f.raw) addRaw(r, k);
+            // HandyPhone: the source track's octave shifts of this channel, where the time base is the same. The
+            // blocks of the notes are fitted to the shifts once the events are in their final order (fitBlocks).
+            if (handy() && source != nullptr && spec.source != nullptr && spec.source->timebase == timebase)
+                for (const SourceShift& s : spec.source->shifts)
+                    if (s.channel == k) {
+                        Event o;
+                        o.kind = EventKind::OctaveShift;
+                        o.channel = (std::uint8_t)k;
+                        o.code = 2;
+                        o.value = s.value;
+                        push((std::int64_t)s.tick, 5, o);
+                    }
+            for (const Note& n : f.notes) {
+                const std::int64_t start = ticks(n.start);
+                std::int64_t gate = ticks(n.start + n.length) - start;
+                if (gate < 1) gate = 1;
+                Event e;
+                e.kind = EventKind::Note;
+                e.channel = (std::uint8_t)k;
+                e.key = n.key;
+                if (handy()) {
+                    if (gate > (std::int64_t)kMaxHandyNumber) {
+                        gate = kMaxHandyNumber;
+                        (*clampedGates)++;
+                    }
+                    e.velocity = 127;
+                } else {
+                    e.velocity = n.velocity;
+                    e.hasVelocity = true;
+                }
+                e.gate = (std::uint32_t)gate;
+                push(start, 6, e);
+
+            }
+        }
+        // MA-2: the velocity is not in the format
+        std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+            if (a.tick != b.tick) return a.tick < b.tick;
+            if (a.order != b.order) return a.order < b.order;
+            return a.seq < b.seq;
+        });
+    }
+};
+
+// HandyPhone: block and key in block of every note, from the octave shift in force where it stands, in the final
+// order of the events; an octave shift event is added before a note out of reach of the shift in force.
+// key = (block + shift + 3) * 12 + keyInBlock (smaf-sequence.md 4.2). Keys in block are written 1..12, as Yamaha's
+// tools do: 0 and 13..15 are "prohibited" (read WJ), and block 0 key 0 on channel 0 would be the byte 00, which
+// reads as a control.
+void fitBlocks(std::vector<Item>* items, std::size_t* counter) {
+    int shift[4] = {0, 0, 0, 0};
+    std::vector<Item> out;
+    out.reserve(items->size() + 8);
+    for (Item& it : *items) {
+        Event& e = it.ev;
+        int& s = shift[e.channel & 3];
+        if (e.kind == EventKind::OctaveShift) {
+            if (e.value <= 4) s = e.value;
+            else if (e.value >= 0x81 && e.value <= 0x84) s = -(e.value & 0x7F);
+        } else if (e.kind == EventKind::Note) {
+            int r = e.key - (s + 3) * 12;
+            if (r < 1 || r > 48) {
+                const int ns = std::min(4, std::max(-4, (e.key - 1) / 12 - 4));  // puts the key in block 1
+                Item o;
+                o.tick = it.tick;
+                o.order = 5;
+                o.seq = (*counter)++;
+                o.ev.kind = EventKind::OctaveShift;
+                o.ev.channel = e.channel;
+                o.ev.code = 2;
+                o.ev.value = (std::uint8_t)(ns >= 0 ? ns : 0x80 | -ns);
+                out.push_back(o);
+                s = ns;
+                r = e.key - (s + 3) * 12;
+            }
+            e.block = (std::uint8_t)std::min(3, std::max(0, (r - 1) / 12));
+            e.keyInBlock = (std::uint8_t)(r - e.block * 12);
+        }
+        out.push_back(it);
+    }
+    items->swap(out);
+}
+
+// The status byte or nibble of a channel.
+std::uint8_t statusFor(const Channel& ch, bool handy, int base, bool haveBase) {
+    if (handy) {
+        const int type = haveBase ? (base & 3) : 0;
+        return (std::uint8_t)((ch.followsKey ? 8 : 0) | (ch.motor ? 4 : 0) | type);
+    }
+    int kcs = ch.followsKey ? 0 : 1;
+    if (haveBase && ch.followsKey && ((base >> 6) & 3) != 1) kcs = (base >> 6) & 3;
+    const int low = haveBase ? (base & 0x0F) : (ch.role == ChannelRole::Drums ? 3 : 0);
+    return (std::uint8_t)(kcs << 6 | (ch.motor ? 0x20 : 0) | (ch.lamp ? 0x10 : 0) | low);
+}
+
+struct TrackContext {
+    const Song& song;
+    const SourceFile* source;   // null when the song did not come from a SMAF of this chip
+    std::uint8_t timebase;
+    int tbMs;
+    bool reencode;
+};
+
+// Encodes one track of a song. Sequence, header, setup and seek data come out as bytes, so that the same track of
+// the imported song can be compared with it.
+TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, const TrackSpec& spec, std::uint8_t timebase, int tbMs,
+                    std::size_t knownVoices, const SmafExportOptions& options, bool firstTrack, Findings* fin, Dropped* dropped,
+                    std::int64_t* largestMove, std::size_t* clampedGates, const EventRank* rank, const SourceFile* source) {
+    TrackOut out;
+    Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source};
+    b.build();
+    // the source track's NOPs, where the time base is the same (SourceTrack::nops)
+    if (source != nullptr && spec.source != nullptr && spec.source->timebase == timebase && !spec.source->nops.empty()) {
+        for (std::uint64_t t : spec.source->nops) {
+            Item it;
+            it.tick = (std::int64_t)t;
+            it.order = 7;
+            it.seq = b.counter++;
+            it.ev.kind = EventKind::Nop;
+            b.items.push_back(it);
+        }
+        std::stable_sort(b.items.begin(), b.items.end(), [](const Item& x, const Item& y) {
+            if (x.tick != y.tick) return x.tick < y.tick;
+            if (x.order != y.order) return x.order < y.order;
+            return x.seq < y.seq;
+        });
+    }
+    // events of one tick that the source file had go in its order, in the places such events take in the
+    // category order (conversion.md 2.3)
+    if (rank != nullptr && !rank->empty()) {
+        std::vector<std::size_t> bySeq(b.items.size());
+        for (std::size_t i = 0; i < bySeq.size(); i++) bySeq[i] = i;
+        std::sort(bySeq.begin(), bySeq.end(), [&](std::size_t x, std::size_t y) { return b.items[x].seq < b.items[y].seq; });
+        std::map<SourceEventKey, int> seen;
+        for (std::size_t i : bySeq) {
+            Item& it = b.items[i];
+            smaf::Event e = it.ev;
+            e.tick = (std::uint64_t)it.tick;
+            const SourceEventKey k = sourceEventKey(e, spec.first + (it.ev.kind == EventKind::Exclusive ? 0 : (int)it.ev.channel));
+            const auto found = rank->find(std::make_pair(k, seen[k]++));
+            if (found != rank->end()) {
+                it.rank = found->second;
+                if (it.ev.kind == EventKind::Note && source != nullptr && found->second < source->withVelocity.size())
+                    it.velocityForm = source->withVelocity[found->second] ? 1 : 0;
+            }
+        }
+        for (std::size_t from = 0; from < b.items.size();) {
+            std::size_t to = from;
+            while (to < b.items.size() && b.items[to].tick == b.items[from].tick) to++;
+            std::vector<std::size_t> places;
+            std::vector<Item> known;
+            for (std::size_t i = from; i < to; i++)
+                if (b.items[i].rank != (std::size_t)-1) {
+                    places.push_back(i);
+                    known.push_back(b.items[i]);
+                }
+            std::stable_sort(known.begin(), known.end(), [](const Item& x, const Item& y) { return x.rank < y.rank; });
+            for (std::size_t i = 0; i < places.size(); i++) b.items[places[i]] = known[i];
+            from = to;
+        }
+    }
+    const bool handy = spec.format == smaf::kFormatHandyPhone;
+    const bool pro = spec.number == 6 || spec.number == 7;
+    if (handy) fitBlocks(&b.items, &b.counter);
+
+    // the end of a pass: the song's length, and at least the last event
+    std::int64_t end = b.ticks(songLength(song));
+    for (const Item& it : b.items) end = std::max<std::int64_t>(end, it.tick);
+    const std::int64_t minimum = 20 / tbMs + 1;  // the loaders refuse a pass of 20 ms or less
+    if (end < minimum) end = minimum;
+    const std::int64_t start = song.markers.start > 0 ? b.ticks(song.markers.start) : 0;
+    const std::int64_t stop = song.markers.stop >= 0 ? std::min<std::int64_t>(b.ticks(song.markers.stop), end) : -1;
+
+    // A point or phrase of the source track names a time by the event it points at: the time before that event's
+    // duration. Where the events before it are no longer the same (one the song does not keep is gone), a NOP at
+    // that time in front of the event keeps the time.
+    if (source != nullptr && spec.source != nullptr && !pro) {
+        std::vector<std::pair<std::int64_t, std::int64_t>> targets;  // event, the tick it names
+        if (start > 0 && song.markers.start == source->imported.markers.start)
+            targets.push_back(std::make_pair(spec.source->startEvent, (std::int64_t)spec.source->startTick));
+        if (stop >= 0 && song.markers.stop == source->imported.markers.stop)
+            targets.push_back(std::make_pair(spec.source->stopEvent, (std::int64_t)spec.source->stopTick));
+        for (const SourceSeek& s : spec.source->seek)
+            if (s.phrase)
+                for (int k = 0; k < 2; k++) targets.push_back(std::make_pair(s.event[k], (std::int64_t)s.tick[k]));
+        std::map<std::size_t, std::int64_t> before;  // item index, the tick of a NOP to put in front of it
+        std::int64_t atEnd = -1;
+        for (const auto& t : targets) {
+            if (t.first == -1) atEnd = t.second;
+            if (t.first < 0) continue;
+            for (std::size_t i = 0; i < b.items.size(); i++)
+                if (b.items[i].rank == (std::size_t)t.first) {
+                    const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
+                    if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
+                    break;
+                }
+        }
+        if (!before.empty()) {
+            std::vector<Item> withNops;
+            withNops.reserve(b.items.size() + before.size());
+            for (std::size_t i = 0; i < b.items.size(); i++) {
+                const auto f = before.find(i);
+                if (f != before.end()) {
+                    Item nop;
+                    nop.tick = f->second;
+                    nop.seq = b.counter++;
+                    nop.ev.kind = EventKind::Nop;
+                    withNops.push_back(nop);
+                }
+                withNops.push_back(b.items[i]);
+            }
+            b.items.swap(withNops);
+        }
+        if (atEnd >= 0 && (b.items.empty() || b.items.back().tick < atEnd) && atEnd <= end) {
+            Item nop;
+            nop.tick = atEnd;
+            nop.seq = b.counter++;
+            nop.ev.kind = EventKind::Nop;
+            b.items.push_back(nop);
+        }
+    }
+
+    // markers as NOPs where the seek information has to point
+    std::size_t startNop = (std::size_t)-1, stopNop = (std::size_t)-1;
+    std::vector<Item> items;
+    items.reserve(b.items.size() + 4);
+    auto nopAt = [&](std::int64_t tick, std::size_t* index) {
+        Item it;
+        it.tick = tick;
+        it.ev.kind = EventKind::Nop;
+        *index = items.size();
+        items.push_back(it);
+    };
+    // While the markers are as imported, the start and stop points go to the events the source file's points went to
+    // (SourceTrack::startEvent, stopEvent), with no NOP added.
+    std::int64_t startTarget = -2, stopTarget = -2;  // a place in SourceFile::order, or -1: the end
+    if (source != nullptr && spec.source != nullptr && !pro) {
+        auto present = [&](std::int64_t event) {
+            if (event == -1) return true;
+            if (event < 0) return false;
+            for (const Item& it : b.items)
+                if (it.rank == (std::size_t)event) return true;
+            return false;
+        };
+        if (start > 0 && song.markers.start == source->imported.markers.start && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
+        if (stop >= 0 && song.markers.stop == source->imported.markers.stop && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
+    }
+    bool startDone = start <= 0 || pro || startTarget != -2, stopDone = stop < 0 || pro || stopTarget != -2;
+    for (const Item& it : b.items) {
+        if (!startDone && it.tick >= start) {
+            nopAt(start, &startNop);
+            startDone = true;
+        }
+        if (!stopDone && it.tick > stop) {  // what is on the stop tick still plays: the stop point comes after it
+            nopAt(stop, &stopNop);
+            stopDone = true;
+        }
+        items.push_back(it);
+    }
+    if (!startDone) nopAt(start, &startNop);
+    if (!stopDone) nopAt(stop, &stopNop);
+
+    // Mobile Standard: a note of the source file keeps the form it had there (with its velocity, 9n, or without,
+    // 8n, where the velocity is the channel's last one); every other note is written with its velocity. EMU5 does
+    // not always sound a 9n note like an 8n note of the same velocity (measured, conversion.md 5.2), so the short
+    // form is used only where the source file used it.
+    if (!handy) {
+        const int initial = spec.format == smaf::kFormatMa7 ? 100 : 64;
+        std::vector<int> lastVelocity(64, initial);
+        for (Item& it : items) {
+            Event& e = it.ev;
+            if (e.channel >= lastVelocity.size()) continue;
+            if (e.kind == EventKind::Controller && e.number == 121 && e.value == 0) lastVelocity[e.channel] = initial;
+            if (e.kind != EventKind::Note) continue;
+            e.hasVelocity = it.velocityForm != 0 || e.velocity != lastVelocity[e.channel];
+            lastVelocity[e.channel] = e.velocity;
+        }
+    }
+
+    smaf::Sequence seq;
+    seq.format = handy ? smaf::kFormatHandyPhone : (spec.format == smaf::kFormatCompressed ? smaf::kFormatMobile : spec.format);
+    std::int64_t last = 0;
+    std::vector<std::size_t> indexOf(items.size());
+    for (std::size_t i = 0; i < items.size(); i++) {
+        std::int64_t dur = items[i].tick - last;
+        if (dur < 0) dur = 0;
+        if (handy) {
+            while (dur > (std::int64_t)kMaxHandyNumber) {
+                Event nop;
+                nop.kind = EventKind::Nop;
+                nop.duration = kMaxHandyNumber;
+                seq.events.push_back(nop);
+                dur -= kMaxHandyNumber;
+            }
+        }
+        Event e = items[i].ev;
+        e.duration = (std::uint32_t)dur;
+        indexOf[i] = seq.events.size();
+        seq.events.push_back(e);
+        last = items[i].tick;
+    }
+    // the end mark
+    std::int64_t dur = end - last;
+    if (handy) {
+        while (dur > 0) {
+            Event nop;
+            nop.kind = EventKind::Nop;
+            nop.duration = (std::uint32_t)std::min<std::int64_t>(dur, kMaxHandyNumber);
+            dur -= nop.duration;
+            seq.events.push_back(nop);
+        }
+        Event eos;
+        eos.kind = EventKind::EndOfSequence;
+        seq.events.push_back(eos);
+    } else {
+        Event eos;
+        eos.kind = EventKind::EndOfSequence;
+        eos.duration = (std::uint32_t)dur;
+        seq.events.push_back(eos);
+    }
+    seq.ended = true;
+    out.plain = smaf::encodeEvents(seq);
+    out.endTick = (std::uint64_t)end;
+    out.startTick = (std::uint64_t)start;
+    out.stopTick = stop >= 0 ? (std::uint64_t)stop : (std::uint64_t)end;
+
+    // seek information: a point is the offset of the event after the NOP that marks the time
+    // (phrases and other records of the source track point at the same events again, found by their place in the
+    // source file's order; a phrase whose events are gone is left out)
+    const bool sourceSeek = source != nullptr && spec.source != nullptr && !spec.source->seek.empty();
+    if (!pro && (startNop != (std::size_t)-1 || stopNop != (std::size_t)-1 || sourceSeek || startTarget != -2 || stopTarget != -2)) {
+        const smaf::Sequence again = smaf::decodeSequence(ByteSpan(out.plain), seq.format);
+        smaf::SeekInfo si;
+        auto offsetAfter = [&](std::size_t nopItem) -> std::uint32_t {
+            const std::size_t k = indexOf[nopItem] + 1;
+            return k < again.events.size() ? again.events[k].offset : (std::uint32_t)out.plain.size();
+        };
+        std::map<std::size_t, std::size_t> itemOfRank;
+        for (std::size_t i = 0; i < items.size(); i++)
+            if (items[i].rank != (std::size_t)-1) itemOfRank.emplace(items[i].rank, i);
+        auto offsetOf = [&](std::int64_t event, std::uint32_t* offset) {
+            if (event == -1) {
+                // the end of the source track: the event after the last one, whose duration starts there (the end
+                // mark of a Mobile Standard track, the first of the closing NOPs of a HandyPhone track)
+                const std::size_t k = items.empty() ? 0 : indexOf[items.size() - 1] + 1;
+                *offset = k < again.events.size() ? again.events[k].offset : (std::uint32_t)out.plain.size();
+                return true;
+            }
+            const auto f = event >= 0 ? itemOfRank.find((std::size_t)event) : itemOfRank.end();
+            if (f == itemOfRank.end() || indexOf[f->second] >= again.events.size()) return false;
+            *offset = again.events[indexOf[f->second]].offset;
+            return true;
+        };
+        std::uint32_t point = 0;
+        if (startNop != (std::size_t)-1) si.setPoint("st", offsetAfter(startNop));
+        else if (startTarget != -2 && offsetOf(startTarget, &point)) si.setPoint("st", point);
+        if (stopNop != (std::size_t)-1) si.setPoint("sp", offsetAfter(stopNop));
+        else if (stopTarget != -2 && offsetOf(stopTarget, &point)) si.setPoint("sp", point);
+        if (sourceSeek) {
+            for (const SourceSeek& s : spec.source->seek) {
+                smaf::SeekRecord r = s.record;
+                if (s.phrase) {
+                    std::uint32_t from = 0, to = 0;
+                    if (!offsetOf(s.event[0], &from) || !offsetOf(s.event[1], &to)) {
+                        dropped->add("phrase marks whose events are gone");
+                        continue;
+                    }
+                    r.value = {(std::uint8_t)(from >> 24), (std::uint8_t)(from >> 16), (std::uint8_t)(from >> 8), (std::uint8_t)from,
+                               (std::uint8_t)(to >> 24), (std::uint8_t)(to >> 16), (std::uint8_t)(to >> 8), (std::uint8_t)to};
+                }
+                si.records.push_back(r);
+            }
+        }
+        out.seek = smaf::encodeSeekInfo(si);
+    }
+
+    // channel status
+    out.header = {spec.format, 0, timebase, timebase};
+    const std::size_t statusBytes = smaf::channelStatusSize(spec.format);
+    std::vector<std::uint8_t> status(statusBytes, 0);
+    const SourceTrack* src = spec.source;
+    for (int k = 0; k < spec.count; k++) {
+        const int g = spec.first + k;
+        if (g >= (int)song.channels.size()) break;
+        const Channel& ch = song.channels[(std::size_t)g];
+        if (handy) {
+            int base = 0;
+            const bool haveBase = src != nullptr && (std::size_t)(k / 2) < src->status.size();
+            if (haveBase) base = (k % 2 == 0) ? src->status[(std::size_t)(k / 2)] >> 4 : src->status[(std::size_t)(k / 2)] & 15;
+            const std::uint8_t nib = statusFor(ch, true, base, haveBase);
+            if ((std::size_t)(k / 2) < status.size()) status[(std::size_t)(k / 2)] |= (std::uint8_t)(k % 2 == 0 ? nib << 4 : nib);
+        } else if ((std::size_t)k < status.size()) {
+            const bool haveBase = src != nullptr && (std::size_t)k < src->status.size();
+            status[(std::size_t)k] = statusFor(ch, false, haveBase ? src->status[(std::size_t)k] : 0, haveBase);
+        }
+    }
+    out.header.insert(out.header.end(), status.begin(), status.end());
+
+    // setup data
+    Bytes setup;
+    std::set<int> written;
+    auto voiceMessage = [&](int index) -> Bytes {
+        if (index < 0 || index >= (int)song.voices.size() || !song.voices[(std::size_t)index]) return Bytes();
+        Voice v = *song.voices[(std::size_t)index];
+        if (v.chip != song.target.chip && !clampVoice(&v, song.target.chip)) {
+            dropped->add("voices that cannot be fitted to the chip");
+            return Bytes();
+        }
+        return smaf::encodeVoiceMessage(v);
+    };
+    if (src != nullptr && src->hasSetup) {
+        out.hasSetup = true;
+        for (const SourceSetupMessage& m : src->setup) {
+            if (m.voice >= 0) {
+                written.insert(m.voice);
+                const Bytes msg = voiceMessage(m.voice);
+                if (!msg.empty()) {
+                    setup.insert(setup.end(), msg.begin(), msg.end());
+                    out.voiceBytes += msg.size();
+                }
+                continue;
+            }
+            setup.insert(setup.end(), m.bytes.begin(), m.bytes.end());
+            if (!m.bytes.empty()) {
+                const std::vector<smaf::SetupMessage> kind =
+                    smaf::splitSetup(ByteSpan(m.bytes), handy ? smaf::SetupFormat::HandyPhone : smaf::SetupFormat::MobileStandard);
+                if (!kind.empty() && (kind[0].kind == smaf::SetupKind::Wave || kind[0].kind == smaf::SetupKind::UserWaveform)) out.waveBytes += m.bytes.size();
+            }
+        }
+    }
+    if (firstTrack) {
+        // the song's voices that no source message carries: new ones, or all of them for a song made elsewhere
+        std::vector<std::uint8_t> slotsUsed(16, 0);
+        for (std::size_t i = knownVoices; i < song.voices.size(); i++) {
+            if (written.count((int)i)) continue;
+            const Bytes msg = voiceMessage((int)i);
+            if (msg.empty()) continue;
+            setup.insert(setup.end(), msg.begin(), msg.end());
+            out.voiceBytes += msg.size();
+            out.hasSetup = true;
+        }
+        if (handy && src == nullptr) {
+            // MA-2 has no voices of its own: every preset a channel plays needs a definition (smaf-voices.md 3.1)
+            std::set<std::pair<int, int>> done;
+            int slot = 0;
+            for (std::size_t i = 0; i < song.voices.size(); i++)
+                if (song.voices[i]) slot = std::max<int>(slot, song.voices[i]->slot + 1);
+            for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
+                std::vector<VoiceRef> refs;
+                refs.push_back(song.channels[(std::size_t)g].voice);
+                for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);
+                if (flat[(std::size_t)g].notes.empty()) continue;
+                for (const VoiceRef& r : refs) {
+                    if (r.source == VoiceRef::Source::Song) continue;
+                    if (!done.insert(std::make_pair((int)r.bankMsb, (int)r.program)).second) continue;
+                    Voice v;
+                    if (!options.defaultVoice || !options.defaultVoice(song.target.chip, g, r, &v)) {
+                        fin->error("convert.smaf.no_voice", "channel " + std::to_string(g + 1) + " plays bank " + std::to_string(r.bankMsb) + " program " +
+                                                                std::to_string(r.program) + ", which " + chipName(song.target.chip) +
+                                                                " cannot play without a voice definition, and none was supplied");
+                        continue;
+                    }
+                    if (slot >= 16) {
+                        fin->warn("convert.smaf.too_many_voices", "more than 16 voices; channel " + std::to_string(g + 1) + " lost its voice");
+                        continue;
+                    }
+                    v.chip = song.target.chip;
+                    v.place.bankMsb = r.bankMsb;
+                    v.place.bankLsb = 0;
+                    v.place.program = r.program;
+                    v.slot = (std::uint8_t)slot++;
+                    const Bytes msg = smaf::encodeVoiceMessage(v);
+                    setup.insert(setup.end(), msg.begin(), msg.end());
+                    out.voiceBytes += msg.size();
+                    out.hasSetup = true;
+                }
+            }
+            if (setup.empty()) {
+                // the loader wants at least one voice in a HandyPhone file (smaf-sequence.md 2.2)
+                Voice v = makeVoice(song.target.chip, VoiceKind::Fm, 2);
+                v.place.bankMsb = 0;
+                v.place.program = 0;
+                const Bytes msg = smaf::encodeVoiceMessage(v);
+                setup.insert(setup.end(), msg.begin(), msg.end());
+                out.voiceBytes += msg.size();
+                out.hasSetup = true;
+            }
+        }
+    }
+    out.setup = setup;
+    return out;
+}
+
+bool sameTrack(const TrackOut& a, const TrackOut& b) {
+    return a.header == b.header && a.plain == b.plain && a.setup == b.setup && a.hasSetup == b.hasSetup && a.seek == b.seek &&
+           a.endTick == b.endTick && a.startTick == b.startTick && a.stopTick == b.stopTick;
+}
+
+// The cheapest code type that holds every text.
+std::uint8_t chooseCodeType(const Info& info) {
+    const std::uint8_t candidates[] = {smaf::code::kLatin1, smaf::code::kShiftJis, smaf::code::kUtf8};
+    for (std::uint8_t c : candidates) {
+        bool ok = true;
+        for (int f = 0; f < kInfoFields && ok; f++) {
+            Bytes b;
+            if (!infoField(info, f).empty() && !smaf::encodeText(c, infoField(info, f), &b)) ok = false;
+        }
+        if (ok) return c;
+    }
+    return smaf::code::kUtf8;
+}
+
+// HandyPhone: the lamp option L2 for the lamp flags (smaf-container.md 4.5).
+bool lampOption(const Song& song, std::uint8_t* value) {
+    std::vector<int> lit;
+    for (int i = 0; i < (int)song.channels.size(); i++)
+        if (song.channels[(std::size_t)i].lamp) lit.push_back(i);
+    if (lit.empty()) return false;
+    if (song.target.chip == Chip::MA1) {
+        *value = lit.size() == 4 ? 0x0C : (std::uint8_t)lit[0];
+        return true;
+    }
+    if (lit.size() == 4 && lit[0] % 4 == 0 && lit[3] == lit[0] + 3 && lit[0] <= 8) {
+        *value = (std::uint8_t)(12 + lit[0] / 4);
+        return true;
+    }
+    *value = (std::uint8_t)lit[0];
+    return true;
+}
+
+std::uint8_t copyStatusFor(const Info& info, Chip chip, Findings* fin) {
+    if (handyChip(chip)) {
+        if (!info.saveAllowed) return 0x03;
+        if (!info.copyAllowed) return 0x01;
+        return 0x00;
+    }
+    if (!info.saveAllowed || !info.copyAllowed || !info.editAllowed)
+        fin->note("convert.smaf.copy_status", "the copy and save rules cannot be written for " + std::string(chipName(chip)) + " yet; the file allows everything");
+    return 0x00;
+}
+
+// Calls set for every text field that differs from before (all of them without before): with its text and its
+// bytes in the code type, or with nulls for a field that became empty. A text the code type cannot hold is an Error.
+void putText(const Info& info, const Info* before, std::uint8_t code, Findings* fin,
+             const std::function<void(const std::string& tag, const std::string* text, const Bytes* bytes)>& set) {
+    for (int f = 0; f < kInfoFields; f++) {
+        const std::string& now = infoField(info, f);
+        if (before != nullptr && now == infoField(*before, f)) continue;
+        if (now.empty()) {
+            set(tagOf(f), nullptr, nullptr);
+            continue;
+        }
+        Bytes b;
+        if (!smaf::encodeText(code, now, &b)) {
+            const char* name = smaf::codeTypeName(code);
+            fin->error("convert.smaf.text_code", std::string("the ") + infoFieldName(f) + " cannot be written in " + (name ? name : "this code type") + "; it was left out");
+            continue;
+        }
+        set(tagOf(f), &now, &b);
+    }
+}
+
+smaf::Chunk leaf(smaf::ChunkId id, const Bytes& data) {
+    smaf::Chunk c;
+    c.id = id;
+    c.data = data;
+    return c;
+}
+
+}  // namespace
+
+std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& options, Findings* findings, SmafExportReport* reportOut) {
+    Findings sink;
+    Findings& fin = findings != nullptr ? *findings : sink;
+    SmafExportReport report;
+    const Target& target = song.target;
+
+    const SourceFile* src = song.source.get();
+    if (src != nullptr && src->generation != generationOf(target.chip)) src = nullptr;
+    const Song* before = src != nullptr ? &src->imported : nullptr;
+
+    if (target.chip == Chip::MA1) {
+        if (src != nullptr) {
+            Song a = song;
+            a.source = nullptr;
+            if (describeDifference(a, *before).empty()) {
+                report.identical = true;
+                report.fileBytes = src->bytes.size();
+                if (reportOut != nullptr) *reportOut = report;
+                return src->bytes;
+            }
+        }
+        fin.error("convert.smaf.ma1_not_written", "MA-1 files can only be saved unchanged; choose MA-2 or later");
+        return Bytes();
+    }
+
+    std::uint8_t timebase = 0x02;
+    int tbMs = target.timebaseMs;
+    if (!timebaseCode(tbMs, &timebase)) {
+        fin.warn("convert.smaf.timebase", "a timebase of " + std::to_string(tbMs) + " ms is not one the loaders accept; 4 ms was used");
+        tbMs = 4;
+        timebase = 0x02;
+    }
+
+    const std::vector<FlatChannel> flat = flatten(song);
+    std::vector<FlatChannel> flatBefore;
+    if (before != nullptr) flatBefore = flatten(*before);
+
+    // the tracks
+    const bool handy = handyChip(target.chip);
+    std::vector<TrackSpec> specs;
+    if (handy) {
+        for (int n = 1; n <= 4; n++) {
+            TrackSpec s;
+            s.number = (std::uint8_t)n;
+            s.format = smaf::kFormatHandyPhone;
+            s.first = (n - 1) * 4;
+            s.count = 4;
+            if (src != nullptr)
+                for (const SourceTrack& t : src->tracks)
+                    if (t.number == n) s.source = &t;
+            bool content = s.source != nullptr;
+            for (int k = 0; k < 4 && !content; k++) {
+                const int g = s.first + k;
+                if (g < (int)flat.size() && (!flat[(std::size_t)g].notes.empty() || !flat[(std::size_t)g].raw.empty())) content = true;
+            }
+            if (content || (n == 1 && src == nullptr)) specs.push_back(s);
+        }
+    } else {
+        TrackSpec s;
+        s.number = target.chip == Chip::MA5 ? 6 : target.chip == Chip::MA7 ? 7 : 5;
+        s.format = target.chip == Chip::MA7 ? smaf::kFormatMa7 : (target.chip == Chip::MA3 && target.compress) ? smaf::kFormatCompressed : smaf::kFormatMobile;
+        s.first = 0;
+        s.count = target.chip == Chip::MA7 ? 32 : 16;
+        if (src != nullptr && !src->tracks.empty()) s.source = &src->tracks[0];
+        // a file without a playable score track (a damaged one, or one of graphics or audio only) gets one only
+        // when the song has something to play
+        bool content = s.source != nullptr || src == nullptr;
+        for (std::size_t g = 0; g < flat.size() && !content; g++)
+            if (!flat[g].notes.empty() || !flat[g].raw.empty()) content = true;
+        if (content) specs.push_back(s);
+        if (target.compress && target.chip != Chip::MA3)
+            fin.note("convert.smaf.not_compressed", "only MA-3 files can hold a compressed sequence; it was written uncompressed");
+    }
+
+    Dropped dropped, droppedBefore;
+    std::size_t clamped = 0, clampedBefore = 0;
+    std::int64_t move = 0, moveBefore = 0;
+    Findings quiet;
+    std::vector<TrackOut> outs;
+    std::vector<bool> keep;
+    const std::size_t knownVoices = src != nullptr ? before->voices.size() : 0;
+    // notes that start together go out in the order the source file had them
+    const EventRank rank = eventRank(song.source.get());
+    for (std::size_t i = 0; i < specs.size(); i++) {
+        outs.push_back(buildTrack(song, flat, specs[i], timebase, tbMs, knownVoices, options, i == 0, &fin, &dropped, &move, &clamped, &rank, song.source.get()));
+        bool same = false;
+        if (before != nullptr && specs[i].source != nullptr && !options.reencode && before->target == target) {
+            const TrackOut b = buildTrack(*before, flatBefore, specs[i], timebase, tbMs, knownVoices, options, i == 0, &quiet, &droppedBefore, &moveBefore, &clampedBefore, &rank, song.source.get());
+            same = sameTrack(outs.back(), b);
+        }
+        keep.push_back(same);
+    }
+    for (const auto& d : dropped.kinds) fin.warn("convert.smaf.dropped", std::to_string(d.second) + " " + d.first + " were left out");
+    if (clamped != 0) fin.warn("convert.smaf.gate_clamped", std::to_string(clamped) + " notes longer than 16511 steps were shortened");
+    if (move > 0) fin.note("convert.smaf.time_moved", "events were moved to the " + std::to_string(tbMs) + " ms grid by up to " + std::to_string((move + 500) / 1000) + " ms");
+    report.largestMoveMicros = move;
+
+    // contents information
+    std::uint8_t code = (std::uint8_t)(options.codeType >= 0 ? options.codeType : src != nullptr ? src->codeType : chooseCodeType(song.info));
+    const bool infoSame = before != nullptr && !options.reencode && song.info == before->info && before->target == target;
+    bool lampSame = true;
+    if (before != nullptr)
+        for (std::size_t i = 0; i < song.channels.size() && i < before->channels.size(); i++)
+            if (song.channels[i].lamp != before->channels[i].lamp) lampSame = false;
+    std::set<int> tracksBefore;
+    if (src != nullptr)
+        for (const SourceTrack& t : src->tracks) tracksBefore.insert(t.number);
+    std::set<int> tracksNow;
+    for (const TrackSpec& s : specs) tracksNow.insert(s.number);
+
+    const smaf::Chunk* srcCnti = src != nullptr ? src->file.find(smaf::id::kContents) : nullptr;
+    smaf::ContentsInfo ci = srcCnti != nullptr ? smaf::decodeContentsInfo(ByteSpan(srcCnti->data)) : smaf::ContentsInfo();
+    bool cntiKept = srcCnti != nullptr && infoSame && lampSame && tracksBefore == tracksNow;
+    // a file that came without contents information (damaged; the loaders refuse it) keeps lacking it until edited
+    const bool cntiAbsent = src != nullptr && srcCnti == nullptr && infoSame && lampSame && tracksBefore == tracksNow;
+    if (!cntiKept) {
+        if (srcCnti == nullptr) {
+            ci.contentsClass = 0;
+            ci.contentsType = contentsTypeFor(target);
+            ci.codeType = code;
+        } else if (ci.contentsType != src->contentsType || before->target.fmMode != target.fmMode) {
+            ci.contentsType = contentsTypeFor(target);
+        }
+        if (srcCnti == nullptr || !(song.info == before->info)) ci.copyStatus = copyStatusFor(song.info, target.chip, &fin);
+        if (srcCnti == nullptr) ci.copyCount = 0;
+        if (handy) {
+            ci.codeType = code;
+            putText(song.info, srcCnti != nullptr ? &before->info : nullptr, code, &fin, [&](const std::string& tag, const std::string* text, const Bytes*) {
+                if (text != nullptr) {
+                    ci.setText(tag, *text);  // converts and escapes
+                    return;
+                }
+                std::vector<smaf::OptionRecord>& o = ci.options;
+                for (std::size_t i = 0; i < o.size(); i++)
+                    if (o[i].tag == tag) {
+                        o.erase(o.begin() + (std::ptrdiff_t)i);
+                        break;
+                    }
+            });
+            std::uint8_t lamp = 0;
+            if (srcCnti == nullptr || !lampSame) {
+                std::vector<smaf::OptionRecord>& o = ci.options;
+                for (std::size_t i = 0; i < o.size(); i++)
+                    if (o[i].tag == "L2") { o.erase(o.begin() + (std::ptrdiff_t)i); break; }
+                if (lampOption(song, &lamp)) {
+                    smaf::OptionRecord r;
+                    r.tag = "L2";
+                    r.value = {lamp};
+                    if (!o.empty()) o.back().terminated = true;
+                    o.push_back(r);
+                }
+            }
+            const smaf::OptionRecord* m2 = ci.option("M2");
+            if (srcCnti == nullptr || m2 != nullptr) {
+                const std::uint8_t highest = (std::uint8_t)(tracksNow.empty() ? 0 : *tracksNow.rbegin());
+                bool found = false;
+                for (smaf::OptionRecord& r : ci.options)
+                    if (r.tag == "M2") { r.value = {highest}; found = true; }
+                if (!found) {
+                    smaf::OptionRecord r;
+                    r.tag = "M2";
+                    r.value = {highest};
+                    if (!ci.options.empty()) ci.options.back().terminated = true;
+                    ci.options.insert(ci.options.begin(), r);
+                }
+            }
+        }
+    }
+
+    // optional data (Mobile Standard): text in a data channel, the play range in Pro
+    smaf::Chunk opda;
+    bool haveOpda = false, opdaKept = false;
+    const smaf::Chunk* srcOpda = src != nullptr ? src->file.find(smaf::id::kOptional) : nullptr;
+    if (!handy) {
+        const bool pro = target.chip == Chip::MA5 || target.chip == Chip::MA7;
+        bool anyText = false;
+        for (int f = 0; f < kInfoFields; f++) anyText = anyText || !infoField(song.info, f).empty();
+        if (srcOpda != nullptr) {
+            opda = *srcOpda;
+            haveOpda = true;
+        } else if (anyText || pro) {
+            opda.id = smaf::id::kOptional;
+            opda.container = true;
+            haveOpda = true;
+        }
+        // the profile holds the play range of the score track: kept with it (a file without score track keeps it too)
+        opdaKept = srcOpda != nullptr && infoSame && (keep.empty() || keep[0]);
+        if (haveOpda && !opdaKept) {
+            if (!(srcOpda != nullptr && infoSame)) {
+                // the data channel of the code type
+                smaf::Chunk* dch = nullptr;
+                for (smaf::Chunk& c : opda.children)
+                    if (c.hasPrefix(smaf::id::kDataChannel) && c.number() == code) dch = &c;
+                if (dch == nullptr && anyText) {
+                    opda.children.insert(opda.children.begin(), leaf(smaf::chunkId3("Dch", code), Bytes()));
+                    dch = &opda.children[0];
+                }
+                if (dch != nullptr) {
+                    smaf::DataChannel ch = smaf::decodeDataChannel(*dch);
+                    const bool fresh = srcOpda == nullptr || ch.records.empty();
+                    putText(song.info, fresh ? nullptr : &before->info, code, &fin, [&](const std::string& tag, const std::string*, const Bytes* value) {
+                        for (std::size_t i = 0; i < ch.records.size(); i++)
+                            if (ch.records[i].tag == tag) {
+                                if (value == nullptr) ch.records.erase(ch.records.begin() + (std::ptrdiff_t)i);
+                                else ch.records[i].value = *value;
+                                return;
+                            }
+                        if (value == nullptr) return;
+                        smaf::DataRecord r;
+                        r.tag = tag;
+                        r.value = *value;
+                        ch.records.push_back(r);
+                    });
+                    dch->data = smaf::encodeDataChannel(ch);
+                }
+            }
+            if (pro && !outs.empty()) {
+                smaf::Profile p;
+                smaf::Chunk* pc = nullptr;
+                for (smaf::Chunk& c : opda.children)
+                    if (c.id == smaf::chunkId3("Pro", 5)) pc = &c;
+                if (pc != nullptr) p = smaf::decodeProfile(ByteSpan(pc->data));
+                p.complete = true;
+                p.start = (std::uint32_t)outs[0].startTick;
+                p.stop = (std::uint32_t)outs[0].stopTick;
+                if (pc == nullptr) {
+                    opda.children.push_back(leaf(smaf::chunkId3("Pro", 5), smaf::encodeProfile(p)));
+                } else {
+                    pc->data = smaf::encodeProfile(p);
+                }
+            }
+        }
+    }
+
+    // the score track chunks
+    auto trackChunk = [&](std::size_t i) -> smaf::Chunk {
+        const TrackSpec& s = specs[i];
+        if (keep[i]) return src->file.chunks[s.source->chunkIndex];
+        const TrackOut& o = outs[i];
+        smaf::Chunk c;
+        c.id = smaf::chunkId3("MTR", s.number);
+        c.container = true;
+        c.data = o.header;
+        Bytes seqData = o.plain;
+        if (s.format == smaf::kFormatCompressed) seqData = smaf::huffmanEncode(ByteSpan(o.plain));
+        // the sub-chunks in the source track's order; seek and setup data before the sequence where the source had
+        // none; a second chunk of an ID the track writes is left out (the libraries use only the later one)
+        bool seekDone = false, setupDone = false, sequenceDone = false;
+        auto seekChunk = [&]() {
+            if (!seekDone && !o.seek.empty()) c.children.push_back(leaf(smaf::id::kSeekInfo, o.seek));
+            seekDone = true;
+        };
+        auto setupChunk = [&]() {
+            if (!setupDone && o.hasSetup) c.children.push_back(leaf(smaf::id::kSetup, o.setup));
+            setupDone = true;
+        };
+        auto sequenceChunk = [&]() {
+            seekChunk();
+            setupChunk();
+            if (!sequenceDone) c.children.push_back(leaf(smaf::id::kSequence, seqData));
+            sequenceDone = true;
+        };
+        if (s.source != nullptr)
+            for (const smaf::Chunk& k : src->file.chunks[s.source->chunkIndex].children) {
+                if (k.id == smaf::id::kSeekInfo) seekChunk();
+                else if (k.id == smaf::id::kSetup) setupChunk();
+                else if (k.id == smaf::id::kSequence) sequenceChunk();
+                else c.children.push_back(k);
+            }
+        sequenceChunk();
+        return c;
+    };
+
+    smaf::File out;
+    out.valid = true;
+    std::size_t kept = 0, encoded = 0;
+    auto countPart = [&](bool k) { if (k) kept++; else encoded++; };
+    if (!cntiAbsent) {
+        out.chunks.push_back(cntiKept ? *srcCnti : leaf(smaf::id::kContents, smaf::encodeContentsInfo(ci)));
+        countPart(cntiKept);
+    }
+    if (haveOpda && !handy) {
+        out.chunks.push_back(opda);
+        countPart(opdaKept);
+    }
+    std::vector<bool> placed(specs.size(), false);
+    std::size_t lastScore = out.chunks.size();
+    if (src != nullptr) {
+        std::set<std::string> droppedKinds;
+        for (std::size_t ci2 = 0; ci2 < src->file.chunks.size(); ci2++) {
+            const smaf::Chunk& c = src->file.chunks[ci2];
+            if (c.id == smaf::id::kContents || c.id == smaf::id::kOptional) continue;
+            bool isTrack = false;
+            for (std::size_t i = 0; i < specs.size(); i++)
+                if (specs[i].source != nullptr && specs[i].source->chunkIndex == ci2) {
+                    out.chunks.push_back(trackChunk(i));
+                    countPart(keep[i]);
+                    placed[i] = true;
+                    isTrack = true;
+                    lastScore = out.chunks.size();
+                }
+            if (!isTrack) out.chunks.push_back(c);
+        }
+    } else if (song.source != nullptr) {
+        fin.warn("convert.smaf.part_dropped", "the song came from a file for another chip; its graphics, audio, HV and other parts the song has no model for were not written");
+    }
+    for (std::size_t i = 0; i < specs.size(); i++)
+        if (!placed[i]) {
+            out.chunks.insert(out.chunks.begin() + (std::ptrdiff_t)lastScore, trackChunk(i));
+            lastScore++;
+            countPart(false);
+        }
+
+    // what the file is made of
+    for (std::size_t i = 0; i < outs.size(); i++) {
+        report.voiceBytes += outs[i].voiceBytes;
+        report.waveBytes += outs[i].waveBytes;
+    }
+    for (const smaf::Chunk& c : out.chunks) {
+        if (c.hasPrefix(smaf::id::kScoreTrack)) {
+            if (const smaf::Chunk* q = c.child(smaf::id::kSequence)) report.sequenceBytes += q->size();
+            if (const smaf::Chunk* p = c.child(smaf::id::kStreamPcm)) report.waveBytes += p->size() + 8;
+        }
+        if (c.hasPrefix(smaf::id::kAudioTrack)) report.waveBytes += c.size() + 8;
+    }
+    report.keptParts = kept;
+    report.encodedParts = encoded;
+
+    Bytes bytes;
+    if (src != nullptr && encoded == 0 && song.source.get() == src) {
+        bytes = src->bytes;  // nothing was edited: the file as it was, byte for byte
+        report.identical = true;
+    } else {
+        bytes = smaf::writeFresh(out);
+    }
+    report.fileBytes = bytes.size();
+    if (reportOut != nullptr) *reportOut = report;
+    return bytes;
+}
+
+}  // namespace edifon::core

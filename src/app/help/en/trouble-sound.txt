@@ -1,11 +1,17 @@
 @title = There is no sound
-@keywords = silent, nothing plays, engine, device, buffer, volume, mute
-; REVISE: the sound is still being connected to the player. Rewrite the causes as they are when it works.
+@keywords = silent, nothing plays, engine, device, buffer, volume, mute, null device, crackle
 
-Edifon makes sound through Yamaha's emulators of the sound chips. The connection between the player and the emulators is still being built, so at present the play buttons move the position but make no sound. When it is connected, look in this order if you hear nothing:
+; REVISE: the ringtone writer is still being built; revise item 7 when recorded sounds and speech play in the tune.
 
-1. Is the engine for the tune's chip found? Open Settings, the Engines page. See [[trouble-engines]].
-2. Is the right device chosen? Open Settings, the Sound page, and press **Play a test tone**. If you hear nothing, choose another device, or check that the volume of Windows and of your speakers is up.
-3. Are the channels switched on? A channel whose green lamp in the [[channels|Channels window]] is dark is muted. Also check its volume knob.
-4. Is the tune empty? The [[problems|Problems window]] says so.
-5. Does the sound crackle? Make the buffer longer in Settings.
+Edifon makes sound through Yamaha's emulators of the sound chips. If you hear nothing, look in this order.
+
+1. **A box says the sound engine was not found.** The engine files for the tune's chip are missing; the transport stays off until they are there. See [[trouble-engines]].
+2. **Is the right device chosen?** Open Settings, the Sound page, and press **Play a test tone**. If you hear nothing, choose another device, or check the volume of Windows and of your speakers. If Settings says no sound device was found, Edifon plays nothing until one is connected.
+3. **Are the channels switched on?** A channel whose green lamp in the [[channels|Channels window]] is dark is muted. Check its volume knob too. If a channel is soloed with Ctrl and a click, the others are silent.
+4. **Is the tune empty?** The [[problems|Problems window]] says when a tune has no notes.
+5. **Does the sound crackle or stutter?** Make the buffer longer in Settings: 40 ms suits most computers, and a busy one may need more.
+6. **Does one key not sound?** A key plays the selected channel with its voice. On an MA-7 tune the keys play the tune's own voices as MA-5 voices.
+7. **Does a recorded sound or speech not sound?** They reach the chip through the ringtone writer, which is still being built, so they may be silent for now. The Speech window cannot play its script yet. See [[samples]].
+8. **A box says the engine stopped.** Try again. If it happens every time, the tune may hold something the emulator cannot play; the [[problems|Problems window]] may say what.
+
+> A run that nobody watches, such as a test or a script with a hidden window, uses a device that makes no sound.

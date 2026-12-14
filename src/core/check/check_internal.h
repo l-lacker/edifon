@@ -79,5 +79,7 @@ Tick contentEndOf(const std::vector<FlatChannel>& flat);
 
 // The rules; each is in rules.cpp with the document it comes from.
 void runRules(Context& ctx);
+// The rules of a SMAF Phrase song, in phrase_rules.cpp.
+void runPhraseRules(Context& ctx);
 
 }  // namespace edifon::core::check_detail

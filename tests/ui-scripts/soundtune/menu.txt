@@ -1,0 +1,4 @@
+10 move 43 14
+11 click
+16 shot out/soundtune-menu.png
+18 quit

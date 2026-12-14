@@ -2,6 +2,7 @@
 
 #include "platform/file.h"
 #include "platform/path.h"
+#include "platform/test_support.h"
 
 using namespace edifon::platform;
 
@@ -102,4 +103,18 @@ TEST_CASE("long paths get the verbatim prefix") {
     CHECK(toWidePath("C:\\short\\file.txt") == L"C:\\short\\file.txt");
     const std::wstring unc = toWidePath("\\\\srv\\share\\" + std::string(250, 'x'));
     CHECK(unc.compare(0, 8, L"\\\\?\\UNC\\") == 0);
+}
+
+TEST_CASE("placeKey: one file by any of its names gives one key") {
+    edifon::testing::TempFolder dir;
+    const std::string folder = join(dir.path(), "Some Folder");
+    REQUIRE(makeDirs(folder, nullptr));
+    const std::string file = join(folder, "Tune.MID");
+    REQUIRE(writeFileAtomic(file, "x", 1, nullptr));
+    const std::string key = placeKey(file);
+    CHECK(placeKey(join(dir.path(), "some folder\\..\\Some Folder/tune.mid")) == key);
+    CHECK(placeKey(join(dir.path(), "SOME FOLDER\\TUNE.MID")) == key);
+    // a file not made yet: the folder's long form and the name in lower case
+    CHECK(placeKey(join(folder, "New.edifon")) == placeKey(join(dir.path(), "some folder\\NEW.EDIFON")));
+    CHECK(placeKey(join(folder, "a.mid")) != placeKey(join(folder, "b.mid")));
 }

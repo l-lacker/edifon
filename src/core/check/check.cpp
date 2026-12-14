@@ -155,7 +155,8 @@ std::vector<Issue> checkSong(const Song& song, const CheckOptions& options) {
     ctx.flat = flatten(song);
     ctx.classes = classesOf(song);
     ctx.contentEnd = contentEndOf(ctx.flat);
-    runRules(ctx);
+    if (song.target.phrase != 0) runPhraseRules(ctx);
+    else runRules(ctx);
     std::stable_sort(issues.begin(), issues.end(), [](const Issue& a, const Issue& b) {
         if (a.severity != b.severity) return a.severity > b.severity;
         return a.place.tick < b.place.tick;

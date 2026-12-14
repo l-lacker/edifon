@@ -1,0 +1,11 @@
+10 move 148 14
+11 click
+14 move 160 67
+15 click
+30 move 700 220
+31 down
+33 move 800 220
+35 move 740 220
+37 up
+46 shot out/tt-look.png
+48 quit

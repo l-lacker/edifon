@@ -1,0 +1,12 @@
+@title = The window is too small or too large
+@keywords = scale, size, dpi, large, small, interface size, reset, layout, screen
+
+**Everything is too small or too large.** Open **View > Interface size** and choose a size from 80 to 200 percent. It multiplies with the size Windows sets for your screen, so that the program looks the same on a small laptop and a large monitor. **Settings > Look** has the same choice.
+
+**The window buttons or the problems light are gone from the toolbar.** The toolbar gives way when the window is narrow. Make the window wider, or choose a smaller interface size; at 200 percent on a screen 1920 pixels wide not all the buttons fit. The windows can also be shown from the View menu.
+
+**A window is lost, off the screen or very small.** Choose **View > Reset the window layout**; every window goes back to where it started.
+
+**Text looks wrong or too small to read.** In **Settings > Look** choose the font: Segoe UI for Windows Vista and later, Tahoma for Windows XP.
+
+See [[layout]] for how the windows are arranged.

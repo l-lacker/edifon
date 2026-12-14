@@ -6,14 +6,14 @@ compatibility audit it runs needs pefile. Steps:
 
   1. read the version, the toolchain root and the list of programs from the build folder
      (CMakeCache.txt and programs.txt, which cmake/compat_audit.cmake writes)
-  2. audit the programs against Windows XP SP3 and Windows 7 SP1 (tools/compat/audit.py); refuse on any violation
-     and also when the audit cannot run
-  3. copy the programs (not the test program), the engines of tools/engines.manifest that EDIFON_ENGINES_DIR
-     holds with the right SHA-256 (into engines/ma5 and engines/ma7, where the programs look), the licence texts,
-     and a README.txt
-  4. zip the folder
+  2. copy the programs (not the test program) and strip their symbols, then audit those copies against Windows XP
+     SP3 and Windows 7 SP1 (tools/compat/audit.py); refuse on any violation and also when the audit cannot run
+  3. add the licence texts and a README.txt that says which of Yamaha's
+     engine files the user has to add and where (their names come from tools/engines.manifest)
+  4. zip the folder with what Windows itself has: tar.exe (Windows 10 1803 and later), else PowerShell's
+     Compress-Archive; only when neither is there, Python's zipfile
 
-Nothing is written outside dist/. The engine DLLs are Yamaha's; they go into the package, never into the repository.
+Nothing is written outside dist/. Yamaha's engine DLLs are not part of the package: they are Yamaha's work.
 """
 import argparse
 import hashlib
@@ -24,7 +24,6 @@ import sys
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-DEFAULT_ENGINES = 'D:/GitHub/edifon-ref/engines'
 
 # (source relative to the repository or to the toolchain root, name in the package's licences folder)
 THIRD_PARTY_LICENCES = [
@@ -40,24 +39,42 @@ TOOLCHAIN_LICENCES = [  # code of these is linked statically into every program
 
 README = """Edifon {version}
 
-Edifon is a workstation for Yamaha SMAF ringtones (.mmf files).
+Edifon is a workstation for Yamaha SMAF ringtones (.mmf files): it opens, plays, edits and converts them.
 
 Starting
-  Run edifon.exe. Nothing needs to be installed; the folder can live anywhere, also on a USB stick.
+  Run edifon.exe. Nothing needs to be installed: the folder can be anywhere, also on a USB stick or on a disk
+  that cannot be written to. Settings are kept in %APPDATA%\\Edifon, or in edifon.ini beside edifon.exe when
+  that file exists there.
   edifon-cli.exe offers the same functions from the command line: edifon-cli help
+  edifon-engine.exe is started by the other two; it is not for starting by hand.
 
 Requirements
   Windows XP with Service Pack 3 or any later Windows, 32-bit or 64-bit.
   A graphics card with Direct3D 9; for sound, any sound card that Windows knows.
 
-Sound
-  The sound comes from Yamaha's own emulator programs in the engines folder:
+Sound: Yamaha's engine files are not included
+  Edifon makes its sound with Yamaha's own emulators of the MA chips. They are Yamaha's work and are not part of
+  this package. They came with Yamaha's SMAF tools, for example the SMAF Authoring Tool ATS-MA5-SMAF (1.3.3 or
+  1.4.0), ATS-MA3-L, the SMAF Phrase Authoring Tool ATS-SMAFPhraseL2, MCP-MA7 1.6.2, SCAS-MA7-SMAF 7.5x and the
+  Wave Sound Decorator 1.12.
+  When one of these tools is installed on the computer, Edifon finds the files by itself and offers to copy them
+  where it needs them. To add them by hand, copy these four files into a folder named engines beside edifon.exe:
 {engines}
-  Without them Edifon still opens and shows files, but cannot play them.
+  The two files of ma5 ({ma5}) play MA-1, MA-2,
+  MA-3 and MA-5 files; the two of ma7 ({ma7}) play MA-7 files.
+  Edifon checks each file by its contents. Other builds from Yamaha's other tools work too; Edifon says which.
+  From the command line: edifon-cli engines --find, and edifon-cli engines --install <folder>.
+  Without them Edifon still opens, edits and converts files, but cannot play them.
 
 Licences
   The licences folder holds the licence texts of the libraries that are part of these programs.
 """
+
+# Where the reference engine files come from (docs/dev/engines.md).
+ENGINE_SOURCES = {
+    'ma5': 'versions 1.5.5.0 and 2.0.1.4, in ATS-MA5-SMAF 1.3.3 or 1.4.0',
+    'ma7': 'versions 1.12.0.0 and 1.6.0.2, in MCP-MA7 1.6.2',
+}
 
 
 def fail(msg):
@@ -115,21 +132,30 @@ def read_manifest(path):
     return engines
 
 
-def find_engine_file(engines_dir, engine, source, name, digest):
-    """The file in the source layout (<dir>/<source folder>/<file>, as in edifon-ref) or in the layout the programs
-    use (<dir>/<engine folder>/<file>), only if its SHA-256 is the manifest's."""
-    for folder in (source, engine):
-        p = os.path.join(engines_dir, folder, name)
-        if os.path.isfile(p) and sha256(p) == digest:
-            return p
-    return None
+def make_zip(dist, name, zpath):
+    """Zips dist/name into zpath with a tool Windows has. Returns what made it."""
+    system = os.path.join(os.environ.get('SystemRoot', 'C:\\Windows'), 'System32')
+    tar = os.path.join(system, 'tar.exe')
+    if os.path.exists(tar):
+        if subprocess.call([tar, '-a', '-c', '-f', zpath, '-C', dist, name]) == 0 and os.path.exists(zpath):
+            return 'tar.exe'
+    powershell = os.path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    if os.path.exists(powershell):
+        command = "Compress-Archive -LiteralPath '%s' -DestinationPath '%s'" % (os.path.join(dist, name).replace("'", "''"), zpath.replace("'", "''"))
+        if subprocess.call([powershell, '-NoProfile', '-NonInteractive', '-Command', command]) == 0 and os.path.exists(zpath):
+            return 'PowerShell Compress-Archive'
+    with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
+        for dirpath, _, files in os.walk(os.path.join(dist, name)):
+            for f in sorted(files):
+                path = os.path.join(dirpath, f)
+                z.write(path, os.path.relpath(path, dist))
+    return "Python's zipfile (this Windows has neither tar.exe nor PowerShell)"
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--build-dir', default=os.path.join(ROOT, 'build', 'mingw-i686-release'))
     ap.add_argument('--dist', default=os.path.join(ROOT, 'dist'))
-    ap.add_argument('--engines-dir', default=os.environ.get('EDIFON_ENGINES_DIR') or DEFAULT_ENGINES)
     ap.add_argument('--manifest', default=os.path.join(ROOT, 'tools', 'engines.manifest'))
     a = ap.parse_args(argv)
 
@@ -142,46 +168,43 @@ def main(argv=None):
         if not os.path.exists(f):
             fail('%s is listed by the build but does not exist: build first' % f)
 
-    # The audit must have run and passed: a package is what users get on XP.
-    audit = [sys.executable, '-I', os.path.join(ROOT, 'tools', 'compat', 'audit.py'),
-             '--baseline', 'xp-sp3', '--baseline', 'win7-sp1'] + [f for _, f in programs]
-    r = subprocess.run(audit, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-    for line in r.stdout.splitlines():
-        if line.startswith('==') or 'RESULT' in line or 'FAIL' in line or 'SKIPPED' in line:
-            print(line)
-    if r.returncode != 0:
-        fail('the compatibility audit %s; nothing was packaged' %
-             ('could not run' if r.returncode == 77 else 'found problems' if r.returncode == 1 else 'failed'))
-
     name = 'Edifon-' + version
     out = os.path.join(a.dist, name)
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(out)
 
+    # The programs without their symbols (a quarter of their size; the minidumps of a crash do not use them).
+    strip = os.path.join(cache.get('EDIFON_MINGW_ROOT', ''), 'bin', 'strip.exe')
+    shipped = []
     for _, f in programs:
-        shutil.copy2(f, out)
+        dest = os.path.join(out, os.path.basename(f))
+        shutil.copy2(f, dest)
+        if os.path.exists(strip) and subprocess.call([strip, '--strip-all', dest]) != 0:
+            fail('strip failed on %s' % dest)
+        shipped.append(dest)
+    if not os.path.exists(strip):
+        print('strip: %s not found, the programs keep their symbols' % strip)
+
+    # The audit must have run and passed on the very files that ship: a package is what users get on XP.
+    audit = [sys.executable, '-I', os.path.join(ROOT, 'tools', 'compat', 'audit.py'),
+             '--baseline', 'xp-sp3', '--baseline', 'win7-sp1'] + shipped
+    r = subprocess.run(audit, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    for line in r.stdout.splitlines():
+        if line.startswith('==') or 'RESULT' in line or 'FAIL' in line or 'SKIPPED' in line:
+            print(line)
+    if r.returncode != 0:
+        shutil.rmtree(out)
+        fail('the compatibility audit %s; nothing was packaged' %
+             ('could not run' if r.returncode == 77 else 'found problems' if r.returncode == 1 else 'failed'))
 
     engines = read_manifest(a.manifest)
     engine_lines = []
-    if os.path.isdir(a.engines_dir):
-        for engine, files in sorted(engines.items()):
-            paths = [find_engine_file(a.engines_dir, engine, src, f, h) for src, f, h in files]
-            if all(paths):
-                dest = os.path.join(out, 'engines', engine)
-                os.makedirs(dest)
-                for (_, f, _), path in zip(files, paths):
-                    shutil.copy2(path, os.path.join(dest, f))
-                engine_lines.append('    engines\\%s: %s' % (engine, ', '.join(f for _, f, _ in files)))
-                print('engines: %s copied (%s)' % (engine, ', '.join(sorted(set(s for s, _, _ in files)))))
-            else:
-                missing = [f for (_, f, _), path in zip(files, paths) if not path]
-                print('engines: %s not packaged, %s not found with the SHA-256 of the manifest under %s'
-                      % (engine, ', '.join(missing), a.engines_dir))
-    else:
-        print('engines: %s does not exist, the package has no engines folder' % a.engines_dir)
+    for engine, files in sorted(engines.items()):
+        for _, f, _ in files:
+            engine_lines.append('    engines\\%s\\%s' % (engine, f))
     if not engine_lines:
-        engine_lines.append('    (this package carries none)')
+        fail('%s names no engine files' % a.manifest)
 
     lic = os.path.join(out, 'licences')
     os.makedirs(lic)
@@ -195,16 +218,16 @@ def main(argv=None):
         shutil.copyfile(p, os.path.join(lic, dst))
 
     with open(os.path.join(out, 'README.txt'), 'w', newline='\r\n', encoding='utf-8') as fh:
-        fh.write(README.format(version=version, engines='\n'.join(engine_lines)))
+        fh.write(README.format(version=version, engines='\n'.join(engine_lines), ma5=ENGINE_SOURCES['ma5'], ma7=ENGINE_SOURCES['ma7']))
 
     zpath = os.path.join(a.dist, name + '.zip')
     if os.path.exists(zpath):
         os.remove(zpath)
-    with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
-        for dirpath, _, files in os.walk(out):
-            for f in sorted(files):
-                p = os.path.join(dirpath, f)
-                z.write(p, os.path.relpath(p, a.dist))
+    how = make_zip(a.dist, name, zpath)
+    with zipfile.ZipFile(zpath) as z:  # read back: every file there and undamaged
+        if z.testzip() is not None or len(z.namelist()) < len(os.listdir(out)):
+            fail('the zip made with %s is damaged or incomplete' % how)
+    print('zip: made with %s' % how)
     print('package: %s and %s (%d bytes)' % (out, zpath, os.path.getsize(zpath)))
     return 0
 

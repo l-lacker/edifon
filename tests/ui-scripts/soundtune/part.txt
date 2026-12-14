@@ -1,0 +1,7 @@
+20 move 300 230
+21 down
+23 move 400 230
+25 move 500 230
+27 up
+32 shot out/soundtune-part.png
+34 quit

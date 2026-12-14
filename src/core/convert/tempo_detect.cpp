@@ -148,8 +148,10 @@ Lattice findLattice(const std::vector<Onset>& on, std::size_t a, std::size_t b, 
     double total = 0.0;
     for (std::size_t i = a; i < b; i++) {
         const double pos = (on[i].t - t0) * 1e-6 / binSec;
+        // compared before the cast: an onset 2^32 bins out made k + 1 wrap to 0 on a 32-bit build, and xr[k] was
+        // written in front of the vector
+        if (!(pos + 1.0 < (double)usable)) break;
         const std::size_t k = (std::size_t)pos;
-        if (k + 1 >= usable) break;
         const double fr = pos - (double)k;
         xr[k] += 1.0 - fr;
         xr[k + 1] += fr;
@@ -493,8 +495,12 @@ void collectPieces(const std::vector<Onset>& on, const RangeFit& fit, const Temp
 
 }  // namespace
 
-TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOptions& options) {
+TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOptions& given) {
     TempoGuess guess;
+    // The grid divides rates and sizes the search below; a grid of zero or less (or absurdly large) made the highest
+    // rate negative and the search read outside its table. SMAF's own steps are 1 to 50 ms.
+    TempoDetectOptions options = given;
+    if (options.gridMicros < 1 || options.gridMicros > 1000000) options.gridMicros = TempoDetectOptions().gridMicros;
     const std::vector<Onset> on = makeOnsets(notes, options.gridMicros);
     if (on.size() < 4) return guess;
     const RangeFit whole = fitRange(on, 0, on.size(), options);
@@ -506,7 +512,6 @@ TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOpt
 
     guess.found = true;
     double previousBpm = 0.0;
-    double weightedFit = 0.0;
     for (std::size_t p = 0; p < pieces.size(); p++) {
         const RangeFit f = pieces.size() == 1 ? whole : fitRange(on, pieces[p].a, pieces[p].b, options);
         if (!f.ok) continue;
@@ -524,7 +529,6 @@ TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOpt
             guess.meterNumerator = m.beatsPerBar;
             // the tempo and the phase come from the segment, the beat as the lattice found it
         }
-        weightedFit += f.fit * (double)(pieces[p].b - pieces[p].a);
         guess.segments.push_back(seg);
     }
     if (guess.segments.empty()) {

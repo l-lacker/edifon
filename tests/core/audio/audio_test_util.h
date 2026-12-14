@@ -1,6 +1,7 @@
 // Helpers for the tests of core/audio: test signals, measuring a tone in a signal, the reference material on this
 // machine, building small SMAF files and rendering them with Yamaha's emulator when it is there.
 #pragma once
+#include <process.h>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -187,9 +188,12 @@ inline bool render(const std::string& smafPath, const std::string& wavPath, std:
     return code == 0 && edifon::platform::fileExists(wavPath);
 }
 
+// A file in the temporary folder for this test program alone. The name carries the process: test programs of several
+// worktrees often run at once on one machine, and with a fixed name one wrote its render over another's while that one
+// read it (the smafwave emulator test failed then, with a correlation near 0).
 inline std::string tempPath(const char* name) {
     const char* t = std::getenv("TEMP");
-    return std::string(t != nullptr ? t : ".") + "/edifon_test_" + name;
+    return std::string(t != nullptr ? t : ".") + "/edifon_test_" + std::to_string(_getpid()) + "_" + name;
 }
 
 }  // namespace audiotest

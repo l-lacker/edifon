@@ -1,8 +1,7 @@
 @title = About the sound
 @keywords = emulator, yamaha, reference, dll, engine, licence, sound, chip
-; REVISE: the engine host is being built. Describe where the files are looked for, and how the sound reaches the speakers, when it works.
 
-Edifon does not make the sound of the chips itself. It uses the emulators that Yamaha wrote for its own authoring tools, the **engines**, and loads them in a separate helper program. There are two: one for MA-1 to MA-5 and one for MA-7.
+Edifon does not make the sound of the chips itself. It uses the emulators that Yamaha wrote for its own authoring tools, the **engines**, and loads them in a separate helper program, so that a damaged file cannot take the program down with it. Every note, every Play and every rendered WAV file goes through them. There are two: one for MA-1 to MA-5 and one for MA-7.
 
 # Why Yamaha's emulators
 

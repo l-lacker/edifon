@@ -6,6 +6,10 @@ them from src/app and src/ui and compares them with the keys of src/ui/lang/<cod
 
     python tools/dev/i18n_check.py            report for every language file
     python tools/dev/i18n_check.py --missing ru   print the missing keys as "key = " lines, ready to translate
+    python tools/dev/i18n_check.py --missing ru --only inspector,batch   only the keys of source files with these parts in their path
+
+Besides TR("...") the script reads the English sentences that core hands over with codes (changes of fit and of the
+transforms, results of the batch runner, names of voice parameters): see CORE_PATTERNS.
 
 Exit status 1 when a language misses keys, so that a release can insist on complete translations.
 """
@@ -15,6 +19,16 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CALL = re.compile(r'\b(?:TR|T|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"')
+STR = r'"((?:[^"\\]|\\.)*)"'
+# Sentences the core hands to the interface with English keys (core cannot call TR). Each pattern captures the sentence;
+# the interface looks them up with ui::T at run time, so they belong in the language files like every other text.
+CORE_FILES = ('src/core/batch.cpp', 'src/core/convert', 'src/core/model/voice.cpp')
+CORE_PATTERNS = (
+    re.compile(r'\b(?:change|add)\(\s*(?:ctx\s*,\s*)?"[a-z0-9_.]+"\s*,\s*' + STR),                 # a Change: code, sentence
+    re.compile(r'\b(?:skip|fail)\(\s*r\s*,\s*"[a-z0-9_.]+"\s*,\s*' + STR),                        # a result of the batch runner
+    re.compile(r'\.message = ' + STR),
+    re.compile(r'\{P::\w+,\s*G::\w+,\s*"[^"]*",\s*' + STR),                                         # the name of a voice parameter
+)
 
 
 def unescape_c(s):
@@ -33,7 +47,21 @@ def source_keys():
                 for m in CALL.finditer(text):
                     key = unescape_c(m.group(1))
                     if key:
-                        keys.setdefault(key, os.path.relpath(path, ROOT).replace('\\', '/'))
+                        keys.setdefault(key, []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
+    for entry in CORE_FILES:
+        full = os.path.join(ROOT, entry)
+        paths = []
+        if os.path.isdir(full):
+            paths = [os.path.join(full, n) for n in sorted(os.listdir(full)) if n.endswith('.cpp')]
+        elif os.path.exists(full):
+            paths = [full]
+        for path in paths:
+            text = open(path, encoding='utf-8').read()
+            for pattern in CORE_PATTERNS:
+                for m in pattern.finditer(text):
+                    key = unescape_c(m.group(1))
+                    if key:
+                        keys.setdefault(key, []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
     return keys
 
 
@@ -60,14 +88,14 @@ def lang_keys(path):
             c = line[i]
             if c == '\\' and i + 1 < len(line):
                 n = line[i + 1]
-                key.append({'n': '\n', 't': '\t', 's': ' '}.get(n, n))
+                key.append({'n': '\n', 't': '\t', 's': '\x01'}.get(n, n))
                 i += 2
                 continue
             if c == '=':
                 break
             key.append(c)
             i += 1
-        k = ''.join(key).strip(' ')
+        k = ''.join(key).strip(' ').replace('\x01', ' ')
         if k and i < len(line) and line[i + 1:].strip():
             keys.add(k)
     return keys
@@ -77,6 +105,10 @@ def main():
     keys = source_keys()
     lang_dir = os.path.join(ROOT, 'src', 'ui', 'lang')
     want = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == '--missing' else None
+    # --only a,b keeps the keys whose source file path contains one of the parts (to work on one window at a time)
+    only = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv else None
+    if only:
+        keys = {k: f for k, f in keys.items() if any(part in path for path in f for part in only)}
     bad = False
     for name in sorted(os.listdir(lang_dir)):
         if not name.endswith('.txt'):
@@ -92,7 +124,7 @@ def main():
         if want is None:
             print('%s: %d texts in the sources, %d translated, %d missing, %d no longer used' % (code, len(keys), len(keys) - len(missing), len(missing), len(unused)))
             for k in missing[:15]:
-                print('  missing: %s   (%s)' % (k, keys[k]))
+                print('  missing: %s   (%s)' % (k, keys[k][0]))
             if len(missing) > 15:
                 print('  ... and %d more' % (len(missing) - 15))
         bad = bad or bool(missing)

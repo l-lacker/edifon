@@ -5,50 +5,19 @@
 #include <vector>
 
 #include "cli/command.h"
+#include "cli/phrase_print.h"
 #include "core/findings.h"
 #include "core/smaf/container.h"
 #include "core/smaf/sequence.h"
 #include "core/smaf/text.h"
 #include "core/smaf/views.h"
-#include "platform/codepage.h"
 #include "platform/file.h"
+#include "cli/smaf_text.h"
 
 namespace {
 
 using namespace edifon::core;
 using namespace edifon::core::smaf;
-
-// --- text in the code pages core has no tables for --------------------------------------------------------------
-
-unsigned windowsCodePage(std::uint8_t codeType) {
-    switch (codeType) {
-        case code::kShiftJis: return 932;
-        case code::kEucKr: return 949;
-        case code::kGb2312: return 936;
-        case code::kBig5: return 950;
-        case code::kKoi8r: return 20866;
-        case code::kTcvn: return 1258;
-        case code::kUtf7: return 65000;
-        default: return 0;
-    }
-}
-
-bool toUtf8(std::uint8_t codeType, ByteSpan in, std::string* utf8) {
-    const unsigned cp = windowsCodePage(codeType);
-    return cp != 0 && edifon::platform::codePageToUtf8(cp, in.data, in.size, utf8);
-}
-
-bool fromUtf8(std::uint8_t codeType, const std::string& utf8, std::vector<std::uint8_t>* out) {
-    const unsigned cp = windowsCodePage(codeType);
-    return cp != 0 && edifon::platform::utf8ToCodePage(cp, utf8, out);
-}
-
-const CodePageConverter* converter() {
-    static CodePageConverter c;
-    c.toUtf8 = toUtf8;
-    c.fromUtf8 = fromUtf8;
-    return &c;
-}
 
 // --- helpers -------------------------------------------------------------------------------------------------------
 
@@ -99,7 +68,7 @@ bool load(const std::string& path, File* file, Findings* findings, std::vector<s
         std::fprintf(stderr, "edifon-cli: cannot read \"%s\": %s\n", path.c_str(), error.c_str());
         return false;
     }
-    setCodePageConverter(converter());
+    setCodePageConverter(edifon::cli::windowsCodePages());
     *file = read(ByteSpan(*raw), findings);
     if (!file->valid) {
         printFindings(*findings, stderr);
@@ -222,6 +191,12 @@ int runInfo(const std::vector<std::string>& args) {
     std::printf("generation: %s, because %s\n", generationName(g.generation), g.why.c_str());
     printContents(file);
     printOptional(file);
+    if (g.generation == Generation::Phrase && edifon::cli::printPhraseInfo(raw)) {
+        if (!file.hasCrc) std::printf("CRC: none (the file is cut short)\n");
+        else if (file.crcOk()) std::printf("CRC: right (%s)\n", hex4(file.storedCrc).c_str());
+        else std::printf("CRC: wrong, stored %s, should be %s\n", hex4(file.storedCrc).c_str(), hex4(file.computedCrc).c_str());
+        return 0;
+    }
     Findings seqFindings;
     const std::vector<ScoreTrack> scores = readScoreTracks(file, &seqFindings);
     std::printf("tracks:\n");
@@ -338,6 +313,7 @@ int runEvents(const std::vector<std::string>& args) {
     Findings findings;
     std::vector<std::uint8_t> raw;
     if (!load(path, &file, &findings, &raw)) return 1;
+    if (edifon::cli::isPhraseFile(raw) && edifon::cli::printPhraseEvents(raw, channel)) return 0;
     const std::vector<ScoreTrack> scores = readScoreTracks(file, &findings);
     for (const ScoreTrack& t : scores) {
         if (track >= 0 && t.number != track) continue;
@@ -436,9 +412,9 @@ int runRewrite(const std::vector<std::string>& args) {
 
 edifon::cli::Command rewriteCommand("rewrite", "decode a SMAF file and write it again as Edifon writes it",
                                     "rewrite <in> <out> [--recompress]   (--recompress: Huffman-code compressed sequences afresh)", runRewrite);
-edifon::cli::Command infoCommand("info", "show what a SMAF file holds", "info <file>", runInfo);
+edifon::cli::Command infoCommand("info", "show what a SMAF or SMAF Phrase file holds", "info <file>", runInfo);
 edifon::cli::Command chunksCommand("chunks", "show the chunks of a SMAF file with offsets and sizes", "chunks <file>", runChunks);
-edifon::cli::Command eventsCommand("events", "list the events of a SMAF file's score tracks",
+edifon::cli::Command eventsCommand("events", "list the events of a SMAF file's score tracks or of a phrase's sequence",
                                    "events <file> [--track n] [--channel n]   (track: the MTR number; channel: 1 and up)", runEvents);
 edifon::cli::Command fixCrcCommand("fix-crc", "put the CRC of a SMAF file right", "fix-crc <in> <out>", runFixCrc);
 

@@ -80,18 +80,26 @@ run on Windows XP or 7; that has not been done yet.
 
     tools\dev\package.cmd
 
-builds `mingw-i686-release`, runs its tests, audits the programs once more (and refuses to package when the audit
-fails or cannot run), then assembles `dist\Edifon-<version>\` and zips it to `dist\Edifon-<version>.zip`:
+builds `mingw-i686-release`, runs its tests, copies the three programs into `dist\Edifon-<version>\`, strips their
+symbols, audits those very copies against Windows XP SP3 and Windows 7 SP1 (and refuses to package when the audit
+fails or cannot run), adds the licences and a README.txt, and zips the folder to `dist\Edifon-<version>.zip` with
+Windows' own `tar.exe` (PowerShell's `Compress-Archive` where there is none; Python's zipfile only when neither
+exists). The zip is read back and checked.
 
 | In the package | From |
 | --- | --- |
-| `edifon.exe`, `edifon-engine.exe`, `edifon-cli.exe` | the build's own list of executables (`programs.txt`), without the test program |
-| `engines\ma5\*.dll`, `engines\ma7\*.dll` | the files `tools\engines.manifest` lists, taken from `EDIFON_ENGINES_DIR` (default `D:\GitHub\edifon-ref\engines`) in its `<source folder>\` or `ma5\`/`ma7\` layout, only with the manifest's SHA-256; an engine is copied only when both of its files match, otherwise the package says it has none (see [engines.md](engines.md)) |
+| `edifon.exe`, `edifon-engine.exe`, `edifon-cli.exe` | the build's own list of executables (`programs.txt`), without the test program, stripped |
 | `licences\` | the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
-| `README.txt` | a few lines for the user, written by `tools\dev\package.py` |
+| `README.txt` | what Edifon is, how to start it, and that Yamaha's engine files are not included: their four names (from `tools\engines.manifest`), their versions and where they go (`engines\ma5`, `engines\ma7` beside `edifon.exe`) |
 
-The version is the one in the top `CMakeLists.txt`. Yamaha's DLLs go into `dist` (which git ignores) and never into
-the repository. Which builds are the reference pairs, and why, is in `docs/spec/engine-dll-api.md`, section 10.6.
+Yamaha's DLLs are never part of the package or the repository. The version is the one in `src/core/version.h`.
+
+The package runs from any folder. Checked on 2026-12-14 with a copy in a folder whose path has spaces and Cyrillic
+letters and in which the user may not create files: `edifon.exe --hidden --shot` drew the start page, `edifon-cli
+version` answered, and `edifon-cli render` started the engine host from there (with `EDIFON_ENGINES_DIR` pointing
+at the engines) and wrote the sound. A normal run keeps its settings in `%APPDATA%\Edifon` unless an `edifon.ini`
+already stands beside the program; that part was read in `src/app/settings.cpp`, not run, because a visible window
+may not be started on the development machine.
 
 ## Looking at the interface without a person
 

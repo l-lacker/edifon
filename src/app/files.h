@@ -4,16 +4,17 @@
 #include <vector>
 
 #include "app/app.h"
+#include "core/findings.h"
 
 namespace edifon::app {
 
-enum class FileKind { Unknown, Smaf, Midi, Project, Wave };
+enum class FileKind { Unknown, Smaf, Midi, Project, Wave };  // Smaf: a ringtone or a phrase file
 
 // What a file is, by its first bytes, and by its name when the bytes do not say.
 FileKind sniffFile(const std::vector<std::uint8_t>& bytes, const std::string& path);
 
 // The kinds of file the document can be saved as.
-enum class SaveKind { Project, Midi };
+enum class SaveKind { Project, Midi, Ringtone, Phrase };
 
 // A message for the user about something that went wrong: what happened, and what can be done.
 struct Problem {
@@ -26,7 +27,12 @@ struct Problem {
 bool openDocument(App& app, const std::string& path, Problem* problem);
 
 // Writes the document to a file of a kind and, on success, makes that file the document's own (its path, "saved").
+// A project file that had to leave parts out (see projectPartsNotSaved) is written, but the save returns false with
+// a Problem and the document stays changed.
 bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* problem);
+// What a project save left out, from its findings, as a list for people ("samples, speech scripts"); empty when
+// nothing was.
+std::string projectPartsNotSaved(const core::Findings& findings);
 // The kind a path's extension stands for; Project for anything unknown.
 SaveKind saveKindOf(const std::string& path);
 // Shows the system's Save dialog. Returns the chosen path (with its extension) or an empty string, and the kind.

@@ -11,6 +11,7 @@ struct ShellOptions {
     std::string openPath;       // a file to open at start
     std::string windows;        // development: show only these windows, comma separated (see app/main.cpp)
     bool newTune = false;       // development: start with an empty tune
+    bool automated = false;     // a hidden or scripted run: it must not read or write the user's recovery copies
 };
 
 // Draws one frame of the interface. "seconds" is the time since the last frame. Returns false when the user

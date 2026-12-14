@@ -160,6 +160,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     target.set("fmMode", I(song.target.fmMode));
     target.set("timebaseMs", I(song.target.timebaseMs));
     target.set("compress", Value::boolean(song.target.compress));
+    if (song.target.phrase != 0) target.set("phrase", I(song.target.phrase));  // since 1.2
     applyExtras(&target, "target", extrasIndex);
     root.set("target", target);
 
@@ -318,7 +319,8 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
     song.target.fmMode = (std::uint8_t)r.integer(t, "fmMode", "target", 0, 0, 255);
     song.target.timebaseMs = (std::uint8_t)r.integer(t, "timebaseMs", "target", 4, 0, 255);
     song.target.compress = r.boolean(t, "compress", "target", false);
-    collectExtras(t, "target", {"chip", "fmMode", "timebaseMs", "compress"}, extras);
+    song.target.phrase = (std::uint8_t)r.integer(t, "phrase", "target", 0, 0, 2);
+    collectExtras(t, "target", {"chip", "fmMode", "timebaseMs", "compress", "phrase"}, extras);
 
     // Tempos and meters go into the time map in tick order: inserted in the file's order, a list written backwards
     // moved every entry at each insertion (quadratic time). A stable sort keeps the file's order for one tick, where

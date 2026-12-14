@@ -5,7 +5,7 @@ Settings is in the Tools menu. It has four pages, chosen at the left; **Apply** 
 
 # Sound
 
-**Device** is the sound card or headphones Edifon plays through; System default uses the one Windows uses. **Buffer** is how much sound is prepared ahead of time: a short buffer answers the keys sooner, a long one keeps the sound clean on a busy computer. 40 ms suits most computers. **Play a test tone** plays a quiet tone for one second through the chosen device. **MIDI keyboard** lets you pick a keyboard connected to the computer; the notes you play on it sound on the selected channel.
+**Device** is the sound card or headphones Edifon plays through; System default uses the one Windows uses. **Buffer** is how much sound is prepared ahead of time: a short buffer answers the keys sooner, a long one keeps the sound clean on a busy computer. 40 ms suits most computers. **Play a test tone** plays a quiet tone for one second through the chosen device. **MIDI keyboard** lets you pick a keyboard connected to the computer, after Edifon has seen it; the notes you play on it sound on the selected channel. See [[trouble-keyboard]].
 
 # Look
 
@@ -20,3 +20,7 @@ The same choices are in the View menu.
 # Engines
 
 The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so that what you hear is what a phone plays. They are Yamaha's files and are not part of Edifon. This page shows, for MA-1 to MA-5 and for MA-7, whether the engine was found, in which folder, and whether it is the reference build. **Look again** searches again after you have copied the files. See [[trouble-engines]] and [[about-sound]].
+
+; REVISE: an engine finder is being built; describe what it does when it is in main.
+
+Looking for the engine files on your computer by itself is being built. For now copy them as [[trouble-engines|the page about missing engines]] says.

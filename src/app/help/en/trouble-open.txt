@@ -1,16 +1,16 @@
 @title = A file will not open
-@keywords = open, mmf, mid, damaged, format, error, drop
+@keywords = open, mmf, mid, damaged, format, error, drop, not a midi file
 
-; REVISE: some of these messages will go away when opening ringtones and MIDI files is finished.
-
-Edifon opens ringtones (.mmf), MIDI files (.mid) and its own projects (.edifon). When it cannot open a file it tells you what happened, why, and what to do.
+Edifon opens MIDI files (.mid), its own projects (.edifon) and, in the Inspector, ringtones (.mmf). When it cannot open a file it tells you what happened, why, and what to do.
 
 | The message | What to do |
 | --- | --- |
 | The file could not be read | check that the file is still where it was and that no other program holds it |
-| This MIDI file could not be read, or this ringtone could not be read | the file may be damaged or cut short; try saving it again from the program that made it |
-| MIDI files, ringtone files or project files cannot be opened yet | that part of the program is still being built |
-| This is a sound recording, not a tune | open or start a tune first, then drop the recording on its playlist |
+| This is not a MIDI file | the file does not end in .mid or does not begin like a MIDI file. Ringtones and projects open with File > Open |
+| This MIDI file could not be read | the file may be damaged or cut short; try saving it again from the program that made it |
+| Ringtone files cannot be opened yet | opening an MMF as a tune is still being built; look inside it with the [[inspector]] |
+| This ringtone could not be read | the file may be damaged or cut short; the Inspector shows what the reader found odd |
+| This is a sound recording, not a tune | open or start a tune first, then drop the recording on its playlist, or make a ringtone from it as in [[walk-sound]] |
 | Edifon does not know this kind of file | only .mmf, .mid and .edifon files are tunes |
 | This project could not be read | the file may be damaged, or made by a newer Edifon |
 
@@ -18,4 +18,4 @@ Click **Details** in the message to see the technical reason, for those who want
 
 # Unsaved changes
 
-If you open another file, start a new tune or close the window while the tune has unsaved changes, Edifon asks whether to save them first. Cancel leaves everything as it was.
+If you open another file, start a new tune or close the window while the tune has unsaved changes, Edifon asks whether to save them first. **Cancel** leaves everything as it was. If the program stopped before you could save, see [[recovery]].

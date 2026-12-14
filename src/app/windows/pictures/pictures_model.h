@@ -53,6 +53,10 @@ std::string barBeatText(const core::Song& song, std::int32_t ms);  // "2.3"
 // The largest whole-number zoom at which a screen of w x h fits in the room (at least 1).
 int zoomToFit(int w, int h, float roomW, float roomH);
 
+// A side of the phone's screen as the window draws it: 1 to gfx::kMaxScreenSide. A scene the emulator refuses keeps
+// the size its header asked for, up to 65535 a side; drawn at that size the screen asked for gigabytes.
+int screenSide(int side);
+
 // The colours offered for words: RGB 3:3:2 values with an English name each, the first ones black and white.
 struct Swatch {
     int colour;

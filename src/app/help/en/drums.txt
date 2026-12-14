@@ -1,0 +1,15 @@
+@title = Write a drum beat
+@keywords = drum grid, kit, steps, kick, snare, hi-hat, velocity, add a sound
+
+A drum channel plays a drum kit: each key is a different drum. The [[channels|Channels window]] shows such a channel as a grid with one line of steps for each drum.
+
+1. Select a drum channel. If your tune has none, use **Add the drum channel** at the foot of the rack, or **Make it a drum channel** in the menu of any channel. A new tune already has one.
+2. The grid opens by itself while the channel is selected or has no notes in the pattern. The arrow at the left of the channel's row opens and closes it by hand.
+3. The lines are the usual sounds of the kit: kick, snare, clap, closed and open hi-hat, three toms, crash and ride, then any other sound the pattern uses. **Add a sound** offers the rest of the kit.
+4. Click a step to put a hit on it; drag to put several; right-click or right-drag to clear.
+5. Click a drum's name to hear it; it sounds while you hold the button.
+6. Make a hit harder or softer: turn the mouse wheel over it (8 for each notch), or hold [Shift] and drag up or down. The brightness of the step and a small bar at its right edge show the velocity.
+
+The steps follow the Steps choice at the top of the rack (16, 32 or 64). While the tune plays in Pattern mode the sounding step is outlined. A hit that is not on a step, for example from an imported tune, is drawn as a thin mark between steps and stays until you click its step; then it snaps onto the step with its velocity.
+
+> The grid is offered only for patterns of at most 64 steps. An imported tune is one long pattern, so its drums are shown as a picture of notes; double-click it to edit them in the piano roll. Sounds you add with **Add a sound** are kept with the tune in a project file, but they are not part of the tune: adding one does not count as a change and Undo does not take it back.

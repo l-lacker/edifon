@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- The engine host: runs as the user who started it (no elevation, no virtualisation). It names no supportedOS on
+     purpose: it loads Yamaha's emulator DLLs from 2003 to 2007, and without that list Windows keeps giving the
+     process the compatibility behaviour such old code was written against (assumed; nothing has shown a need yet). -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="Edifon.Engine" version="0.1.0.0" processorArchitecture="x86"/>
+  <description>Edifon engine host</description>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>

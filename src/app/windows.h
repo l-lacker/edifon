@@ -8,10 +8,17 @@
 
 namespace edifon::app {
 
-enum class StartChoice { None, Open, ImportMidi, New, Batch, Recent };
+enum class StartChoice { None, Open, ImportMidi, SoundTune, New, Batch, Recent };
 
-// Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file.
-StartChoice startPage(std::string* recentPath);
+// What the user asked of a recovery copy on the start page.
+struct RecoveryChoice {
+    enum class What { None, Open, Discard };
+    What what = What::None;
+    std::string id;
+};
+// Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file; a choice about a
+// recovery copy comes back in *recovery.
+StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery);
 
 void browserWindow(App& app, bool* open);
 void channelRackWindow(App& app, bool* open);
@@ -46,6 +53,10 @@ void picturesWindow(App& app, bool* open);
 // The toolbar's light for the state of the tune: green when nothing is wrong for its chip, amber for warnings, red
 // when the file would not play. A click opens the Problems window.
 void problemsLight(App& app, bool words = true);
+
+// The tune tools: loudness, cut and fade, speed, transpose and tidy up, as one dialog (Tools menu). View::tuneTool says which
+// tool it opens on.
+void tuneToolsDialog(App& app, bool* open);
 
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
 void exportDialog(App& app, bool* open);

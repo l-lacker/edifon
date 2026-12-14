@@ -83,8 +83,6 @@ struct State {
 
 State g;
 
-bool wavKind() { return g.kind == KWav; }
-
 std::string fitText(const std::string& text, float maxWidth) {
     if (ImGui::CalcTextSize(text.c_str()).x <= maxWidth) return text;
     std::size_t lo = 0, hi = text.size();

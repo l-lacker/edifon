@@ -6,6 +6,9 @@
 // ours, so its warnings are not shown.
 #ifdef _MSC_VER
 #pragma warning(push, 0)
+#else
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"  // as a static copy, every function we do not call is reported
 #endif
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -17,14 +20,18 @@
 #include "stb_image.h"
 #ifdef _MSC_VER
 #pragma warning(pop)
+#else
+#pragma GCC diagnostic pop
 #endif
 
 namespace edifon::app::pictures {
 
 namespace {
 
-// Larger pictures are not read: a ringtone's screen is a few hundred pixels wide.
-const int kMaxSide = 8192;
+// Larger pictures are not read: a ringtone's screen is a few hundred pixels wide. At 8192 a side, stb's buffer and
+// the copy below took 512 MB together, which a 32-bit program often cannot find (and bad_alloc is not caught); a
+// GIF of forty bytes can declare that size.
+const int kMaxSide = 4096;
 
 }  // namespace
 
@@ -45,7 +52,7 @@ bool loadPictureFile(const std::string& path, int* width, int* height, std::vect
         return false;
     }
     if (w <= 0 || h <= 0 || w > kMaxSide || h > kMaxSide) {
-        *error = "The picture is too large. Make it smaller than 8192 pixels on each side first.";
+        *error = "The picture is too large. Make it smaller than 4096 pixels on each side first.";
         return false;
     }
     unsigned char* p = stbi_load_from_memory(bytes.data(), (int)bytes.size(), &w, &h, &n, 4);

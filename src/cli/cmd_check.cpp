@@ -4,6 +4,8 @@
 #include <vector>
 
 #include "cli/command.h"
+#include "cli/phrase_print.h"
+#include "core/convert/phrase_import.h"
 #include "core/check/check.h"
 #include "core/convert/smf_import.h"
 #include "core/findings.h"
@@ -80,14 +82,21 @@ int run(const std::vector<std::string>& args) {
         return 1;
     }
     Findings findings;
-    const smf::File file = smf::read(ByteSpan(data), &findings);
-    if (findings.hasErrors()) {
-        std::fprintf(stderr, "edifon-cli: \"%s\" is not a usable MIDI file\n", path.c_str());
-        return 1;
+    Song song;
+    if (edifon::cli::isPhraseFile(data)) {
+        // a phrase is checked by the phrase's rules, whatever --chip says
+        song = importPhrase(ByteSpan(data), &findings);
+        target = song.target;
+    } else {
+        const smf::File file = smf::read(ByteSpan(data), &findings);
+        if (findings.hasErrors()) {
+            std::fprintf(stderr, "edifon-cli: \"%s\" is not a usable MIDI or SMAF Phrase file\n", path.c_str());
+            return 1;
+        }
+        SmfImportOptions options;
+        options.target = target;
+        song = importSmf(file, options, &findings);
     }
-    SmfImportOptions options;
-    options.target = target;
-    const Song song = importSmf(file, options, &findings);
 
     const std::vector<Issue> issues = checkSong(song);
     int errors = 0, warnings = 0, advice = 0;
@@ -108,12 +117,17 @@ int run(const std::vector<std::string>& args) {
     }
     const Polyphony p = polyphonyOf(song);
     const Density d = densityOf(song, 1000);
+    if (song.target.phrase != 0) {
+        std::printf("\nSMAF Phrase level %d: %d errors, %d warnings, %d pieces of advice.\n", (int)song.target.phrase, errors, warnings, advice);
+        return errors > 0 ? 1 : 0;
+    }
     std::printf("\n%s%s%s: %d errors, %d warnings, %d pieces of advice. Highest polyphony %d notes, event density %.0f bytes per second on average, %.0f at the busiest second.\n",
                 chipName(target.chip), modeCount(target.chip) > 1 ? " " : "", modeCount(target.chip) > 1 ? modeName(target.chip, target.fmMode) : "", errors, warnings, advice, p.total,
                 d.averageBytesPerSecond, d.peakBytesPerSecond);
     return errors > 0 ? 1 : 0;
 }
 
-edifon::cli::Command command("check", "say what is wrong with a MIDI file for a chip", "check <file.mid> [--chip ma1|ma2|ma3|ma5|ma7] [--mode fm16|fm32|all64]", run);
+edifon::cli::Command command("check", "say what is wrong with a MIDI file for a chip, or with a SMAF Phrase file",
+                            "check <file.mid|file.spf> [--chip ma1|ma2|ma3|ma5|ma7] [--mode fm16|fm32|all64]", run);
 
 }  // namespace

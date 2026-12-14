@@ -1,4 +1,5 @@
 #include "engine/client.h"
+#include "engine/setup.h"
 
 #include <cstring>
 
@@ -218,7 +219,8 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
                                          ipc::handleText(commandRead) + "," + ipc::handleText(replyWrite) + "," + ipc::handleText(m.memory) + "," +
                                              ipc::handleText(m.wake) + "," + ipc::handleText(m.data) + "," + ipc::handleText(m.replyReady) + "," +
                                              ipc::handleText(parent)};
-        if (options.acceptUnknown) args.push_back("--accept-unknown");
+        // a build that is not the reference plays when the user chose it on installing (engine/setup.h)
+        if (options.acceptUnknown || setup::userAccepted(folder, chipName(chip))) args.push_back("--accept-unknown");
         platform::ProcessOptions po;
         po.inheritHandles = true;
         const bool ok = m.process.start(exe, args, po, &why);

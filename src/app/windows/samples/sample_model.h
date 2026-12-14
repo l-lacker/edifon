@@ -101,7 +101,7 @@ std::string rulerLabel(double seconds, double stepSeconds);  // "0.25 s", "2 s",
 // --- saying numbers --------------------------------------------------------------------------------------------------
 
 std::string formatRate(std::uint32_t hz);             // "8 kHz", "11.025 kHz", "44.1 kHz"
-std::string formatSeconds(double seconds);            // "0.25 s", "3.2 s", "1:05"
+std::string formatSeconds(double seconds, Translate tr = noTranslation);  // "0.25 s", "3.2 s", "1:05"
 std::string channelsText(int channels, Translate tr = noTranslation);  // "mono", "stereo"
 
 // --- the tools -----------------------------------------------------------------------------------------------------------
@@ -179,9 +179,9 @@ bool sampleIsPlayed(const core::Song& song, int index);
 
 // --- files and test sounds ------------------------------------------------------------------------------------------------
 
-// Reads a WAV or AIFF file into a sample. False with a plain English reason and the details.
+// Reads a WAV, AIFF, FLAC or MP3 file into a sample. False with a plain English reason and the details.
 bool loadSoundFile(const std::string& path, core::Sample* out, std::string* why, std::string* details);
-bool isSoundFileName(const std::string& path);  // .wav, .wave, .aif, .aiff, .aifc
+bool isSoundFileName(const std::string& path);  // .wav, .wave, .aif, .aiff, .aifc, .flac, .mp3
 // A few sounds made in code, for looking at the window.
 std::vector<core::Sample> makeTestSounds();
 

@@ -17,7 +17,12 @@ file(COPY_FILE "${_generated}/engines_manifest.inc.tmp" "${_generated}/engines_m
 target_include_directories(edifon_engine PRIVATE "${_generated}")
 
 file(GLOB host_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/host/*.h")
-add_executable(edifon-engine ${host_sources})
+enable_language(RC)
+add_executable(edifon-engine ${host_sources} host/edifon-engine.rc)
+if(MSVC)
+  # the manifest comes from the resource script, the same way for every compiler
+  target_link_options(edifon-engine PRIVATE /MANIFEST:NO)
+endif()
 target_include_directories(edifon-engine PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon-engine PRIVATE ${EDIFON_WARNINGS})
 target_link_libraries(edifon-engine PRIVATE edifon_engine edifon_core edifon_platform)

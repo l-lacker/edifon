@@ -1,0 +1,4 @@
+20 move 903 716
+21 click
+30 shot out/soundtune-made.png
+32 quit

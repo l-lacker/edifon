@@ -26,8 +26,9 @@
 //     };
 //
 // Codes of the results (batch.*): done: batch.done. Skipped: batch.skip.exists, batch.skip.unknown_kind,
-// batch.skip.cancelled. Failed: batch.fail.read, batch.fail.parse, batch.fail.no_smaf_reader, batch.fail.no_smaf_writer,
-// batch.fail.write, batch.fail.folder.
+// batch.skip.cancelled, batch.skip.duplicate (one file listed twice). Failed: batch.fail.read, batch.fail.parse,
+// batch.fail.no_smaf_reader, batch.fail.no_smaf_writer, batch.fail.write, batch.fail.folder, batch.fail.input_ahead (the
+// output would replace an input not read yet), batch.fail.written_twice (an earlier file of the run wrote there).
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -97,6 +98,10 @@ struct BatchHooks {
     // every file below a folder, as paths; false when the path is not a folder
     std::function<bool(const std::string& folder, std::vector<std::string>* files)> listFiles;
     std::function<bool(const std::string& folder, std::string* error)> makeFolder;  // may be empty: then no folder is made
+    // A key that is the same for two paths of one file (case, "/" or "\", "..", short names), for not writing over
+    // an input the run has still to read and not reading one file twice. May be empty: then the path itself, with
+    // its case and slashes made alike, is the key.
+    std::function<std::string(const std::string& path)> placeKey;
 
     // the kinds of file this module cannot read or write itself
     std::function<bool(ByteSpan data, const Target& hint, Song* song, Findings* findings)> readSmaf;

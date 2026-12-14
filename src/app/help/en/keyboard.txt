@@ -1,0 +1,34 @@
+@title = Play and record with a keyboard
+@keywords = typing keyboard, midi keyboard, record, step entry, octave, live, play notes
+
+You can play the notes of a channel on the keyboard of the computer, record what you play, or enter notes one at a time without caring about timing.
+
+# The typing keyboard
+
+Switch it on with the keyboard button in the toolbar, beside Record; it lights when on. It works while the [[pianoroll|Piano roll]] or the [[channels|Channels window]] is in front and no text is being typed. The keys are named by their place on the keyboard, so a Russian or French layout plays the same keys as an English one.
+
+| Keys | What they play |
+| --- | --- |
+| Z X C V B N M | the white keys of the lower octave, from C |
+| S D G H J | the black keys of the lower octave, on the row above |
+| Q W E R T Y U | the white keys of the octave above |
+| digit keys 2 3 5 6 7 | the black keys of that octave |
+| [Page Up] [Page Down] | move the keys an octave up or down |
+
+The notes sound on the selected channel with its voice. While the typing keyboard is on, the letters P, B, D and E do not choose tools; Ctrl and Alt keys stay shortcuts.
+
+# Record
+
+Press **Record** in the toolbar; it turns red. Pressed while stopped it arms and starts playing. While it plays, what you play is written into the pattern you edit. Each pass is one undo step, and the starts of the notes are pulled to the snap of the piano roll. When a pattern loops, the next pass is added to what is there. In song mode it writes into the one clip of the channel under the play position; if several clips play there, the piano roll says to record in Pattern mode.
+
+Notes keep the length you played them; only their starts move to the grid. The typing keyboard plays at a fixed velocity of 100.
+
+# Step entry
+
+Press Record, then Stop. Now each key you press adds a note as long as the snap step at a blue cursor, and the cursor moves on. A chord pressed together is entered as one step. [Backspace] steps back and removes the notes. Step entry works in Pattern mode only.
+
+# A MIDI keyboard
+
+Choose it in Settings, on the Sound page. Its notes sound on the selected channel, and the sustain pedal works.
+
+> Writing what you play on a MIDI keyboard into the pattern does not work reliably yet: the keyboard sounds, but the notes may not be recorded. Use the typing keyboard to record. Pitch bend and modulation from a keyboard are not passed on yet, and Record starts at once, without a count-in. If your keyboard is not seen at all, see [[trouble-keyboard]].

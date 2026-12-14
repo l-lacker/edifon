@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "app/windows/export/export_job.h"
+#include "audio/decode.h"
 #include "core/audio/audiofile.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
@@ -249,11 +250,11 @@ std::string formatRate(std::uint32_t hz) {
     return buf;
 }
 
-std::string formatSeconds(double seconds) {
+std::string formatSeconds(double seconds, Translate tr) {
     char buf[32];
     if (seconds < 0.0) seconds = 0.0;
-    if (seconds < 10.0) std::snprintf(buf, sizeof buf, "%.2f s", seconds);
-    else if (seconds < 60.0) std::snprintf(buf, sizeof buf, "%.1f s", seconds);
+    if (seconds < 10.0) std::snprintf(buf, sizeof buf, tr("%.2f s"), seconds);
+    else if (seconds < 60.0) std::snprintf(buf, sizeof buf, tr("%.1f s"), seconds);
     else {
         const long long total = (long long)(seconds + 0.5);
         std::snprintf(buf, sizeof buf, "%lld:%02d", total / 60, (int)(total % 60));
@@ -342,8 +343,12 @@ const char* toolBlocked(Tool tool, const Sound& sound, const Selection& selectio
             if (first + count >= frames) return "There is nothing after the selection.";
             break;
         case Tool::Normalise: {
-            const Sound part = slice(sound, first, count);
-            if (audio::peakOf(part) == 0) return "This part is silent, so it cannot be made louder.";
+            // asked on every frame the button is drawn: read the samples where they are instead of copying the part
+            bool silent = true;
+            const std::size_t ch = (std::size_t)std::max(sound.channels, 1);
+            const std::size_t end = std::min(sound.samples.size(), (first + count) * ch);
+            for (std::size_t i = first * ch; i < end && silent; i++) silent = sound.samples[i] == 0;
+            if (silent) return "This part is silent, so it cannot be made louder.";
             break;
         }
         case Tool::Gain:
@@ -361,6 +366,9 @@ const char* toolBlocked(Tool tool, const Sound& sound, const Selection& selectio
         case Tool::Resample:
             if (params.rate < audio::kMinRate || params.rate > 192000) return "The rate must be between 1 kHz and 192 kHz.";
             if (params.rate == sound.rate) return "The sound already has that rate.";
+            // audio::resample gives an empty sound for a result it cannot hold; applied, that emptied the sound
+            if ((std::uint64_t)audio::resampledFrames(frames, sound.rate, params.rate) * (std::uint64_t)std::max(sound.channels, 1) > audio::kMaxResampledSamples)
+                return "At that rate the sound would be too long to hold. Shorten it first.";
             break;
     }
     return nullptr;
@@ -442,7 +450,9 @@ bool applyTool(Sound& sound, Tool tool, const Selection& selection, const ToolPa
             break;
         case Tool::Resample: {
             const int unity = sound.unityNote;
-            sound = audio::resample(sound, params.rate);
+            Sound changed = audio::resample(sound, params.rate);
+            if (changed.frames() == 0) return false;  // nothing it could hold: the sound stays as it was
+            sound = std::move(changed);
             sound.unityNote = unity;
             keep = Selection();
             break;
@@ -707,30 +717,42 @@ bool sampleIsPlayed(const Song& song, int index) {
 
 bool isSoundFileName(const std::string& path) {
     const std::string e = platform::extension(path);
-    return e == ".wav" || e == ".wave" || e == ".aif" || e == ".aiff" || e == ".aifc";
+    return e == ".wav" || e == ".wave" || e == ".aif" || e == ".aiff" || e == ".aifc" || e == ".flac" || e == ".mp3";
 }
 
 bool loadSoundFile(const std::string& path, Sample* out, std::string* why, std::string* details) {
     std::vector<std::uint8_t> bytes;
     std::string error;
-    if (!platform::readFile(path, &bytes, &error, 64ull * 1024 * 1024)) {
+    if (!platform::readFile(path, &bytes, &error, 256ull * 1024 * 1024)) {
         if (why != nullptr) *why = "The file could not be read.";
         if (details != nullptr) *details = path + "\n" + error;
         return false;
     }
+    // WAV and AIFF are read by Edifon's own readers, which keep loop points; the rest, and what they refuse, by the decoders
     core::Findings findings;
-    const audio::AudioFile file = audio::readAudioFile(core::ByteSpan(bytes), &findings);
-    if (!file.ok || file.sound.empty()) {
-        if (why != nullptr) *why = "This is not a sound that Edifon can read. It opens WAV and AIFF files.";
-        if (details != nullptr) {
-            *details = path + "\n";
-            for (const core::Finding& f : findings.all()) *details += f.code + (f.detail.empty() ? "" : ": " + f.detail) + "\n";
+    audio::AudioFile file;
+    const std::string e = platform::extension(path);
+    if (e != ".flac" && e != ".mp3") file = audio::readAudioFile(core::ByteSpan(bytes), &findings);
+    Sound sound = file.sound;
+    if (!file.ok || sound.empty()) {
+        const edifon::audio::Decoded d = edifon::audio::decodeMemory(bytes.data(), bytes.size());
+        if (!d.ok) {
+            if (why != nullptr) {
+                if (d.error == edifon::audio::DecodeError::TooLong) *why = "This sound is longer than twenty minutes, which is more than Edifon can hold.";
+                else *why = "This is not a sound that Edifon can read. It opens WAV, AIFF, FLAC and MP3 files.";
+            }
+            if (details != nullptr) {
+                *details = path + "\n";
+                for (const core::Finding& f : findings.all()) *details += f.code + (f.detail.empty() ? "" : ": " + f.detail) + "\n";
+                *details += d.detail + "\n";
+            }
+            return false;
         }
-        return false;
+        sound = d.sound;
     }
     Sample s;
     s.name = platform::stem(path);
-    s.sound = file.sound;
+    s.sound = sound;
     s.sourcePath = path;
     *out = s;
     return true;

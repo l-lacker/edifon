@@ -331,3 +331,55 @@ TEST_CASE("batch: a missing file fails with the reason") {
     CHECK(resultText(rep.files[0]) == "The file could not be read: no such file");
     CHECK(runBatch({}, r, disk.hooks()).files.empty());
 }
+
+TEST_CASE("batch: an output never replaces an input still to be read, nor one written in the same run") {
+    Disk d;
+    d.files["in/a.mid"] = midiOf(tune());
+    d.files["in/a.edifon"] = saveProject(tune());
+    const Bytes original = d.files["in/a.mid"];
+    Recipe r;
+    r.outputKind = FileKind::Midi;
+    r.onExists = OnExists::Overwrite;
+    r.transpose = true;
+    r.semitones = 2;
+    // a.edifon comes first and would write a.mid, which the run reads next
+    const BatchReport rep = runBatch({"in/a.edifon", "in/a.mid"}, r, d.hooks());
+    REQUIRE(rep.files.size() == 2);
+    CHECK(rep.files[0].code == "batch.fail.input_ahead");
+    CHECK(rep.files[1].status == FileResult::Status::Done);  // a.mid written over itself: the user's choice
+    CHECK(d.files["in/a.mid"] != original);
+    // two inputs with one output: the second is refused
+    Disk e;
+    e.files["x/song.mid"] = midiOf(tune());
+    e.files["y/song.mid"] = midiOf(tune());
+    Recipe two = r;
+    two.outputFolder = "out";
+    const BatchReport rep2 = runBatch({"x/song.mid", "y/song.mid"}, two, e.hooks());
+    CHECK(rep2.files[0].status == FileResult::Status::Done);
+    CHECK(rep2.files[1].code == "batch.fail.written_twice");
+    // one file by two names is read once
+    Disk f;
+    f.files["in/b.mid"] = midiOf(tune());
+    Recipe once;
+    once.outputFolder = "out";
+    const BatchReport rep3 = runBatch({"in/b.mid", "IN\\B.MID"}, once, f.hooks());
+    CHECK(rep3.files[1].code == "batch.skip.duplicate");
+    CHECK(rep3.done == 1);
+}
+
+TEST_CASE("batch: names of devices and trailing dots do not become output names") {
+    Recipe r;
+    r.outputKind = FileKind::Midi;
+    for (const char* name : {"nul", "CON", "com1", "Lpt9", "aux.x", "conout$"}) {
+        r.namePattern = name;
+        const std::string out = outputPathFor("in/a.mid", 0, r);
+        INFO(out);
+        CHECK(out.find("/_") != std::string::npos);
+    }
+    r.namePattern = "song.";
+    CHECK(outputPathFor("in/a.mid", 0, r) == "in/song_.mid");
+    r.namePattern = "console";
+    CHECK(outputPathFor("in/a.mid", 0, r) == "in/console.mid");
+    r.namePattern = "com10";
+    CHECK(outputPathFor("in/a.mid", 0, r) == "in/com10.mid");
+}

@@ -1,0 +1,4 @@
+3 move 894 239
+4 click
+8 shot build/ui-shots/recovery/start-confirm.png
+9 quit

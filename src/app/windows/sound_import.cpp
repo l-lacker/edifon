@@ -148,7 +148,7 @@ bool qualityRow(st::Quality quality, bool current, float width) {
     const float numbersTop = p.y + pad + t.rowHeight + std::floor((numbersH - ImGui::CalcTextSize(numbers.c_str(), nullptr, false, width - textX - pad).y) * 0.5f);
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, numbersTop), current ? t.c.text : t.c.textDim, numbers.c_str(), nullptr, width - textX - pad);
     ImGui::PushFont(nullptr, t.f.smallSize);
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, p.y + pad + t.rowHeight + numbersH), current ? t.c.text : t.c.textDisabled, TR(st::qualityDescription(quality)), nullptr, width - textX - pad);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, p.y + pad + t.rowHeight + numbersH), current ? t.c.text : t.c.textDim, TR(st::qualityDescription(quality)), nullptr, width - textX - pad);
     ImGui::PopFont();
     return pressed;
 }

@@ -76,7 +76,7 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         const float y1 = at.y + px(4.0f), y2 = y1 + t.rowHeight - px(2.0f);
         dl->AddText(ImVec2(at.x + px(8.0f), y1), t.c.text, title.c_str());
         const float titleW = ImGui::CalcTextSize(title.c_str()).x;
-        dl->AddText(ImVec2(at.x + px(8.0f) + titleW + px(12.0f), y1), t.c.textDisabled, timeText(e.savedMillis).c_str());
+        dl->AddText(ImVec2(at.x + px(8.0f) + titleW + px(12.0f), y1), t.c.textDim, timeText(e.savedMillis).c_str());
         dl->AddText(ImVec2(at.x + px(8.0f), y2), e.damaged ? t.c.bad : t.c.textDim, second.c_str());
         dl->PopClipRect();
         const float by = at.y + std::floor((rowH - t.rowHeight) * 0.5f);
@@ -212,11 +212,11 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
             dl->AddText(ImVec2(at.x + px(6), ty), t.c.text, name.c_str());
             const float nameW = ImGui::CalcTextSize(name.c_str()).x;
             const ImVec4 clip(at.x, at.y, at.x + columnW - px(6), at.y + t.rowHeight);
-            dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + px(6) + nameW + px(12), ty), t.c.textDisabled, folder.c_str(), nullptr, 0.0f, &clip);
+            dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + px(6) + nameW + px(12), ty), t.c.textDim, folder.c_str(), nullptr, 0.0f, &clip);
             ImGui::PopID();
         }
         ImGui::Dummy(ImVec2(0, px(14.0f)));
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDisabled);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
         ImGui::TextUnformatted(TR("You can also drop files anywhere on this window."));
         ImGui::PopStyleColor();
         ImGui::EndGroup();

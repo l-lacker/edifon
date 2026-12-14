@@ -76,12 +76,6 @@ void noteBlock(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 base, int velocity, boo
     }
 }
 
-ImU32 fromArgb(std::uint32_t c) {
-    unsigned a = (c >> 24) & 0xFF;
-    if (a == 0) a = 0xFF;
-    return IM_COL32((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, a);
-}
-
 }  // namespace
 
 ImU32 channelInk(const core::Song& song, int channel) {

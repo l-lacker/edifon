@@ -6,10 +6,13 @@
 #include <cstring>
 
 #include "app/tr.h"
+#include "app/windows/voice/voice_edit.h"
 #include "app/windows/voice/voice_model.h"
 #include "core/model/edit.h"
+#include "core/model/sample.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
+#include "ui/editor.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -33,18 +36,10 @@ Panel g_panel;
 // Panels side by side: Dear ImGui keeps the height of the last one only, so a row remembers its lowest edge.
 struct PanelRow {
     float x = 0, bottom = 0;
+    float right = 0;  // the right edge of the last panel, x while the row is empty
+    float limit = 0;  // the right edge of the room the row has
 };
 PanelRow g_row;
-
-void beginRow() {
-    g_row.x = ImGui::GetCursorScreenPos().x;
-    g_row.bottom = ImGui::GetCursorScreenPos().y;
-}
-
-void endRow(float gap) {
-    ImGui::SetCursorScreenPos(ImVec2(g_row.x, g_row.bottom + gap));
-    ImGui::Dummy(ImVec2(0, 0));
-}
 
 float padding() {
     return px(8.0f);
@@ -88,18 +83,16 @@ void dragEdit(VoiceCtx& c, const core::VoiceParamInfo& info, int op, ImGuiID id,
         target = clampInt(current + (d > 0.0f ? 1 : (d < 0.0f ? -1 : 0)), info.minimum, info.maximum);
     }
     if (changed && target != current) {
-        const int vi = c.voiceIndex;
         const VoiceParam pid = info.id;
-        auto set = [vi, pid, target, op](core::Song& s) { core::setVoiceParam(&core::editVoice(s, vi), pid, target, op); };
-        if (active && c.app->doc.inGesture()) c.app->doc.gestureEdit(set);
-        else c.app->doc.edit(changeLabel(info).c_str(), set);
-        c.voice = *c.app->doc.song().voices[(std::size_t)vi];
+        changeVoice(c, changeLabel(info).c_str(), [pid, target, op](core::Voice& v) { core::setVoiceParam(&v, pid, target, op); },
+                    active && c.app->doc.inGesture());
     }
     if (ImGui::IsItemDeactivated() && g_drag.id == id) {
         g_drag.id = 0;
         if (c.app->doc.inGesture()) {
-            if (core::voiceParam(*c.app->doc.song().voices[(std::size_t)c.voiceIndex], info.id, op) == g_drag.start) c.app->doc.cancelGesture();
+            if (core::voiceParam(c.voice, info.id, op) == g_drag.start) c.app->doc.cancelGesture();
             else c.app->doc.endGesture();
+            refreshVoice(c);
         }
     }
 }
@@ -110,7 +103,19 @@ std::string hintOf(const core::VoiceParamInfo& info) {
     s += info.key;
     s += "): ";
     s += TR(info.meaning);
+    if (!info.established) {
+        s += " ";
+        s += TR("Marked: what this value does is assumed, not established.");
+    }
     return s;
+}
+
+// The small mark of a parameter whose meaning is assumed: a ring at the top right of its control.
+void assumedMark(const core::VoiceParamInfo& info, ImVec2 topRight) {
+    if (info.established) return;
+    const Theme& t = theme();
+    const float r = std::max(2.0f, px(2.5f));
+    ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(topRight.x - r - 1.0f, topRight.y + r + 1.0f), r, t.c.warn, 0);
 }
 
 // --- the envelope -------------------------------------------------------------------------------------------------
@@ -127,6 +132,8 @@ EnvIds envIds(bool wave) {
 EnvParams envOf(const VoiceCtx& c, int op, bool wave) {
     const EnvIds ids = envIds(wave);
     EnvParams e;
+    const core::VoiceParamInfo* ar = c.find(ids.ar);
+    e.rateMax = ar != nullptr ? ar->maximum : 15;
     e.ar = core::voiceParam(c.voice, ids.ar, op);
     e.dr = core::voiceParam(c.voice, ids.dr, op);
     e.rr = core::voiceParam(c.voice, ids.rr, op);
@@ -140,7 +147,7 @@ EnvParams envOf(const VoiceCtx& c, int op, bool wave) {
 
 struct EnvDrag {
     bool active = false;
-    int voice = -1, op = 0;
+    int channel = -1, op = 0;
     bool wave = false;
     int handle = 0;
     EnvParams start;
@@ -150,19 +157,14 @@ EnvDrag g_env;
 void applyEnv(VoiceCtx& c, int op, bool wave, const EnvParams& e, bool gesture, const char* label) {
     const EnvIds ids = envIds(wave);
     const bool hasSr = c.has(ids.sr);
-    const int vi = c.voiceIndex;
-    auto set = [=](core::Song& s) {
-        core::Voice& v = core::editVoice(s, vi);
+    changeVoice(c, label, [=](core::Voice& v) {
         core::setVoiceParam(&v, ids.ar, e.ar, op);
         core::setVoiceParam(&v, ids.dr, e.dr, op);
         core::setVoiceParam(&v, ids.rr, e.rr, op);
         core::setVoiceParam(&v, ids.sl, e.sl, op);
         core::setVoiceParam(&v, ids.tl, e.tl, op);
         if (hasSr) core::setVoiceParam(&v, ids.sr, e.sr, op);
-    };
-    if (gesture) c.app->doc.gestureEdit(set);
-    else c.app->doc.edit(label, set);
-    c.voice = *c.app->doc.song().voices[(std::size_t)vi];
+    }, gesture);
 }
 
 bool sameEnv(const EnvParams& a, const EnvParams& b) {
@@ -213,15 +215,78 @@ std::string changeLabel(const core::VoiceParamInfo& info) {
     return "Change " + name;
 }
 
+void refreshVoice(VoiceCtx& c) {
+    const core::Song& s = c.app->doc.song();
+    int vi = songVoiceOf(s, c.channel);
+    // a zone of a multi-zone voice that is not the one the channel names
+    if (c.target.voice >= 0 && c.target.voice < (int)s.voices.size() && s.voices[(std::size_t)c.target.voice] && !c.target.preset) vi = c.target.voice;
+    if (vi < 0) return;
+    c.voiceIndex = vi;
+    c.voice = *s.voices[(std::size_t)vi];
+}
+
+CopyNote& copyNote() {
+    static CopyNote note;
+    return note;
+}
+
+void changeVoice(VoiceCtx& c, const char* label, const std::function<void(core::Voice&)>& change, bool gesture) {
+    if (c.readOnly) return;
+    const VoiceTarget t = c.target;
+    const bool fromPreset = t.preset && songVoiceOf(c.app->doc.song(), c.channel) < 0;
+    auto edit = [t, change](core::Song& s) {
+        core::Voice* v = targetVoice(s, t);
+        if (v != nullptr) change(*v);
+    };
+    if (gesture) c.app->doc.gestureEdit(edit);
+    else c.app->doc.edit(label, edit);
+    refreshVoice(c);
+    const int now = songVoiceOf(c.app->doc.song(), c.channel);
+    if (fromPreset && now >= 0) {
+        CopyNote& n = copyNote();
+        n.channel = c.channel;
+        n.voice = now;
+        n.name = t.preset->name;
+    }
+}
+
 void setParam(VoiceCtx& c, core::VoiceParam id, int op, int value) {
     const core::VoiceParamInfo* info = c.find(id);
-    if (info == nullptr || c.readOnly || c.voiceIndex < 0) return;
-    const int vi = c.voiceIndex;
-    c.app->doc.edit(changeLabel(*info).c_str(), [vi, id, value, op](core::Song& s) { core::setVoiceParam(&core::editVoice(s, vi), id, value, op); });
-    c.voice = *c.app->doc.song().voices[(std::size_t)vi];
+    if (info == nullptr || c.readOnly) return;
+    changeVoice(c, changeLabel(*info).c_str(), [id, value, op](core::Voice& v) { core::setVoiceParam(&v, id, value, op); }, false);
 }
 
 // --- panels ---------------------------------------------------------------------------------------------------------
+
+void beginRow() {
+    g_row.x = ImGui::GetCursorScreenPos().x;
+    g_row.bottom = ImGui::GetCursorScreenPos().y;
+    g_row.right = g_row.x;
+    g_row.limit = g_row.x + ImGui::GetContentRegionAvail().x;
+}
+
+void flowPanel(float width, float gap) {
+    if (g_row.right <= g_row.x) return;
+    if (g_row.right + gap + width <= g_row.limit + 0.5f) {
+        ImGui::SameLine(0, gap);
+        return;
+    }
+    endRow(gap);
+    beginRow();
+}
+
+void endRow(float gap) {
+    ImGui::SetCursorScreenPos(ImVec2(g_row.x, g_row.bottom + gap));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+float panelInner() {
+    return g_panel.right - g_panel.left;
+}
+
+void cellBreak() {
+    g_firstCell = true;
+}
 
 void beginPanel(const char* id, const char* caption, float width) {
     const Theme& t = theme();
@@ -254,6 +319,7 @@ void endPanel() {
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy(b - a);
     g_row.bottom = std::max(g_row.bottom, b.y);
+    g_row.right = std::max(g_row.right, b.x);
     g_panel.open = false;
     ImGui::PopID();
 }
@@ -294,6 +360,7 @@ bool paramKnob(VoiceCtx& c, core::VoiceParam id, int op, const char* caption) {
     const bool changed = knob("##k", &v, (float)info->minimum, (float)info->maximum, (float)info->defaultValue, o);
     dragEdit(c, *info, op, kid, v, changed);
     hint(hintOf(*info).c_str());
+    assumedMark(*info, ImVec2(p.x + cellW, p.y));
     ImGui::PushFont(nullptr, t.f.smallSize);
     const float tw = ImGui::CalcTextSize(caption).x;
     ImGui::SetCursorScreenPos(ImVec2(std::floor(p.x + (cellW - std::min(tw, cellW)) * 0.5f), p.y + d + px(1.0f)));
@@ -318,6 +385,7 @@ bool paramSwitch(VoiceCtx& c, core::VoiceParam id, int op, const char* text) {
     bool on = core::voiceParam(c.voice, id, op) != 0;
     if (toggleButton(text, &on, ImVec2(w, t.rowHeight))) setParam(c, id, op, on ? 1 : 0);
     hint(hintOf(*info).c_str());
+    assumedMark(*info, ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMin().y));
     ImGui::PopID();
     return true;
 }
@@ -325,7 +393,14 @@ bool paramSwitch(VoiceCtx& c, core::VoiceParam id, int op, const char* text) {
 bool paramDisplay(VoiceCtx& c, core::VoiceParam id, int op, const char* caption, float widthAt100) {
     const core::VoiceParamInfo* info = c.find(id);
     if (info == nullptr) return false;
-    flowCell(px(widthAt100));
+    // the display is its value's width and its caption's (as ui::lcdDrag measures it)
+    float captionW = 0.0f;
+    if (caption != nullptr && caption[0] != 0) {
+        ImGui::PushFont(nullptr, theme().f.smallSize * 0.86f);
+        captionW = ImGui::CalcTextSize(caption).x + px(7.0f);
+        ImGui::PopFont();
+    }
+    flowCell(px(widthAt100) + captionW);
     ImGui::PushID((int)id + 2000);
     const ImGuiID kid = ImGui::GetID("##d");
     const bool dragging = g_drag.id == kid && ImGui::GetActiveID() == kid;
@@ -334,6 +409,7 @@ bool paramDisplay(VoiceCtx& c, core::VoiceParam id, int op, const char* caption,
     const bool changed = lcdDrag("##d", &v, (float)info->minimum, (float)info->maximum, perPixel, "%.0f", widthAt100, caption);
     dragEdit(c, *info, op, kid, v, changed);
     hint(hintOf(*info).c_str());
+    assumedMark(*info, ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMin().y));
     ImGui::PopID();
     return true;
 }
@@ -365,7 +441,7 @@ void envelopeEditor(VoiceCtx& c, int op, bool wave, float width, float height) {
     // which handle is under the mouse, or being dragged
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     int hot = 0;
-    const bool mine = g_env.active && g_env.voice == c.voiceIndex && g_env.op == op && g_env.wave == wave;
+    const bool mine = g_env.active && g_env.channel == c.channel && g_env.op == op && g_env.wave == wave;
     if (mine) hot = g_env.handle;
     else if (hovered && !c.readOnly) {
         float best = px(8.0f);
@@ -382,14 +458,14 @@ void envelopeEditor(VoiceCtx& c, int op, bool wave, float width, float height) {
     if (hot != 0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     if (!c.readOnly && hot != 0 && !mine && ImGui::IsItemActivated()) {
         g_env.active = true;
-        g_env.voice = c.voiceIndex;
+        g_env.channel = c.channel;
         g_env.op = op;
         g_env.wave = wave;
         g_env.handle = hot;
         g_env.start = e;
         c.app->doc.beginGesture(handleLabel(hot));
     }
-    if (g_env.active && g_env.voice == c.voiceIndex && g_env.op == op && g_env.wave == wave) {
+    if (g_env.active && g_env.channel == c.channel && g_env.op == op && g_env.wave == wave) {
         if (ImGui::IsItemActive()) {
             const EnvPoint u = toUnit(mouse);
             const EnvParams next = dragEnvelope(g_env.start, g_env.handle, u.x, u.y);
@@ -399,6 +475,7 @@ void envelopeEditor(VoiceCtx& c, int op, bool wave, float width, float height) {
             if (c.app->doc.inGesture()) {
                 if (sameEnv(envOf(c, op, wave), g_env.start)) c.app->doc.cancelGesture();
                 else c.app->doc.endGesture();
+                refreshVoice(c);
             }
         }
     }
@@ -517,14 +594,11 @@ void algorithmPanel(VoiceCtx& c, float width) {
             const bool hov = ImGui::IsItemHovered();
             const bool sel = a == alg;
             if (ImGui::IsItemClicked() && !sel && !c.readOnly) {
-                const int vi = c.voiceIndex;
-                c.app->doc.edit("Change algorithm", [vi, a](core::Song& s) {
-                    core::Voice& v = core::editVoice(s, vi);
+                changeVoice(c, "Change algorithm", [a](core::Voice& v) {
                     core::setVoiceParam(&v, VoiceParam::Alg, a);
                     // a four-operator algorithm needs four operators stored; the new two keep what they had
                     if (core::algorithmOperators(a) == 4) core::setVoiceParam(&v, VoiceParam::StoredOperators, 4);
-                });
-                c.voice = *c.app->doc.song().voices[(std::size_t)vi];
+                }, false);
             }
             char h2[96];
             std::snprintf(h2, sizeof h2, TR("Algorithm %d, %d operators"), a, core::algorithmOperators(a));
@@ -586,7 +660,6 @@ const int kOctaves = 3;
 }  // namespace
 
 void keyboard(App& app, int channel, int velocity, float width) {
-    const Theme& t = theme();
     const int whites = kOctaves * 7;
     const float ww = std::floor(std::max(px(10.0f), width / whites));
     const float h = px(64.0f);
@@ -595,27 +668,8 @@ void keyboard(App& app, int channel, int velocity, float width) {
     ImGui::InvisibleButton("##keys", size);
     const bool active = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float bw = std::floor(ww * 0.62f), bh = std::floor(h * 0.6f);
-    static const int whiteOffsets[7] = {0, 2, 4, 5, 7, 9, 11};
-    auto blackX = [&](int key) {
-        const int octave = (key - kFirstKey) / 12, n = (key - kFirstKey) % 12;
-        int whiteBefore = 0;
-        for (int i = 0; i < 7; i++)
-            if (whiteOffsets[i] < n) whiteBefore = i + 1;
-        return a.x + (octave * 7 + whiteBefore) * ww - bw * 0.5f;
-    };
     // the key under the mouse: black keys lie on top
-    int under = -1;
-    const ImVec2 m = ImGui::GetIO().MousePos;
-    if (ImGui::IsItemHovered() || active) {
-        if (m.y >= a.y && m.y < a.y + bh)
-            for (int k = kFirstKey; k < kFirstKey + kOctaves * 12; k++)
-                if (isBlackKey(k) && m.x >= blackX(k) && m.x < blackX(k) + bw) under = k;
-        if (under < 0 && m.x >= a.x && m.x < a.x + size.x) {
-            const int wi = (int)((m.x - a.x) / ww);
-            under = kFirstKey + (wi / 7) * 12 + whiteOffsets[wi % 7];
-        }
-    }
+    const int under = (ImGui::IsItemHovered() || active) ? keyAcrossAt(a, ww, h, kFirstKey, whites, ImGui::GetIO().MousePos) : -1;
     // the mouse plays one key at a time and glides across them while held
     const int want = active ? under : -1;
     if (want != g_keys.mouseKey) {
@@ -639,31 +693,12 @@ void keyboard(App& app, int channel, int velocity, float width) {
             }
         }
     }
-    auto lit = [&](int k) { return k == g_keys.mouseKey || (k >= 0 && k < 128 && g_keys.down[k]); };
-    // the keys' colours come from the theme, as in the piano roll
-    const ImU32 ivory = lighten(t.c.raised, 0.78f);
-    const ImU32 ebony = darken(t.c.raised, 0.80f);
-    for (int i = 0; i < whites; i++) {
-        const int k = kFirstKey + (i / 7) * 12 + whiteOffsets[i % 7];
-        const ImVec2 p0(a.x + i * ww, a.y), p1(a.x + (i + 1) * ww, a.y + h);
-        const ImU32 face = lit(k) ? mix(ivory, t.c.accent, 0.65f) : (k == under ? mix(ivory, t.c.accent, 0.25f) : ivory);
-        drawShaded(dl, p0, p1, face, darken(face, 0.10f), 0.0f);
-        dl->AddRect(p0, p1 + ImVec2(1, 0), t.c.outline, 0.0f, 1.0f);
-        if (k % 12 == 0) {
-            char name[8];
-            std::snprintf(name, sizeof name, "C%d", k / 12 - 1);
-            ImGui::PushFont(nullptr, t.f.smallSize);
-            drawTextIn(dl, ImVec2(p0.x, p1.y - px(14.0f)), p1, darken(face, 0.62f), name, ImVec2(0.5f, 0.5f));
-            ImGui::PopFont();
-        }
-    }
-    for (int k = kFirstKey; k < kFirstKey + kOctaves * 12; k++) {
-        if (!isBlackKey(k)) continue;
-        const ImVec2 p0(std::floor(blackX(k)), a.y), p1(std::floor(blackX(k)) + bw, a.y + bh);
-        const ImU32 face = lit(k) ? mix(ebony, t.c.accent, 0.7f) : (k == under ? mix(ebony, t.c.accent, 0.38f) : ebony);
-        drawShaded(dl, p0, p1, lighten(face, 0.10f), face, px(1.5f), ImDrawFlags_RoundBottom);
-    }
-    hint(TR("Click the keys to try the voice. With the window active, Z to M and Q to U play two octaves from middle C"));
+    bool lit[128];
+    for (int k = 0; k < 128; k++) lit[k] = g_keys.down[k];
+    if (g_keys.mouseKey >= 0 && g_keys.mouseKey < 128) lit[g_keys.mouseKey] = true;
+    // drawn as the piano roll draws its keys (ui/editor.h)
+    paintKeysAcross(dl, a, ww, h, kFirstKey, whites, lit, under);
+    surfaceHint(TR("Click the keys to try the voice. With the window active, Z to M and Q to U play two octaves from middle C"));
 }
 
 // --- the editors ----------------------------------------------------------------------------------------------------
@@ -714,6 +749,15 @@ void operatorPanel(VoiceCtx& c, int op, float width) {
         g_firstCell = true;
         waveformChoice(c, op, inner);
     }
+    if (c.has(VoiceParam::FixOn)) {
+        groupCaption(TR("Fixed frequency"));
+        paramSwitch(c, VoiceParam::FixOn, op, TR("Fixed"));
+        const bool fixed = core::voiceParam(c.voice, VoiceParam::FixOn, op) != 0;
+        ImGui::BeginDisabled(!fixed);
+        paramKnob(c, VoiceParam::FixBlock, op, TR("Octave"));
+        paramDisplay(c, VoiceParam::FixFnum, op, TR("NUMBER"), 36);
+        ImGui::EndDisabled();
+    }
     if (c.has(VoiceParam::Xof) || c.has(VoiceParam::Sus) || c.has(VoiceParam::Egt)) {
         groupCaption(TR("When the key is released"));
         paramSwitch(c, VoiceParam::Egt, op, TR("Hold while pressed"));
@@ -733,6 +777,10 @@ void commonPanel(VoiceCtx& c, float width) {
     paramKnob(c, VoiceParam::Panpot, 0, TR("Pan"));
     paramSwitch(c, VoiceParam::Pe, 0, TR("Use this pan"));
     if (c.voice.isDrum()) paramKnob(c, VoiceParam::DrumKey, 0, TR("Drum key"));
+    if (c.has(VoiceParam::FmFilterOn)) {
+        groupCaption(TR("Filter"));
+        filterPitchSwitches(c);
+    }
     endPanel();
 }
 
@@ -769,11 +817,157 @@ void fmEditor(VoiceCtx& c) {
     endRow(gap);
 }
 
-void waveEditor(VoiceCtx& c) {
+namespace {
+
+// The tune's sample that a wave voice plays (wave ID of a RAM wave), or null.
+const core::Sample* voiceSample(const core::Song& song, int waveId) {
+    for (const std::shared_ptr<const core::Sample>& s : song.samples)
+        if (s && s->use == core::Sample::Use::VoiceWave && s->waveNumber == waveId) return s.get();
+    return nullptr;
+}
+
+int romWaves(core::Chip chip) {
+    return chip == core::Chip::MA7 ? 29 : 7;  // docs/spec/smaf-voices.md 3.2.4, 3.3.3
+}
+
+// What the wave chooser shows for the voice's wave.
+std::string waveText(const VoiceCtx& c) {
+    const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
+    char text[160];
+    if (core::voiceParam(c.voice, VoiceParam::WaveRom) != 0) {
+        std::snprintf(text, sizeof text, TR("Built-in wave %d"), id);
+        return text;
+    }
+    const core::Sample* s = voiceSample(c.app->doc.song(), id);
+    if (s != nullptr && !s->name.empty()) std::snprintf(text, sizeof text, TR("%s (wave %d of the tune)"), s->name.c_str(), id);
+    else if (s != nullptr) std::snprintf(text, sizeof text, TR("Wave %d of the tune"), id);
+    else std::snprintf(text, sizeof text, TR("Wave %d of the tune (missing)"), id);
+    return text;
+}
+
+void chooseWave(VoiceCtx& c, bool rom, int id) {
+    changeVoice(c, "Choose the wave", [rom, id](core::Voice& v) {
+        core::setVoiceParam(&v, VoiceParam::WaveRom, rom ? 1 : 0);
+        core::setVoiceParam(&v, VoiceParam::WaveId, id);
+    }, false);
+}
+
+// The wave chooser: the chip's built-in waves by number, the tune's waves by name.
+void waveChooser(VoiceCtx& c, float width) {
     const Theme& t = theme();
+    if (!c.has(VoiceParam::WaveId)) return;
+    rowLabel(TR("Wave"));
+    ImGui::SameLine(0, px(5.0f));
+    const std::string text = waveText(c);
+    ImVec2 at;
+    const float w = std::max(px(60.0f), width - ImGui::CalcTextSize(TR("Wave")).x - px(5.0f));
+    if (chooser("##wavechooser", 0, text.c_str(), w / std::max(0.01f, t.scale), &at) && !c.readOnly) ImGui::OpenPopup("##wavemenu");
+    hint(TR("The wave the voice plays: one built into the chip, or a wave of the tune"));
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+    if (ImGui::BeginPopup("##wavemenu")) {
+        const bool rom = core::voiceParam(c.voice, VoiceParam::WaveRom) != 0;
+        const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+        ImGui::TextUnformatted(TR("Built into the chip"));
+        ImGui::PopStyleColor();
+        for (int i = 0; i < romWaves(c.voice.chip); i++) {
+            char item[64];
+            std::snprintf(item, sizeof item, TR("Built-in wave %d"), i);
+            ImGui::PushID(i);
+            if (ImGui::Selectable(item, rom && id == i, 0, ImVec2(px(220.0f), 0))) chooseWave(c, true, i);
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+        ImGui::TextUnformatted(TR("The tune's waves"));
+        ImGui::PopStyleColor();
+        bool any = false;
+        for (const std::shared_ptr<const core::Sample>& s : c.app->doc.song().samples) {
+            if (!s || s->use != core::Sample::Use::VoiceWave) continue;
+            any = true;
+            char item[160];
+            std::snprintf(item, sizeof item, TR("%s (wave %d of the tune)"), s->name.empty() ? TR("Unnamed") : s->name.c_str(), s->waveNumber);
+            ImGui::PushID(1000 + s->waveNumber);
+            if (ImGui::Selectable(item, !rom && id == s->waveNumber, 0, ImVec2(px(220.0f), 0))) chooseWave(c, false, s->waveNumber);
+            ImGui::PopID();
+        }
+        if (!any) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+            ImGui::TextUnformatted(TR("The tune has no waves of its own yet."));
+            ImGui::PopStyleColor();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// The wave as a picture: the tune's sample with its loop and end, or a sentence for a wave built into the chip.
+void wavePicture(VoiceCtx& c, float width, float height) {
+    const Theme& t = theme();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(width, height));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    drawSurface(dl, p, p + ImVec2(width, height), Surface::Inset, t.c.lane, px(2.0f));
+    const bool rom = core::voiceParam(c.voice, VoiceParam::WaveRom) != 0;
+    const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
+    const core::Sample* s = rom ? nullptr : voiceSample(c.app->doc.song(), id);
+    const char* sentence = nullptr;
+    if (rom) sentence = TR("A wave built into the chip. Edifon cannot show its shape.");
+    else if (s == nullptr || s->sound.empty()) sentence = TR("The tune has no such wave. Choose another one above.");
+    if (sentence != nullptr) {
+        hint(TR("The wave the voice plays"));
+        const float wrap = width - px(16.0f);
+        const ImVec2 ts = ImGui::CalcTextSize(sentence, nullptr, false, wrap);
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p.x + px(8.0f), std::floor(p.y + (height - ts.y) * 0.5f)), t.c.textDim, sentence, nullptr, wrap);
+        return;
+    }
+    hint(TR("The wave the voice plays: it starts at the left, repeats from the loop point and ends at the end point"));
+    const core::audio::Sound& snd = s->sound;
+    const std::size_t frames = snd.frames();
+    const float pad = px(4.0f);
+    const float x0 = p.x + pad, x1 = p.x + width - pad, midY = std::floor(p.y + height * 0.5f) + 0.5f, amp = height * 0.5f - pad;
+    const int columns = std::max(1, (int)(x1 - x0));
+    for (int col = 0; col < columns; col++) {
+        const std::size_t f0 = frames * (std::size_t)col / (std::size_t)columns;
+        std::size_t f1 = frames * (std::size_t)(col + 1) / (std::size_t)columns;
+        if (f1 <= f0) f1 = f0 + 1;
+        int lo = 32767, hi = -32768;
+        // at most 64 frames a column are looked at: a long sample stays quick to draw
+        const std::size_t step = std::max<std::size_t>(1, (f1 - f0) / 64);
+        for (std::size_t f = f0; f < f1 && f < frames; f += step) {
+            const int v = snd.at(f, 0);
+            lo = std::min(lo, v);
+            hi = std::max(hi, v);
+        }
+        if (lo > hi) continue;
+        const float x = x0 + (float)col + 0.5f;
+        dl->AddLine(ImVec2(x, midY - (float)hi / 32768.0f * amp), ImVec2(x, midY - (float)lo / 32768.0f * amp + 1.0f), t.c.accent, 1.0f);
+    }
+    // the loop and the end: the sample's own units
+    const int lp = core::voiceParam(c.voice, VoiceParam::WaveLoop), ep = core::voiceParam(c.voice, VoiceParam::WaveEnd);
+    auto xOf = [&](int frame) { return std::floor(x0 + (x1 - x0) * (float)std::min<std::size_t>((std::size_t)std::max(0, frame), frames) / (float)std::max<std::size_t>(1, frames)) + 0.5f; };
+    if (frames > 0) {
+        const float le = xOf(lp), ee = xOf(ep);
+        if (ee < x1) dl->AddRectFilled(ImVec2(ee, p.y + 1.0f), ImVec2(x1 + pad - 1.0f, p.y + height - 1.0f), withAlpha(t.c.inset, 0.7f));
+        for (float y = p.y + pad; y < p.y + height - pad; y += px(4.0f)) dl->AddLine(ImVec2(le, y), ImVec2(le, y + px(2.0f)), t.c.info, 1.0f);
+        dl->AddLine(ImVec2(ee, p.y + pad), ImVec2(ee, p.y + height - pad), t.c.textDim, 1.0f);
+        ImGui::PushFont(nullptr, t.f.smallSize);
+        dl->AddText(ImVec2(le + px(3.0f), p.y + px(2.0f)), t.c.info, TR("loop"));
+        dl->AddText(ImVec2(std::max(x0, ee - ImGui::CalcTextSize(TR("end")).x - px(3.0f)), p.y + height - ImGui::GetFontSize() - px(2.0f)), t.c.textDim, TR("end"));
+        ImGui::PopFont();
+    }
+}
+
+}  // namespace
+
+float panelWidth() {
+    const float avail = ImGui::GetContentRegionAvail().x;
+    return std::max(px(250.0f), std::min(px(330.0f), (avail - px(8.0f)) * 0.5f));
+}
+
+void waveEditor(VoiceCtx& c) {
     const float avail = ImGui::GetContentRegionAvail().x;
     const float gap = px(8.0f);
-    const float w = std::max(px(250.0f), std::min(px(330.0f), (avail - gap) * 0.5f));
+    const float w = panelWidth();
     beginRow();
     beginPanel("##wenv", TR("Envelope"), w);
     envelopeEditor(c, 0, true, g_panel.right - g_panel.left, px(72.0f));
@@ -790,39 +984,33 @@ void waveEditor(VoiceCtx& c) {
     paramKnob(c, VoiceParam::WaveDvb, 0, TR("Depth"));
     paramSwitch(c, VoiceParam::WaveEam, 0, TR("Tremolo"));
     paramKnob(c, VoiceParam::WaveDam, 0, TR("Depth"));
+    if (c.has(VoiceParam::WaveKsl) || c.has(VoiceParam::WaveKsr)) {
+        groupCaption(TR("Key scaling"));
+        paramKnob(c, VoiceParam::WaveKsl, 0, TR("Level"));
+        paramSwitch(c, VoiceParam::WaveKsr, 0, TR("Faster high notes"));
+    }
     groupCaption(TR("Pan and release"));
     paramKnob(c, VoiceParam::WavePanpot, 0, TR("Pan"));
     paramSwitch(c, VoiceParam::WavePe, 0, TR("Use this pan"));
     paramSwitch(c, VoiceParam::WaveSus, 0, TR("Sustain pedal"));
     paramSwitch(c, VoiceParam::WaveXof, 0, TR("Keep sounding"));
     endPanel();
-    if (avail >= w * 2.0f + gap) ImGui::SameLine(0, gap);
-    else {
-        endRow(gap);
-        beginRow();
-    }
+    flowPanel(w, gap);
     beginPanel("##wave", TR("The wave"), w);
-    paramKnob(c, VoiceParam::WaveId, 0, TR("Wave"));
-    paramSwitch(c, VoiceParam::WaveRom, 0, TR("Built into the chip"));
+    waveChooser(c, panelInner());
+    g_firstCell = true;
     groupCaption(TR("Pitch and loop"));
-    paramDisplay(c, VoiceParam::WaveFs, 0, TR("HZ AT C4"), 70);
-    paramDisplay(c, VoiceParam::WaveLoop, 0, TR("LOOP"), 64);
-    paramDisplay(c, VoiceParam::WaveEnd, 0, TR("END"), 64);
+    paramDisplay(c, VoiceParam::WaveFs, 0, TR("HZ AT C4"), 52);
+    paramDisplay(c, VoiceParam::WaveLoop, 0, TR("LOOP"), 46);
+    paramDisplay(c, VoiceParam::WaveEnd, 0, TR("END"), 46);
     ImGui::Dummy(ImVec2(0, px(14.0f)));
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float inner = g_panel.right - g_panel.left;
-    ImGui::Dummy(ImVec2(inner, px(56.0f)));
-    drawSurface(ImGui::GetWindowDrawList(), p, p + ImVec2(inner, px(56.0f)), Surface::Inset, t.c.lane, px(2.0f));
-    {
-        // a sentence wrapped inside the placeholder, centred in its height
-        const char* text = TR("The sample editor comes later. The wave plays as the file has it.");
-        const float wrap = inner - px(16.0f);
-        const ImVec2 ts = ImGui::CalcTextSize(text, nullptr, false, wrap);
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p.x + px(8.0f), std::floor(p.y + (px(56.0f) - ts.y) * 0.5f)),
-                                            t.c.textDim, text, nullptr, wrap);
+    wavePicture(c, panelInner(), px(64.0f));
+    if (c.has(VoiceParam::WaveFilterOn)) {
+        groupCaption(TR("Filter and pitch"));
+        filterPitchSwitches(c);
     }
     endPanel();
-    endRow(gap);
+    (void)avail;
 }
 
 void knownList(VoiceCtx& c, core::ParamGroup group, const char* sentence) {

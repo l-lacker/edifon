@@ -45,6 +45,16 @@ const char* formatName(core::FileKind kind) {
     }
 }
 
+bool writeBatchRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings) {
+    // The batch names what it writes ".mmf" (FileKind::Smaf); a SMAF Phrase written there was a .mmf file holding
+    // phrase data, which phones and tools that read MMF refuse. A phrase in the run is written as a ringtone.
+    if (song.target.phrase == 0) return writeRingtone(song, bytes, findings);
+    core::Song ringtone = song;
+    ringtone.target.phrase = 0;
+    ringtone.source = nullptr;  // a phrase's source is not a ringtone to keep bytes of
+    return writeRingtone(ringtone, bytes, findings);
+}
+
 core::BatchHooks batchHooks() {
     core::BatchHooks h;
     h.readFile = [](const std::string& path, std::vector<std::uint8_t>* data, std::string* error) {
@@ -82,9 +92,7 @@ core::BatchHooks batchHooks() {
         const std::vector<std::uint8_t> bytes(data.data, data.data + data.size);
         return readRingtone(bytes, song, findings);
     };
-    h.writeSmaf = [](const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings) {
-        return song.target.phrase != 0 ? writePhrase(song, nullptr, bytes, findings) : writeRingtone(song, bytes, findings);
-    };
+    h.writeSmaf = writeBatchRingtone;
     return h;
 }
 

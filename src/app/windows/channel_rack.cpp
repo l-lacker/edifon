@@ -10,6 +10,7 @@
 #include "app/windows/channel_rack/drum_grid.h"
 #include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/channel_rack/rack_model.h"
+#include "app/windows/voice/voice_give.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
 #include "imgui.h"
@@ -1230,6 +1231,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         }
     } else {
         const NameButtonResult r = nameButton("##name", name, color, app.view.channel == channel, ch.muted, ImVec2(L.nameW, t.rowHeight));
+        voiceui::acceptVoiceDropOnItem(app, channel);  // a voice dragged from the browser
         if (r.clicked) app.view.channel = channel;
         if (r.doubleClicked) openVoice(app, channel);
         if (r.rightClicked) {

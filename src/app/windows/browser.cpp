@@ -15,6 +15,7 @@
 #include "app/windows/browser/browser_files.h"
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/browser/browser_tree.h"
+#include "app/windows/browser/browser_voices_panel.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/dialogs.h"
@@ -72,6 +73,8 @@ struct State {
     bool openMenu = false;  // a right click happened: open the menu after the list
     Selection menuTarget;
     bool menuIsPlace = false;
+
+    bool voices = false;    // the Voices section instead of the Files
 };
 
 State& state() {
@@ -185,7 +188,7 @@ void selectIndex(App& a, State& s, int index, bool hear) {
     setSelection(s, row);
     s.selIndex = index;
     s.scrollToSel = true;
-    if (hear && !row.node->isDir()) a.player.previewFile(row.node->path);
+    if (hear && !row.node->isDir() && row.node->kind != Kind::Foreign) a.player.previewFile(row.node->path);
 }
 
 int findRow(const State& s, const std::string& path) {
@@ -297,6 +300,7 @@ const char* rowHint(const Row& row, bool cut, char* buffer, std::size_t size, co
         return state().tree.showAll() ? TR("There is nothing in this folder.") : TR("Switch on All files to see every file in this folder.");
     if (row.node->isPlace) sentence = TR("One of your folders. Click to open or close it, right click for more.");
     else if (row.node->isDir()) sentence = TR("Click to open or close this folder.");
+    else if (row.node->kind == Kind::Foreign) sentence = TR("A ringtone in another maker's format. Edifon cannot open it; double click to see what it is.");
     else sentence = TR("Click to hear this file, double click to open it as the tune.");
     if (row.node->isPlace) {
         std::snprintf(buffer, size, "%s  %s", row.node->path.c_str(), sentence);
@@ -351,7 +355,8 @@ void drawRows(App& a, State& s, Action* action, Node** actionNode) {
 
             if (row.type == RowType::Item) {
                 const bool isDir = n->isDir();
-                const ImU32 ink = selected ? t.c.textBright : t.c.text;
+                const bool foreign = n->kind == Kind::Foreign;
+                const ImU32 ink = selected ? t.c.textBright : (foreign ? t.c.textDisabled : t.c.text);
                 if (isDir) {
                     drawIcon(dl, row.open ? Icon::ChevronDown : Icon::ChevronRight, ImVec2(std::floor(x0 + cell * 0.5f), centerY), px(10.0f),
                              row.byFilter ? t.c.textDisabled : t.c.textDim);
@@ -363,11 +368,13 @@ void drawRows(App& a, State& s, Action* action, Node** actionNode) {
                 float right = bb.Max.x - pad;
                 // The size goes at the right when the panel is wide enough to keep a useful part of the name; the status
                 // line under the list always has it.
-                if (!isDir && right - textX - sizeColumn - px(6.0f) >= px(84.0f)) {
-                    const std::string size = formatSize(n->size);
-                    const float w = ImGui::CalcTextSize(size.c_str()).x;
-                    dl->AddText(ImVec2(std::floor(right - w), textY), t.c.textDim, size.c_str());
-                    right -= sizeColumn + px(6.0f);
+                // A ringtone of another format has the name of its format there instead.
+                const std::string side = isDir ? std::string() : (foreign ? std::string(foreignKindName(n->name)) : formatSize(n->size));
+                const float sideW = foreign ? ImGui::CalcTextSize(side.c_str()).x : sizeColumn;
+                if (!isDir && right - textX - sideW - px(6.0f) >= px(84.0f)) {
+                    const float w = ImGui::CalcTextSize(side.c_str()).x;
+                    dl->AddText(ImVec2(std::floor(right - w), textY), foreign ? t.c.textDisabled : t.c.textDim, side.c_str());
+                    right -= sideW + px(6.0f);
                 }
                 full = n->name;
                 if (n->isPlace) ImGui::PushFont(t.f.bold, 0.0f);
@@ -477,6 +484,7 @@ void drawStatus(const State& s, float height) {
     ImGui::PopFont();
     std::string info;
     if (s.sel.isDir) info = TR("Folder");
+    else if (foreignKindName(s.sel.path)[0] != 0) info = foreignKindName(s.sel.path);
     else info = formatSize(s.sel.size);
     const std::string date = localDateText(s.sel.modified);
     if (!date.empty()) info += "    " + date;
@@ -612,10 +620,29 @@ void filesPanel(App& a) {
     drawMenu(s);
 }
 
+// Files | Voices: the two things the browser lists.
+void drawSwitch(State& s) {
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float half = std::floor((ImGui::GetContentRegionAvail().x - spacing) * 0.5f);
+    bool files = !s.voices, voices = s.voices;
+    if (toggleButton(TR("Files"), &files, ImVec2(half, 0))) s.voices = false;
+    hint(TR("List the ringtones, MIDI files and sounds in your folders"));
+    ImGui::SameLine();
+    if (toggleButton(TR("Voices"), &voices, ImVec2(-FLT_MIN, 0))) s.voices = true;
+    hint(TR("List the voices in the voice libraries, to hear them and give them to a channel"));
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+}
+
 }  // namespace
 
 void browserWindow(App& a, bool* open) {
-    if (beginWindow(WindowTitle("Browser", "browser"), open, ImGuiWindowFlags_NoNavInputs)) filesPanel(a);
+    if (beginWindow(WindowTitle("Browser", "browser"), open, ImGuiWindowFlags_NoNavInputs)) {
+        State& s = state();
+        if (!s.started) startUp(s);
+        drawSwitch(s);
+        if (s.voices) browserVoicesPanel(a, placesList(s), [&s] { askForFolder(s); });
+        else filesPanel(a);
+    }
     ImGui::End();
 }
 

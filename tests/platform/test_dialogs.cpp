@@ -42,8 +42,9 @@ TEST_CASE("the open result is one path or a folder with names") {
 
     CHECK(detail::parseOpenResult(L"", 1).empty());
     CHECK(detail::parseOpenResult(nullptr, 0).empty());
-    // a buffer that ends without its terminators is read only as far as it goes
-    const wchar_t cut[] = L"C:\\a\0x.m";
-    list = detail::parseOpenResult(cut, 9);
+    // a buffer that ends without its terminators is read only as far as it goes: 8 characters, no NUL after "x.m"
+    const wchar_t cut[] = L"C:\\a\0x.mmf";
+    list = detail::parseOpenResult(cut, 8);
     REQUIRE(list.size() == 1);
+    CHECK(list[0] == "C:\\a\\x.m");
 }

@@ -13,7 +13,7 @@ All numbers are little-endian. The checksum covers every byte before it.
 | --- | --- | --- |
 | 0 | 6 | the ASCII bytes "EDIFON" |
 | 6 | 2 | format major version (now 1) |
-| 8 | 2 | format minor version (now 3; 1.1 added the graphics track, 1.2 target.phrase, 1.3 samples and scripts) |
+| 8 | 2 | format minor version (now 3; 1.1 added the graphics track, 1.2 target.phrase, 1.3 samples, scripts and voices) |
 | 10 | 4 | J: length of the JSON part in bytes |
 | 14 | 4 | N: number of binary pieces |
 | 18 | J | the JSON part: UTF-8, one object, written compact with a stable key order |
@@ -100,9 +100,9 @@ project_ext.cpp):
 - Content comparison for tests and for "has this changed" lives in model/compare.h (contentEqualVoice and the like),
   with the same stub arrangement.
 
-Samples and scripts are written since 1.3 and voices since 1.4, as below. An older reader turns each into a null
+Samples, scripts and voices are written since 1.3, as below. An older reader turns each into a null
 (project.sample_not_loaded, project.script_not_loaded, project.voice_not_loaded) and so loses them, which is why the
-minor version was raised each time: such a reader says the file is newer.
+minor version was raised: such a reader says the file is newer.
 
 ### Samples (src/core/project/project_sample.cpp, since 1.3)
 
@@ -133,7 +133,7 @@ as the piece "script/<index>/text" named by textPiece. What the file carried is 
 block). A missing file or voices piece gives project.piece_missing and the script without them; a missing text piece
 makes the script a null (project.script_not_loaded).
 
-### Voices (src/core/project/project_voice.cpp, since 1.4)
+### Voices (src/core/project/project_voice.cpp, since 1.3)
 
 A voice is an object with its name, chip (1, 2, 3, 5, 7 as in target), kind ("FM", "wave", "AL+FM", "AL+wave",
 "raw"), "values" (the parameters of the voice's table in core/model/voice.h that are not per operator, by their key,

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/live_input_model.h"
+#include "app/record_pass.h"
 #include "app/settings.h"
 #include "app/tr.h"
 #include "audio/midi_in.h"
@@ -44,18 +45,6 @@ ImGuiKey imguiKeyOf(UINT vk) {
     }
 }
 
-// The pass being recorded: which pattern it writes into and the gesture of the document that shows it.
-struct Pass {
-    bool open = false;        // a gesture of ours is open
-    int pattern = -1;
-    int channel = -1;
-    Tick clipStart = 0;       // song mode: where the clip starts in the song, and where it starts in the pattern
-    Tick offset = 0;
-    Tick end = 0;             // where the pass ends in ticks of the pattern
-    std::uint64_t revision = 0;  // the document's revision after our last change, to see when someone else changed it
-    std::size_t committed = 0;   // notes of the recorder already kept by an earlier undo step of this pass
-};
-
 struct State {
     bool loaded = false;
     bool typing = false;
@@ -73,7 +62,8 @@ struct State {
     bool wasPlaying = false;
     Tick lastTick = -1;
     live::Recorder recorder;
-    Pass pass;
+    RecordPass pass;          // writes the pass into the tune (app/record_pass.h)
+    Tick passEnd = 0;         // where the pass ends in ticks of the pattern
     std::string status;
     bool refused = false;
     // step entry
@@ -123,45 +113,31 @@ Tick stepLength(const App& app, Tick at) {
 
 // --- the pass of a recording --------------------------------------------------------------------------------------
 
+// The notes of the pass so far, pulled to the grid of the piano roll.
+std::vector<core::Note> passNotes(App& app, Tick now) {
+    State& s = st();
+    Grid g;
+    makeGrid(app, &g);
+    const Tick length = core::patternLength(app.doc.song(), s.pass.pattern());
+    std::vector<core::Note> out;
+    for (const core::Note& n : s.recorder.notes(now)) out.push_back(live::pullToGrid(n, g.snap, length));
+    return out;
+}
+
 // Writes what the recorder holds into the pattern, as the gesture of the pass.
 void showPass(App& app, Tick now) {
     State& s = st();
-    Pass& p = s.pass;
-    if (p.pattern < 0 || s.recorder.empty()) return;
-    const bool ours = p.open && app.doc.inGesture() && app.doc.revision() == p.revision;
-    if (!ours) {
-        if (app.doc.inGesture()) return;  // someone else is dragging: wait until they are done
-        // our gesture was ended by another change: what it showed is kept, go on with a new step
-        if (p.open) p.committed = s.recorder.done().size();
-        app.doc.beginGesture("Record notes");
-        p.open = true;
-    }
-    Grid g;
-    makeGrid(app, &g);
-    const Tick length = core::patternLength(app.doc.song(), p.pattern);
-    std::vector<core::Note> notes = s.recorder.notes(now);
-    std::vector<core::Note> add;
-    for (std::size_t i = 0; i < notes.size(); i++) {
-        if (i < p.committed && i < s.recorder.done().size()) continue;
-        add.push_back(live::pullToGrid(notes[i], g.snap, length));
-    }
-    const int pattern = p.pattern, channel = p.channel;
-    app.doc.gestureEdit([&](core::Song& song) {
-        if (song.pattern(pattern) == nullptr) return;
-        core::Part& part = core::editPart(song, pattern, channel);
-        part.notes = live::mergeNotes(part.notes, add);
-    });
-    p.revision = app.doc.revision();
+    if (!s.pass.active() || s.recorder.empty()) return;
+    s.pass.show(app.doc, passNotes(app, now));
 }
 
-// Ends the pass: held notes end at "at", the gesture becomes one undo step. Returns the keys that were held.
+// Ends the pass: held notes end at "at", the notes become one undo step (or wait for a gesture another control has
+// open). Returns the keys that were held.
 std::vector<int> endPass(App& app, Tick at) {
     State& s = st();
     std::vector<int> held = s.recorder.endAll(at);
-    showPass(app, at);
-    if (s.pass.open && app.doc.inGesture() && app.doc.revision() == s.pass.revision) app.doc.endGesture();
+    if (s.pass.active()) s.pass.end(app.doc, passNotes(app, at));
     s.recorder.clear();
-    s.pass = Pass();
     return held;
 }
 
@@ -195,9 +171,10 @@ bool recordingPlace(App& app, int* pattern, Tick* tick, Tick* clipStart, Tick* e
 
 void recordFrame(App& app) {
     State& s = st();
+    s.pass.flush(app.doc);  // notes of a pass that ended while another control had a gesture open
     const bool playing = app.player.playing();
     if (!s.armed || !playing) {
-        if (s.pass.pattern >= 0) endPass(app, s.lastTick < 0 ? 0 : s.lastTick);
+        if (s.pass.active()) endPass(app, s.lastTick < 0 ? 0 : s.lastTick);
         s.wasPlaying = playing;
         s.lastTick = -1;
         return;
@@ -205,7 +182,7 @@ void recordFrame(App& app) {
     int pattern = -1;
     Tick tick = 0, clipStart = 0, end = 0;
     if (!recordingPlace(app, &pattern, &tick, &clipStart, &end)) {
-        if (s.pass.pattern >= 0) endPass(app, s.lastTick < 0 ? 0 : s.lastTick);
+        if (s.pass.active()) endPass(app, s.lastTick < 0 ? 0 : s.lastTick);
         s.lastTick = -1;
         return;
     }
@@ -214,19 +191,15 @@ void recordFrame(App& app) {
     std::snprintf(text, sizeof text, TR("Recording into %s, %s"), pat != nullptr ? pat->name.c_str() : "", channelLabel(app.doc.song(), app.view.channel).c_str());
     s.status = text;
     // a new pass: the loop started again, or the play position moved into another clip or pattern
-    const bool another = s.pass.pattern >= 0 && (s.pass.pattern != pattern || s.pass.clipStart != clipStart || s.pass.channel != app.view.channel);
-    if (s.pass.pattern >= 0 && (another || live::wrapped(s.lastTick, tick))) {
-        const std::vector<int> held = endPass(app, another ? s.lastTick : s.pass.end);
+    const bool another = s.pass.active() && (s.pass.pattern() != pattern || s.pass.clipStart() != clipStart || s.pass.channel() != app.view.channel);
+    if (s.pass.active() && (another || live::wrapped(s.lastTick, tick))) {
+        const std::vector<int> held = endPass(app, another ? s.lastTick : s.passEnd);
         for (int k : held) s.recorder.keyDown(k, 100, tick);  // still held: they go on in the new pass
     }
-    if (s.pass.pattern < 0) {
-        s.pass.pattern = pattern;
-        s.pass.channel = app.view.channel;
-        s.pass.clipStart = clipStart;
-    }
-    s.pass.end = end;
+    if (!s.pass.active()) s.pass.start(app.doc, pattern, app.view.channel, clipStart);
+    s.passEnd = end;
     s.lastTick = tick;
-    if (s.recorder.anyHeld() || s.pass.open) showPass(app, tick);
+    if (s.recorder.anyHeld() || !s.recorder.empty()) showPass(app, tick);
 }
 
 // --- notes from either keyboard -----------------------------------------------------------------------------------
@@ -241,7 +214,7 @@ void noteDown(App& app, int key, int velocity) {
     app.player.noteOn(app.view.channel, key, velocity);
     if (!s.armed) return;
     if (app.player.playing()) {
-        if (s.pass.pattern >= 0 && s.lastTick >= 0) {
+        if (s.pass.active() && s.lastTick >= 0) {
             s.recorder.keyDown(key, velocity, s.lastTick);
             showPass(app, s.lastTick);
         }
@@ -409,7 +382,7 @@ void pressRecord(App& app) {
     State& s = st();
     if (s.armed) {
         s.armed = false;
-        if (s.pass.pattern >= 0) endPass(app, s.lastTick < 0 ? 0 : s.lastTick);
+        if (s.pass.active()) endPass(app, s.lastTick < 0 ? 0 : s.lastTick);
         s.status.clear();
         return;
     }

@@ -37,6 +37,10 @@ std::string normalise(std::string_view path);
 // The full path of a relative one, using the current folder. Falls back to normalise on failure.
 std::string absolutePath(const std::string& path);
 
+// A key that is the same for two paths of one file: absolute, "..", "/" and short (8.3) names resolved as far as the
+// folders exist, and letters folded to lower case as NTFS compares them. Not a path to open.
+std::string placeKey(const std::string& path);
+
 // For Win32 file calls: UTF-16, and a "\\\\?\\" prefix when the path is too long for the ordinary limit.
 std::wstring toWidePath(std::string_view utf8);
 

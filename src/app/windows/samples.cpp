@@ -23,6 +23,7 @@
 #include "app/tr.h"
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/export/export_job.h"
+#include "app/windows/inspector/inspector_system.h"
 #include "app/windows/samples/sample_model.h"
 #include "app/windows/samples/wave_view.h"
 #include "core/audio/wav.h"
@@ -310,8 +311,8 @@ void play(App& app, const Sample& smp) {
     State& s = st();
     std::size_t first = 0, count = smp.sound.frames();
     if (s.wave.sel.has) {
-        first = s.wave.sel.first;
-        count = std::min(s.wave.sel.count, count - std::min(first, count));
+        first = std::min(s.wave.sel.first, count);  // a selection past the end gave an iterator past it
+        count = std::min(s.wave.sel.count, count - first);
     }
     core::audio::Sound part;
     part.rate = smp.sound.rate;
@@ -499,8 +500,13 @@ void detailPane(App& app, int index, float width, float height) {
         return;
     }
     Cache& cache = cacheFor(song, index);
-    const Sample copy = *smp;  // the edits below replace the song; this stays valid for the rest of the frame
+    // The edits below replace the song; the cache's hold keeps this sample alive for the rest of the frame. (A copy
+    // here copied the whole sound, up to a hundred megabytes, on every frame.)
+    const std::shared_ptr<const Sample> held = cache.hold;
+    const Sample& copy = *held;
     const core::audio::Sound& sound = copy.sound;
+    // an undo or redo may have made the sound shorter than the selection
+    if (s.wave.sel.has) s.wave.sel = sm::clampSelection(s.wave.sel, sound.frames());
 
     // name and facts
     ImGui::PushFont(t.f.bold, ImGui::GetFontSize() * 1.15f);
@@ -656,7 +662,10 @@ bool samplesAcceptDrop(const std::string& path) {
     State& s = st();
     if (!sm::isSoundFileName(path)) return false;
     if (s.drawnFrame < ImGui::GetFrameCount() - 2) return false;
+    // where the files were let go: the mouse as the system has it, since Dear ImGui does not follow a drag from Explorer
     ImVec2 at = ImGui::GetIO().MousePos;
+    float x = 0.0f, y = 0.0f;
+    if (inspector::clientCursor(frameNativeWindow(), &x, &y)) at = ImVec2(x, y);
     if (at.x < s.winPos.x || at.y < s.winPos.y || at.x >= s.winPos.x + s.winSize.x || at.y >= s.winPos.y + s.winSize.y) return false;
     addFiles(app(), std::vector<std::string>(1, path));
     return true;

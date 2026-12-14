@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ struct State {
     int script = -1;                 // the script the copy belongs to
     std::string text;                // the editor's copy of its text
     bool pending = false;            // typing that is not in the song yet
+    // the script that typing was made in, held so that its address cannot be taken by another: a new tune or an undo
+    // gives the selected place another script, and the typing is then dropped instead of written into it
+    std::shared_ptr<const core::Script> pendingFor;
     Layout layout;
     bool layoutValid = false;
     std::uint32_t cursor = 0, selStart = 0, selEnd = 0;  // in the text, as the editor last had them
@@ -116,9 +120,20 @@ const core::Script* selectedScript(const App& app) {
     return song.scripts[(std::size_t)i].get();
 }
 
+// True when typing is waiting and still belongs to the selected script; typing that belongs to another is dropped.
+bool pendingHere(const App& app) {
+    State& s = st();
+    if (!s.pending) return false;
+    if (s.pendingFor.get() == selectedScript(app)) return true;
+    s.pending = false;
+    s.pendingFor.reset();
+    return false;
+}
+
 void setText(App& app, const std::string& text, const char* label) {
     State& s = st();
     s.pending = false;
+    s.pendingFor.reset();
     s.layoutValid = false;
     const core::Script* sc = selectedScript(app);
     if (sc == nullptr || sc->text == text) {
@@ -136,7 +151,7 @@ void setText(App& app, const std::string& text, const char* label) {
 
 // Puts typing that is still only in the window into the song, as one step.
 void commitPending(App& app) {
-    if (st().pending) setText(app, st().text, "Edit script");
+    if (pendingHere(app)) setText(app, st().text, "Edit script");
 }
 
 void selectScript(App& app, int index) {
@@ -367,6 +382,9 @@ void editor(App& app, const core::Script& sc, float height) {
         s.pending = false;
         s.cursor = s.selStart = s.selEnd = 0;
     }
+    // typing made in a script that is no longer here (another tune was opened while the editor was active) is dropped,
+    // and the editor lets go of it, so that it is not written into this one
+    if (s.pending && !pendingHere(app) && ImGui::GetActiveID() == id) ImGui::ClearActiveID();
     // the song's text whenever the editor is not being worked on, so that undo and redo show at once
     if (ImGui::GetActiveID() != id && !s.pending) s.text = sc.text;
     if (s.focusEditor) {
@@ -375,8 +393,13 @@ void editor(App& app, const core::Script& sc, float height) {
     }
     ImGui::PushFont(theme().f.ui, 0.0f);
     if (ImGui::InputTextMultiline("##text", const_cast<char*>(s.text.c_str()), s.text.capacity() + 1, ImVec2(-1.0f, height),
-                                  ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_CallbackAlways, editorCallback, &s.text))
+                                  ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_CallbackAlways, editorCallback, &s.text)) {
+        if (!s.pending) {
+            const core::Song& song = app.doc.song();
+            s.pendingFor = song.scripts[(std::size_t)app.view.speechScript];
+        }
         s.pending = true;
+    }
     ImGui::PopFont();
     hint(TR("The script: the words to say and the marks that shape how they are said. Your change is kept when you click elsewhere; Escape takes it back."));
     s.editorActive = ImGui::IsItemActive();

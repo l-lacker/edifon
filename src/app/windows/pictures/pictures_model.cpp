@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "core/gfx/gtr_edit.h"
+#include "core/gfx/gtr_scene.h"
 #include "core/gfx/gtr_text.h"
 
 namespace edifon::app::pictures {
@@ -98,6 +99,10 @@ std::string barBeatText(const core::Song& song, std::int32_t ms) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%d.%d", b.bar, b.beat);
     return buf;
+}
+
+int screenSide(int side) {
+    return std::min(std::max(1, side), core::gfx::kMaxScreenSide);
 }
 
 int zoomToFit(int w, int h, float roomW, float roomH) {

@@ -150,7 +150,7 @@ void refreshScene(App& app) {
 void updateScreen(std::int32_t ms, int zoom) {
     State& s = st();
     const gfx::GtrScene& sc = *s.scene;
-    const int w = std::max(1, sc.width), h = std::max(1, sc.height);
+    const int w = screenSide(sc.width), h = screenSide(sc.height);
     s.argb.resize((std::size_t)w * (std::size_t)h);
     bool changed = s.zoom != zoom || s.shownMs < 0;
     if (s.renderer) {
@@ -181,7 +181,7 @@ void phone(App& app, float columnW, float roomH) {
     State& s = st();
     const Theme& t = theme();
     const gfx::GtrScene& sc = *s.scene;
-    const int w = std::max(1, sc.width), h = std::max(1, sc.height);
+    const int w = screenSide(sc.width), h = screenSide(sc.height);
     const float side = px(14.0f), top = px(22.0f), bottom = px(24.0f);
     const int zoom = zoomToFit(w, h, columnW - side * 2.0f, roomH - top - bottom);
     const std::int32_t ms = msOfPosition(app.doc.song(), app.player.position());
@@ -568,11 +568,16 @@ void choosePicture(App& app) {
         return;
     }
     const core::Song& song = app.doc.song();
-    const int w = song.graphics ? song.graphics->width : kNewScreenWidth;
-    const int h = song.graphics ? song.graphics->height : kNewScreenHeight;
+    const int w = screenSide(song.graphics ? song.graphics->width : kNewScreenWidth);
+    const int h = screenSide(song.graphics ? song.graphics->height : kNewScreenHeight);
     f.path = path;
     f.reduced = gfx::reducePicture(rgba.data(), f.sourceW, f.sourceH, w, h);
     f.png = gfx::encodePng(f.reduced);
+    // nothing to add: a picture reduced to nothing would be stored as an empty file, and the preview divides by its size
+    if (f.reduced.width < 1 || f.reduced.height < 1 || f.png.empty()) {
+        say(app, TR("The picture could not be read: the file may be damaged."), true);
+        return;
+    }
     // the preview as large as the phone would show it in this window, sharp
     const gfx::ReducedPicture& r = f.reduced;
     const std::vector<std::uint8_t> small = gfx::pictureRgba(r);
@@ -723,8 +728,8 @@ void picturesWindow(App& app, bool* open) {
             const float maxCol = std::max(px(200.0f), avail.x * 0.42f);
             // under the phone: the time row and the buttons
             const float rowsBelow = t.rowHeight * 2.0f + px(26.0f);
-            const int zoom = zoomToFit(std::max(1, sc.width), std::max(1, sc.height), maxCol - px(28.0f), avail.y - rowsBelow - px(46.0f));
-            const float colW = std::max(px(240.0f), std::floor(std::max(1, sc.width) * zoom + px(28.0f)));
+            const int zoom = zoomToFit(screenSide(sc.width), screenSide(sc.height), maxCol - px(28.0f), avail.y - rowsBelow - px(46.0f));
+            const float colW = std::max(px(240.0f), std::floor(screenSide(sc.width) * zoom + px(28.0f)));
             ImGui::BeginGroup();
             phone(app, colW, avail.y - rowsBelow);
             ImGui::Dummy(ImVec2(0, px(4.0f)));

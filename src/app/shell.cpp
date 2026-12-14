@@ -1,5 +1,7 @@
 #include "app/shell.h"
 
+#include "app/layout_text.h"
+
 #include "app/app.h"
 #include "app/files.h"
 #include "app/recovery.h"
@@ -508,7 +510,7 @@ void toolbar(App& a) {
         const int level = toolbarLevel(ImGui::GetWindowWidth());
         const bool captions = level < 2;
 
-        if (iconButton("##new", Icon::New)) newTune(a);
+        if (iconButton("##new", Icon::New)) attempt(a, After::New);  // as Ctrl+N: a changed tune is not dropped unasked
         hint(TR("New: start an empty tune (Ctrl+N)"));
         ImGui::SameLine(0, gap);
         if (iconButton("##open", Icon::Open)) openWithDialog(a, false);
@@ -748,7 +750,8 @@ void shellLoadLayout(const std::string& path) {
     std::vector<std::uint8_t> bytes;
     std::string error;
     if (path.empty() || !platform::fileExists(path) || !platform::readFile(path, &bytes, &error, 1u << 20) || bytes.empty()) return;
-    ImGui::LoadIniSettingsFromMemory((const char*)bytes.data(), bytes.size());
+    const std::string text = layoutWithoutLoops(std::string(bytes.begin(), bytes.end()));
+    ImGui::LoadIniSettingsFromMemory(text.data(), text.size());
     g_layoutLoaded = true;
 }
 
@@ -914,7 +917,12 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
+        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
+            // sound files let go over the Samples window are added there; anything else is opened as the tune
+            bool added = false;
+            for (const std::string& path : dropped) added = samplesAcceptDrop(path) || added;
+            if (!added) attempt(a, After::Open, dropped[0]);
+        }
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);

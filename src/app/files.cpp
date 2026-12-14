@@ -124,7 +124,7 @@ void openImportedSong(App& app, core::Song song, const std::string& midiPath) {
             app.view.channel = (int)i;
             break;
         }
-    app.player.stop();
+    app.player.reset();  // a new document: back to the start, as openDocument does (stop kept the old tune's place)
     app.haveDocument = true;
     app.view.showProblems = true;  // what the fit could not settle is listed there
 }
@@ -223,6 +223,22 @@ SaveKind saveKindOf(const std::string& path) {
     return SaveKind::Project;
 }
 
+std::string projectPartsNotSaved(const core::Findings& findings) {
+    // project_ext.cpp cannot write these yet; the file then holds the tune without them
+    static const char* const kinds[][2] = {{"project.voice_not_saved", "the song's own voices"},
+                                           {"project.sample_not_saved", "samples"},
+                                           {"project.script_not_saved", "speech scripts"}};
+    std::string out;
+    for (const auto& k : kinds) {
+        bool found = false;
+        for (const core::Finding& f : findings.all()) found = found || f.code == k[0];
+        if (!found) continue;
+        if (!out.empty()) out += ", ";
+        out += k[1];
+    }
+    return out;
+}
+
 bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* problem) {
     Problem local;
     Problem& p = problem != nullptr ? *problem : local;
@@ -246,9 +262,18 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
         return false;
     }
     app.doc.setPath(path);
-    app.doc.markSaved();
     addRecentFile(path);
     saveSettings();
+    // A project that left parts out must not count as saved: the tune would close without a question and they would
+    // be gone. The file is kept (it has everything else); the tune stays marked as changed.
+    const std::string lost = kind == SaveKind::Project ? projectPartsNotSaved(findings) : std::string();
+    if (!lost.empty()) {
+        p.title = TR("Part of the tune was not saved.");
+        p.text = TR("The project file was written, but it cannot hold the song's own voices, samples and speech scripts yet. Keep the tune open, or export it as a ringtone, so that they are not lost.");
+        p.details = path + "\n" + lost + "\n" + findingsText(findings);
+        return false;
+    }
+    app.doc.markSaved();
     return true;
 }
 

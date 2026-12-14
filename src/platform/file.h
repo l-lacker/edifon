@@ -44,6 +44,7 @@ struct DirEntry {
     std::string name;  // the last component only
     bool isDir = false;
     bool hidden = false;
+    bool link = false;           // a junction or symbolic link (a reparse point): a walk that follows it may loop
     std::uint64_t size = 0;      // bytes, 0 for folders
     std::int64_t modified = 0;   // as in modifiedTime
 };

@@ -224,7 +224,8 @@ SaveKind saveKindOf(const std::string& path) {
 }
 
 std::string projectPartsNotSaved(const core::Findings& findings) {
-    // project_ext.cpp cannot write these yet; the file then holds the tune without them
+    // what project_ext.cpp could not write; the file then holds the tune without it (samples and scripts are written
+    // since format 1.3, and give these codes only when their pieces could not be added)
     static const char* const kinds[][2] = {{"project.voice_not_saved", "the song's own voices"},
                                            {"project.sample_not_saved", "samples"},
                                            {"project.script_not_saved", "speech scripts"}};
@@ -269,7 +270,7 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
     const std::string lost = kind == SaveKind::Project ? projectPartsNotSaved(findings) : std::string();
     if (!lost.empty()) {
         p.title = TR("Part of the tune was not saved.");
-        p.text = TR("The project file was written, but it cannot hold the song's own voices, samples and speech scripts yet. Keep the tune open, or export it as a ringtone, so that they are not lost.");
+        p.text = TR("The project file was written, but some parts of the song could not be kept in it; the details name them. Keep the tune open, or export it as a ringtone, so that they are not lost.");
         p.details = path + "\n" + lost + "\n" + findingsText(findings);
         return false;
     }

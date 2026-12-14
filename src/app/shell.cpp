@@ -168,6 +168,11 @@ bool saveCurrent(App& a) {
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
     const SaveKind kind = saveKindOf(path);
+    // The writer follows what the tune is, not only the name of its file: a sound effect named .mmf (found by its
+    // content when it was opened) went through the ringtone writer, and a ringtone named .spf through the phrase one,
+    // which keeps four channels. Where the two disagree, the user names the file.
+    const bool phrase = a.doc.song().target.phrase != 0;
+    if ((kind == SaveKind::Ringtone && phrase) || (kind == SaveKind::Phrase && !phrase)) return saveAs(a);
     if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
         ringtoneSaved(a, kind);
@@ -239,7 +244,8 @@ void unsavedBox(App& a) {
         bool close = false;
         if (primaryButton(TR("Save"), ImVec2(w, 0)) || dialogEnter()) {
             close = true;
-            if (saveCurrent(a)) perform(a, g_pending.after, g_pending.path);
+            // a ringtone that could not keep everything leaves the tune changed: then nothing is lost by going on unasked
+            if (saveCurrent(a) && !a.doc.modified()) perform(a, g_pending.after, g_pending.path);
         }
         hint(TR("Save the tune, then go on"));
         ImGui::SameLine(0, px(6));

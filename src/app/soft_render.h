@@ -38,6 +38,9 @@ public:
     // Frees the textures that Dear ImGui made through this renderer.
     void shutdown();
 
+    // The largest picture it draws: 8192 a side, 16 M pixels (64 MB); a larger size is held to that.
+    static constexpr int kMaxSide = 8192;
+    static constexpr std::uint64_t kMaxPixels = 16u * 1024u * 1024u;
     void resize(int width, int height);
     int width() const { return width_; }
     int height() const { return height_; }

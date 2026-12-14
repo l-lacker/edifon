@@ -298,3 +298,14 @@ TEST_CASE("soft render: the texture requests of Dear ImGui are answered and appl
     }
     ImGui::DestroyContext(ctx);
 }
+
+TEST_CASE("soft render: a size beyond the limits is held to them, not wrapped") {
+    SoftRenderer s;
+    s.resize(65537, 65537);  // the 32-bit product wraps to 131073
+    CHECK(s.width() <= SoftRenderer::kMaxSide);
+    CHECK((std::uint64_t)s.width() * (std::uint64_t)s.height() <= SoftRenderer::kMaxPixels);
+    CHECK(s.rgb().size() == (std::size_t)s.width() * (std::size_t)s.height() * 3);
+    s.resize(-5, 100);
+    CHECK(s.width() == 0);
+    CHECK(s.rgb().empty());
+}

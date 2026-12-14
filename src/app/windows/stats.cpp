@@ -108,7 +108,7 @@ void windowBody(App& app) {
         return;
     }
     const core::Song& song = app.doc.song();
-    g_cache.update(song, app.doc.revision());
+    g_cache.update(song, app.doc.revision(), app.doc.inGesture());
     const core::SongStats& st = g_cache.stats();
     if (st.notes == 0 && st.channels.empty()) {
         emptySay(TR("This tune has no notes yet."));

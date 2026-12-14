@@ -1,0 +1,61 @@
+// The system's own dialogs: open and save a file, choose a folder, show a message.
+//
+// They use the classic common dialogs (GetOpenFileName, GetSaveFileName, SHBrowseForFolder), which exist from
+// Windows XP on and look like the system the user runs. All text is UTF-8. The owner is the HWND of the window the
+// dialog belongs to, passed as void* so that this header needs no Windows header; null means no owner. Every dialog
+// blocks until the user answers. They cannot be tested without a person, so only the helpers at the end are unit tested.
+#pragma once
+#include <string>
+#include <vector>
+
+namespace edifon::platform {
+
+struct FileFilter {
+    std::string name;     // what the user sees: "Standard MIDI files (*.mid)"
+    std::string pattern;  // what matches: "*.mid;*.midi"
+};
+
+struct OpenFileOptions {
+    std::string title;
+    std::vector<FileFilter> filters;  // none: all files
+    int filterIndex = 0;              // which filter is selected at first (0 is the first)
+    std::string startDir;             // empty: where the system decides
+    std::string initialName;
+    bool multiple = false;
+};
+
+// False if the user cancelled (or nothing could be shown). Otherwise *paths holds one or more full paths.
+bool openFileDialog(void* owner, const OpenFileOptions& options, std::vector<std::string>* paths);
+
+struct SaveFileOptions {
+    std::string title;
+    std::vector<FileFilter> filters;
+    int filterIndex = 0;
+    std::string defaultExtension;  // added when the user types none: "mmf" or ".mmf"
+    std::string startDir;
+    std::string initialName;
+    bool overwritePrompt = true;   // ask before replacing an existing file
+};
+
+bool saveFileDialog(void* owner, const SaveFileOptions& options, std::string* path);
+
+// The folder chooser. startDir is selected at first when it exists.
+bool chooseFolder(void* owner, const std::string& title, const std::string& startDir, std::string* path);
+
+enum class MessageKind {
+    Information,  // an OK button
+    Question,     // Yes and No buttons
+    Error,        // an OK button and the error icon
+};
+
+// True for OK and for Yes, false for No (and for a box closed with the cross, which means No on a question).
+bool showMessage(void* owner, MessageKind kind, const std::string& title, const std::string& text);
+
+namespace detail {
+// "name\0pattern\0...\0\0" as GetOpenFileName wants it; "All files (*.*)" when the list is empty.
+std::wstring buildFilterString(const std::vector<FileFilter>& filters);
+// Reads what the open dialog left in its buffer: one full path, or a folder followed by file names. Bounded by length.
+std::vector<std::string> parseOpenResult(const wchar_t* buffer, size_t length);
+}  // namespace detail
+
+}  // namespace edifon::platform

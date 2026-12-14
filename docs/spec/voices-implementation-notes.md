@@ -84,6 +84,14 @@ Setup messages by kind (1,357 files; the specification's counts are on 1,260 fil
    records (tag 898): 20 banks (tag A28) of 130 records, two small headers (7D0, 7D1) and 128 voices each, not one
    set of 128.
 
+9. **`.m7p` voice header, record 4B0 (measured, `default.m7p`).** Bytes 3, 4, 5, 6 are bank MSB, bank LSB, program and
+   drum key: over the 2,560 voice records they count through banks 7C/00..09 (programs 0..127) and drum kits 7D/00
+   programs 0..9 (keys 0..127). Bytes 0-1 are a number that repeats where a bank repeats a voice (banks 7C/00..06 all
+   count 0..127; "GrandPno2" of bank 7C/07 has 00 CF; drum records have 0..60): assumed the voice's index in a table of
+   the tool. Section 10's
+   "program, 7C, ..." read byte 1 as the program, which only matches the first bank. The drum records are named
+   "Drum_125_<kit>_<key>", so `default.m7p` has no drum names.
+
 ## Choices the specification leaves open (what the code does)
 
 | Question | What the code does | Why |

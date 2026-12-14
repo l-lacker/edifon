@@ -308,8 +308,9 @@ TEST_CASE("m7p: the record tree by hand") {
     M7pNode header;
     header.tag = 0x4B0;
     header.data.assign(24, 0);
-    header.data[1] = 5;
     header.data[3] = 0x7C;
+    header.data[4] = 2;
+    header.data[5] = 5;
     headerBox.children.push_back(header);
     M7pNode fm;
     fm.tag = 0x578;
@@ -334,6 +335,7 @@ TEST_CASE("m7p: the record tree by hand") {
     CHECK(voices[0].voice.name == "Piano");
     CHECK(voices[0].category == "Tune");
     CHECK(voices[0].voice.place.program == 5);
+    CHECK(voices[0].voice.place.bankLsb == 2);
     CHECK(voices[0].fmBlock.size() == 59);
     CHECK(voices[0].voice.rawType == 2);
 }
@@ -404,7 +406,16 @@ TEST_CASE("m7p: the default voice sets list their voices") {
     REQUIRE(voices.size() >= 128);
     CHECK(voices[0].voice.name == "GrandPno");
     CHECK(voices[1].voice.name == "BritePno");
+    CHECK(voices[1].voice.place.program == 1);
     CHECK(voices[0].fmBlock.size() == 59);
+    // 20 banks of 128: 124/0..9, then drum kits 0..9 of bank 125/0 with one voice per key
+    REQUIRE(voices.size() == 2560);
+    CHECK(voices[128 * 3 + 5].voice.place.bankMsb == 0x7C);
+    CHECK(voices[128 * 3 + 5].voice.place.bankLsb == 3);
+    CHECK(voices[128 * 3 + 5].voice.place.program == 5);
+    CHECK(voices[128 * 12 + 36].voice.place.bankMsb == 0x7D);
+    CHECK(voices[128 * 12 + 36].voice.place.program == 2);
+    CHECK(voices[128 * 12 + 36].voice.place.key == 36);
 }
 
 TEST_CASE("damage: voice files that are cut, flipped and shuffled never crash") {

@@ -109,9 +109,11 @@ void collectVoices(const M7pNode& node, std::vector<M7pVoice>* out, int depth) {
         if (const M7pNode* h = findLeaf(node, 0x4B0, depth)) v.header = h->data;
         if (const M7pNode* f = findLeaf(node, 0x578, depth)) v.fmBlock = f->data;
         if (const M7pNode* p = findLeaf(node, 0x640, depth)) v.pcmBlock = p->data;
-        if (v.header.size() > 3) {
-            v.voice.place.program = v.header[1];
+        if (v.header.size() > 6) {
             v.voice.place.bankMsb = v.header[3];
+            v.voice.place.bankLsb = v.header[4];
+            v.voice.place.program = v.header[5];
+            v.voice.place.key = v.header[6];
         }
         if (!v.fmBlock.empty()) {
             v.voice.rawType = 2;

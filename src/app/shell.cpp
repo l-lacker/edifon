@@ -1,5 +1,7 @@
 #include "app/shell.h"
 
+#include "app/layout_text.h"
+
 #include "app/app.h"
 #include "app/files.h"
 #include "app/help/help_pages.h"
@@ -702,7 +704,8 @@ void shellLoadLayout(const std::string& path) {
     std::vector<std::uint8_t> bytes;
     std::string error;
     if (path.empty() || !platform::fileExists(path) || !platform::readFile(path, &bytes, &error, 1u << 20) || bytes.empty()) return;
-    ImGui::LoadIniSettingsFromMemory((const char*)bytes.data(), bytes.size());
+    const std::string text = layoutWithoutLoops(std::string(bytes.begin(), bytes.end()));
+    ImGui::LoadIniSettingsFromMemory(text.data(), text.size());
     g_layoutLoaded = true;
 }
 

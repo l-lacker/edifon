@@ -201,3 +201,48 @@ TEST_CASE("engine host: damaged files are refused or played, and the client goes
     CHECK(c.alive());
     MESSAGE("damaged files: " << played << " played, " << refused << " refused");
 }
+
+TEST_CASE("engine host: the read marks follow on from block to block") {
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) {
+        MESSAGE("GuitarMan.mmf not found; read marks not tested");
+        return;
+    }
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.setLeadBlocks(64) == 0);
+    REQUIRE(c.play(1) == 0);
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 60; i++) Sleep(10);  // let the host fill the ring
+    std::vector<std::int16_t> pcm(4096 * 2);
+    Client::ReadMark marks[32];
+    bool have = false;
+    double expectMs = 0.0;
+    int checked = 0, silent = 0;
+    for (int round = 0; round < 40; round++) {
+        const std::uint32_t frames = 333 + (std::uint32_t)(round * 97) % 900;  // uneven, as a device's periods may be
+        unsigned count = 0;
+        c.read(pcm.data(), frames, marks, 32, &count);
+        REQUIRE(count >= 1);
+        for (unsigned k = 0; k < count; k++) {
+            const std::uint32_t end = k + 1 < count ? marks[k + 1].frame : frames;
+            if (!marks[k].valid) {
+                silent++;
+                have = false;
+                continue;
+            }
+            CHECK(marks[k].msPerFrame > 0.0);
+            CHECK(marks[k].msPerFrame < 0.05);
+            if (have) {
+                CHECK(marks[k].ms == doctest::Approx(expectMs).epsilon(1e-9));
+                checked++;
+            }
+            expectMs = marks[k].ms + (double)(end - marks[k].frame) * marks[k].msPerFrame;
+            have = true;
+        }
+    }
+    CHECK(checked > 40);
+    CHECK(silent == 0);
+}

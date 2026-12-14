@@ -92,11 +92,13 @@ public:
     // Fills frames of interleaved stereo. Silence where the ring is empty.
     void read(std::int16_t* out, std::uint32_t frames);
     // Where the sound of a read came from: from frame "frame" of the output on, the sequence position is "ms" and
-    // moves on by one 48th of a millisecond a frame, up to the next mark. valid is false for silence (the ring was
-    // empty). A loop shows as a mark whose position is lower than the one before.
+    // moves on by msPerFrame a frame (about a 48th of a millisecond: a block runs from where the one before it ended
+    // to its own reported end), up to the next mark. valid is false for silence (the ring was empty). A loop shows as
+    // a mark whose position is lower than the one before.
     struct ReadMark {
         std::uint32_t frame = 0;
         double ms = 0.0;
+        double msPerFrame = 0.0;
         bool valid = false;
     };
     // read() that also writes up to maxMarks marks and their number to *markCount (one per block touched, plus one

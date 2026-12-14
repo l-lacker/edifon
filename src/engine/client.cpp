@@ -48,6 +48,11 @@ struct Client::Impl {
     // never released, nextBlock handed the same block out again and its start was heard twice.
     std::atomic<bool> dropBlock{false};
     std::uint32_t current = 0;
+    // the audio thread's: where the block being read began and ended in the sequence. Positions move on the
+    // engine's own grid (4 ms steps), so a block begins where the one before it ended, not 10 ms before its end.
+    double currentStartMs = 0.0, currentEndMs = 0.0;
+    bool haveLastEnd = false;
+    double lastEndMs = 0.0;
     std::uint32_t offset = 0;
 
     // what is being heard, published by the audio thread (a sequence lock: odd while it is being written)
@@ -397,10 +402,11 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
     Impl& m = *impl_;
     unsigned count = 0;
     std::uint32_t done = 0;
-    auto mark = [&](double ms, bool valid) {
+    auto mark = [&](double ms, bool valid, double perFrame = 0.0) {
         if (marks == nullptr || count >= maxMarks) return;
         marks[count].frame = done;
         marks[count].ms = ms;
+        marks[count].msPerFrame = perFrame;
         marks[count].valid = valid;
         count++;
     };
@@ -413,6 +419,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
     } finish = {markCount, &count};
     if (!m.started || m.view == nullptr) {
         mark(0.0, false);
+        m.haveLastEnd = false;
         std::memset(out, 0, (std::size_t)frames * 4);
         return;
     }
@@ -434,12 +441,20 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
             m.offset = 0;
             m.haveBlock = true;
             m.publish(m.ring.block(index));
+            const double end = (double)m.ring.block(index)->positionMs;
+            const bool follows = m.haveLastEnd && end > m.lastEndMs && end - m.lastEndMs <= 20.0;
+            m.currentStartMs = follows ? m.lastEndMs : end - 10.0;
+            m.currentEndMs = end;
+            m.lastEndMs = end;
+            m.haveLastEnd = true;
         }
         const BlockRecord* b = m.ring.block(m.current);
         std::uint32_t n = kBlockFrames - m.offset;
         if (n > frames) n = frames;
-        // the position the block reports is the one at its end; a block is kBlockFrames frames of 10 ms
-        mark((double)b->positionMs - 10.0 + (double)m.offset * 10.0 / (double)kBlockFrames, true);
+        {
+            const double perFrame = (m.currentEndMs - m.currentStartMs) / (double)kBlockFrames;
+            mark(m.currentStartMs + (double)m.offset * perFrame, true, perFrame);
+        }
         std::memcpy(out, b->pcm + m.offset * 2, (std::size_t)n * 4);
         out += n * 2;
         frames -= n;

@@ -6,7 +6,9 @@
 #include <set>
 #include <string>
 
+#include "core/convert/smf_words.h"
 #include "core/convert/text.h"
+#include "core/gfx/gtr.h"
 #include "core/message.h"
 #include "core/model/edit.h"
 #include "core/smf/tempo.h"
@@ -396,6 +398,12 @@ Song importSmf(const smf::File& file, const SmfImportOptions& options, Findings*
     const TimeMap::BarBeat bb = song.time.barBeatAt(end);
     pattern->length = (end > 0 && bb.beat == 1 && bb.tick == 0) ? end : song.time.tickOfBar(bb.bar + 1);
     song.patterns[0] = pattern;
+    // the words, as karaoke on the phone's screen
+    if (options.words) {
+        const smf::Words words = smf::readWords(file, options.wordsCharset);
+        std::shared_ptr<const gfx::GtrTrack> track = wordsTrack(file, words, options.wordsLineLength, &fin);
+        if (track) song.graphics = std::move(track);
+    }
     return song;
 }
 

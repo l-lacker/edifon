@@ -59,6 +59,16 @@ struct WordsForm {
     bool keptPlace = false;   // the event's place is none of the nine the form offers
     int sequence = -1, event = -1;
     std::size_t lightingPieces = 0;  // pieces that light up at a time of their own
+    // a text block's box: its colour, or none (the box takes the paper, which "No background" leaves clear)
+    int boxColour = 0x92;
+    bool noBox = true;
+    // the times of the karaoke, part by part, while the form is open
+    std::vector<gfx::TimedPiece> pieces;
+    int selPiece = -1;
+    bool piecesEdited = false;
+    float dragFrom = 0.0f;
+    std::uint32_t dragTick = 0;
+    std::int32_t tickMs = 100;
 };
 
 // "Tap the words in": the words of one event, and the taps so far as ticks from its start.
@@ -303,7 +313,12 @@ void scrubber(App& app, float width) {
 
 std::string whatText(const Row& r) {
     char buf[320];
-    std::string text = r.text;
+    // a box's lines on one row of the list, "/" between them as a lyric sheet writes them
+    std::string text;
+    for (char c : r.text) {
+        if (c == '\n') text += " / ";
+        else if (c != '\t' && c != '\r') text += c;
+    }
     if (text.size() > 120) text = text.substr(0, 120) + "...";
     switch (r.kind) {
         case RowKind::Picture: std::snprintf(buf, sizeof buf, TR("Show picture %d"), r.picture); break;
@@ -567,7 +582,13 @@ void addWordsNow(App& app) {
         if (!so.graphics) core::setGraphics(so, std::make_shared<const gfx::GtrTrack>(gfx::newTrack(kNewScreenWidth, kNewScreenHeight)));
         gfx::GtrTrack& tr = core::editGraphics(so);
         ts.duration = std::max<std::uint32_t>(1, (std::uint32_t)std::lround(f.seconds * 1000.0f / (tr.tickMs > 0 ? tr.tickMs : 100)));
-        const std::vector<std::uint8_t> body = gfx::textEventBody(tr, ts, &lossy);
+        gfx::WordsEvent w = gfx::newWords(ts);
+        if (f.block) {
+            // words in a box as wide as the screen; with no box of its own the box is the paper
+            w.block = true;
+            w.boxColour = f.noBox ? f.paper : f.boxColour;
+        }
+        const std::vector<std::uint8_t> body = gfx::wordsEventBody(tr, w, &lossy);
         sequence = gfx::sequenceFor(tr, 0x20);
         added = gfx::addEvent(tr, sequence, trackTickOfMs(tr, ms), 0x40, body);
     });
@@ -614,6 +635,12 @@ void openEditWords(App& app) {
     f.seconds = (float)w.duration * (float)tickMs / 1000.0f;
     f.lightingPieces = 0;
     for (std::int64_t at : gfx::tapsOfKaraoke(gfx::tapPieces(w.utf8, w.block), w.karaoke)) f.lightingPieces += at >= 0 ? 1 : 0;
+    f.boxColour = w.boxColour;
+    f.noBox = w.clearPaper && w.boxColour == w.paper;
+    f.pieces = w.karaoke.empty() ? std::vector<gfx::TimedPiece>() : gfx::timedPieces(w.utf8, w.block, w.karaoke);
+    f.selPiece = -1;
+    f.piecesEdited = false;
+    f.tickMs = tickMs;
     s.openWords = true;
 }
 
@@ -653,8 +680,10 @@ void applyWordsEdit(App& app) {
     w.clearPaper = f.clearPaper;
     const std::int32_t tickMs = app.doc.song().graphics->tickMs > 0 ? app.doc.song().graphics->tickMs : 100;
     w.duration = std::max<std::uint32_t>(1, (std::uint32_t)std::lround(f.seconds * 1000.0f / (float)tickMs));
+    if (w.block) w.boxColour = f.noBox ? (f.paper >= 0 ? f.paper : w.boxColour) : f.boxColour;
     const bool dropped = !w.karaoke.empty() && !timesFit;
     if (dropped) w.karaoke.clear();
+    else if (f.piecesEdited) w.karaoke = gfx::karaokeOf(f.pieces);
     bool lossy = false;
     const int seq = f.sequence, ev = f.event;
     app.doc.edit("Change words", [&](core::Song& so) {
@@ -664,6 +693,87 @@ void applyWordsEdit(App& app) {
     selectEvent(app, seq, ev);
     if (lossy) say(app, TR("Some characters cannot be stored in this track's text and were written as question marks."), true);
     else if (dropped) say(app, TR("The words changed, so the times at which they light up were taken away. Tap the words in again."), false);
+}
+
+// The times of the karaoke on a small strip: each part that lights is a block at its time, to drag along it; under
+// it the selected part's time and the buttons that split and join parts.
+void timingStrip(WordsForm& f, float width) {
+    const Theme& t = theme();
+    if (f.pieces.empty()) return;
+    std::uint32_t last = 0;
+    for (const gfx::TimedPiece& p : f.pieces)
+        if (p.lit) last = std::max(last, p.tick);
+    const std::uint32_t duration = (std::uint32_t)std::lround(f.seconds * 1000.0f / (float)f.tickMs);
+    const std::uint32_t span = std::max<std::uint32_t>(std::max(duration, last + 2), 2);
+    const float h = t.rowHeight + px(22.0f), pad = px(6.0f);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const ImVec2 b(a.x + width, a.y + h);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    drawSurface(dl, a, b, Surface::Inset, t.c.inset, px(2.0f));
+    const float x0 = a.x + pad, x1 = b.x - pad;
+    auto xOf = [&](std::uint32_t tick) { return std::floor(x0 + (x1 - x0) * (float)tick / (float)span); };
+    // a scale of seconds under the blocks
+    const float scaleY = b.y - px(14.0f);
+    const std::int32_t stepTicks = std::max<std::int32_t>(1, 1000 / f.tickMs);
+    for (std::uint32_t tick = 0; tick <= span; tick += (std::uint32_t)stepTicks) {
+        const float x = xOf(tick);
+        dl->AddLine(ImVec2(x, scaleY), ImVec2(x, scaleY + px(3.0f)), t.c.textDim);
+        char sec[16];
+        std::snprintf(sec, sizeof sec, "%d", (int)(tick * (std::uint32_t)f.tickMs / 1000));
+        ImGui::PushFont(nullptr, t.f.smallSize);
+        dl->AddText(ImVec2(x + px(2.0f), scaleY), t.c.textDim, sec);
+        ImGui::PopFont();
+    }
+    const float by = a.y + px(4.0f), bh = t.rowHeight - px(2.0f);
+    for (std::size_t i = 0; i < f.pieces.size(); i++) {
+        gfx::TimedPiece& p = f.pieces[i];
+        if (!p.lit) {
+            // what does not light: its words at the end, dim
+            const float x = xOf(last) + px(40.0f);
+            if (x < x1) drawTextIn(dl, ImVec2(x, by), ImVec2(x1, by + bh), t.c.textDim, p.text.c_str(), ImVec2(0.0f, 0.5f));
+            continue;
+        }
+        const float bx = xOf(p.tick);
+        float bw = ImGui::CalcTextSize(p.text.c_str()).x + px(8.0f);
+        if (i + 1 < f.pieces.size() && f.pieces[i + 1].lit) bw = std::max(px(10.0f), std::min(bw, xOf(f.pieces[i + 1].tick) - bx - px(1.0f)));
+        bw = std::min(bw, x1 - bx);
+        ImGui::SetCursorScreenPos(ImVec2(bx, by));
+        ImGui::PushID((int)i);
+        ImGui::InvisibleButton("##part", ImVec2(std::max(bw, px(6.0f)), bh));
+        if (ImGui::IsItemActivated()) {
+            f.selPiece = (int)i;
+            f.dragFrom = ImGui::GetIO().MousePos.x;
+            f.dragTick = p.tick;
+        }
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.0f)) {
+            const float dx = ImGui::GetIO().MousePos.x - f.dragFrom;
+            const float ticks = dx / std::max(1.0f, (x1 - x0)) * (float)span;
+            const std::int64_t want = (std::int64_t)f.dragTick + (std::int64_t)std::lround(ticks);
+            const std::uint32_t before = p.tick;
+            gfx::movePiece(f.pieces, i, (std::uint32_t)std::max<std::int64_t>(0, want));
+            if (p.tick != before) f.piecesEdited = true;
+        }
+        hint(TR("Drag this part left or right to change when it lights up; click it to split or join it"));
+        ImGui::PopID();
+        const bool sel = (int)i == f.selPiece;
+        drawSurface(dl, ImVec2(bx, by), ImVec2(bx + bw, by + bh), sel ? Surface::Pressed : Surface::Raised, sel ? t.c.accent : t.c.raised, px(2.0f));
+        drawTextIn(dl, ImVec2(bx + px(3.0f), by), ImVec2(bx + bw - px(2.0f), by + bh), sel ? t.c.accentText : t.c.text, p.text.c_str(), ImVec2(0.0f, 0.5f));
+    }
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y + px(4.0f)));
+    // the selected part
+    const bool have = f.selPiece >= 0 && f.selPiece < (int)f.pieces.size() && f.pieces[(std::size_t)f.selPiece].lit;
+    char at[48] = "-";
+    if (have) std::snprintf(at, sizeof at, TR("%.1f s"), (double)f.pieces[(std::size_t)f.selPiece].tick * f.tickMs / 1000.0);
+    lcd("##parttime", at, 50.0f, TR("lights"));
+    hint(TR("When the selected part lights up, from the moment the words appear"));
+    ImGui::SameLine(0.0f, px(8.0f));
+    if (!have) ImGui::BeginDisabled();
+    if (button(TR("Split")) && have && gfx::splitPiece(f.pieces, (std::size_t)f.selPiece)) f.piecesEdited = true;
+    hint(TR("Split the selected part in two at its middle letter; the second half lights a little later"));
+    ImGui::SameLine(0.0f, px(4.0f));
+    if (button(TR("Join with the next")) && have && gfx::joinPieces(f.pieces, (std::size_t)f.selPiece)) f.piecesEdited = true;
+    hint(TR("Make the part after the selected one light up together with it"));
+    if (!have) ImGui::EndDisabled();
 }
 
 void wordsPopup(App& app) {
@@ -676,7 +786,8 @@ void wordsPopup(App& app) {
         s.openWords = false;
         f.focus = true;
     }
-    ImGui::SetNextWindowSize(ImVec2(px(560.0f), 0.0f), ImGuiCond_Appearing);
+    // as wide as it was made, as high as what it holds now (the box's rows and the strip of times come and go)
+    ImGui::SetNextWindowSize(ImVec2(px(560.0f), 0.0f), ImGuiCond_Always);
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
     const char* captions[] = {TR("Background"), TR("Lit letters"), TR("Lit background")};
     float captionW = 0.0f;
@@ -691,6 +802,17 @@ void wordsPopup(App& app) {
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(2.0f)));
+    if (!f.editing) {
+        ImGui::AlignTextToFramePadding();
+        label(TR("Shape"));
+        ImGui::SameLine(captionW);
+        bool line = !f.block, box = f.block;
+        if (toggleButton(TR("One line"), &line)) f.block = false;
+        hint(TR("Show the words on one line, as long as the screen is wide"));
+        ImGui::SameLine(0.0f, px(2.0f));
+        if (toggleButton(TR("Words in a box"), &box)) f.block = true;
+        hint(TR("Show the words in a box as wide as the screen, broken into lines where they do not fit"));
+    }
     ImGui::AlignTextToFramePadding();
     label(TR("Words"));
     ImGui::SameLine(captionW);
@@ -712,6 +834,12 @@ void wordsPopup(App& app) {
     ImGui::SetCursorPosX(captionW);
     ImGui::Checkbox(TR("No background: the picture behind shows through"), &f.clearPaper);
     hint(TR("Leave the space around the letters clear instead of filling it"));
+    if (f.block) {
+        if (!f.noBox) colourRow("box", TR("Box"), &f.boxColour, captionW);
+        ImGui::SetCursorPosX(captionW);
+        ImGui::Checkbox(TR("No box: only the letters"), &f.noBox);
+        hint(TR("Leave out the coloured box behind the lines; with no background the picture behind shows through"));
+    }
     if (f.editing) {
         colourRow("litink", TR("Lit letters"), &f.litInk, captionW);
         colourRow("litpaper", TR("Lit background"), &f.litPaper, captionW);
@@ -731,7 +859,7 @@ void wordsPopup(App& app) {
             std::snprintf(line, sizeof line, "%s", TR("The words now have another number of letters: the times at which they light up will be taken away."));
             warn = true;
         } else if (have && !w.karaoke.empty()) {
-            std::snprintf(line, sizeof line, TR("%d parts of the words light up at times of their own. They stay as they are."), (int)f.lightingPieces);
+            std::snprintf(line, sizeof line, "%s", TR("When each part lights up:"));
         } else {
             std::snprintf(line, sizeof line, "%s", TR("The words do not light up yet. Use \"Tap the words in\" under the list to make them."));
         }
@@ -739,13 +867,19 @@ void wordsPopup(App& app) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(warn ? t.c.warn : t.c.textDim), "%s", line);
         ImGui::PopTextWrapPos();
+        if (have && !w.karaoke.empty() && !warn) timingStrip(f, ImGui::GetContentRegionAvail().x);
     }
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     const bool empty = f.words[0] == 0;
     if (empty) ImGui::BeginDisabled();
     if (primaryButton(f.editing ? TR("Change the words") : TR("Add the words"))) {
-        if (f.editing) applyWordsEdit(app);
-        else addWordsNow(app);
+        if (f.editing) {
+            applyWordsEdit(app);
+            f.words[0] = 0;
+            f.block = false;
+        } else {
+            addWordsNow(app);
+        }
         f.editing = false;
         ImGui::CloseCurrentPopup();
     }
@@ -753,7 +887,10 @@ void wordsPopup(App& app) {
     hint(f.editing ? TR("Put the changed words in place of the old ones; Ctrl+Z brings the old ones back") : TR("Add the words to the screen at the play position"));
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        if (f.editing) f.words[0] = 0;
+        if (f.editing) {
+            f.words[0] = 0;
+            f.block = false;
+        }
         f.editing = false;
         ImGui::CloseCurrentPopup();
     }

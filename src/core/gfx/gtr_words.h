@@ -76,4 +76,25 @@ std::vector<std::uint32_t> karaokeFromTaps(const std::vector<TapPiece>& pieces, 
 // The tick at which each piece lights in this karaoke, -1 for a piece that does not light.
 std::vector<std::int64_t> tapsOfKaraoke(const std::vector<TapPiece>& pieces, const std::vector<std::uint32_t>& karaoke);
 
+// --- the times of karaoke, piece by piece ---------------------------------------------------------------------------
+
+// The karaoke of a words event as the parts that light together: runs of drawn characters with one time. Characters
+// after the karaoke's end are one last part that does not light (lit false).
+struct TimedPiece {
+    std::size_t first = 0, count = 0;  // in drawnCharacters
+    std::uint32_t tick = 0;            // from the event's start
+    bool lit = true;
+    std::string text;
+};
+std::vector<TimedPiece> timedPieces(const std::string& utf8, bool block, const std::vector<std::uint32_t>& karaoke);
+// The karaoke again: one time per character up to the last part that lights.
+std::vector<std::uint32_t> karaokeOf(const std::vector<TimedPiece>& pieces);
+// Moves a part to a time, kept between the parts before and after it; returns the time it got.
+std::uint32_t movePiece(std::vector<TimedPiece>& pieces, std::size_t index, std::uint32_t tick);
+// Joins a part with the one after it (which then lights with it, also when it did not light). False when there is none.
+bool joinPieces(std::vector<TimedPiece>& pieces, std::size_t index);
+// Splits a part at its middle character; the second half lights halfway to the next part (or a tick later when it is
+// the last). False for a part of one character, one that does not light, or one with no time between it and the next.
+bool splitPiece(std::vector<TimedPiece>& pieces, std::size_t index);
+
 }  // namespace edifon::core::gfx

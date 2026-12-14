@@ -218,3 +218,80 @@ TEST_CASE("gtr words: a text block, Japanese pieces, and what is not words") {
     WordsEvent x;
     CHECK_FALSE(readWords(t, c, &x));
 }
+
+TEST_CASE("gtr words: the karaoke of an event part by part, moved, split and joined") {
+    const std::string words = "Hap-py birth-day";
+    std::vector<std::uint32_t> k = karaokeFromTaps(tapPieces(words, false), {2, 6, 10});  // "day" does not light
+    std::vector<TimedPiece> p = timedPieces(words, false, k);
+    REQUIRE(p.size() == 4);
+    CHECK(p[0].text == "Hap-");
+    CHECK(p[1].text == "py ");
+    CHECK(p[2].text == "birth-");
+    CHECK(p[3].text == "day");
+    CHECK_FALSE(p[3].lit);
+    CHECK(karaokeOf(p) == k);
+    // moved: kept between its neighbours
+    CHECK(movePiece(p, 1, 40) == 9);
+    CHECK(movePiece(p, 1, 0) == 3);
+    CHECK(movePiece(p, 0, 7) == 2);   // no room before 3: as far as 2
+    CHECK(movePiece(p, 3, 5) == 0);   // a part that does not light is not moved
+    // split at the middle character, halfway to the next part
+    REQUIRE(splitPiece(p, 2));
+    REQUIRE(p.size() == 5);
+    CHECK(p[2].text == "bir");
+    CHECK(p[3].text == "th-");
+    CHECK(p[2].tick == 10);
+    CHECK(p[3].tick == 11);  // the last part that lights: a tick later
+    // joined again, and the part that did not light joins the one before it
+    REQUIRE(joinPieces(p, 2));
+    CHECK(p[2].text == "birth-");
+    REQUIRE(joinPieces(p, 2));
+    CHECK(p[2].text == "birth-day");
+    CHECK(p.size() == 3);
+    const std::vector<std::uint32_t> again = karaokeOf(p);
+    CHECK(again.size() == 16);
+    CHECK(again.back() == 10);
+    CHECK_FALSE(joinPieces(p, 2));
+    CHECK_FALSE(splitPiece(p, 9));
+    // the times read back from the event as written
+    GtrTrack t = newTrack(120, 130);
+    TextSettings ts;
+    ts.utf8 = words;
+    WordsEvent w = newWords(ts);
+    w.karaoke = again;
+    bool lossy = false;
+    const int seq = sequenceFor(t, 0x20);
+    const int ev = addEvent(t, seq, 0, 0x40, wordsEventBody(t, w, &lossy));
+    WordsEvent r;
+    REQUIRE(readWords(t, t.sequences[(std::size_t)seq].events[(std::size_t)ev], &r));
+    CHECK(timedPieces(r.utf8, r.block, r.karaoke).size() == 3);
+}
+
+TEST_CASE("gtr words: a new text block with its box") {
+    GtrTrack t = newTrack(120, 130);
+    TextSettings ts;
+    ts.utf8 = "First line\nsecond";
+    WordsEvent w = newWords(ts);
+    w.block = true;
+    w.boxColour = 0x1F;
+    bool lossy = false;
+    const int seq = sequenceFor(t, 0x20);
+    const int ev = addEvent(t, seq, 0, 0x40, wordsEventBody(t, w, &lossy));
+    WordsEvent r;
+    REQUIRE(readWords(t, t.sequences[(std::size_t)seq].events[(std::size_t)ev], &r));
+    CHECK(r.block);
+    CHECK(r.utf8 == "First line\nsecond");
+    CHECK(r.boxColour == 0x1F);
+    Findings f;
+    const GtrScene scene = buildScene(decodeGtr(ByteSpan(encodeGtr(t)), &f), noPictures, &f);
+    REQUIRE(scene.valid);
+    bool found = false;
+    for (const auto& plane : scene.planes)
+        for (const GtrShow& s : plane)
+            if (s.kind == GtrKind::TextBlock) {
+                found = true;
+                CHECK(s.boxColor == 0x1F);
+                CHECK(s.h > s.natH - 1);
+            }
+    CHECK(found);
+}

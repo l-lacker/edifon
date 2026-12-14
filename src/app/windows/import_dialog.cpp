@@ -11,6 +11,12 @@
 #include "app/windows/fit/fit_report.h"
 #include "app/windows/fit/fit_report_ui.h"
 #include "core/convert/fit.h"
+#include "core/convert/smf_words.h"
+#include "core/gfx/gtr.h"
+#include "core/gfx/gtr_lyrics.h"
+#include "core/gfx/gtr_words.h"
+#include "core/smf/words.h"
+#include "platform/file.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/path.h"
@@ -35,11 +41,103 @@ struct ImportState {
     bool details = false;
     fit::Report report;
     core::Song fitted;
+    // the words of the file, shown on the phone's screen unless left out (core/convert/smf_words.h)
+    core::smf::File midi;
+    core::smf::Words words;
+    bool wordsOut = false;
+    float lineLength = (float)core::kDefaultWordsLineLength;
+    core::smf::Charset charset = core::smf::Charset::Auto;
+    std::shared_ptr<const core::gfx::GtrTrack> wordsTrack;
+    int wordLines = 0;
 };
 ImportState g;
 
 void refit() {
     g.report = fit::fitReport(g.source, g.target, g.options, fit::translate, &g.fitted);
+}
+
+void makeWords() {
+    g.words = core::smf::readWords(g.midi, g.charset);
+    g.wordsTrack = core::wordsTrack(g.midi, g.words, (int)g.lineLength);
+    g.wordLines = 0;
+    if (g.wordsTrack)
+        for (const core::gfx::GtrSequence& q : g.wordsTrack->sequences) g.wordLines += q.number == 0x20 ? (int)q.events.size() : 0;
+}
+
+const char* charsetName(core::smf::Charset c) {
+    switch (c) {
+        case core::smf::Charset::ShiftJis: return TR("Japanese (Shift-JIS)");
+        case core::smf::Charset::Utf8: return TR("Unicode (UTF-8)");
+        case core::smf::Charset::Windows1251: return TR("Cyrillic (Windows-1251)");
+        case core::smf::Charset::Koi8r: return TR("Cyrillic (KOI8-R)");
+        default: return TR("Western (Latin-1)");
+    }
+}
+
+// The row about the file's words, above the buttons: whether they go to the phone's screen, how long a line is, and
+// in which letters they are read when the file does not say.
+void wordsRow() {
+    const Theme& t = theme();
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::TextUnformatted(TR("This file has words: they will be shown on the phone's screen"));
+    ImGui::PopFont();
+    ImGui::SameLine(0.0f, px(16.0f));
+    bool out = g.wordsOut;
+    if (ImGui::Checkbox(TR("Leave the words out"), &out)) g.wordsOut = out;
+    hint(TR("Leave the words of the MIDI file off the phone's screen"));
+    if (g.wordsOut) return;
+    if (!g.words.readable) {
+        char line[200];
+        std::snprintf(line, sizeof line, TR("The words are in a character set Edifon cannot read (%s), so they are left out."), g.words.charsetName.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::TextUnformatted(line);
+        ImGui::PopStyleColor();
+        return;
+    }
+    ImGui::AlignTextToFramePadding();
+    label(TR("Lines of"));
+    ImGui::SameLine(0.0f, px(6.0f));
+    if (lcdDrag("##linelength", &g.lineLength, (float)core::gfx::kMinLineLength, (float)core::gfx::kMaxLineLength, 0.1f, "%.0f", 40.0f, TR("places"))) {
+        g.lineLength = std::floor(g.lineLength + 0.5f);
+        makeWords();
+    }
+    hint(TR("Drag to set how many letters a line holds; a Japanese character takes two places, and 20 fill a phone's screen"));
+    if (!g.words.charsetNamed) {
+        ImGui::SameLine(0.0f, px(16.0f));
+        ImGui::AlignTextToFramePadding();
+        label(TR("Letters"));
+        ImGui::SameLine(0.0f, px(6.0f));
+        ImGui::SetNextItemWidth(px(200.0f));
+        if (ImGui::BeginCombo("##charset", charsetName(g.words.charset))) {
+            const core::smf::Charset all[] = {core::smf::Charset::Latin1, core::smf::Charset::Windows1251, core::smf::Charset::Koi8r,
+                                              core::smf::Charset::ShiftJis, core::smf::Charset::Utf8};
+            for (core::smf::Charset c : all)
+                if (ImGui::Selectable(charsetName(c), c == g.words.charset)) {
+                    g.charset = c;
+                    makeWords();
+                }
+            ImGui::EndCombo();
+        }
+        hint(TR("Choose the letters the words were written in; the file does not say, so look at the line below"));
+    }
+    // what will be on the screen: the first line, and what the phone may not show
+    std::string first;
+    if (g.wordsTrack)
+        for (const core::gfx::GtrSequence& q : g.wordsTrack->sequences)
+            if (q.number == 0x20 && !q.events.empty()) {
+                core::gfx::WordsEvent w;
+                if (core::gfx::readWords(*g.wordsTrack, q.events[0], &w)) first = w.utf8;
+            }
+    char line[300];
+    std::snprintf(line, sizeof line, TC("%d {#line|lines} of words, the first: %s", {g.wordLines}).c_str(), g.wordLines, first.c_str());
+    chips::wrappedDim(line);
+    if (g.wordsTrack && g.wordsTrack->utf8) {
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(TR("Some letters are not in Shift-JIS, the character set of the first phones with pictures: the words are stored as UTF-8, which later phones read. Which phones show them is not known."));
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+    }
 }
 
 void count(const core::Song& song, int* notes, int* channels) {
@@ -83,6 +181,9 @@ void beginMidiImport(App&, const std::string& path) {
     g.path = path;
     g.source = std::move(song);
     count(g.source, &g.notes, &g.channels);
+    std::vector<std::uint8_t> bytes;
+    if (platform::readFile(path, &bytes, nullptr, 64ull * 1024 * 1024)) g.midi = core::smf::read(core::ByteSpan(bytes));
+    makeWords();
     g.target = core::Target();  // MA-3 FM16, the chip most phones of the time have
     refit();
     g.raise = true;
@@ -126,7 +227,10 @@ void midiImportDialog(App& app) {
     chips::wrappedDim(TR("Choose the chip of the phone the ringtone is for. Edifon fits the tune to it and shows here what that changes. The MIDI file itself stays as it is."));
     ImGui::Dummy(ImVec2(0, px(6.0f)));
 
-    const float footer = t.rowHeight + px(2.0f) + px(18.0f);
+    const bool hasWords = g.words.present();
+    const bool wordsWarn = hasWords && !g.wordsOut && g.wordsTrack && g.wordsTrack->utf8;
+    const float wordsH = hasWords ? t.rowHeight * 2.0f + ImGui::GetTextLineHeightWithSpacing() * (wordsWarn ? 3.0f : 1.0f) + px(24.0f) : 0.0f;
+    const float footer = t.rowHeight + px(2.0f) + px(18.0f) + wordsH;
     const float bodyH = ImGui::GetContentRegionAvail().y - footer;
     const float gap = px(16.0f);
     const float leftW = std::floor(std::min(px(470.0f), (ImGui::GetContentRegionAvail().x - gap) * 0.5f));
@@ -165,12 +269,22 @@ void midiImportDialog(App& app) {
     if (fit::detailsFold(&g.options, &g.details)) refit();
     ImGui::EndChild();
 
+    // the words
+    if (hasWords) {
+        ImGui::Dummy(ImVec2(0, px(6.0f)));
+        ImGui::BeginChild("##words", ImVec2(0, wordsH - px(6.0f) - ImGui::GetStyle().ItemSpacing.y * 2.0f), ImGuiChildFlags_None);
+        wordsRow();
+        ImGui::EndChild();
+    }
+
     // the buttons
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     const float bw = px(150.0f), bgap = px(6.0f);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - bgap - px(16.0f));
     bool close = false;
     if (primaryButton(TR("Open the tune"), ImVec2(bw, 0)) || dialogEnter()) {
+        // the words as chosen here (the tune was read with them, at the default length and letters)
+        g.fitted.graphics = g.wordsOut ? nullptr : g.wordsTrack;
         openImportedSong(app, std::move(g.fitted), g.path);
         close = true;
     }

@@ -25,15 +25,22 @@
 //   convert.smf.meter_unsupported   Warning  a time signature the model cannot hold; it was clamped
 //   convert.smf.unterminated_note   Warning  note-ons with no note-off ended at the end of the file (one finding, a count)
 //   convert.smf.stray_note_off      Note     note-offs with no note-on (one finding, a count)
+//   convert.smf.words, convert.smf.words_utf8, convert.smf.words_charset: see core/convert/smf_words.h
 #pragma once
 #include "core/findings.h"
 #include "core/model/song.h"
 #include "core/smf/smf.h"
+#include "core/smf/words.h"
 
 namespace edifon::core {
 
 struct SmfImportOptions {
     Target target;  // decides how many channels the song has
+    // The file's words (lyrics, XF karaoke, KAR text: core/smf/words.h) become the graphics track: lines of this many
+    // half-width places that light up as they are sung (core/convert/smf_words.h). Off: they are dropped.
+    bool words = true;
+    int wordsLineLength = 20;
+    smf::Charset wordsCharset = smf::Charset::Auto;
 };
 
 Song importSmf(const smf::File& file, const SmfImportOptions& options = SmfImportOptions(), Findings* findings = nullptr);

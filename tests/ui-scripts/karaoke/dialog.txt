@@ -1,0 +1,2 @@
+20 shot out/karaoke-dialog.png
+24 quit

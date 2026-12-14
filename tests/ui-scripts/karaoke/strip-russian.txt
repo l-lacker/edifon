@@ -1,0 +1,14 @@
+20 move 912 700
+22 click
+32 move 138 14
+34 click
+38 move 150 276
+40 click
+50 move 700 455
+52 click
+60 move 605 627
+62 click
+70 move 742 506
+72 click
+76 shot out/karaoke-strip-ru.png
+80 quit

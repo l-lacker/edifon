@@ -77,6 +77,56 @@ FileKind sniffFile(const std::vector<std::uint8_t>& b, const std::string& path) 
     return FileKind::Unknown;
 }
 
+bool readMidiForImport(const std::string& path, core::Song* out, Problem* problem) {
+    Problem local;
+    Problem& p = problem != nullptr ? *problem : local;
+    p = Problem();
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (!platform::readFile(path, &bytes, &error, 64ull * 1024 * 1024)) {
+        p.title = TR("The file could not be read.");
+        p.text = TR("Check that it still exists and that another program is not holding it.");
+        p.details = path + "\n" + error;
+        return false;
+    }
+    if (sniffFile(bytes, path) != FileKind::Midi) {
+        p.title = TR("This is not a MIDI file.");
+        p.text = TR("Choose a file that ends in .mid. Ringtones and projects open with File, Open.");
+        p.details = path;
+        return false;
+    }
+    core::Findings findings;
+    const core::smf::File midi = core::smf::read(core::ByteSpan(bytes), &findings);
+    if (!findings.hasErrors()) {
+        core::SmfImportOptions options;
+        options.target.chip = core::Chip::MA7;  // the most channels: the fit to the phone's chip decides what moves
+        *out = core::importSmf(midi, options, &findings);
+    }
+    if (findings.hasErrors()) {
+        p.title = TR("This MIDI file could not be read.");
+        p.text = TR("It may be damaged or cut short. Try saving it again from the program that made it.");
+        p.details = path + "\n" + findingsText(findings);
+        return false;
+    }
+    if (out->info.title.empty()) out->info.title = platform::stem(path);
+    return true;
+}
+
+void openImportedSong(App& app, core::Song song, const std::string& midiPath) {
+    if (song.info.title.empty()) song.info.title = platform::stem(midiPath);
+    app.doc.reset(std::move(song), std::string());
+    app.view.pattern = 0;
+    app.view.channel = 0;
+    for (std::size_t i = 0; i < app.doc.song().channels.size(); i++)
+        if (!app.doc.song().patterns.empty() && app.doc.song().patterns[0]->part((int)i) != nullptr) {
+            app.view.channel = (int)i;
+            break;
+        }
+    app.player.stop();
+    app.haveDocument = true;
+    app.view.showProblems = true;  // what the fit could not settle is listed there
+}
+
 bool openDocument(App& app, const std::string& path, Problem* problem) {
     Problem local;
     Problem& p = problem != nullptr ? *problem : local;

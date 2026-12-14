@@ -41,6 +41,16 @@ std::string takeOpenRequest();
 // Shows the system's Open dialog and returns the chosen path, or an empty string. midiOnly offers MIDI files first.
 std::string askOpenPath(bool midiOnly);
 
+// --- turning a MIDI file into a ringtone --------------------------------------------------------------------------
+// The file is read once for the chip with the most channels, so that nothing is dropped before the user has chosen
+// the phone's chip; fitting to that chip (core/convert/fit.h) then decides what changes, and says so.
+
+// Reads a MIDI file as a song for that import. False and a filled Problem when it cannot be read.
+bool readMidiForImport(const std::string& path, core::Song* out, Problem* problem);
+// Opens a fitted song as a new, untitled document named after the MIDI file, so that saving asks for a name and the
+// MIDI file is never written over.
+void openImportedSong(App& app, core::Song song, const std::string& midiPath);
+
 // The problem box: call showProblem to raise it, problemBox once a frame to draw it.
 void showProblem(const Problem& problem);
 void problemBox();

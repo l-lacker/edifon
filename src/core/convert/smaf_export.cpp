@@ -116,6 +116,9 @@ struct TrackOut {
     std::uint64_t startTick = 0, stopTick = 0;  // for the Pro chunk
     std::size_t voiceBytes = 0, waveBytes = 0;
     std::size_t defaultVoices = 0;  // voice definitions taken from the default set
+    // The speech data (Mthv) of the track: filled at MEDIA HOOK 2 below; until then the source track's Mthv is copied.
+    bool hasHv = false;
+    Bytes hv;
     bool hasStream = false;   // Mobile Standard: the stream waves (Mtsp) of the song's samples
     smaf::Chunk stream;
 };
@@ -1288,6 +1291,12 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         }
     }
     out.setup = setup;
+    // MEDIA HOOK 2 (smaf_media.h, branch wt/media2): the speech data of the track, from the song's scripts:
+    //     const smaf::Chunk* was = spec.source != nullptr ? <source track chunk>.lastChild(smaf::id::kHv) : nullptr;
+    //     out.hv = hvChunkData(song, spec.first, spec.count, was != nullptr ? &was->data : nullptr);
+    //     out.hasHv = !out.hv.empty();
+    // It takes part in sameTrack, so that a track whose only change is a script is written again; trackChunk puts it
+    // where the source track had its Mthv (or after Mtsq). hvChunkData gives the original bytes for unedited scripts.
     // the stream waves of a Mobile Standard track (the one track that carries all channels)
     if (!handy && firstTrack) {
         const audio::WaveTarget wt = spec.number == 6 ? audio::WaveTarget::StreamMa5 : spec.number == 7 ? audio::WaveTarget::StreamMa7 : audio::WaveTarget::StreamMa3;
@@ -1299,7 +1308,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
 bool sameTrack(const TrackOut& a, const TrackOut& b) {
     return a.header == b.header && a.plain == b.plain && a.setup == b.setup && a.hasSetup == b.hasSetup && a.seek == b.seek &&
            a.endTick == b.endTick && a.startTick == b.startTick && a.stopTick == b.stopTick && a.hasStream == b.hasStream &&
-           (!a.hasStream || a.stream == b.stream);
+           (!a.hasStream || a.stream == b.stream) && a.hasHv == b.hasHv && a.hv == b.hv;
 }
 
 // The cheapest code type that holds every text.
@@ -1604,6 +1613,16 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
 
     // contents information
     std::uint8_t code = (std::uint8_t)(options.codeType >= 0 ? options.codeType : src != nullptr ? src->codeType : chooseCodeType(song.info));
+    if (options.codeType < 0 && src != nullptr) {
+        // a text the source file's code type cannot hold (a new title in another script): the first code type that
+        // holds every text, rather than an Error the user can do nothing about
+        bool holds = true;
+        for (int f = 0; f < kInfoFields && holds; f++) {
+            Bytes b;
+            if (!infoField(song.info, f).empty() && !smaf::encodeText(code, infoField(song.info, f), &b)) holds = false;
+        }
+        if (!holds) code = chooseCodeType(song.info);
+    }
     const bool infoSame = before != nullptr && !options.reencode && song.info == before->info && before->target == target;
     bool lampSame = true;
     if (before != nullptr)
@@ -1767,10 +1786,14 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             if (!sequenceDone) c.children.push_back(leaf(smaf::id::kSequence, seqData));
             sequenceDone = true;
         };
-        bool streamDone = false;
+        bool streamDone = false, hvDone = false;
         auto streamChunk = [&]() {
             if (!streamDone && o.hasStream) c.children.push_back(o.stream);
             streamDone = true;
+        };
+        auto hvChunk = [&]() {
+            if (!hvDone && o.hasHv) c.children.push_back(leaf(smaf::id::kHv, o.hv));
+            hvDone = true;
         };
         if (s.source != nullptr)
             for (const smaf::Chunk& k : src->file.chunks[s.source->chunkIndex].children) {
@@ -1778,9 +1801,11 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
                 else if (k.id == smaf::id::kSetup) setupChunk();
                 else if (k.id == smaf::id::kSequence) sequenceChunk();
                 else if (k.id == smaf::id::kStreamPcm) streamChunk();  // made from the song's samples
+                else if (k.id == smaf::id::kHv && o.hasHv) hvChunk();      // made from the song's scripts (MEDIA HOOK 2)
                 else c.children.push_back(k);
             }
         sequenceChunk();
+        hvChunk();
         streamChunk();  // the last sub-chunk of the track (smaf-audio.md 3.1)
         return c;
     };
@@ -1804,6 +1829,10 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         for (std::size_t ci2 = 0; ci2 < src->file.chunks.size(); ci2++) {
             const smaf::Chunk& c = src->file.chunks[ci2];
             if (c.id == smaf::id::kContents || c.id == smaf::id::kOptional) continue;
+            // MEDIA HOOK 3 (smaf_media.h): the graphics track. Where the song's pictures are as imported, the chunk c is
+            // written as it is; otherwise graphicsChunkData(song) (empty: none). "As imported" is decided like the
+            // tracks: graphicsChunkData(song) == graphicsChunkData(*before). A song from another file or from no file
+            // gets the chunk from graphicsChunkData(song) after the score tracks.
             if (src->audioTrack >= 0 && ci2 == (std::size_t)src->audioTrack) {
                 // the audio track: made from the song's sounds (gone when the song has none)
                 if (haveAtr) {

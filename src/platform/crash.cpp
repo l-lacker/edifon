@@ -2,10 +2,24 @@
 
 #include <windows.h>
 
+#include <tlhelp32.h>
+
+#include <csignal>
+#include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <string>
+
+#include "platform/win32_util.h"
 
 #if defined(_MSC_VER)
 #include <crtdbg.h>
+#include <intrin.h>
+#define EDIFON_RETURN_ADDRESS() _ReturnAddress()
+#else
+#define EDIFON_RETURN_ADDRESS() __builtin_return_address(0)
 #endif
 
 namespace edifon::platform {
@@ -26,6 +40,210 @@ void noErrorDialogs() {
     _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_DEBUG);
 #endif
+}
+
+// --- crash reports ----------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Everything the handler needs is prepared at installation, so that a crash does as little as it can.
+std::wstring g_folder;
+char g_version[32] = "?";
+void (*g_hook)() = nullptr;
+std::wstring g_message = L"Edifon met an error it cannot recover from and has to close.";
+volatile LONG g_entered = 0;
+bool g_showBox = true;
+
+// The minidump types and the function, as dbghelp.dll declares them; the DLL is loaded only when needed.
+struct DumpExceptionInfo {
+    DWORD threadId;
+    EXCEPTION_POINTERS* pointers;
+    BOOL clientPointers;
+};
+typedef BOOL(WINAPI* MiniDumpWriteDumpFn)(HANDLE, DWORD, HANDLE, int /* MINIDUMP_TYPE */, DumpExceptionInfo*, void*, void*);
+
+void append(std::string* out, const char* format, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    *out += line;
+}
+
+const char* exceptionName(DWORD code) {
+    switch (code) {
+        case EXCEPTION_ACCESS_VIOLATION: return "access violation";
+        case EXCEPTION_STACK_OVERFLOW: return "stack overflow";
+        case EXCEPTION_INT_DIVIDE_BY_ZERO: return "integer division by zero";
+        case EXCEPTION_ILLEGAL_INSTRUCTION: return "illegal instruction";
+        case EXCEPTION_IN_PAGE_ERROR: return "in-page error";
+        case EXCEPTION_PRIV_INSTRUCTION: return "privileged instruction";
+        case 0xE06D7363: return "C++ exception not caught";
+        case 0xE0000001: return "std::terminate (C++ exception not caught)";
+        case 0xE0000002: return "abort";
+        default: return "exception";
+    }
+}
+
+bool makeFolder(const std::wstring& folder) {
+    // each level, as CreateDirectory makes only the last one
+    for (std::size_t i = 3; i <= folder.size(); i++) {
+        if (i == folder.size() || folder[i] == L'\\' || folder[i] == L'/') {
+            const std::wstring part = folder.substr(0, i);
+            if (!CreateDirectoryW(part.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+        }
+    }
+    return true;
+}
+
+// Writes crash-<stamp>.txt (and .dmp) into folder. Returns the path of the text file, or empty.
+std::wstring writeReport(const std::wstring& folder, EXCEPTION_POINTERS* ep) {
+    if (folder.empty() || !makeFolder(folder)) return std::wstring();
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t stamp[64];
+    _snwprintf(stamp, 64, L"crash-%04u%02u%02u-%02u%02u%02u-%lu", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, (unsigned long)GetCurrentProcessId());
+    stamp[63] = 0;
+    std::wstring base = folder;
+    if (base.back() != L'\\') base += L'\\';
+    base += stamp;
+
+    const DWORD code = ep != nullptr && ep->ExceptionRecord != nullptr ? ep->ExceptionRecord->ExceptionCode : 0;
+    const void* address = ep != nullptr && ep->ExceptionRecord != nullptr ? ep->ExceptionRecord->ExceptionAddress : nullptr;
+    std::string text;
+    append(&text, "Edifon %s\r\n", g_version);
+    append(&text, "time: %04u-%02u-%02u %02u:%02u:%02u\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    append(&text, "exception: 0x%08lX (%s) at 0x%08lX\r\n", (unsigned long)code, exceptionName(code), (unsigned long)(ULONG_PTR)address);
+    if (code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2) {
+        const ULONG_PTR* p = ep->ExceptionRecord->ExceptionInformation;
+        append(&text, "access: %s 0x%08lX\r\n", p[0] == 0 ? "read of" : (p[0] == 1 ? "write to" : "execution at"), (unsigned long)p[1]);
+    }
+    OSVERSIONINFOW os;
+    ZeroMemory(&os, sizeof os);
+    os.dwOSVersionInfoSize = sizeof os;
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)  // deprecated, but the version is all a report needs, and XP has nothing newer
+#endif
+    if (GetVersionExW(&os)) append(&text, "windows: %lu.%lu build %lu %s\r\n", os.dwMajorVersion, os.dwMinorVersion, os.dwBuildNumber, narrow(os.szCSDVersion).c_str());
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+    text += "modules:\r\n";
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        MODULEENTRY32W m;
+        m.dwSize = sizeof m;
+        for (BOOL ok = Module32FirstW(snap, &m); ok; ok = Module32NextW(snap, &m)) {
+            const ULONG_PTR start = (ULONG_PTR)m.modBaseAddr, end = start + m.modBaseSize;
+            const bool here = (ULONG_PTR)address >= start && (ULONG_PTR)address < end;
+            append(&text, "  %c 0x%08lX-0x%08lX %s\r\n", here ? '*' : ' ', (unsigned long)start, (unsigned long)end, narrow(m.szExePath).c_str());
+            if (here) append(&text, "    (the exception is at offset 0x%lX in this module)\r\n", (unsigned long)((ULONG_PTR)address - start));
+        }
+        CloseHandle(snap);
+    }
+
+    const std::wstring txt = base + L".txt";
+    HANDLE f = CreateFileW(txt.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return std::wstring();
+    DWORD written = 0;
+    WriteFile(f, text.data(), (DWORD)text.size(), &written, nullptr);
+    CloseHandle(f);
+
+    // the minidump, when this Windows has a dbghelp.dll that writes one (Windows XP's does)
+    HMODULE dbghelp = LoadLibraryW(L"dbghelp.dll");
+    MiniDumpWriteDumpFn writeDump = dbghelp != nullptr ? (MiniDumpWriteDumpFn)(void*)GetProcAddress(dbghelp, "MiniDumpWriteDump") : nullptr;
+    if (writeDump != nullptr) {
+        const std::wstring dmp = base + L".dmp";
+        HANDLE d = CreateFileW(dmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (d != INVALID_HANDLE_VALUE) {
+            DumpExceptionInfo info = {GetCurrentThreadId(), ep, FALSE};
+            const BOOL ok = writeDump(GetCurrentProcess(), GetCurrentProcessId(), d, 0 /* MiniDumpNormal */, ep != nullptr ? &info : nullptr, nullptr, nullptr);
+            CloseHandle(d);
+            if (!ok) DeleteFileW(dmp.c_str());
+        }
+    }
+    return txt;
+}
+
+void report(EXCEPTION_POINTERS* ep) {
+    // a crash inside the report, or two threads at once: the first one reports, the others just end
+    if (InterlockedIncrement(&g_entered) > 1) {
+        TerminateProcess(GetCurrentProcess(), 3);
+        return;
+    }
+    const std::wstring txt = writeReport(g_folder, ep);
+    if (g_hook != nullptr) g_hook();
+    std::wstring message = g_message;
+    if (!txt.empty()) message += L"\n\nA report of what happened was saved in this folder:\n" + g_folder;
+    if (g_showBox) MessageBoxW(nullptr, message.c_str(), L"Edifon", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND);
+}
+
+// A made-up exception record for the ends that are not exceptions (terminate, abort): the report then points at
+// the place that called them.
+void reportWithoutException(DWORD code) {
+    CONTEXT context;
+    ZeroMemory(&context, sizeof context);
+    RtlCaptureContext(&context);
+    EXCEPTION_RECORD record;
+    ZeroMemory(&record, sizeof record);
+    record.ExceptionCode = code;
+    record.ExceptionAddress = EDIFON_RETURN_ADDRESS();
+    EXCEPTION_POINTERS ep = {&record, &context};
+    report(&ep);
+}
+
+LONG WINAPI onUnhandled(EXCEPTION_POINTERS* ep) {
+    report(ep);
+    return EXCEPTION_EXECUTE_HANDLER;  // the process ends
+}
+
+void onTerminate() {
+    reportWithoutException(0xE0000001);
+    TerminateProcess(GetCurrentProcess(), 3);
+}
+
+void onAbort(int) {
+    reportWithoutException(0xE0000002);
+    TerminateProcess(GetCurrentProcess(), 3);
+}
+
+}  // namespace
+
+void installCrashHandler(const std::string& folder, const char* version, bool showBox) {
+    g_showBox = showBox;
+    g_folder = widen(folder);
+    while (!g_folder.empty() && (g_folder.back() == L'\\' || g_folder.back() == L'/')) g_folder.pop_back();
+    std::snprintf(g_version, sizeof g_version, "%s", version != nullptr ? version : "?");
+    SetUnhandledExceptionFilter(onUnhandled);
+    std::set_terminate(onTerminate);
+    std::signal(SIGABRT, onAbort);
+}
+
+void setCrashHook(void (*hook)()) {
+    g_hook = hook;
+}
+
+void setCrashMessage(const std::string& text) {
+    if (!text.empty()) g_message = widen(text);
+}
+
+std::string writeCrashReportForTest(const std::string& folder, const char* version, unsigned long code, const void* address) {
+    std::snprintf(g_version, sizeof g_version, "%s", version != nullptr ? version : "?");
+    CONTEXT context;
+    ZeroMemory(&context, sizeof context);
+    RtlCaptureContext(&context);
+    EXCEPTION_RECORD record;
+    ZeroMemory(&record, sizeof record);
+    record.ExceptionCode = code;
+    record.ExceptionAddress = (void*)address;
+    EXCEPTION_POINTERS ep = {&record, &context};
+    std::wstring dir = widen(folder);
+    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
+    const std::wstring txt = writeReport(dir, &ep);
+    if (g_hook != nullptr) g_hook();
+    return narrow(txt);
 }
 
 }  // namespace edifon::platform

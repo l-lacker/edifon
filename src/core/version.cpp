@@ -3,7 +3,7 @@
 namespace edifon::core {
 
 const char* versionString() {
-    return "0.1.0";
+    return EDIFON_VERSION_STRING;
 }
 
 }  // namespace edifon::core

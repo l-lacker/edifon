@@ -1,5 +1,7 @@
 #include "core/voicefile/m7p.h"
 
+#include "core/smaf/voice_msg.h"
+
 namespace edifon::core::voicefile {
 
 namespace {
@@ -95,10 +97,92 @@ std::string text(const std::vector<std::uint8_t>& d, std::size_t from, std::size
     return s;
 }
 
-void collectVoices(const M7pNode& node, std::vector<M7pVoice>* out, int depth) {
+// The message-21 voices a project voice becomes, by the rules ATS-MA7's files follow (measured: every voice message of
+// MA7_Sample.mmf comes out of MA7_Sample.m7p this way; docs/spec/voice-files.md 10). The decoding is
+// core/smaf/voice_msg.h's.
+void convertVoice(M7pVoice* v, const std::vector<const M7pNode*>& zones) {
+    const std::vector<std::uint8_t>& h = v->header;
+    if (h.size() < 8) return;
+    VoicePlace place;
+    place.bankMsb = h[3];
+    place.bankLsb = h[4];
+    place.program = h[5];
+    const bool drum = h[3] == 0x7D;
+    const std::string name = v->voice.name;
+    if (h[7] == 0) {
+        // FM: record 578 holds the 3 common bytes, 4 operators of 10 bytes and the filter block at 43
+        const std::vector<std::uint8_t>& f = v->fmBlock;
+        if (f.size() < 59) return;
+        const int ops = (f[2] & 7) < 2 ? 2 : 4;
+        const bool filter = (f[2] & 0x08) != 0;
+        std::vector<std::uint8_t> data(f.begin(), f.begin() + 3 + 10 * ops);
+        if (filter) data.insert(data.end(), f.begin() + 43, f.begin() + 59);
+        Voice voice;
+        voice.place = place;
+        voice.place.key = drum ? h[6] : 0;
+        voice.zoneHigh = 0;
+        smaf::decodeVoiceData(Chip::MA7, (std::uint8_t)(filter ? 2 : 0), ByteSpan(data), &voice);
+        voice.name = name;
+        v->zones.push_back(voice);
+        return;
+    }
+    // a wave voice: record 640 is a 9-byte zone header (bytes 1, 3, 5, 7 the high keys of zones 0..3) and five
+    // zone blocks of 33 bytes; the zone records 708 (wave number) and 70A (Fs, loop, end, ROM flag) go with them
+    const std::vector<std::uint8_t>& p = v->pcmBlock;
+    if (p.size() < 9 + 5 * 33) return;
+    struct Zone {
+        const std::vector<std::uint8_t>* w708;
+        const std::vector<std::uint8_t>* w70a;
+        std::size_t index;
+    };
+    std::vector<Zone> used;
+    for (std::size_t z = 0; z < zones.size() && z < 5; z++) {
+        const M7pNode* a = findLeaf(*zones[z], 0x708, 0);
+        const M7pNode* b = findLeaf(*zones[z], 0x70A, 0);
+        if (a == nullptr || b == nullptr || a->data.size() < 2 || b->data.size() < 10) break;
+        const bool rom = (b->data[9] & 0x80) != 0;
+        if (!rom && a->data[0] == 0 && a->data[1] == 0) break;  // zones are used from the first on, without gaps
+        used.push_back(Zone{&a->data, &b->data, z});
+    }
+    int low = 0;
+    for (std::size_t i = 0; i < used.size(); i++) {
+        const std::vector<std::uint8_t>& w = *used[i].w70a;
+        const std::uint8_t* blk = &p[9 + 33 * used[i].index];
+        const bool filter = (blk[1] & 0x08) != 0, pitch = (blk[2] & 0x04) != 0;
+        std::vector<std::uint8_t> data;
+        data.insert(data.end(), w.begin() + 1, w.begin() + 3);   // Fs
+        data.insert(data.end(), blk, blk + 8);                   // pan, LFO/mode, envelope
+        data.insert(data.end(), w.begin() + 3, w.begin() + 9);   // address, loop, end
+        if (filter) data.insert(data.end(), blk + 8, blk + 24);
+        if (filter && pitch) data.insert(data.end(), blk + 24, blk + 33);
+        data.push_back((std::uint8_t)((w[9] & 0x80) | ((*used[i].w708)[1] & 0x7F)));
+        const std::uint8_t type = (std::uint8_t)(1 | (filter ? 2 : 0) | (filter && pitch ? 4 : 0));
+        Voice voice;
+        voice.place = place;
+        if (drum) {
+            voice.place.key = h[6];
+            voice.zoneHigh = 0;
+        } else if (used.size() > 1) {
+            int high = i + 1 < used.size() && 1 + 2 * i < p.size() ? p[1 + 2 * i] : 0x7F;
+            if (high < low) high = low;  // damaged: zones must rise
+            voice.place.key = (std::uint8_t)(0x80 | (low & 0x7F));
+            voice.zoneHigh = (std::uint8_t)high;
+            low = high + 1;
+        } else {
+            voice.place.key = 0;
+            voice.zoneHigh = 0x7F;
+        }
+        smaf::decodeVoiceData(Chip::MA7, type, ByteSpan(data), &voice);
+        voice.name = name;
+        v->zones.push_back(voice);
+    }
+}
+
+void collectVoices(const M7pNode& node, std::vector<M7pVoice>* out, int depth, bool song) {
     if (depth > kMaxDepth || node.form == M7pNode::Form::Leaf) return;
-    if (node.tag == 0x898) {
+    if (node.tag == 0x898 || node.tag == 0xA8C) {
         M7pVoice v;
+        v.song = node.tag == 0xA8C;
         v.voice.chip = Chip::MA7;
         v.voice.kind = VoiceKind::Raw;
         if (const M7pNode* n = findLeaf(node, 0xC8, depth)) {
@@ -115,14 +199,16 @@ void collectVoices(const M7pNode& node, std::vector<M7pVoice>* out, int depth) {
             v.voice.place.program = v.header[5];
             v.voice.place.key = v.header[6];
         }
-        if (!v.fmBlock.empty()) {
-            v.voice.rawType = 2;
-            v.voice.extra = v.fmBlock;
-        }
+        std::vector<const M7pNode*> zones;
+        for (const M7pNode& c : node.children)
+            if (c.tag == 0x3EB) zones.push_back(&c);
+        convertVoice(&v, zones);
+        if (!v.zones.empty()) v.voice = v.zones[0];
         out->push_back(v);
         return;
     }
-    for (const M7pNode& c : node.children) collectVoices(c, out, depth + 1);
+    (void)song;
+    for (const M7pNode& c : node.children) collectVoices(c, out, depth + 1, song);
 }
 
 }  // namespace
@@ -163,7 +249,7 @@ std::vector<std::uint8_t> writeM7p(const M7pFile& file) {
 
 std::vector<M7pVoice> m7pVoices(const M7pFile& file) {
     std::vector<M7pVoice> out;
-    if (file.hasRoot) collectVoices(file.root, &out, 0);
+    if (file.hasRoot) collectVoices(file.root, &out, 0, false);
     return out;
 }
 

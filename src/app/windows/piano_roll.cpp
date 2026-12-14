@@ -15,6 +15,7 @@
 #include <map>
 #include <vector>
 
+#include "app/live_input.h"
 #include "app/tr.h"
 #include "app/windows/piano_roll/roll_model.h"
 #include "app/windows/piano_roll/roll_tools.h"
@@ -737,9 +738,17 @@ void toolRow(State& st, const Ctx& c) {
     int selected = 0;
     for (std::uint8_t f : st.sel)
         if (f & roll::kSelected) selected++;
-    char selText[64] = {0};
+    char selText[200] = {0};
     if (selected == 1) std::snprintf(selText, sizeof selText, "%s", TR("1 note selected"));
     else if (selected > 1) std::snprintf(selText, sizeof selText, TR("%d notes selected"), selected);
+    // while recording is armed, what it does is said here instead
+    ImU32 selInk = theme().c.text;
+    bool refused = false;
+    const char* recording = recordStatus(&refused);
+    if (recording[0] != 0) {
+        std::snprintf(selText, sizeof selText, "%s", recording);
+        selInk = stepCursor() >= 0 && !refused ? theme().c.info : theme().c.bad;
+    }
     char what[160];
     if (!c.pattern->name.empty()) std::snprintf(what, sizeof what, "%s, %s", c.pattern->name.c_str(), name.c_str());
     else std::snprintf(what, sizeof what, TR("Pattern %d, %s"), c.patternIndex + 1, name.c_str());
@@ -748,15 +757,24 @@ void toolRow(State& st, const Ctx& c) {
     const float sw = selText[0] != 0 ? ImGui::CalcTextSize(selText).x + px(14.0f) : 0.0f;
     const float tw = ImGui::CalcTextSize(what).x;
     const bool bothFit = sw + tw <= avail;
-    if (bothFit || (sw > 0.0f && sw <= avail)) {
+    if (recording[0] != 0 && sw > avail) {
+        // the recording's sentence goes on a line of its own rather than not at all
+        ImGui::NewLine();
+        ImGui::PushStyleColor(ImGuiCol_Text, selInk);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(selText);
+        ImGui::PopStyleColor();
+        hint(TR("What the recording does now; the Record button in the toolbar ends it"));
+    } else if (bothFit || (sw > 0.0f && sw <= avail)) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - (bothFit ? sw + tw : sw - px(14.0f)));
         if (sw > 0.0f) {
             // the selection in the text colour: it matters more than the name of what is shown
-            ImGui::PushStyleColor(ImGuiCol_Text, theme().c.text);
+            ImGui::PushStyleColor(ImGuiCol_Text, selInk);
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(selText);
             ImGui::PopStyleColor();
-            hint(TR("How many notes are selected; the tools and the keys act on them"));
+            hint(recording[0] != 0 ? TR("What the recording does now; the Record button in the toolbar ends it")
+                                   : TR("How many notes are selected; the tools and the keys act on them"));
             if (bothFit) ImGui::SameLine(0, px(14.0f));
         }
         if (bothFit) rowLabel(what);
@@ -1098,7 +1116,10 @@ void shortcuts(State& st, const Ctx& c) {
         return;
     }
     if (io.KeyAlt) return;
-    if ((ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) && any)
+    // with the typing keyboard on, the letter keys play notes; in step entry Backspace takes a step back
+    const bool piano = typingKeyboardActive();
+    const bool backspaceFree = stepCursor() < 0;
+    if ((ImGui::IsKeyPressed(ImGuiKey_Delete, false) || (backspaceFree && ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) && any)
         commit(st, c, "Delete notes", roll::removeFlagged(notes(), roll::kSelected));
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) st.sel = zeros(c.notes->size());
     if (any) {
@@ -1112,7 +1133,7 @@ void shortcuts(State& st, const Ctx& c) {
         if (dt != 0 || dk != 0) roll::clampMove(notes(), roll::kSelected, &dt, &dk);
         if (dt != 0 || dk != 0) commit(st, c, "Move notes", roll::moveNotes(notes(), roll::kSelected, dt, dk));
     }
-    if (!io.KeyShift) {
+    if (!io.KeyShift && !piano) {
         if (ImGui::IsKeyPressed(ImGuiKey_P, false)) app.view.tool = Tool::Draw;
         if (ImGui::IsKeyPressed(ImGuiKey_B, false)) app.view.tool = Tool::Paint;
         if (ImGui::IsKeyPressed(ImGuiKey_D, false)) app.view.tool = Tool::Erase;
@@ -1445,8 +1466,10 @@ void editor(State& st, Ctx c) {
     f.laneDefault = laneDefault(c, st.lane);
     f.hoverKey = hoverKey;
     f.pressedKey = st.drag.sounding;
+    f.liveKeys = liveKeys();
+    f.stepCursor = (!app.view.songMode && c.patternIndex == app.view.pattern) ? stepCursor() : -1;
     f.hoverNote = hover.index;
-    f.showPlay = true;
+    f.showPlay = f.stepCursor < 0;  // in step entry the play position stands at the cursor, which is drawn instead
     f.playPos = app.player.position();
     f.rect = st.drag.kind == DragKind::Rect && st.drag.moved;
     f.rectA = st.drag.pressMouse;

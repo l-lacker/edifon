@@ -222,30 +222,56 @@ These hold HV (synthesized voice) data, specified in the HV spec; only the frami
 
 ## 10. ATS-MA7 project and voice set (`.m7p`)
 
-No signature. The file is a tree of records `tag (4) + length (4) + payload`. A container payload is
-`00000000`, the payload length again, then a count (4) and that many child records (measured: the root record has
-tag 0 and length = file size - 8 in all 13 files; its children (2 or 3) end exactly at the end of the file in all
-13; `default.m7p` walked down to the leaves).
+No signature. The file is a tree of records `tag (4) + length (4) + payload`, big-endian. A record with tag 0 is a
+list: a count (4) and that many records. A container's payload is exactly one such list (it begins `00000000` and the
+payload length minus 8). The root is a list (measured: the root has tag 0 and length = file size - 8 in all 13 files;
+every file walks down to its leaves and is written back identical by Edifon).
 
-Tags seen in `default.m7p` (meanings assumed from contents):
+Tags (measured on all 13 files unless marked; field positions read from AT-MA7.exe 1.6.0.9, whose field switches at
+0x0054DC50 (4B0), 0x0054B59F (578), 0x00547EFF (640) and 0x005359C2 (the zone records) read each field with an
+offset, a mask and a shift; the names of the voice fields come from the message layout of `smaf-voices.md` 3.3):
 
-| Tag | Contents |
+| Path | Contents |
 | --- | --- |
-| 0 | root |
-| 259 | voice data container (9 children) |
-| 1F4 | voice bank container |
-| A28 | bank of 130 records |
-| 7D0, 7D1 | small headers (bank MSB 7C ...) |
-| 898 | one voice (9 children) |
-| C8 | name (8 characters, NUL, then a category such as "Tune", "FEG") |
-| 3E8 / 4B0 | voice header (24 bytes: program, 7C, ...) |
-| 3E9 / 578 | FM parameter block, 59 bytes: the same layout as MA-7 message 21 type 02 data (measured: 15 of the 23 corpus FM blocks occur in `.m7p` files) |
-| 3EA / 640 | PCM / multi-bank block, 174 bytes, beginning with the five zone key ranges |
-| 3EB (×5) / 708, 709, 70A | per zone: wave reference and PCM parameters |
-| 258 | second top-level record (5,849 bytes) |
+| 0 | the root |
+| 259 | the library (voice and preset container) |
+| 259/1F4/A28 (×10) | a melody bank: 7D0 = bank MSB (7C), 7D1 = bank LSB (00..09), then 128 voice records 898 |
+| 259/1F4/A29 (×10) | a drum kit: 7D0/7D1 = 7D/00, 960 = the kit's program 00..09, then 128 voice records, one per key |
+| 259/1F5/BB8 (×27) | 3D movement presets ("CounterClocklong", "Clockwise long" ...); layout not established |
+| 259/1F6/CE4 (×100), CE5 (×270) | effect presets ("ROOM1", "HALL_LARGE" ...) with three 16-byte parameter blocks; layout not established |
+| 259/1F7/1068 (×62) | the user wave library: FA0 wave number, FA1 file name ("WOODBLK_20k.aif"), 1005 Fs (4E20 for "_20k"), FA2 the samples (1004, 1006, 1007 assumed: format, loop, end) |
+| 259/1F9/12C0 (×1280) | HV voice presets (name "HV Voice"; assumed) |
+| 259/1F8, 1FA, 1FB | empty lists; 1FC a settings block of the same shape as 258/2C4 (meaning unknown) |
+| 258 | the song: 2BC the song's voices (records A8C, laid out as 898), 2C1 the song's waves (FA1 name, 11FA Fs, FA2 data), 2BD, 2BE, 2C7, 2C8 effect settings (the records of 1F6), 2C2 (4,247 bytes, assumed the sequence), 2C5, 2C9, 2CA (unknown) |
+| 25A | a small header 0001 0005 00000002 (assumed a version) |
 
-The default set has 128 programs whose names match the MA-5 GM names (`smaf-voices.md` 3.5). How the blocks map
-onto messages 21 type 01/03/07 and 23 is not established.
+A voice record (898 in the library, A8C in the song):
+
+| Record | Size | Contents |
+| --- | --- | --- |
+| C8 | 17 | the name, NUL-terminated, up to 16 characters. The bytes after the NUL ("FEG", "Tune", fragments, more than 40 different) are stale editor text, not a category (assumed from their variety) |
+| 3E8/4B0 | 24 | bytes 3, 4, 5, 6: bank MSB, bank LSB, program, drum key (read: switch 0x0054DC50; measured: they count through every bank and kit); byte 7: 0 FM, 1 wave (measured); byte 2 a full-byte field whose values fit the size of the voice data in bytes (1C for 2-op FM, 40 for 4-op FM with filter, 46/56/76/86 for 1/2/4/5 zones; assumed); bytes 0-1 a number shared by the same voice in several banks (assumed: an index into a table of the tool); bytes 8..23 always 0 |
+| 3E9/578 | 59 | the FM voice: bytes 0..42 the DrumKey, the two common bytes and four operators of 10 bytes as in message 21; bytes 43..58 the filter block |
+| 3EA/640 | 174 | the wave voice's zones: a 9-byte header whose bytes 1, 3, 5, 7 are the highest keys of zones 0..3 (the last used zone runs to 7F; measured: in all 6,786 wave voices the count of these below 7F is the zone count - 1, rising); bytes 0, 2, 4, 6, 8 have bit 7 set for each used zone and 7-bit values of unknown meaning; then five zone blocks of 33 bytes: 8 bytes as message 21 wave bytes 2..9, the 16-byte filter block, the 9-byte pitch envelope |
+| 3EB (×5) | | per zone: 708 (2 bytes, byte 1 the wave number), 709 (17 bytes, always 0), 70A (26 bytes: 1-2 Fs, 3-4 address 0, 5-6 LP, 7-8 EP, 9 bit 7 ROM wave; the rest 0) |
+| 3EC | 1 | always 01 |
+
+**From a project voice to message 21** (measured: every one of the 7 voice messages of `MA7_Sample.mmf` comes out of
+the song voices of `MA7_Sample.m7p` this way, byte for byte apart from the program, which the file has 7 higher in
+the voice messages and in its program changes alike (assumed: the project was changed after the export); 17 of the
+78 corpus voice messages are library voices of the `.m7p` files byte for byte, 10 of them with bank and program).
+Edifon does this in `core/voicefile/m7p.cpp`; all 10,972 voices it makes of the 10,331 voice records of four
+`.m7p` files are inside the ranges of the parameter table.
+
+| Kind | Header bytes 3, 4 | Type | Data |
+| --- | --- | --- | --- |
+| FM | 00 00 (drum: key, 00) | 02 if 578 byte 2 bit 3 (filter on), else 00 | 578[0 .. 3 + 10 × operators] (+ 578[43 .. 58] for type 02); 2 operators when ALG < 2 |
+| wave, per used zone | one zone: 00 7F; several: 80 + lowest key, highest key; drum: key, 00 | 1, + 2 if zone byte 1 bit 3, + 4 if zone byte 2 bit 2 | 70A[1..2] + zone[0..7] + 70A[3..8] + (zone[8..23] if filter) + (zone[24..32] if pitch envelope) + (70A[9] & 80 \| 708[1]) |
+
+A zone is used when its 70A byte 9 bit 7 is set or 708 is not 0000; zones are used from the first on without gaps
+(measured). Two wave presets of the sample projects, "Helicptr" and "Applause" (measured: tests/core/voices/
+test_voice_files.cpp; both are "Noise" voices of the MA-7 voice map, UM 9.1), have no used zone; their message form is
+not known. Unused zone blocks keep non-zero defaults, so only used zones may be converted.
 
 ## 11. Open questions
 
@@ -253,6 +279,7 @@ onto messages 21 type 01/03/07 and 23 is not established.
 2. The 17-byte wave header in `WVM3` and the flags byte in `WVM5` / message 03 (00 or 03 in MMF files).
 3. SPM3 format byte 10 versus the `Mwa` coding.
 4. `.hv5` record contents, `.hvp` HVD/HVN records (HV spec).
-5. `.m7p`: meaning of all tags, the PCM and zone blocks, the second top-level record, and whether ATS-MA7 has any
-   other voice list format (none found in the reference set).
+5. `.m7p`: 4B0 bytes 0-2, the 640 header's 7-bit values, the "Noise" voices, the layouts of the 3D and effect presets
+   and of 258/2C2, 2C5, 2C9, 2CA, 1FC; how CnvMA7SMAF_SW.DLL itself builds message 21 (its code was not read: it
+   receives the voices in memory, not as records).
 6. FWM5 (an MA-5 user waveform chunk) was not seen; `.vm5` files with WS 15/23/31 voices would show whether it exists.

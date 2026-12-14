@@ -2,19 +2,26 @@
 
 #include "app/app.h"
 #include "app/files.h"
+#include "app/recovery.h"
+#include "app/recovery_ui.h"
+#include "app/live_input.h"
 #include "app/help/help_pages.h"
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/import_dialog.h"
+#include "app/windows/sound_import.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/file.h"
+#include "platform/path.h"
+#include "platform/time.h"
 #include "ui/draw.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 
 #include <windows.h>
@@ -117,7 +124,7 @@ void resetLayout(App& a) {
 }
 
 void newTune(App& a) {
-    a.doc.reset(core::makeEmptySong(core::Target()), std::string());
+    a.doc.reset(makeStarterSong(), std::string());
     a.view.pattern = 0;
     a.view.channel = 0;
     a.player.reset();
@@ -137,7 +144,10 @@ bool saveAs(App& a) {
     const std::string path = askSavePath(a, &kind);
     if (path.empty()) return false;
     Problem problem;
-    if (saveDocument(a, path, kind, &problem)) return true;
+    if (saveDocument(a, path, kind, &problem)) {
+        recovery::autosaver().saved();
+        return true;
+    }
     showProblem(problem);
     return false;
 }
@@ -150,7 +160,10 @@ bool saveCurrent(App& a) {
     const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) return true;
+    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+        recovery::autosaver().saved();
+        return true;
+    }
     showProblem(problem);
     return false;
 }
@@ -158,7 +171,7 @@ bool saveCurrent(App& a) {
 // --- things that would lose unsaved changes ---------------------------------------------------------------------
 // New, Open and closing the window first ask what to do with a changed tune.
 
-enum class After { Nothing, Quit, New, Open, ImportMidi };
+enum class After { Nothing, Quit, New, Open, ImportMidi, SoundTune };
 struct Pending {
     After after = After::Nothing;
     std::string path;
@@ -168,14 +181,18 @@ Pending g_pending;
 bool g_quit = false;
 
 void perform(App& a, After after, const std::string& path) {
-    if (after == After::Quit) g_quit = true;
+    if (after == After::Quit) {
+        recovery::autosaver().discard();  // saved, or given up on purpose: no copy is kept
+        g_quit = true;
+    }
     else if (after == After::New) newTune(a);
     else if (after == After::Open) openPath(a, path);
     else if (after == After::ImportMidi) beginMidiImport(a, path);
+    else if (after == After::SoundTune) beginSoundTune(a, path);
 }
 
 void attempt(App& a, After after, const std::string& path = std::string()) {
-    if ((after == After::Open || after == After::ImportMidi) && path.empty()) return;
+    if ((after == After::Open || after == After::ImportMidi || after == After::SoundTune) && path.empty()) return;
     if (a.haveDocument && a.doc.modified()) {
         g_pending.after = after;
         g_pending.path = path;
@@ -309,8 +326,10 @@ void menuBar(App& a, bool* quit) {
         }
         if (ImGui::MenuItem(TR("Save"), "Ctrl+S", false, a.haveDocument)) saveCurrent(a);
         if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
+        if (ImGui::MenuItem(TR("Revert to saved"), nullptr, false, a.haveDocument && a.doc.modified() && !revertPath(a).empty())) requestRevert();
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Import MIDI..."))) attempt(a, After::ImportMidi, askOpenPath(true));
+        if (ImGui::MenuItem(TR("Ringtone from a sound..."))) attempt(a, After::SoundTune, askSoundPath());
         if (ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, a.haveDocument)) a.view.showExport = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) attempt(a, After::Quit);
@@ -377,7 +396,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
-        ImGui::MenuItem(TR("Convert files..."), nullptr, false, false);
+        if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
@@ -505,6 +524,13 @@ void toolbar(App& a) {
         ImGui::SameLine(0, gap);
         if (iconButton("##stop", Icon::Stop)) a.player.stop();
         hint(TR("Stop and return to where play started; press again for the start"));
+        ImGui::SameLine(0, gap);
+        if (iconButton("##record", Icon::Record, recordArmed(), t.c.bad)) pressRecord(a);
+        hint(recordArmed() ? TR("Recording is armed: what you play is written into the pattern. Click to stop recording")
+                           : TR("Record: plays the pattern and writes what you play on the typing or MIDI keyboard into it"));
+        ImGui::SameLine(0, gap);
+        if (iconButton("##typing", Icon::Keys, typingKeyboardOn())) setTypingKeyboard(!typingKeyboardOn());
+        hint(TR("Typing keyboard: the Z and Q rows play notes in the piano roll and channels; Page Up and Down change the octave"));
         ImGui::SameLine(0, px(8));
         bool pat = !a.view.songMode;
         if (toggleButton(TR("Pattern"), &pat, ImVec2(0, t.rowHeight + px(2)))) a.view.songMode = false;
@@ -755,6 +781,7 @@ bool shellWantsFrames() {
 }
 
 void shellShutdown() {
+    recovery::autosaver().shutdown(app().doc);
     app().player.shutdown();
 }
 
@@ -770,6 +797,13 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         a.view.showPlaylist = settings().showPlaylist;
         a.view.showSong = settings().showSong;
         if (inspectorDevelopmentPath()[0] != 0) a.view.showInspector = true;
+        // recovery copies: a hidden or scripted run neither reads nor writes the user's own
+        if (!options.automated) {
+            const std::string folder = platform::join(settingsFolder(), "recovery");
+            recovery::autosaver().enable(folder);
+            recovery::findLeftovers(folder, platform::unixMillis());
+        }
+        if (std::getenv("EDIFON_RECOVERY_DEMO") != nullptr) recovery::showDemoLeftovers();
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
             a.haveDocument = true;
@@ -783,10 +817,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures"};
+                                   "speech", "samples", "pictures", "batch"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -795,11 +829,13 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);
     a.player.advance(a.doc.song(), a.view.songMode, a.view.pattern, seconds);
+    liveInputFrame(a);
     {
         Problem problem;
         while (a.player.takeProblem(&problem)) showProblem(problem);
     }
 
+    if (a.haveDocument) recovery::autosaver().frame(a.doc, a.doc.inGesture(), a.player.playing(), platform::monotonicMillis());
     menuBar(a, &quit);
     toolbar(a);
     statusBar(a);
@@ -857,25 +893,32 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         }
     } else {
         std::string recentPath;
-        const StartChoice choice = startPage(&recentPath);
+        RecoveryChoice recoveryChoice;
+        const StartChoice choice = startPage(&recentPath, &recoveryChoice);
+        if (recoveryChoice.what == RecoveryChoice::What::Open) openRecovered(a, recoveryChoice.id);
+        else if (recoveryChoice.what == RecoveryChoice::What::Discard) recovery::forget(recoveryChoice.id);
         if (choice == StartChoice::New) newTune(a);
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
+        else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
+        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);
+    revertBox(a);
     problemBox();
     midiImportDialog(a);
+    soundTuneDialog(a);
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one
         const ImGuiViewport* vp = ImGui::GetMainViewport();

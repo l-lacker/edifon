@@ -44,6 +44,8 @@ struct View {
     bool showHelp = false;      // the Help window
     std::string helpPage;       // a page to show next: set by F1 from the window in front, cleared by the Help window
     // inspector
+    // batch
+    bool showBatch = false;      // the "Convert many files" window
     bool showInspector = false;  // the Inspector window: a ringtone file as it is on disk
     bool showAbout = false;
     bool showSettings = false;
@@ -68,6 +70,8 @@ App& app();
 
 // A small tune to work on while files cannot be opened yet.
 core::Song makeDemoSong();
+// What "New tune" opens: an empty pattern and three channels ready to play (a melody, a bass, drums).
+core::Song makeStarterSong();
 
 // The name a channel shows everywhere: its own, or its voice's (core::voiceLabel), or "Drums" for a drum channel,
 // or "Channel n".

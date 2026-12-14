@@ -24,6 +24,7 @@
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/export/export_job.h"
 #include "app/windows/samples/sample_model.h"
+#include "app/windows/samples/wave_view.h"
 #include "core/audio/wav.h"
 #include "core/model/edit.h"
 #include "imgui.h"
@@ -54,27 +55,16 @@ struct Cache {
 
 struct State {
     int selected = -1;
-    sm::View view;
-    bool needFit = true;
-    int viewFrames = -1;
-    sm::Selection sel;
-    bool dragging = false;
-    double dragStart = 0.0;
-    float dragMoved = 0.0f;
+    sm::WaveViewState wave;
     float gainDb = 0.0f;
     float resampleRate = 8000.0f;
     int rateForSample = -2;
     std::map<const Sample*, Cache> cache;
-    std::vector<sm::Column> columns;
 
     int renameIndex = -1;
     char renameText[120] = {0};
     bool renameFocus = false;
     int renameSeen = -1;
-
-    bool playing = false;
-    double playStart = 0.0;
-    std::size_t playFirst = 0, playCount = 0;
 
     int askRemove = -1;
     bool openRemove = false;
@@ -149,8 +139,8 @@ void addSamples(App& app, const std::vector<Sample>& list) {
     });
     State& s = st();
     s.selected = first + (int)list.size() - 1;
-    s.needFit = true;
-    s.sel = sm::Selection();
+    s.wave.needFit = true;
+    s.wave.sel = sm::Selection();
     char buf[96];
     std::snprintf(buf, sizeof buf, list.size() == 1 ? TR("Added %d sound.") : TR("Added %d sounds."), (int)list.size());
     say(buf);
@@ -166,7 +156,7 @@ void addFiles(App& app, const std::vector<std::string>& paths) {
         std::string why, more;
         if (!sm::isSoundFileName(path)) {
             failed++;
-            details += path + "\nNot a WAV or AIFF file.\n";
+            details += path + "\nNot a sound file that Edifon reads.\n";
             continue;
         }
         if (sm::loadSoundFile(path, &s, &why, &more)) loaded.push_back(s);
@@ -179,7 +169,7 @@ void addFiles(App& app, const std::vector<std::string>& paths) {
     if (failed > 0) {
         Problem p;
         p.title = failed == 1 ? TR("A file could not be added.") : TR("Some files could not be added.");
-        p.text = TR("Edifon reads WAV and AIFF recordings. A file may be damaged, cut short, or of another kind.");
+        p.text = TR("Edifon reads WAV, AIFF, FLAC and MP3 recordings. A file may be damaged, cut short, or of another kind.");
         p.details = details;
         showProblem(p);
     }
@@ -189,8 +179,8 @@ void askForFiles(App& app) {
     platform::OpenFileOptions o;
     o.title = TR("Add sounds");
     platform::FileFilter sounds;
-    sounds.name = TR("Sounds (*.wav, *.aif)");
-    sounds.pattern = "*.wav;*.wave;*.aif;*.aiff;*.aifc";
+    sounds.name = TR("Sounds (*.wav, *.aif, *.flac, *.mp3)");
+    sounds.pattern = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.mp3";
     platform::FileFilter any;
     any.name = TR("All files");
     any.pattern = "*.*";
@@ -222,9 +212,9 @@ void removeSampleAt(App& app, int index) {
     State& s = st();
     app.doc.edit("Remove sound", [&](core::Song& song) { core::removeSample(song, index); });
     s.selected = std::min(index, (int)app.doc.song().samples.size() - 1);
-    s.needFit = true;
-    s.sel = sm::Selection();
-    s.playing = false;
+    s.wave.needFit = true;
+    s.wave.sel = sm::Selection();
+    s.wave.playing = false;
     app.player.stopPreview();
     say(TR("The sound was removed. Undo brings it back."));
 }
@@ -287,23 +277,23 @@ bool runTool(App& app, int index, sm::Tool tool, const sm::ToolParams& params) {
     State& s = st();
     const Sample* smp = sampleAt(app.doc.song(), index);
     if (smp == nullptr) return false;
-    const char* why = sm::toolBlocked(tool, smp->sound, s.sel, params);
+    const char* why = sm::toolBlocked(tool, smp->sound, s.wave.sel, params);
     if (why != nullptr) {
         say(TR(why));
         return false;
     }
     sm::Selection after;
     const std::size_t before = smp->sound.frames();
-    const sm::Selection selection = s.sel;
+    const sm::Selection selection = s.wave.sel;
     app.doc.edit(sm::toolUndoLabel(tool), [&](core::Song& song) {
         Sample& e = core::editSample(song, index);
         sm::applyTool(e.sound, tool, selection, params, &after);
         sm::soundChanged(e);
     });
-    s.sel = after;
+    s.wave.sel = after;
     const Sample* now = sampleAt(app.doc.song(), index);
-    if (now != nullptr && now->sound.frames() != before) s.needFit = true;
-    s.playing = false;
+    if (now != nullptr && now->sound.frames() != before) s.wave.needFit = true;
+    s.wave.playing = false;
     app.player.stopPreview();
     return true;
 }
@@ -319,9 +309,9 @@ void setUse(App& app, int index, Sample::Use use) {
 void play(App& app, const Sample& smp) {
     State& s = st();
     std::size_t first = 0, count = smp.sound.frames();
-    if (s.sel.has) {
-        first = s.sel.first;
-        count = std::min(s.sel.count, count - std::min(first, count));
+    if (s.wave.sel.has) {
+        first = s.wave.sel.first;
+        count = std::min(s.wave.sel.count, count - std::min(first, count));
     }
     core::audio::Sound part;
     part.rate = smp.sound.rate;
@@ -329,146 +319,14 @@ void play(App& app, const Sample& smp) {
     const std::size_t ch = (std::size_t)smp.sound.channels;
     part.samples.assign(smp.sound.samples.begin() + (std::ptrdiff_t)(first * ch), smp.sound.samples.begin() + (std::ptrdiff_t)((first + count) * ch));
     app.player.previewSound(part);
-    s.playing = true;
-    s.playStart = ImGui::GetTime();
-    s.playFirst = first;
-    s.playCount = count;
+    sm::beginPlayHead(s.wave, first, count);
 }
 
 void stopPlaying(App& app) {
-    st().playing = false;
+    st().wave.playing = false;
     app.player.stopPreview();
 }
 
-double playFrame(const Sample& smp) {
-    const State& s = st();
-    return (double)s.playFirst + (ImGui::GetTime() - s.playStart) * (double)smp.sound.rate;
-}
-
-float yOf(float top, float h, int v) {
-    return std::floor(top + h * 0.5f - (float)v / 32768.0f * (h * 0.5f - 2.0f)) + 0.5f;
-}
-
-// The ruler, the channels' pictures, the selection and the play position as one item that takes the mouse.
-void waveform(App& app, const Sample& smp, Cache& cache, float width, float height) {
-    State& s = st();
-    const Theme& t = theme();
-    const core::audio::Sound& sound = smp.sound;
-    const std::size_t frames = sound.frames();
-    const float rulerH = px(18.0f);
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##wave", ImVec2(width, height), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
-    const bool hovered = ImGui::IsItemHovered();
-    hint(TR("Drag to select part of the sound. The wheel zooms around the mouse, Shift and the wheel scrolls, and dragging with the middle button moves the view."));
-    const ImGuiIO& io = ImGui::GetIO();
-    if (s.needFit || s.viewFrames != (int)frames) {
-        s.view = sm::fitView(frames, width);
-        s.viewFrames = (int)frames;
-        s.needFit = false;
-    }
-    s.view = sm::clampView(s.view, frames, width);
-
-    // the mouse
-    if (hovered && io.MouseWheel != 0.0f) {
-        if (io.KeyShift) s.view = sm::scrollByPixels(s.view, -io.MouseWheel * px(60.0f), frames, width);
-        else s.view = sm::zoomAround(s.view, io.MousePos.x - origin.x, std::pow(0.8, (double)io.MouseWheel), frames, width);
-    }
-    if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
-        s.view = sm::scrollByPixels(s.view, -io.MouseDelta.x, frames, width);
-    } else if (ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        s.dragging = true;
-        s.dragStart = sm::frameAt(s.view, io.MousePos.x - origin.x);
-        s.dragMoved = 0.0f;
-    }
-    if (s.dragging) {
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-            s.dragMoved += std::fabs(io.MouseDelta.x);
-            if (s.dragMoved >= px(3.0f)) s.sel = sm::selectRange(s.dragStart, sm::frameAt(s.view, io.MousePos.x - origin.x), frames);
-        } else {
-            if (s.dragMoved < px(3.0f)) s.sel = sm::Selection();  // a click puts the selection away
-            s.dragging = false;
-        }
-    }
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 end(origin.x + width, origin.y + height);
-    // the ruler
-    drawSurface(dl, origin, ImVec2(end.x, origin.y + rulerH), Surface::Raised);
-    {
-        const double rate = (double)sound.rate;
-        const std::vector<sm::RulerTick> ticks = sm::rulerTicks(s.view, rate, width, px(70.0f));
-        const double step = sm::niceStepSeconds(px(70.0f) * s.view.framesPerPixel / rate);
-        ImGui::PushFont(nullptr, t.f.smallSize);
-        dl->PushClipRect(origin, ImVec2(end.x, origin.y + rulerH), true);
-        for (const sm::RulerTick& tk : ticks) {
-            const float x = std::floor(origin.x + (float)sm::pixelOf(s.view, tk.seconds * rate)) + 0.5f;
-            dl->AddLine(ImVec2(x, origin.y + rulerH - (tk.major ? px(7.0f) : px(3.0f))), ImVec2(x, origin.y + rulerH - 1.0f), tk.major ? t.c.textDim : t.c.textDisabled);
-            if (tk.major) {
-                const std::string label = sm::rulerLabel(tk.seconds, step);
-                dl->AddText(ImVec2(x + px(3.0f), origin.y + px(1.0f)), t.c.textDim, label.c_str());
-            }
-        }
-        dl->PopClipRect();
-        ImGui::PopFont();
-    }
-    // the channels
-    const int channels = std::max(1, sound.channels);
-    const float lanesTop = origin.y + rulerH + px(2.0f);
-    const float laneH = (height - rulerH - px(2.0f)) / (float)channels;
-    const ImU32 ink = t.c.lcdText;
-    for (int c = 0; c < channels; c++) {
-        const float top = lanesTop + laneH * (float)c;
-        const ImVec2 a(origin.x, top), b(end.x, top + laneH - (c + 1 < channels ? px(2.0f) : 0.0f));
-        drawSurface(dl, a, b, Surface::Inset, t.c.lcdBack, t.rounding);
-        dl->PushClipRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), true);
-        const float h = b.y - a.y;
-        const float mid = std::floor(a.y + h * 0.5f) + 0.5f;
-        dl->AddLine(ImVec2(a.x, mid), ImVec2(b.x, mid), mix(t.c.lcdBack, t.c.lcdText, 0.25f));
-        const double fpp = s.view.framesPerPixel;
-        if (fpp < 3.0) {
-            // closer than three frames to a pixel: the samples themselves, joined by a line
-            const long long f0 = std::max(0LL, (long long)std::floor(s.view.first)), f1 = std::min((long long)frames - 1, (long long)std::ceil(s.view.first + fpp * width) + 1);
-            for (long long f = f0; f <= f1; f++) {
-                const float x = origin.x + (float)sm::pixelOf(s.view, (double)f);
-                dl->PathLineTo(ImVec2(x, yOf(a.y, h, sound.at((std::size_t)f, c))));
-            }
-            dl->PathStroke(ink, std::max(1.0f, px(1.2f)));
-            if (fpp < 1.0 / 6.0)
-                for (long long f = f0; f <= f1; f++) {
-                    const float x = origin.x + (float)sm::pixelOf(s.view, (double)f);
-                    const float y = yOf(a.y, h, sound.at((std::size_t)f, c));
-                    dl->AddRectFilled(ImVec2(x - 1.5f, y - 1.5f), ImVec2(x + 1.5f, y + 1.5f), ink);
-                }
-        } else {
-            cache.pyramid.columns(sound, c, s.view.first, fpp, (int)width, &s.columns);
-            for (int i = 0; i < (int)s.columns.size(); i++) {
-                if (s.view.first + (double)i * fpp >= (double)frames) break;
-                const float x = std::floor(origin.x + (float)i) + 0.5f;
-                float y0 = yOf(a.y, h, s.columns[(std::size_t)i].hi), y1 = yOf(a.y, h, s.columns[(std::size_t)i].lo);
-                if (y1 - y0 < 1.0f) y1 = y0 + 1.0f;
-                dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), ink);
-            }
-        }
-        dl->PopClipRect();
-    }
-    // past the end, the selection, the play position
-    const float endX = origin.x + (float)sm::pixelOf(s.view, (double)frames);
-    if (endX < end.x) dl->AddRectFilled(ImVec2(std::max(origin.x, endX), lanesTop), ImVec2(end.x, end.y), withAlpha(IM_COL32_BLACK, 0.35f));
-    if (s.sel.has) {
-        const float x0 = std::max(origin.x, origin.x + (float)sm::pixelOf(s.view, (double)s.sel.first));
-        const float x1 = std::min(end.x, origin.x + (float)sm::pixelOf(s.view, (double)s.sel.end()));
-        if (x1 > x0) {
-            dl->AddRectFilled(ImVec2(x0, lanesTop), ImVec2(x1, end.y), withAlpha(t.c.info, 0.30f));
-            dl->AddLine(ImVec2(std::floor(x0) + 0.5f, lanesTop), ImVec2(std::floor(x0) + 0.5f, end.y), t.c.info);
-            dl->AddLine(ImVec2(std::floor(x1) + 0.5f, lanesTop), ImVec2(std::floor(x1) + 0.5f, end.y), t.c.info);
-        }
-    }
-    if (s.playing) {
-        const float x = std::floor(origin.x + (float)sm::pixelOf(s.view, playFrame(smp))) + 0.5f;
-        if (x >= origin.x && x <= end.x) dl->AddLine(ImVec2(x, origin.y), ImVec2(x, end.y), t.c.accent, std::max(1.0f, px(1.5f)));
-    }
-    (void)app;
-}
 
 // --- small controls ----------------------------------------------------------------------------------------------------
 
@@ -532,8 +390,8 @@ void listPane(App& app, float width, float height) {
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
                     if (s.selected != i) {
                         s.selected = i;
-                        s.needFit = true;
-                        s.sel = sm::Selection();
+                        s.wave.needFit = true;
+                        s.wave.sel = sm::Selection();
                         stopPlaying(app);
                     }
                     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) beginRename(i, smp->name);
@@ -668,30 +526,30 @@ void detailPane(App& app, int index, float width, float height) {
 
     // the picture
     const float waveW = std::max(px(120.0f), ImGui::GetContentRegionAvail().x - px(2.0f));
-    waveform(app, copy, cache, waveW, px(sound.channels > 1 ? 210.0f : 150.0f));
+    sm::drawWaveView(s.wave, copy.sound, cache.pyramid, waveW, px(sound.channels > 1 ? 210.0f : 150.0f));
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const double rate = (double)sound.rate;
-    if (s.playing && playFrame(copy) >= (double)(s.playFirst + s.playCount)) s.playing = false;
-    if (s.playing) {
+    if (s.wave.playing && !sm::playHeadRunning(s.wave, (double)sound.rate)) s.wave.playing = false;
+    if (s.wave.playing) {
         if (iconTextButton(TR("Stop"), Icon::Stop)) stopPlaying(app);
         hint(TR("Stops playing the sound"));
     } else {
-        if (iconTextButton(s.sel.has ? TR("Play the selection") : TR("Play"), Icon::Play)) play(app, copy);
-        hint(s.sel.has ? TR("Plays the selected part of the sound") : TR("Plays the whole sound"));
+        if (iconTextButton(s.wave.sel.has ? TR("Play the selection") : TR("Play"), Icon::Play)) play(app, copy);
+        hint(s.wave.sel.has ? TR("Plays the selected part of the sound") : TR("Plays the whole sound"));
     }
     ImGui::SameLine(0, px(8.0f));
-    if (button(TR("Show it all"))) s.view = sm::fitView(sound.frames(), waveW);
+    if (button(TR("Show it all"))) s.wave.view = sm::fitView(sound.frames(), waveW);
     hint(TR("Zooms out so that the whole sound is in view"));
     ImGui::SameLine(0, px(4.0f));
-    ImGui::BeginDisabled(!s.sel.has);
-    if (button(TR("Zoom to the selection"))) s.view = sm::viewOfRange(s.sel.first, s.sel.count, sound.frames(), waveW);
+    ImGui::BeginDisabled(!s.wave.sel.has);
+    if (button(TR("Zoom to the selection"))) s.wave.view = sm::viewOfRange(s.wave.sel.first, s.wave.sel.count, sound.frames(), waveW);
     ImGui::EndDisabled();
     hint(TR("Zooms in on the part you selected"));
     char sel[160];
     sel[0] = 0;
-    if (s.sel.has) {
-        std::snprintf(sel, sizeof sel, TR("Selected: %s to %s, %s long"), sm::formatSeconds((double)s.sel.first / rate).c_str(), sm::formatSeconds((double)s.sel.end() / rate).c_str(),
-                      sm::formatSeconds((double)s.sel.count / rate).c_str());
+    if (s.wave.sel.has) {
+        std::snprintf(sel, sizeof sel, TR("Selected: %s to %s, %s long"), sm::formatSeconds((double)s.wave.sel.first / rate).c_str(), sm::formatSeconds((double)s.wave.sel.end() / rate).c_str(),
+                      sm::formatSeconds((double)s.wave.sel.count / rate).c_str());
     } else {
         std::snprintf(sel, sizeof sel, "%s", TR("Nothing is selected: the tools work on the whole sound."));
     }
@@ -724,7 +582,7 @@ void detailPane(App& app, int index, float width, float height) {
     params.gainDb = s.gainDb;
     params.rate = (std::uint32_t)s.resampleRate;
     auto tool = [&](const char* label, sm::Tool which, const char* hintText, Icon icon = Icon::None) {
-        if (toolButton(label, sm::toolBlocked(which, sound, s.sel, params), hintText, icon)) runTool(app, index, which, params);
+        if (toolButton(label, sm::toolBlocked(which, sound, s.wave.sel, params), hintText, icon)) runTool(app, index, which, params);
     };
     tool(TR("Trim to selection"), sm::Tool::TrimToSelection, TR("Keeps only the selected part of the sound and throws the rest away"), Icon::Cut);
     ImGui::SameLine(0, px(4.0f));
@@ -762,7 +620,7 @@ void detailPane(App& app, int index, float width, float height) {
         hint(TR("The change in decibels that Apply gain will make"));
         ImGui::SameLine(0, px(6.0f));
         params.gainDb = s.gainDb;
-        if (toolButton(TR("Apply gain"), sm::toolBlocked(sm::Tool::Gain, sound, s.sel, params), TR("Makes the sound, or the selection, louder or quieter by this much"))) {
+        if (toolButton(TR("Apply gain"), sm::toolBlocked(sm::Tool::Gain, sound, s.wave.sel, params), TR("Makes the sound, or the selection, louder or quieter by this much"))) {
             runTool(app, index, sm::Tool::Gain, params);
             s.gainDb = 0.0f;
         }
@@ -820,10 +678,10 @@ void samplesWindow(App& app, bool* open) {
 
         // the main action, always at the top
         if (primaryButton(TR("Add a sound..."))) askForFiles(app);
-        hint(TR("Chooses WAV or AIFF files, several at once, and adds them to the tune. Dropping files on this window does the same"));
+        hint(TR("Chooses sound files (WAV, AIFF, FLAC or MP3), several at once, and adds them to the tune. Dropping files on this window does the same"));
         ImGui::SameLine(0, px(10.0f));
         ImGui::AlignTextToFramePadding();
-        label(TR("or drop WAV and AIFF files here"));
+        label(TR("or drop sound files here"));
 
         if (empty) {
             ImGui::Dummy(ImVec2(0, px(10.0f)));
@@ -831,11 +689,11 @@ void samplesWindow(App& app, bool* open) {
             char text[400];
             if (sup.stream)
                 std::snprintf(text, sizeof text,
-                              TR("Samples are recordings that the chip plays instead of making the sound itself, such as drum hits and voices. %s can hold up to %d of them as sounds that notes start, and play them as voices of its own too. Add a WAV or AIFF file and Edifon converts it for the chip."),
+                              TR("Samples are recordings that the chip plays instead of making the sound itself, such as drum hits and voices. %s can hold up to %d of them as sounds that notes start, and play them as voices of its own too. Add a sound file and Edifon converts it for the chip."),
                               core::chipName(song.target.chip), sm::maxStreamWaves(song.target));
             else
                 std::snprintf(text, sizeof text,
-                              TR("Samples are recordings that the chip plays instead of making the sound itself, such as drum hits and voices. %s plays them from its audio track. Add a WAV or AIFF file and Edifon converts it for the chip."),
+                              TR("Samples are recordings that the chip plays instead of making the sound itself, such as drum hits and voices. %s plays them from its audio track. Add a sound file and Edifon converts it for the chip."),
                               core::chipName(song.target.chip));
             wrappedText(text, false);
         } else {
@@ -865,7 +723,7 @@ void samplesWindow(App& app, bool* open) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("EDIFON_FILE")) {
                     const std::string path((const char*)payload->Data);
                     if (sm::isSoundFileName(path)) addFiles(app, std::vector<std::string>(1, path));
-                    else say(TR("That is not a WAV or AIFF file."));
+                    else say(TR("That is not a sound file that Edifon reads."));
                 }
                 ImGui::EndDragDropTarget();
             }

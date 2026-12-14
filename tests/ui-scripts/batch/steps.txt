@@ -1,0 +1,13 @@
+3 move 148 14
+4 click
+7 move 180 44
+8 click
+14 move 464 211
+15 click
+18 move 464 347
+19 click
+22 shot build/ui-shots/batch/steps-1-fit-and-loudness.png
+23 move 700 500
+24 wheel -30
+27 shot build/ui-shots/batch/steps-2-save-as.png
+28 quit

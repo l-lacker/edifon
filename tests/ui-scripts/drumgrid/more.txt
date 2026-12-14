@@ -1,0 +1,14 @@
+# Double-clicking a channel's name opens its voice; double-clicking a melody's picture of notes opens the piano roll;
+# the drum grid's Add a sound (run with --size 1280x1400).
+5 move 378 169
+6 dblclick
+14 shot more-1-voice.png
+16 move 700 205
+17 dblclick
+24 shot more-2-pianoroll.png
+26 move 250 277
+28 click
+32 move 300 400
+34 wheel -10
+40 shot more-3-scrolled.png
+42 quit

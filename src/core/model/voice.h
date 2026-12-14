@@ -22,7 +22,7 @@ enum class VoiceKind : std::uint8_t {
     Wave,    // wavetable: a recorded wave played at the pitch of the note (MA-3, MA-5)
     AlFm,    // MA-5 AL: the AL block over an FM voice
     AlWave,  // MA-5 AL over a wavetable voice
-    Raw,     // a voice whose layout is not established (MA-7, or an unexpected size): kept as bytes
+    Raw,     // a voice whose layout is not established (an unexpected type or size): kept as bytes
 };
 
 const char* voiceKindName(VoiceKind kind);  // "FM", "wave", "AL+FM", "AL+wave", "raw"
@@ -43,9 +43,64 @@ struct VoicePlace {
     bool operator!=(const VoicePlace& o) const { return !(*this == o); }
 };
 
+// The fixed frequency of an FM operator (MA-7 operators; MA-5 AL voices keep it in their AL block): when on, the
+// operator ignores the note and sounds at a frequency given as an octave block and a 10-bit number.
+struct FmFix {
+    bool on = false;
+    std::uint8_t block = 3;    // 0..7
+    std::uint16_t fnum = 714;  // 0..1023; 3/714 is what Yamaha's editors store when the fix is off
+
+    bool operator==(const FmFix& o) const { return on == o.on && block == o.block && fnum == o.fnum; }
+    bool operator!=(const FmFix& o) const { return !(*this == o); }
+};
+
+// The resonant low-pass filter with its own envelope and LFO: the 16-byte block of MA-7 voices (types 02, 03, 07)
+// and the filter part of the MA-5 AL block. The two store it differently (core/smaf/voice_msg.cpp); the values are
+// the same. Fields MA-5 AL does not have (xof, sus, keyFollow2) stay as they are there.
+struct FilterData {
+    std::uint8_t resonance = 0;  // 0..31
+    // Cutoff at key-on (fc[0]), after the attack, after the decay, at key-off and at the end of the release:
+    // 13-bit, 8184 (1FF8) is fully open.
+    std::uint16_t fc[5] = {8184, 8184, 8184, 8184, 8184};
+    // Rates of the cutoff envelope (Yamaha's FAR, FDR, FSR, FRR), 0..31, larger is faster. Not named far: <windows.h>
+    // defines that word away.
+    std::uint8_t attackRate = 31, decayRate = 31, sustainRate = 31, releaseRate = 31;
+    std::uint8_t lfoDepth = 0;   // 0..7, 0 = no filter LFO
+    std::uint8_t lfoFreq = 0;    // 0..7
+    bool lfoMode = false;        // MA-7: set = random (sample and hold) instead of a smooth wave
+    bool lfoReset = false;       // the LFO starts again at every note
+    bool xof = false;            // MA-7: bit 7 of the FAR byte (ignore key-off, assumed by analogy with the voice EG)
+    bool sus = false;            // MA-7: bit 7 of the FDR byte (sustain, assumed)
+    bool keyFollow = false;      // the cutoff follows the key (MA-7: bit 7 of the FSR byte; MA-5 AL: byte 26 bit 0)
+    bool keyFollow2 = false;     // MA-7: bit 7 of the FRR byte; the MA-5 conversion sets it together with keyFollow
+    // Bits of the stored bytes no field covers, at their place in the 16-byte MA-7 block.
+    std::uint8_t reserved[16] = {};
+};
+
+// The pitch envelope of MA-7 wave voices (type 07): rates and five levels.
+struct PitchEgData {
+    std::uint8_t par = 31, pdr = 31, psr = 31, prr = 31;  // 0..31
+    bool xof = false;  // bit 7 of the PAR byte (assumed by analogy with the filter block)
+    bool sus = false;  // bit 7 of the PDR byte (assumed)
+    // PEG0..PEG4 as stored: Yamaha's editor treats each as a flag in bit 7 and a 7-bit value (read: AT-MA7.exe);
+    // what the value scale is was not established.
+    std::uint8_t level[5] = {0, 0, 0, 0, 0};
+    std::uint8_t reserved[9] = {};
+};
+
+// The MA-5 AL block, 27 bytes in front of the FM or wave data of an AL voice.
+struct AlData {
+    std::uint8_t source = 2;  // byte 0 bits 4-3: 2 in every AL voice over FM, 3 in every AL voice over a wave
+    bool noise = false;       // byte 0 bit 1: the wave voice sounds as noise (name assumed; ignored for FM)
+    FilterData filter;        // resonance, Fc0..Fc4, the four rates, LFO, key follow
+    FmFix fix[4];             // the fixed frequency of operators 1..4 (FM only)
+    std::uint8_t reserved[27] = {};
+};
+
 // One FM operator. Not every chip has every field: MA-1 has multi (0..7), evb (VIB), egt, sus, rr, dr, ar, sl,
 // tl, ws (WAV, 0..1) and fb (FL); MA-2 adds ksr, ksl, dvb, dam, eam (AM) and has ws 0..7 and one fb for the voice,
-// kept in operator 1; MA-3 and MA-5 have all but egt.
+// kept in operator 1; MA-3 and MA-5 have all but egt. MA-7 rates (ar, dr, sr, rr) have 5 bits (0..31), its dt 4,
+// and every MA-7 operator has a fixed frequency.
 struct FmOperator {
     std::uint8_t multi = 1;  // frequency multiplier
     std::uint8_t dt = 0;     // detune
@@ -66,9 +121,10 @@ struct FmOperator {
     bool sus = false;        // sustain
     bool ksr = false;        // key scaling of rates
     bool egt = false;        // MA-1, MA-2: envelope type, set = sustained tone, clear = decaying tone
+    FmFix fix;               // MA-7
     // Bits of the operator's stored bytes that no field covers, at their place in the chip's layout (MA-3/MA-5:
-    // the 7 operator bytes). Zero in a voice made here.
-    std::uint8_t reserved[7] = {0, 0, 0, 0, 0, 0, 0};
+    // the 7 operator bytes; MA-7: 10). Zero in a voice made here.
+    std::uint8_t reserved[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 };
 
 struct FmData {
@@ -78,7 +134,8 @@ struct FmData {
     std::uint8_t panpot = 16;  // MA-3, MA-5: voice pan 0..31, used when pe is set
     bool pe = false;           // MA-3, MA-5: use the voice's pan instead of the channel's
     bool panLaw = false;       // MA-3, MA-5: bit 4 of the LFO/ALG byte, louder at the centre (measured; name assumed)
-    std::uint8_t drumKey = 0;  // MA-3, MA-5: byte 0 of the voice data, the key a drum voice sounds at
+    std::uint8_t drumKey = 0;  // MA-3, MA-5, MA-7: byte 0 of the voice data, the key a drum voice sounds at
+    bool filterOn = false;     // MA-7: bit 3 of the LFO/ALG byte, set in every voice with a filter block
     // How many operators the stored data has: 2 or 4. A 2-operator algorithm may come with all four stored (MA-3
     // files and the library files do this); the extra two are kept and do not sound.
     std::uint8_t storedOperators = 2;
@@ -88,7 +145,8 @@ struct FmData {
     std::uint8_t reserved[3] = {0, 0, 0};
 };
 
-// A wavetable voice (MA-3, MA-5): 16 bytes.
+// A wavetable voice: 16 bytes on MA-3 and MA-5, 17 on MA-7 (with 5-bit rates, a wave byte at the end, and room for
+// the filter and pitch envelope blocks in between).
 struct WaveData {
     std::uint16_t fs = 8000;   // sampling frequency in Hz at which the wave plays on key 60
     std::uint8_t panpot = 16;
@@ -102,10 +160,15 @@ struct WaveData {
     std::uint16_t address = 0;  // wave address in chip RAM, filled in by the driver; 0 in files
     std::uint16_t loop = 0;     // LP: loop point, sample index
     std::uint16_t end = 0;      // EP: end point, sample index
-    bool rom = false;           // RM: the wave is one of the chip's 7 ROM waves
-    std::uint8_t waveId = 0;    // ROM wave 0..6, or the ID of a wave the file registers (0..127)
-    // Bits of the 16 bytes no field covers, at their place.
-    std::uint8_t reserved[16] = {};
+    bool rom = false;           // RM: the wave is one of the chip's ROM waves (7 on MA-3/MA-5, 29 on MA-7)
+    std::uint8_t waveId = 0;    // ROM wave, or the ID of a wave the file registers (0..127)
+    bool ksr = false;           // MA-7: bit 0 of byte 4 (read: AT-MA7.exe; MA-3/MA-5 keep the bit as reserved)
+    std::uint8_t ksl = 0;       // MA-7: bits 1-0 of byte 7 (read: AT-MA7.exe; MA-3/MA-5 keep them as reserved)
+    bool filterOn = false;      // MA-7: bit 3 of byte 3, set in every voice with a filter block
+    bool pitchEgOn = false;     // MA-7: bit 2 of byte 4, set in every voice with a pitch envelope block
+    // Bits of the stored bytes no field covers, at their place (MA-3/MA-5: the 16 bytes; MA-7: the 16 bytes before
+    // the blocks, then index 16 for the wave byte).
+    std::uint8_t reserved[17] = {};
 };
 
 struct Voice {
@@ -116,7 +179,12 @@ struct Voice {
     std::uint8_t slot = 0;     // MA-1, MA-2: the voice number of the message (0..7, 0..15), chosen by the writer
     FmData fm;                 // Fm, AlFm
     WaveData wave;             // Wave, AlWave
-    std::vector<std::uint8_t> al;     // AlFm, AlWave: the 27-byte AL block, kept as bytes (layout partly assumed)
+    AlData al;                 // AlFm, AlWave (MA-5)
+    // MA-7: the 16-byte filter block (message types 02, 03, 07) and the pitch envelope of wave voices (type 07).
+    bool hasFilter = false;
+    FilterData filter;
+    bool hasPitchEg = false;
+    PitchEgData pitchEg;
     // MA-1: the 4 bytes after the operators (meaning not established). Raw: the voice data as its container
     // stored it; see rawPacked.
     std::vector<std::uint8_t> extra;
@@ -163,9 +231,18 @@ enum class VoiceParam : std::uint8_t {
     // wavetable
     WaveFs, WavePanpot, WavePe, WavePanLaw, WaveLfo, WaveMode, WaveAr, WaveDr, WaveSr, WaveRr, WaveSl, WaveTl,
     WaveDam, WaveEam, WaveDvb, WaveEvb, WaveXof, WaveSus, WaveAddress, WaveLoop, WaveEnd, WaveRom, WaveId,
-    // AL block (MA-5); positions measured, meanings assumed
-    AlSource, AlResonance, AlFc0, AlRate0, AlFc1, AlRate1, AlFc2, AlRate2, AlFc3, AlRate3, AlFc4, AlRate4,
-    AlLfo0, AlLfo1, AlLfo2, AlLfo3, AlFlags, AlFix1, AlFix2, AlFix3, AlFix4, AlByte25, AlByte26,
+    // MA-7 operators: the fixed frequency (MA-5 AL voices: the same, kept in the AL block)
+    FixOn, FixBlock, FixFnum,
+    // MA-7 wave voices
+    WaveFilterOn, WavePitchEgOn, WaveKsr, WaveKsl,
+    // the filter (MA-7 filter block, MA-5 AL block)
+    FilterResonance, FilterFc0, FilterFc1, FilterFc2, FilterFc3, FilterFc4, FilterAr, FilterDr, FilterSr, FilterRr,
+    FilterLfoDepth, FilterLfoFreq, FilterLfoMode, FilterLfoReset, FilterXof, FilterSus, FilterKeyFollow, FilterKeyFollow2,
+    FmFilterOn,
+    // the pitch envelope (MA-7 wave voices, type 07)
+    PitchAr, PitchDr, PitchSr, PitchRr, PitchXof, PitchSus, PitchLevel0, PitchLevel1, PitchLevel2, PitchLevel3, PitchLevel4,
+    // AL block (MA-5)
+    AlSource, AlNoise,
     Count
 };
 
@@ -174,7 +251,9 @@ enum class ParamGroup : std::uint8_t {
     Common,    // one value for the voice
     Operator,  // one value per FM operator
     Wave,      // the wavetable part
-    Al,        // the AL block
+    Al,        // the AL block (MA-5): its filter, source and fixed frequencies
+    Filter,    // MA-7: the filter block
+    PitchEg,   // MA-7: the pitch envelope of a wave voice
 };
 
 struct VoiceParamInfo {
@@ -196,8 +275,8 @@ std::vector<VoiceParamInfo> voiceParams(Chip chip, VoiceKind kind);
 // The description of one parameter for a chip and kind; false when that chip and kind do not have it.
 bool findVoiceParam(Chip chip, VoiceKind kind, VoiceParam id, VoiceParamInfo* out);
 
-// Reads and writes a parameter. op is the operator (0..3) for ParamGroup::Operator and is ignored otherwise. On
-// MA-2 the voice's FB is the Fb of operator 0. setVoiceParam clamps the value to the parameter's range for the
+// Reads and writes a parameter. op is the operator (0..3) for ParamGroup::Operator, and for the fixed frequency of an
+// AL voice (group Al), and is ignored otherwise. On MA-2 the voice's FB is the Fb of operator 0. setVoiceParam clamps the value to the parameter's range for the
 // voice's chip and kind and returns false when the voice does not have the parameter.
 int voiceParam(const Voice& voice, VoiceParam id, int op = 0);
 bool setVoiceParam(Voice* voice, VoiceParam id, int value, int op = 0);

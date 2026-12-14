@@ -256,7 +256,9 @@ std::string askSavePath(const App& app, SaveKind* kind) {
     o.filters = {project, midi};
     o.defaultExtension = "edifon";
     o.startDir = !settings().projectFolder.empty() ? settings().projectFolder : settings().lastFolder;
+    if (app.doc.path().empty() && !app.doc.suggestedPath().empty()) o.startDir = platform::dirName(app.doc.suggestedPath());  // a recovered tune
     std::string name = app.doc.path().empty() ? app.doc.song().info.title : platform::stem(app.doc.path());
+    if (app.doc.path().empty() && name.empty() && !app.doc.suggestedPath().empty()) name = platform::stem(app.doc.suggestedPath());
     if (name.empty()) name = TR("Untitled");
     o.initialName = name;
     std::string path;

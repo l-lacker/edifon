@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 
 #include <windows.h>
@@ -66,6 +67,21 @@ int main(int argc, char** argv) {
             static char block[4096];
             std::memset(block, 'x', sizeof block);
             for (;;) std::fwrite(block, 1, sizeof block, stdout);
+        }
+        if (std::strcmp(argv[1], "--edifon-crash") == 0 && argc >= 4) {
+            // installs the crash handler without its box, then crashes: an access violation or a C++ exception
+            // nobody catches. The hook leaves a file, so that the test sees it ran.
+            static std::wstring marker;
+            marker = edifon::platform::widen(std::string(argv[2]) + "\\hook-ran");
+            edifon::platform::installCrashHandler(argv[2], "crash-test", false);
+            edifon::platform::setCrashHook([] {
+                HANDLE h = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+                if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+            });
+            if (std::strcmp(argv[3], "throw") == 0) throw std::runtime_error("nobody catches this");
+            volatile int* nowhere = nullptr;
+            *nowhere = 1;
+            return 0;
         }
         if (std::strcmp(argv[1], "--edifon-cwd") == 0) {
             wchar_t buf[MAX_PATH + 2];

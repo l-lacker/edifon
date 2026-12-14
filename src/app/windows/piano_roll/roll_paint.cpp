@@ -76,12 +76,6 @@ void noteBlock(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 base, int velocity, boo
     }
 }
 
-ImU32 fromArgb(std::uint32_t c) {
-    unsigned a = (c >> 24) & 0xFF;
-    if (a == 0) a = 0xFF;
-    return IM_COL32((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, a);
-}
-
 }  // namespace
 
 ImU32 channelInk(const core::Song& song, int channel) {
@@ -106,6 +100,18 @@ void paintCorner(ImDrawList* dl, const PaintFrame& f) {
 
 void paintRuler(ImDrawList* dl, const PaintFrame& f) {
     ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, *f.meter, f.patternLength, true, f.playPos);
+    if (f.stepCursor >= 0) {
+        // the cursor of step entry: a blue flag pointing down at where the next note goes
+        const Theme& t = theme();
+        const float x = f.time.xPixel((double)f.stepCursor);
+        const ImRect& r = f.L.ruler;
+        if (x >= r.Min.x - px(6.0f) && x <= r.Max.x + px(6.0f)) {
+            dl->PushClipRect(r.Min, r.Max, true);
+            const float s = (float)px(6.0f);
+            dl->AddTriangleFilled(ImVec2(x - s + 0.5f, r.Min.y + px(2.0f)), ImVec2(x + s + 0.5f, r.Min.y + px(2.0f)), ImVec2(x + 0.5f, r.Min.y + px(2.0f) + s), t.c.info);
+            dl->PopClipRect();
+        }
+    }
 }
 
 // --- the keyboard -------------------------------------------------------------------------------------------------
@@ -136,7 +142,7 @@ void paintKeyboard(ImDrawList* dl, const PaintFrame& f) {
             const float top = key == kKeyCount - 1 ? f.keys.rowTop(key) : ya;
             if (yb <= r.Min.y || top >= r.Max.y) continue;
             ImU32 face = ivory;
-            if (key == f.pressedKey) face = mix(ivory, hot, 0.65f);
+            if (key == f.pressedKey || (f.liveKeys != nullptr && f.liveKeys[key])) face = mix(ivory, hot, 0.65f);
             else if (key == f.hoverKey) face = mix(ivory, hot, 0.28f);
             const ImVec2 a(x0, top + 1.0f), b(x1, yb);
             dl->AddRectFilledMultiColor(a, b, darken(face, 0.10f), face, face, darken(face, 0.10f));
@@ -161,7 +167,7 @@ void paintKeyboard(ImDrawList* dl, const PaintFrame& f) {
         const float ya = f.keys.rowTop(key), yb = f.keys.rowBottom(key);
         if (yb <= r.Min.y || ya >= r.Max.y) continue;
         ImU32 face = ebony;
-        if (key == f.pressedKey) face = mix(ebony, hot, 0.70f);
+        if (key == f.pressedKey || (f.liveKeys != nullptr && f.liveKeys[key])) face = mix(ebony, hot, 0.70f);
         else if (key == f.hoverKey) face = mix(ebony, hot, 0.38f);
         const ImVec2 a(x0, ya), b(x0 + blackW, yb);
         rectFill(dl, a.x, a.y, b.x + 1.0f, b.y, darken(ebony, 0.5f));
@@ -242,6 +248,14 @@ void paintGrid(ImDrawList* dl, const PaintFrame& f) {
             noteBlock(dl, ImVec2(xa, ya), ImVec2(xb, yb), f.color, n.velocity, sel, i == f.hoverNote, name);
         }
     // the play position
+    // the cursor of step entry: where the next note goes
+    if (f.stepCursor >= 0) {
+        const float x = f.time.xPixel((double)f.stepCursor);
+        if (x >= r.Min.x && x < r.Max.x) {
+            rectFill(dl, x - 1.0f, r.Min.y, x + 1.0f, r.Max.y, withAlpha(t.c.info, 0.85f));
+            rectFill(dl, x + 1.0f, r.Min.y, x + (float)px(6.0f), r.Max.y, withAlpha(t.c.info, 0.12f));
+        }
+    }
     if (f.showPlay) {
         const float x = f.time.xPixel((double)f.playPos);
         if (x >= r.Min.x && x < r.Max.x) {

@@ -326,3 +326,13 @@ TEST_CASE("gfx: SCAS project files round-trip") {
     CHECK(valid * 10 >= files.size() * 6);
     if (longTests()) CHECK(valid >= 64);
 }
+
+TEST_CASE("gfx: a refused scene with a huge size is not drawn") {
+    GtrScene s;
+    s.valid = false;
+    s.width = 65535;  // what a refused header's RS option leaves behind
+    s.height = 65535;
+    CHECK(renderRgba(s, 0).empty());
+    s.valid = true;   // and a size beyond the emulator's screen even when valid
+    CHECK(renderRgba(s, 0).empty());
+}

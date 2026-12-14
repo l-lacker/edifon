@@ -385,6 +385,9 @@ void GtrRenderer::picture(const GtrShow& e, std::int32_t sx, std::int32_t sy, st
 }
 
 std::vector<std::uint8_t> renderRgba(const GtrScene& scene, std::int32_t timeMs) {
+    // A refused scene keeps the size its header asked for, up to 65535 by 65535: 16 GB of pixels, and on a 32-bit
+    // build a byte count that wraps. Only a scene the emulator would show, within its screen limit, is drawn.
+    if (!scene.valid || scene.width > kMaxScreenSide || scene.height > kMaxScreenSide) return std::vector<std::uint8_t>();
     const std::size_t n = (std::size_t)std::max(scene.width, 0) * (std::size_t)std::max(scene.height, 0);
     std::vector<std::uint32_t> argb(n, 0);
     std::vector<std::uint8_t> rgba(n * 4, 0);

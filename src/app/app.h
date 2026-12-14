@@ -35,6 +35,10 @@ struct View {
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;
+
+    // speech: the Speech window and the script it shows (an index into Song::scripts)
+    bool showSpeech = false;
+    int speechScript = 0;
 };
 
 // Playing. A stand-in until the engine host exists: it keeps a position that advances while "playing".
@@ -54,6 +58,8 @@ public:
     // Plays a file from the browser without opening it (a click on it); stopPreview ends that.
     void previewFile(const std::string& path) { (void)path; }
     void stopPreview() {}
+    // Speaks a script of the song once, as the speech channel would (the Speak button of the Speech window).
+    void previewScript(int index) { (void)index; }
     // Called once a frame with the time that passed.
     void advance(const core::Song& song, bool songMode, int pattern, double seconds);
 

@@ -1,0 +1,6 @@
+10 move 120 14
+12 click
+16 move 117 213
+18 click
+26 shot out/empty.png
+30 quit

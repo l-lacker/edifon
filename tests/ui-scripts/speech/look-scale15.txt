@@ -1,0 +1,8 @@
+10 move 160 22
+12 click
+16 move 172 318
+18 click
+20 move 1000 760
+22 click
+34 shot out/slate15.png
+40 quit

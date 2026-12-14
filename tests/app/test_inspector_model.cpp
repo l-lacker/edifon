@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "app/windows/inspector/inspector_compare.h"
 #include "app/windows/inspector/inspector_model.h"
 #include "core/smaf/container.h"
 #include "core/smaf/text.h"
@@ -304,4 +305,69 @@ TEST_CASE("inspector: SMAF Phrase files open with their parts, events and voices
     }
     MESSAGE("inspected " << checked << " phrase files: " << withEvents << " with events");
     if (!all.empty()) CHECK(checked > 0);
+}
+
+TEST_CASE("inspector: two files are compared chunk by chunk and byte by byte") {
+    const Bytes seq1 = bytes({0x00, 0x90, 0x3C, 0x40, 0x10, 0x00, 0xC0, 0x05, 0x10, 0xFF, 0x2F, 0x00});
+    Bytes seq2 = seq1;
+    seq2[2] = 0x3E;  // another key
+    const Bytes a = file(cnti(0x32, 0, 1, Bytes()) + mtr(5, 2, chunk("Mtsq", seq1)));
+    const Bytes b = file(cnti(0x32, 0, 1, Bytes()) + mtr(5, 2, chunk("Mtsq", seq2)));
+    Inspected ia, ib, ic;
+    std::string error;
+    REQUIRE(inspect(a, "a.mmf", &ia, &error));
+    REQUIRE(inspect(b, "b.mmf", &ib, &error));
+    REQUIRE(inspect(a, "same.mmf", &ic, &error));
+
+    const Comparison same = compare(ia, ic);
+    CHECK(same.identical);
+    CHECK(same.differingA == 0);
+    for (const CompareRow& r : same.rows) CHECK(r.status == Same::Equal);
+    CHECK(same.summary == "The two files are the same, byte for byte.");
+
+    const Comparison c = compare(ia, ib);
+    CHECK_FALSE(c.identical);
+    // the key byte of the first note and the CRC differ, in both files
+    CHECK(c.differingA >= 2);
+    CHECK(c.differingA == c.differingB);
+    const int seqA = findNode(ia, "Mtsq");
+    REQUIRE(seqA > 0);
+    CHECK(c.diffA[ia.nodes[(std::size_t)seqA].dataBegin + 2]);
+    bool sawSequence = false;
+    for (const CompareRow& r : c.rows) {
+        if (r.idText == "Mtsq") {
+            sawSequence = true;
+            CHECK(r.status == Same::Different);
+        }
+        if (r.idText == "CNTI") CHECK(r.status == Same::Equal);
+    }
+    CHECK(sawSequence);
+    CHECK(c.summary.find("Different: notes") != std::string::npos);
+
+    // a chunk only one file has
+    const Bytes withInfo = file(cnti(0x32) + chunk("OPDA", Bytes()) + mtr(5, 2, chunk("Mtsq", seq1)));
+    Inspected id;
+    REQUIRE(inspect(withInfo, "c.mmf", &id, &error));
+    const Comparison d = compare(ia, id);
+    bool only = false;
+    for (const CompareRow& r : d.rows)
+        if (r.idText == "OPDA") {
+            only = true;
+            CHECK(r.status == Same::OnlyB);
+            CHECK(r.a == -1);
+        }
+    CHECK(only);
+
+    // the fields of a chunk side by side
+    const Detail da = describe(ia, seqA);
+    const Detail db = describe(ib, findNode(ib, "Mtsq"));
+    const std::vector<FieldPair> pairs = compareFields(da, db);
+    REQUIRE(!pairs.empty());
+    bool anyDifferent = false;
+    for (const FieldPair& p : pairs) {
+        CHECK(p.hasA);
+        CHECK(p.hasB);
+        if (!p.same) anyDifferent = true;
+    }
+    CHECK_FALSE(anyDifferent);  // the same events by count, kind and length
 }

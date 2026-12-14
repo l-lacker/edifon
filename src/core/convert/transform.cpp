@@ -440,6 +440,7 @@ TransformResult transposeSong(const Song& song, int semitones) {
     semitones = std::max(-120, std::min(120, semitones));
     if (semitones == 0) return r;
     Song& s = r.song;
+    if (s.markers.key.set()) s.markers.key.root = ((s.markers.key.root + semitones) % 12 + 12) % 12;  // the key moves along
     auto patterns = writablePatterns(s);
     for (std::size_t ch = 0; ch < s.channels.size(); ch++) {
         if (s.channels[ch].role != ChannelRole::Melody) continue;

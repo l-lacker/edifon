@@ -399,6 +399,13 @@ TEST_CASE("transpose: melody channels move, drums and sound stay, keys are kept 
     const std::vector<FlatChannel> low = flatten(transposeSong(high, -70).song);
     CHECK(low[0].notes.size() == 17);
     for (const Note& n : low[0].notes) CHECK(n.key <= 127);
+    // the key of the tune moves along, round the octave
+    Song keyed = tune();
+    keyed.markers.key.root = 9;
+    keyed.markers.key.scale = Scale::Minor;
+    CHECK(transposeSong(keyed, 5).song.markers.key.root == 2);
+    CHECK(transposeSong(keyed, -10).song.markers.key.root == 11);
+    CHECK(transposeSong(keyed, -10).song.markers.key.scale == Scale::Minor);
 }
 
 TEST_CASE("tidy: notes without length, controls that repeat, channels that play nothing") {

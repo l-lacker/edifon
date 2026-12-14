@@ -52,7 +52,7 @@ bool operator==(const Info& a, const Info& b) {
 }
 
 bool operator==(const Markers& a, const Markers& b) {
-    return a.start == b.start && a.stop == b.stop && a.loopStart == b.loopStart && a.loopEnd == b.loopEnd;
+    return a.start == b.start && a.stop == b.stop && a.loopStart == b.loopStart && a.loopEnd == b.loopEnd && a.key == b.key;
 }
 
 namespace {

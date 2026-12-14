@@ -127,9 +127,13 @@ enum class VoiceMapReason : std::uint8_t {
     NotPreset,     // a preset bank or program the target does not have
     NeedsDrumKit,  // a drum channel with a voice that is no drum kit on the target
     SongVoice,     // a voice of the song that the target cannot play
+    OtherChipBank, // a preset of another chip's standard bank: the same program of the target's
 };
 
-// What a voice becomes on a target. A voice the target has stays as it is. A preset the target lacks falls back to
+// What a voice becomes on a target. A preset of another chip's standard bank (MA-2 122/0 and 122/1, MA-3 and MA-5
+// 124/0, drum kits 123 or 125 programs 0 and 1) becomes the same program of the target's (MA-2 122/0 and kits 123,
+// the others 124/0 and kits 125), so that the file names the bank the target's tools and voice sets use. A voice the
+// target has stays as it is. A preset the target lacks falls back to
 // the same program of the default bank (MSB 0, LSB 0), which every chip fills with the General MIDI order; a drum
 // channel's voice falls back to the chip's first drum kit. A voice of the song that the target cannot play becomes
 // the preset at its program. Bank and program numbers only: the presets module will give them names.

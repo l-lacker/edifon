@@ -70,6 +70,17 @@ Bank and program numbers only; the presets module will give them names.
 | melody 124/0, 122/0; drums 125 or 123 with program 0 or 1 | MA-3, MA-5 | read: GL-L p.11, GL5 p.12 (122 and 123 are read as 124 and 125; programs 2 to 9 of 125 are user kits) |
 | melody 124/0, 124/1, 122/0; drums 125 or 123, any program | MA-7 | read: GL7 p.24 (124/1 is the start of a channel). That 124/0 is a preset as well, and that no drum program is out of range, is **assumed** |
 
+Another chip's standard bank, though the table accepts it, becomes the target's own (`fit.voices.bank`, listed like
+every change): on MA-2, melody 124/0 becomes 122/0 and drum kits 125 become 123; on MA-3, MA-5 and MA-7, melody 122/0
+and 122/1 become 124/0 and drum kits 123 become 125 (programs 0 and 1 of the kits; other programs and other banks are
+not standard banks and are left to the rules above). The tools read the other number the same way (SSD, GL5 p.12),
+but the voice sets and the SMAF exporter know each chip by its own: an MA-2 file needs a definition from the MA-2
+standard set (fm_temp.vma, banks 0 and 1, kits 128 and 129), and before this rule a MIDI file made for MA-3
+(BluesyPosition.mid, 124/0 program 59) could not be written for MA-2. Measured 2026-12-14
+(tests/core/convert/test_fit_banks.cpp): BluesyPosition.mid fitted to MA-2 moves 14 channel voices, is written with 16
+voices of the standard set and sounds for all 15 s rendered; EarnestLight.mid (MA-2 banks) on MA-3, MA-5 and MA-7
+moves 7 and sounds; MA7_Sample.mid on each chip is written and sounds.
+
 A preset the target lacks becomes the same program of bank 0/0, which every chip fills in General MIDI order. A drum
 channel whose voice is no drum kit of the target gets the chip's first kit (123/0 program 0 on MA-2, 125/0 program 0
 elsewhere). A voice the song defines stays when the target can play it: a voice of the same chip; MA-3 and MA-5 voices

@@ -231,11 +231,12 @@ Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* 
 }
 
 // MA-2: the drum kit a channel plays from the built-in voices, or -1. An MA-2 drum sound is one voice per key (bank
-// 128 + kit, program = the key, as fm_temp.vma numbers them); a channel of the MIDI tools' drum bank (MSB 123) or
-// with the role Drums plays them by a program change before each note of another key.
+// 128 + kit, program = the key, as fm_temp.vma numbers them); a channel of the MIDI tools' drum bank (MSB 123,
+// program = the kit) or with the role Drums plays them by a program change before each note of another key.
 int ma2DrumKit(const Channel& ch, const VoiceRef& r) {
     if (r.source != VoiceRef::Source::Preset) return -1;
-    if (r.bankMsb == 123) return r.bankLsb & 0x7F;
+    // the kit is the program: 0 the 2-operator kit, 1 the 4-operator kit (fit.cpp drumPresetOk; um132_e p.65)
+    if (r.bankMsb == 123 || r.bankMsb == 125) return r.program <= 1 ? r.program : 0;
     if ((r.bankMsb & 0x80) != 0) return r.bankMsb & 0x7F;
     return ch.role == ChannelRole::Drums ? 0 : -1;
 }

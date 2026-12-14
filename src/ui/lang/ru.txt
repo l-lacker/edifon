@@ -3420,7 +3420,6 @@ Play this file again and again until you stop it = Играть этот фай�
 The volume of what you hear here. Double click for full volume. = Громкость того, что вы слушаете здесь. Двойной щелчок вернёт полную громкость.
 Play on = Дальше подряд
 When a file ends, play the next one in its folder = Когда файл кончается, играть следующий в его папке
-More = Ещё
 Show the key and the speed of what you hear = Показать тональность и скорость того, что вы слушаете
 KEY = ТОН
 SPEED = ТЕМП

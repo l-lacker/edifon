@@ -1,0 +1,15 @@
+# A brand new tune: the empty rack, then channel 1 and the drum channel added; the drum grid opens by itself.
+5 key ctrl down
+6 press n
+8 key ctrl up
+12 shot new-1-empty.png
+14 move 295 185
+16 click
+20 move 330 200
+22 click
+28 move 300 212
+30 click
+34 move 330 389
+36 click
+42 shot new-2-channels.png
+44 quit

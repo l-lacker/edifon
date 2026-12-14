@@ -7,8 +7,10 @@
 #include "app/windows.h"
 
 #include "app/tr.h"
+#include "app/windows/channel_rack/drum_grid.h"
 #include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
+#include "core/presets.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
@@ -20,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -61,8 +64,36 @@ struct Rename {
     char text[128] = {0};
 };
 
+// Hits of a drum line being set or cleared by dragging across its steps: one gesture of the document.
+struct DrumPaint {
+    bool active = false;
+    int button = 0;
+    int channel = -1, pattern = -1, key = 0, steps = 0;
+    bool value = false;
+    int last = -1;
+    std::vector<int> done;
+};
+
+// The velocity of a hit being changed by Shift and a drag up or down: one gesture.
+struct VelocityDrag {
+    bool active = false;
+    int channel = -1, pattern = -1, key = 0, step = 0;
+    int start = 100;     // the velocity when the drag began
+    float startY = 0.0f;
+};
+
+// A drum sound being heard while its name button is held.
+struct Audition {
+    int channel = -1, key = -1;
+};
+
 KnobDrag g_knob;
 StepPaint g_paint;
+DrumPaint g_drum;
+VelocityDrag g_velocity;
+Audition g_audition;
+std::map<int, bool> g_drumOpen;               // drum channels the user opened or closed; the others follow the selection
+std::map<int, std::vector<int>> g_drumExtra;  // sounds added with "Add a sound" that have no hits yet (not saved)
 Rename g_rename;
 int g_menuChannel = -1;     // the channel whose right-click menu is open
 float g_stepScroll = 0.0f;  // how far the steps are scrolled sideways when they do not fit
@@ -84,6 +115,21 @@ ImU32 rowColor(const core::Song& song, int channel) {
 }
 
 std::string rowLabel(const core::Song& song, int channel) {
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    if (ch.name.empty() && ch.role != core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
+        ch.voice.bankLsb == 0) {
+        // No bank chosen: the chip plays the General MIDI order of its preset bank, which core::voiceLabel does not
+        // name yet ("Bank 0/0, program 0"). The name of that preset is what a musician expects here.
+        const core::Chip chip = song.target.chip;
+        const char* name = chip == core::Chip::MA2 ? core::presetName(chip, 122, 0, ch.voice.program) : core::presetName(chip, 124, 0, ch.voice.program);
+        if (name[0] != 0) return name;
+    }
+    if (ch.name.empty() && ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
+        ch.voice.bankLsb == 0) {
+        // a drum channel without a bank plays the kit its program names (kit 0 when there is no such kit)
+        for (const core::PresetBank& k : core::drumKits(song.target.chip))
+            if (k.kit == rack::channelKit(song, channel) && k.role != core::BankRole::User) return k.name;
+    }
     return channelLabel(song, channel);
 }
 
@@ -243,7 +289,10 @@ void startRename(int channel, int pattern, const std::string& current) {
 struct Layout {
     float x0 = 0, width = 0;
     float rowH = 0, rowGap = 0;
+    float arrowW = 0;              // the column of the arrows that open a drum channel's grid
     float lampW = 0, knobD = 0, nameW = 0;
+    float nameX = 0;               // where the channels' name buttons start
+    float lineH = 0;               // a line of a drum grid
     float stepsX = 0, stepsW = 0;  // the visible part of the steps column
     float flagsX = 0;
     float lampCell = 0, motorCell = 0, playsCell = 0;  // the columns of the lamps at the right, as wide as their captions
@@ -292,8 +341,11 @@ Layout computeLayout(const core::Song& song, int pattern) {
     L.rowH = std::max(t.rowHeight, L.knobD) + px(2.0f);
     L.rowGap = px(2.0f);
     L.lampW = px(4.5f) * 2.0f + px(8.0f);  // as ui::lampToggle lays itself out
+    L.arrowW = px(16.0f);
+    L.lineH = std::max(t.rowHeight - px(2.0f), px(18.0f));
     L.nameW = std::floor(std::min(px(140.0f), std::max(px(64.0f), L.width * 0.2f)));
-    L.stepsX = L.x0 + L.lampW + px(2.0f) + L.knobD + px(2.0f) + L.knobD + px(6.0f) + L.nameW + px(8.0f);
+    L.nameX = L.x0 + L.arrowW + L.lampW + px(2.0f) + L.knobD + px(2.0f) + L.knobD + px(6.0f);
+    L.stepsX = L.nameX + L.nameW + px(8.0f);
     ImGui::PushFont(nullptr, t.f.smallSize);
     L.lampCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Lamp")).x) + px(6.0f));
     L.motorCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Motor")).x) + px(6.0f));
@@ -401,6 +453,12 @@ void openPianoRoll(App& app, int channel) {
     ImGui::SetWindowFocus("###pianoroll");
 }
 
+void openVoice(App& app, int channel) {
+    app.view.channel = channel;
+    app.view.showVoice = true;
+    ImGui::SetWindowFocus("###voice");
+}
+
 bool patternIsSilent(const core::Song& song, int pattern) {
     const core::Pattern* p = song.pattern(pattern);
     if (p == nullptr) return true;
@@ -427,7 +485,7 @@ void columnCaptions(const Layout& L) {
         dl->AddText(ImVec2(left, y), t.c.textDim, text);
         lastRight = left + w;
     };
-    float x = L.x0;
+    float x = L.x0 + L.arrowW;
     caption(TR("On"), x + L.lampW * 0.5f, 0.5f);
     x += L.lampW + px(2.0f);
     caption(TR("Pan"), x + L.knobD * 0.5f, 0.5f);
@@ -672,8 +730,8 @@ void miniature(App& app, const Layout& L, int channel, const core::Part* part, I
     const float y0 = top + std::floor((L.rowH - h) * 0.5f);
     at(x0, y0);
     ImGui::InvisibleButton("##notes", ImVec2(std::max(1.0f, x1 - x0), h));
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) openPianoRoll(app, channel);
-    hint(TR("The channel's notes. Click to edit them in the piano roll"));
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) openPianoRoll(app, channel);
+    hint(TR("The channel's notes. Double-click to edit them in the piano roll"));
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a(x0, y0), b(x1, y0 + h);
@@ -754,6 +812,284 @@ void stepsRow(App& app, const Layout& L, int channel, const core::Part* part, Im
     }
 }
 
+// --- drum channels: one line of steps per sound -------------------------------------------------------------------
+
+bool isDrumChannel(const core::Song& song, int channel) {
+    return song.channels[(std::size_t)channel].role == core::ChannelRole::Drums;
+}
+
+// Open when the user opened it, and otherwise when it is the selected channel.
+bool drumOpen(const App& app, int channel) {
+    const auto it = g_drumOpen.find(channel);
+    return it != g_drumOpen.end() ? it->second : app.view.channel == channel;
+}
+
+// The small arrow at the left of a drum channel's row.
+void drumArrow(App& app, const Layout& L, int channel, float top) {
+    const Theme& t = theme();
+    const bool open = drumOpen(app, channel);
+    at(L.x0, top);
+    ImGui::InvisibleButton("##open", ImVec2(L.arrowW, L.rowH));
+    if (ImGui::IsItemClicked()) g_drumOpen[channel] = !open;
+    hint(open ? TR("Close the drum grid of this channel") : TR("Open the drum grid: one line of steps for each drum sound"));
+    const ImVec2 c = ImGui::GetItemRectMin() + ImVec2(L.arrowW * 0.5f, L.rowH * 0.5f);
+    drawIcon(ImGui::GetWindowDrawList(), open ? Icon::ChevronDown : Icon::ChevronRight, c, px(12.0f), ImGui::IsItemHovered() ? t.c.textBright : t.c.textDim);
+}
+
+// One step of a drum line: lit by its hit's velocity, shaded in groups of four.
+bool drumStep(const char* strId, int velocity, int index, ImVec2 size, ImU32 color, bool* hovered) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const Theme& t = theme();
+    const ImGuiID id = window->GetID(strId);
+    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
+    ImGui::ItemSize(size);
+    *hovered = false;
+    if (!ImGui::ItemAdd(bb, id)) return false;
+    bool held = false;
+    const bool pressed = ImGui::ButtonBehavior(bb, id, hovered, &held, ImGuiButtonFlags_PressedOnClick);
+    ImDrawList* dl = window->DrawList;
+    const bool oddGroup = ((index / 4) & 1) != 0;
+    if (velocity > 0) {
+        // brighter for a harder hit: from a dim tint of the channel's colour at velocity 1 to its full colour at 127
+        const float k = (float)velocity / 127.0f;
+        const ImU32 face = mix(mix(t.c.raised, color, 0.55f), lighten(color, 0.15f), k);
+        drawSurface(dl, bb.Min, bb.Max, Surface::Raised, *hovered ? lighten(face, 0.06f) : face, px(2.0f));
+        dl->AddRectFilled(bb.Min + ImVec2(px(3.0f), px(2.0f)), ImVec2(bb.Max.x - px(3.0f), bb.Min.y + px(4.0f)), withAlpha(IM_COL32_WHITE, 0.10f + 0.25f * k), 1.0f);
+        // how hard: a small bar along the bottom, as tall as the velocity is high
+        const float barH = std::floor((bb.GetHeight() - px(8.0f)) * k);
+        if (barH >= 1.0f)
+            dl->AddRectFilled(ImVec2(bb.Max.x - px(4.0f), bb.Max.y - px(3.0f) - barH), ImVec2(bb.Max.x - px(2.0f), bb.Max.y - px(3.0f)), withAlpha(t.c.outline, 0.55f));
+    } else {
+        ImU32 face = oddGroup ? mix(t.c.raised, t.c.bad, 0.16f) : t.c.raised;
+        if (*hovered) face = lighten(face, 0.08f);
+        drawSurface(dl, bb.Min, bb.Max, Surface::Raised, face, px(2.0f));
+    }
+    return pressed;
+}
+
+// Would a paint with this value change the step? (A hit to set, or something to clear.)
+bool drumStepChanges(const std::vector<int>& velocities, const std::vector<core::Tick>& offGrid, int step, bool value) {
+    bool off = false;
+    for (core::Tick tick : offGrid)
+        if (tick / rack::kStepTicks == step) off = true;
+    const bool hit = velocities[(std::size_t)step] > 0;
+    return value ? (!hit || off) : (hit || off);
+}
+
+void paintDrumStep(App& app, int step) {
+    if (!g_drum.active || step < 0 || step >= g_drum.steps) return;
+    const core::Part* part = partOf(app.doc.song(), g_drum.pattern, g_drum.channel);
+    if (!drumStepChanges(rack::stepVelocities(part, g_drum.key, g_drum.steps), rack::offGridHits(part, g_drum.key, g_drum.steps), step, g_drum.value))
+        return;
+    g_drum.done.push_back(step);
+    const DrumPaint p = g_drum;
+    app.doc.gestureEdit([&p](core::Song& s) {
+        core::Part& part = core::editPart(s, p.pattern, p.channel);
+        for (int d : p.done) rack::setHit(part, p.key, d, p.value, rack::kStepVelocity);
+    });
+}
+
+void endDrumGestures(App& app) {
+    if (g_drum.active && !ImGui::IsMouseDown(g_drum.button)) {
+        g_drum.active = false;
+        if (app.doc.inGesture()) app.doc.endGesture();
+    }
+    if (g_velocity.active && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        g_velocity.active = false;
+        if (app.doc.inGesture()) {
+            const core::Part* part = partOf(app.doc.song(), g_velocity.pattern, g_velocity.channel);
+            const std::vector<int> v = rack::stepVelocities(part, g_velocity.key, g_velocity.step + 1);
+            if (v[(std::size_t)g_velocity.step] == g_velocity.start) app.doc.cancelGesture();
+            else app.doc.endGesture();
+        }
+    }
+    if (g_audition.key >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        app.player.noteOff(g_audition.channel, g_audition.key);
+        g_audition = Audition();
+    }
+}
+
+// A drum sound's name as a small button that plays it while it is held.
+void soundButton(App& app, const Layout& L, int channel, int key, const std::string& name, ImU32 color, float y) {
+    const Theme& t = theme();
+    const float h = L.lineH - px(2.0f);
+    at(L.nameX + px(10.0f), y + std::floor((L.lineH - h) * 0.5f));
+    const ImVec2 size(L.nameW - px(10.0f), h);
+    ImGui::InvisibleButton("##sound", size);
+    const bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    if (ImGui::IsItemActivated()) {
+        app.player.noteOn(channel, key, rack::kStepVelocity);
+        g_audition.channel = channel;
+        g_audition.key = key;
+    }
+    hint(TR("A sound of the kit. Click to hear it"));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    drawSurface(dl, a, b, held ? Surface::Pressed : Surface::Raised, hovered ? t.c.raisedHover : mix(t.c.panel, t.c.raised, 0.6f), t.rounding);
+    dl->AddRectFilled(ImVec2(a.x + 1.0f, a.y + 1.0f), ImVec2(a.x + 1.0f + px(3.0f), b.y - 1.0f), mix(color, t.c.raised, 0.25f), t.rounding);
+    ImGui::PushFont(nullptr, t.f.smallSize);
+    const ImVec2 ta(a.x + px(9.0f), a.y), tb(b.x - px(4.0f), b.y);
+    const std::string shown = fitText(name, tb.x - ta.x);
+    drawTextIn(dl, ta, tb, hovered ? t.c.textBright : t.c.text, shown.c_str(), ImVec2(0.0f, 0.5f));
+    ImGui::PopFont();
+}
+
+// One line of the drum grid: the sound's button, its steps, the marks of hits off the grid.
+void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, int playStep) {
+    const Theme& t = theme();
+    const int pattern = app.view.pattern;
+    const float top = ImGui::GetCursorScreenPos().y;
+    ImGui::PushID(key);
+    std::string name = rack::drumSoundName(app.doc.song(), channel, key);
+    if (name.empty()) {
+        char text[48];
+        std::snprintf(text, sizeof text, TR("Key %d"), key);
+        name = text;
+    }
+    soundButton(app, L, channel, key, name, color, top);
+
+    const core::Part* part = partOf(app.doc.song(), pattern, channel);
+    const std::vector<int> velocities = rack::stepVelocities(part, key, L.steps);
+    const std::vector<core::Tick> offGrid = rack::offGridHits(part, key, L.steps);
+    const float h = L.lineH - px(4.0f);
+    const float y = top + std::floor((L.lineH - h) * 0.5f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::PushClipRect(ImVec2(L.stepsX, top), ImVec2(L.stepsX + L.stepsW, top + L.lineH), true);
+    const ImGuiIO& io = ImGui::GetIO();
+    for (int st = 0; st < L.steps; st++) {
+        const float x = stepX(L, st);
+        if (x + L.stepW < L.stepsX || x > L.stepsX + L.stepsW) continue;
+        ImGui::PushID(st);
+        at(x, y);
+        const int vel = velocities[(std::size_t)st];
+        bool hovered = false;
+        const bool pressed = drumStep("##hit", vel, st, ImVec2(L.stepW, h), color, &hovered);
+        if (pressed) {
+            if (io.KeyShift && vel > 0) {
+                // Shift and a drag up or down: the velocity of this hit
+                g_velocity = VelocityDrag();
+                g_velocity.active = true;
+                g_velocity.channel = channel;
+                g_velocity.pattern = pattern;
+                g_velocity.key = key;
+                g_velocity.step = st;
+                g_velocity.start = vel;
+                g_velocity.startY = io.MousePos.y;
+                app.doc.beginGesture("Change velocity");
+            } else {
+                g_drum = DrumPaint();
+                g_drum.active = true;
+                g_drum.button = ImGuiMouseButton_Left;
+                g_drum.channel = channel;
+                g_drum.pattern = pattern;
+                g_drum.key = key;
+                g_drum.steps = L.steps;
+                g_drum.value = vel == 0;  // a click on an empty step sets hits, on a set one clears them
+                g_drum.last = st;
+                app.doc.beginGesture(g_drum.value ? "Set drum hits" : "Clear drum hits");
+                paintDrumStep(app, st);
+            }
+        } else if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            g_drum = DrumPaint();
+            g_drum.active = true;
+            g_drum.button = ImGuiMouseButton_Right;
+            g_drum.channel = channel;
+            g_drum.pattern = pattern;
+            g_drum.key = key;
+            g_drum.steps = L.steps;
+            g_drum.value = false;
+            g_drum.last = st;
+            app.doc.beginGesture("Clear drum hits");
+            paintDrumStep(app, st);
+        }
+        if (hovered && vel > 0) {
+            // the wheel over a hit changes its velocity, one undo step a notch
+            ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+            if (io.MouseWheel != 0.0f && !io.KeyShift) {
+                const int next = rack::nudgeVelocity(vel, io.MouseWheel > 0.0f ? 8 : -8);
+                app.doc.edit("Change velocity", [pattern, channel, key, st, next](core::Song& s) {
+                    rack::setHitVelocity(core::editPart(s, pattern, channel), key, st, next);
+                });
+            }
+            char text[200];
+            std::snprintf(text, sizeof text, TR("A hit at velocity %d. Click to clear it; the wheel or Shift and a drag up or down change how hard it is"), vel);
+            hint(text);
+        } else {
+            hint(TR("Click to put a hit on this step. Drag to set several, right-drag to clear"));
+        }
+        if (st == playStep) {
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            dl->AddRectFilled(a, b, withAlpha(t.c.textBright, 0.18f), px(2.0f));
+            dl->AddRect(a, b, t.c.accent, px(2.0f), 1.0f);
+        }
+        ImGui::PopID();
+    }
+    // hits off the grid: a thin mark where they are, between the steps
+    for (core::Tick tick : offGrid) {
+        const float x = std::floor(tickX(L, tick));
+        dl->AddRectFilled(ImVec2(x, y - 1.0f), ImVec2(x + std::max(2.0f, px(2.0f)), y + h + 1.0f), isLight(t.c.panel) ? darken(color, 0.3f) : lighten(color, 0.2f));
+    }
+    ImGui::PopClipRect();
+    // a drag along the line paints every step between where the mouse was and where it is
+    if (g_drum.active && g_drum.channel == channel && g_drum.key == key && g_drum.pattern == pattern) {
+        const int now = stepAtX(L, io.MousePos.x);
+        if (now >= 0) {
+            const int from = g_drum.last < 0 ? now : g_drum.last;
+            const int dir = now >= from ? 1 : -1;
+            for (int st = from;; st += dir) {
+                paintDrumStep(app, st);
+                if (st == now) break;
+            }
+            g_drum.last = now;
+        }
+    }
+    if (g_velocity.active && g_velocity.channel == channel && g_velocity.key == key && g_velocity.pattern == pattern) {
+        const int next = rack::nudgeVelocity(g_velocity.start, (int)std::floor((g_velocity.startY - io.MousePos.y) / std::max(1.0f, px(1.0f))));
+        const VelocityDrag d = g_velocity;
+        app.doc.gestureEdit([d, next](core::Song& s) { rack::setHitVelocity(core::editPart(s, d.pattern, d.channel), d.key, d.step, next); });
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    }
+    at(L.x0, top);
+    ImGui::Dummy(ImVec2(L.width, L.lineH));
+    ImGui::PopID();
+}
+
+// The lines of an open drum channel, a line that ties them to the channel, and "Add a sound".
+void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep) {
+    const Theme& t = theme();
+    ImGui::PushID("drums");
+    const float top = ImGui::GetCursorScreenPos().y;
+    std::vector<int>& extra = g_drumExtra[channel];
+    const std::vector<int> lines = rack::drumLines(app.doc.song(), channel, partOf(app.doc.song(), app.view.pattern, channel), extra);
+    for (int key : lines) drumLineRow(app, L, channel, key, color, playStep);
+    // Add a sound
+    const float y = ImGui::GetCursorScreenPos().y;
+    at(L.nameX + px(10.0f), y);
+    if (iconTextButton(TR("Add a sound"), Icon::Plus, ImVec2(0, L.lineH - px(2.0f)))) ImGui::OpenPopup("##addsound");
+    hint(TR("Add a line for another sound of the kit"));
+    if (ImGui::BeginPopup("##addsound")) {
+        const std::vector<int> more = rack::moreDrumSounds(app.doc.song(), channel, lines);
+        if (more.empty()) label(TR("Every sound of the kit has a line."));
+        for (int key : more) {
+            std::string name = rack::drumSoundName(app.doc.song(), channel, key);
+            char text[96];
+            if (name.empty()) std::snprintf(text, sizeof text, TR("Key %d"), key);
+            else std::snprintf(text, sizeof text, "%s", name.c_str());
+            ImGui::PushID(key);
+            if (ImGui::MenuItem(text)) extra.push_back(key);
+            hint(TR("Add a line for this sound"));
+            ImGui::PopID();
+        }
+        ImGui::EndPopup();
+    }
+    const float bottom = ImGui::GetCursorScreenPos().y;
+    // the lines hang from the channel's row
+    const float lx = std::floor(L.x0 + L.arrowW * 0.5f) + 0.5f;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(lx, top - px(2.0f)), ImVec2(lx, bottom - L.lineH * 0.5f), withAlpha(t.c.textDim, 0.45f), 1.0f);
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+    ImGui::PopID();
+}
+
 void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick playTick, ImGuiID menuId) {
     const Theme& t = theme();
     // A copy: a drag in this row replaces the song every frame, and the song it was read from may be gone after.
@@ -766,7 +1102,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     const auto mid = [&](float h) { return top + std::floor((L.rowH - h) * 0.5f); };
     ImGui::PushID(channel);
 
-    float x = L.x0;
+    float x = L.x0 + L.arrowW;
     // on, muted or alone
     at(x, mid(t.rowHeight));
     bool on = !ch.muted;
@@ -805,19 +1141,21 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     } else {
         const NameButtonResult r = nameButton("##name", name, color, app.view.channel == channel, ch.muted, ImVec2(L.nameW, t.rowHeight));
         if (r.clicked) app.view.channel = channel;
-        if (r.doubleClicked) openPianoRoll(app, channel);
+        if (r.doubleClicked) openVoice(app, channel);
         if (r.rightClicked) {
             g_menuChannel = channel;
             ImGui::OpenPopup(menuId);
         }
-        hint(TR("Click to select, double-click to open in the piano roll, right-click for more"));
+        hint(TR("The channel and its voice. Click to select it, double-click to open its voice, right-click for more"));
     }
 
     // the pattern's notes for this channel
     if (L.stepsW > 0.0f) {
         const core::Part* part = partOf(app.doc.song(), pattern, channel);
         ImGui::PushClipRect(ImVec2(L.stepsX, top), ImVec2(L.stepsX + L.stepsW, top + L.rowH), true);
-        const bool showsSteps = L.grid && rack::fitsSteps(part, L.steps);
+        // a drum channel shows its notes as a picture in its row; its steps are in the grid under it
+        const bool drums = isDrumChannel(app.doc.song(), channel);
+        const bool showsSteps = !drums && L.grid && rack::fitsSteps(part, L.steps);
         const bool patternPlaying = playing && !app.view.songMode;
         if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(playTick / rack::kStepTicks) : -1);
         else miniature(app, L, channel, part, color, ch.muted, top, patternPlaying, playTick);
@@ -830,21 +1168,24 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     bool lampOn = ch.lamp;
     if (lampToggle("##lamp", &lampOn, t.c.accent))
         app.doc.edit("Lamp follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].lamp = !s.channels[(std::size_t)channel].lamp; });
-    hint(TR("Lamp: this channel's notes light the handset's lamp"));
+    hint(TR("Phone lamp: click so that this channel's notes light the phone's lamp"));
     x += L.lampCell;
     at(std::floor(x + (L.motorCell - L.lampW) * 0.5f), mid(t.rowHeight));
     bool motorOn = ch.motor;
     if (lampToggle("##motor", &motorOn, t.c.motor))
         app.doc.edit("Motor follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].motor = !s.channels[(std::size_t)channel].motor; });
-    hint(TR("Motor: this channel's notes run the vibration motor"));
+    hint(TR("Vibration: click so that this channel's notes run the phone's vibration motor"));
     x += L.motorCell;
     at(std::floor(x + (L.playsCell - (px(4.5f) * 2.0f + px(6.0f))) * 0.5f), mid(t.rowHeight));
     const bool sounding = playing && rack::soundingAt(app.doc.song(), app.view.songMode, pattern, channel, playTick);
     lamp("##activity", t.c.good, sounding ? 1.0f : 0.0f);
-    hint(TR("Lights while this channel plays"));
+    hint(TR("Lights while this channel plays a note"));
 
+    const bool drumRow = L.grid && isDrumChannel(app.doc.song(), channel);
+    if (drumRow) drumArrow(app, L, channel, top);
     at(L.x0, top);
     ImGui::Dummy(ImVec2(L.width, L.rowH));
+    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, playing && !app.view.songMode ? (int)(playTick / rack::kStepTicks) : -1);
     ImGui::PopID();
 }
 
@@ -903,6 +1244,7 @@ void channelRackWindow(App& app, bool* open) {
     if (beginWindow(WindowTitle("Channels", "channels"), open)) {
         const Theme& t = theme();
         endPaintIfReleased(app);
+        endDrumGestures(app);
         // the rack never scrolls sideways as a whole (only its steps do), even when a row is wider than the window
         if (ImGui::GetScrollX() != 0.0f) ImGui::SetScrollX(0.0f);
         const int patternCount = (int)app.doc.song().patterns.size();
@@ -970,7 +1312,7 @@ void channelRackWindow(App& app, bool* open) {
             if (!used.empty() && L.grid && patternIsSilent(app.doc.song(), app.view.pattern)) {
                 ImGui::SameLine(0, px(12.0f));
                 ImGui::AlignTextToFramePadding();
-                label(TR("Click a step to put a note on it."));
+                label(TR("Click a step to put a note on it. Double-click a channel's name to choose its voice."));
             }
         }
     }

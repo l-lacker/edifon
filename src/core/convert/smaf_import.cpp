@@ -46,14 +46,12 @@ struct LaneSet {
             lane = &lanes.back();
             lane->control = control;
         }
-        if (!lane->points.empty() && lane->points.back().tick == tick) {
-            lane->points.back().value = value;
-        } else {
-            ControlPoint p;
-            p.tick = tick;
-            p.value = value;
-            lane->points.push_back(p);
-        }
+        // two values on one tick are both kept: the last one is what stays, but the engines count every event
+        // (conversion.md 5.2), so writing the song again writes both
+        ControlPoint p;
+        p.tick = tick;
+        p.value = value;
+        lane->points.push_back(p);
     }
 };
 
@@ -165,7 +163,15 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     const int wanted = smaf::scoreTrackNumber(gen.generation);
     for (const smaf::ScoreTrack& t : scores) {
         const bool take = gen.generation == smaf::Generation::MA2 ? (t.number >= 1 && t.number <= 4) : t.number == wanted;
-        if (take && t.hasSequence) used.push_back(&t);
+        if (!take || !t.hasSequence) continue;
+        // a track number that occurs twice: the later track counts (smaf-container.md 3)
+        bool replaced = false;
+        for (const smaf::ScoreTrack*& u : used)
+            if (u->number == t.number) {
+                u = &t;
+                replaced = true;
+            }
+        if (!replaced) used.push_back(&t);
     }
     for (const Finding& f : seqFindings.all())
         if (f.severity != Severity::Note) fin.add(f.severity, f.code, f.detail);
@@ -221,7 +227,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         st.channelCount = (int)t->channels.size();
         st.firstChannel = handy && t->number >= 1 ? (t->number - 1) * 4 : 0;
         const smaf::Chunk& chunk = file.chunks[t->chunkIndex];
-        if (const smaf::Chunk* su = chunk.child(smaf::id::kSetup)) {
+        if (const smaf::Chunk* su = chunk.lastChild(smaf::id::kSetup)) {
             st.hasSetup = true;
             const ByteSpan block(su->data);
             const std::vector<smaf::SetupMessage> msgs = smaf::splitSetup(block, handy ? smaf::SetupFormat::HandyPhone : smaf::SetupFormat::MobileStandard);
@@ -260,7 +266,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     std::vector<ChanState> chans((std::size_t)channelTotal);
     Counts counts;
     Tick startMs = 0, stopMs = -1, endMs = 0;
-    Tick lastEventMs = -1;  // the time of the last event imported
+    Tick lastEventMs = -1;  // the time of the last event of the pattern
     int speech = -1;
     for (std::size_t ti = 0; ti < used.size(); ti++) {
         const smaf::ScoreTrack& t = *used[ti];
@@ -300,7 +306,8 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         if (addGate)
             for (const Event& e : seq.events)
                 if (e.kind == EventKind::Note && e.tick + e.gate > endTick) endTick = e.tick + e.gate;
-        if (hasStop && stopTick < endTick) stopMs = std::max<Tick>(stopMs, (Tick)stopTick * d);
+        // a stop point at the end of the pass is kept too: written back, the file has it again
+        if (hasStop && (stopTick < endTick || (!fromProfile && stopTick == endTick))) stopMs = std::max<Tick>(stopMs, (Tick)stopTick * d);
         endMs = std::max<Tick>(endMs, (Tick)endTick * d);
         if (hasStart) startMs = std::max<Tick>(startMs, (Tick)startTick * d);
 
@@ -313,14 +320,40 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             if (c < channelTotal) chans[(std::size_t)c].firstNote = std::min(chans[(std::size_t)c].firstNote, (Tick)e.tick * d);
         }
 
-        // NOPs other than the markers of the start and stop points (HandyPhone and MA-3; MA-5 and MA-7 have Pro)
-        for (std::size_t i = 0; i < seq.events.size(); i++) {
-            if (seq.events[i].kind != EventKind::Nop) continue;
-            const std::uint32_t next = i + 1 < seq.events.size() ? seq.events[i + 1].offset : 0xFFFFFFFFu;
-            const bool marker = (t.hasStart && next == t.startOffset) || (t.hasStop && next == t.stopOffset);
-            if (!marker) st.nops.push_back(seq.events[i].tick);
-        }
+        for (const Event& e : seq.events)
+            if (e.kind == EventKind::Nop) st.nops.push_back(e.tick);
         st.timebase = t.header.timebaseD;
+
+        // phrase and other seek records: the events their offsets point at, as places in SourceFile::order (every
+        // event but the end mark goes there, below, in sequence order)
+        {
+            const std::size_t orderBase = source->order.size();
+            // the event at an offset, and the time the offset names (the tick before that event's duration)
+            auto eventAt = [&](std::uint32_t offset, std::uint64_t* tick) -> std::int64_t {
+                std::size_t n = 0;
+                for (const Event& e : seq.events) {
+                    if (e.offset == offset) *tick = e.tick >= e.duration ? e.tick - e.duration : 0;
+                    if (e.kind == EventKind::EndOfSequence) return e.offset == offset ? -1 : -2;
+                    if (e.offset == offset) return (std::int64_t)(orderBase + n);
+                    n++;
+                }
+                return -2;
+            };
+            if (t.hasStart) st.startEvent = eventAt(t.startOffset, &st.startTick);
+            if (t.hasStop) st.stopEvent = eventAt(t.stopOffset, &st.stopTick);
+            for (const smaf::SeekRecord& r : t.seek.records) {
+                if (r.tag == "st" || r.tag == "sp") continue;
+                SourceSeek s;
+                s.record = r;
+                std::uint32_t a = 0, b = 0;
+                s.phrase = t.seek.phrase(r.tag, &a, &b);
+                if (s.phrase) {
+                    s.event[0] = eventAt(a, &s.tick[0]);
+                    s.event[1] = eventAt(b, &s.tick[1]);
+                }
+                st.seek.push_back(s);
+            }
+        }
 
         for (const Event& e : seq.events) {
             if (e.kind == EventKind::EndOfSequence) continue;
@@ -340,14 +373,10 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                 r.tick = at;
                 r.bytes.push_back(0xF0);
                 r.bytes.insert(r.bytes.end(), e.bytes.begin(), e.bytes.end());
-                if (st.firstChannel < channelTotal) {
-                    chans[(std::size_t)st.firstChannel].raw.push_back(r);
-                    lastEventMs = std::max(lastEventMs, at);
-                }
+                if (st.firstChannel < channelTotal) chans[(std::size_t)st.firstChannel].raw.push_back(r);
                 continue;
             }
             if (c >= channelTotal) continue;
-            if (e.kind != EventKind::OctaveShift) lastEventMs = std::max(lastEventMs, at);
             ChanState& s = chans[(std::size_t)c];
             // the channel's starting state: what is set before the start point or before its first note. A change at
             // the tick of the first note, once playing, stays an event: a level change made as a note starts
@@ -550,9 +579,17 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     // pattern (whose end is exclusive): the pattern runs on past the pass, and the stop point says where the pass
     // ends (conversion.md 1.7).
     Tick noteEnd = 0;
-    for (const std::shared_ptr<const Part>& p : pattern->parts)
-        if (p != nullptr)
-            for (const Note& n : p->notes) noteEnd = std::max(noteEnd, n.end());
+    for (const std::shared_ptr<const Part>& p : pattern->parts) {
+        if (p == nullptr) continue;
+        for (const Note& n : p->notes) {
+            noteEnd = std::max(noteEnd, n.end());
+            lastEventMs = std::max(lastEventMs, n.start);
+        }
+        for (const ControlLane& l : p->lanes)
+            for (const ControlPoint& q : l.points) lastEventMs = std::max(lastEventMs, q.tick);
+        for (const VoiceChange& v : p->voiceChanges) lastEventMs = std::max(lastEventMs, v.tick);
+        for (const RawEvent& r : p->raw) lastEventMs = std::max(lastEventMs, r.tick);
+    }
     pattern->length = std::max(std::max(endMs, noteEnd), lastEventMs + 1);
     song.patterns[0] = pattern;
     song.markers.start = startMs;

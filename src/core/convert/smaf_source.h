@@ -13,6 +13,7 @@
 #include "core/model/song.h"
 #include "core/smaf/container.h"
 #include "core/smaf/sequence.h"
+#include "core/smaf/views.h"
 
 namespace edifon::core {
 
@@ -29,6 +30,16 @@ struct SourceShift {
     std::uint8_t value = 0;   // as written: 0..4 up, 0x81..0x84 down
 };
 
+// A record of a track's seek and phrase information (MspI) other than the start and stop points: a phrase ("PA",
+// "PI", ...) or a record of unknown meaning. Its offsets are kept as the events they point at (indices into
+// SourceFile::order; -1: the end of the sequence), so that a re-encoded track can point at the same events.
+struct SourceSeek {
+    smaf::SeekRecord record;      // as read
+    bool phrase = false;          // 8 bytes: start and stop offsets
+    std::int64_t event[2] = {-2, -2};  // -2: not an offset that points at an event
+    std::uint64_t tick[2] = {0, 0};    // the time each offset names: the tick before the duration of its event
+};
+
 // A score track of the file.
 struct SourceTrack {
     std::size_t chunkIndex = 0;          // into SourceFile::file.chunks
@@ -39,14 +50,19 @@ struct SourceTrack {
     std::vector<std::uint8_t> status;    // the channel status bytes of the header as read
     bool hasSetup = false;
     std::vector<SourceSetupMessage> setup;
-    // The ticks of the NOPs of the sequence other than those that mark the start and stop points. A NOP removed
-    // made no difference where it was tried, but other events that change nothing do count (conversion.md 5.2), so
-    // a track written for the same time base writes them again, as a precaution.
+    // The ticks of the NOPs of the sequence. A NOP removed made no difference where it was tried, but other events
+    // that change nothing do count (conversion.md 5.2), so a track written for the same time base writes them again,
+    // as a precaution.
     std::vector<std::uint64_t> nops;
     std::uint8_t timebase = 0;  // the D time base code of the track
     // HandyPhone: the octave shift events. The keys of the notes already include them; a track written for the same
     // time base writes them again and fits its notes' blocks to them, so the events stay where they were.
     std::vector<SourceShift> shifts;
+    std::vector<SourceSeek> seek;  // the MspI records other than st and sp, in order
+    // The events the start and stop points (MspI st, sp) point at, as places in SourceFile::order (-1: the end of
+    // the sequence; -2: no such point). While the song's markers are as imported, the points go there again.
+    std::int64_t startEvent = -2, stopEvent = -2;
+    std::uint64_t startTick = 0, stopTick = 0;  // the times they name
 };
 
 // An event of a score track as a key that the exporter can make again from what it writes: its tick (in the

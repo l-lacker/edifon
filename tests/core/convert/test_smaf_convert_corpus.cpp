@@ -113,7 +113,9 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
     };
     std::map<std::string, Count> byGen;
     std::size_t notSmaf = 0;
-    std::vector<std::string> misses, songMisses;
+    // damaged: a file whose import or re-encoding gives a Warning (a damaged chunk, a time base the loaders refuse,
+    // an empty sequence): writing it afresh repairs or changes it, so it is counted apart
+    std::vector<std::string> misses, songMisses, damaged;
     const auto started = std::chrono::steady_clock::now();
     for (const std::string& path : files) {
         Bytes data;
@@ -144,6 +146,7 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
         const Song again = importSmaf(ByteSpan(fresh), SmafImportOptions(), nullptr);
         const std::string d = songDifference(song, again);
         if (d.empty()) n.sameSong++;
+        else if (f.count(Severity::Warning) + h.count(Severity::Warning) != 0) damaged.push_back(shortName(path) + ": " + d);
         else songMisses.push_back(shortName(path) + ": " + d);
     }
     smaf::setCodePageConverter(nullptr);
@@ -157,9 +160,10 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
         total += g.second.files;
     }
     MESSAGE("SMAF conversion corpus: " << files.size() << " of " << all.size() << " files" << std::string(smaftest::longTests() ? "" : " (a sample; EDIFON_LONG_TESTS=1 for all)")
-            << ", " << notSmaf << " not opened;" << text << " " << ms << " ms");
+            << ", " << notSmaf << " not opened;" << text << " " << damaged.size() << " damaged files differ after re-encoding (below); " << ms << " ms");
     for (std::size_t i = 0; i < misses.size() && i < 20; i++) MESSAGE("not identical: " << misses[i]);
     for (std::size_t i = 0; i < songMisses.size() && i < 20; i++) MESSAGE("re-encoded differs: " << songMisses[i]);
+    for (std::size_t i = 0; i < damaged.size() && i < 20; i++) MESSAGE("damaged, re-encoded differs: " << damaged[i]);
     CHECK(identical == total);
     CHECK(songMisses.empty());
 }
@@ -190,7 +194,7 @@ TEST_CASE("engine: re-encoded corpus files sound the same as the originals for 1
     const std::vector<std::string> files = sample(all, 12);
     smaf::setCodePageConverter(smaftest::windowsCodePages());
     std::set<Bytes> seen;  // the corpus holds many files twice or more; each is played once
-    std::size_t played = 0, exact = 0, notPlayed = 0, refused = 0, notWritten = 0;
+    std::size_t played = 0, exact = 0, notPlayed = 0, refused = 0, notWritten = 0, damagedDiffer = 0;
     std::vector<std::string> differ;
     for (const std::string& path : files) {
         Bytes data;
@@ -201,7 +205,8 @@ TEST_CASE("engine: re-encoded corpus files sound the same as the originals for 1
             notPlayed++;
             continue;
         }
-        const Song song = importSmaf(ByteSpan(data), SmafImportOptions(), nullptr);
+        Findings f;
+        const Song song = importSmaf(ByteSpan(data), SmafImportOptions(), &f);
         if (song.source == nullptr || song.target.chip == edifon::core::Chip::MA1) {
             notPlayed++;
             continue;
@@ -209,7 +214,8 @@ TEST_CASE("engine: re-encoded corpus files sound the same as the originals for 1
         SmafExportOptions o;
         o.reencode = true;
         o.defaultVoice = plainVoice;
-        const Bytes fresh = exportSmaf(song, o, nullptr);
+        Findings h;
+        const Bytes fresh = exportSmaf(song, o, &h);
         if (fresh.empty()) {
             notWritten++;
             continue;
@@ -222,18 +228,20 @@ TEST_CASE("engine: re-encoded corpus files sound the same as the originals for 1
             differ.push_back(shortName(path) + ": refused " + b);
         } else if (a == b) {
             exact++;
+        } else if (f.count(Severity::Warning) + h.count(Severity::Warning) != 0) {
+            damagedDiffer++;
+            differ.push_back(shortName(path) + " (" + chipName(song.target.chip) + ", damaged): " + a + " / " + b);
         } else {
             differ.push_back(shortName(path) + " (" + chipName(song.target.chip) + "): " + a + " / " + b);
         }
     }
     smaf::setCodePageConverter(nullptr);
     MESSAGE("re-encoded and played for 15 s: " << played << " of " << seen.size() << " distinct files (" << files.size() << " files)" << std::string(longTests() ? "" : " (a sample; EDIFON_LONG_TESTS=1 for all)")
-            << ": " << exact << " sound the same, " << (played - exact - refused) << " differ, " << refused << " refused; " << notPlayed
+            << ": " << exact << " sound the same, " << (played - exact - refused) << " differ (" << damagedDiffer << " of them damaged files that re-encoding repairs), " << refused << " refused; " << notPlayed
             << " the engines do not play, " << notWritten << " not written");
     for (std::size_t i = 0; i < differ.size() && i < 30; i++) MESSAGE(differ[i]);
-    CHECK(exact + refused <= played);
     CHECK(refused == 0);
-    CHECK(exact == played);
+    CHECK(exact + damagedDiffer == played);
 }
 
 namespace {

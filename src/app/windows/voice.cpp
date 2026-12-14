@@ -13,7 +13,11 @@
 
 #include "app/tr.h"
 #include "app/windows/browser/browser_system.h"
+#include "app/windows/voice/voice_catalog.h"
+#include "app/windows/voice/voice_library.h"
 #include "app/windows/voice/voice_model.h"
+#include "core/presets.h"
+#include "core/voicelib.h"
 #include "app/windows/voice/voice_ui.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
@@ -40,6 +44,7 @@ struct State {
     // the chooser
     int group = -1;           // -1: the group of the current voice
     char search[64] = {0};
+    std::string chooserMessage;  // what happened to the last library voice chosen, when it needs saying
     // renaming the voice in place
     bool renaming = false;
     bool renameFocus = false;
@@ -68,13 +73,20 @@ std::string describe(const core::Song& song, int channel) {
     char text[200];
     if (ref.source == core::VoiceRef::Source::Song) {
         if (songVoice(song, ref) == nullptr) return TR("This tune's own voice, but it is missing from the tune");
-        std::snprintf(text, sizeof text, TR("This tune's own voice: %s"), songVoiceName(song, ref.voice).c_str());
+        std::snprintf(text, sizeof text, TR("This tune's own voice: %s"), core::voiceLabel(song, ref).c_str());
         return text;
     }
     if (ref.source == core::VoiceRef::Source::None) return TR("No voice");
-    const std::string name = presetName(ref, isDrumChannel(song, channel));
-    if (name.empty()) std::snprintf(text, sizeof text, TR("Preset: bank %d/%d, program %d"), ref.bankMsb, ref.bankLsb, ref.program + 1);
-    else std::snprintf(text, sizeof text, TR("Preset: %s (bank %d/%d, program %d)"), name.c_str(), ref.bankMsb, ref.bankLsb, ref.program + 1);
+    if (ref.bankMsb == 0 && ref.bankLsb == 0 && !isDrumChannel(song, channel)) {
+        // no bank chosen: the chip plays the General MIDI order of its preset bank (core::voiceLabel names no voice here)
+        const core::Chip chip = song.target.chip;
+        const char* name = chip == core::Chip::MA2 ? core::presetName(chip, 122, 0, ref.program) : core::presetName(chip, 124, 0, ref.program);
+        if (name[0] != 0) {
+            std::snprintf(text, sizeof text, TR("Preset: %s (program %d, no bank chosen)"), name, ref.program + 1);
+            return text;
+        }
+    }
+    std::snprintf(text, sizeof text, TR("Preset: %s (bank %d/%d, program %d)"), core::voiceLabel(song, ref).c_str(), ref.bankMsb, ref.bankLsb, ref.program + 1);
     return text;
 }
 
@@ -128,19 +140,55 @@ void developmentVoice(App& app) {
 
 // --- the chooser ----------------------------------------------------------------------------------------------------
 
+// Gives the channel a library voice: copies it into the tune (adapted to the chip) as one undoable step. A voice
+// the chip cannot play is refused with a sentence, and nothing changes.
+void chooseLibraryVoice(App& app, int channel, int file, int index) {
+    core::Voice v;
+    core::Findings findings;
+    if (!libraryVoice(file, index, &v, &findings)) {
+        g.chooserMessage = TR("This voice could not be read from its file.");
+        return;
+    }
+    core::Song probe = app.doc.song();
+    if (core::copyVoiceToSong(probe, v, nullptr).source != core::VoiceRef::Source::Song) {
+        char text[200];
+        std::snprintf(text, sizeof text, TR("%s cannot play this kind of voice."), core::chipName(app.doc.song().target.chip));
+        g.chooserMessage = text;
+        return;
+    }
+    app.doc.edit("Copy a library voice into the tune", [channel, v](core::Song& s) {
+        const core::VoiceRef ref = core::copyVoiceToSong(s, v, nullptr);
+        if (ref.source == core::VoiceRef::Source::Song) s.channels[(std::size_t)channel].voice = ref;
+    });
+    g.chooserMessage.clear();
+    if (v.chip != app.doc.song().target.chip) {
+        char text[200];
+        std::snprintf(text, sizeof text, TR("This voice was made for %s and was adapted to %s."), core::chipName(v.chip), core::chipName(app.doc.song().target.chip));
+        g.chooserMessage = text;
+    }
+}
+
 void chooser(App& app, int channel) {
     const Theme& t = theme();
+    startLibraries();
+    pollLibraries();
     const core::Song& song = app.doc.song();
     const bool drums = isDrumChannel(song, channel);
-    const std::vector<CatalogGroup> groups = buildCatalog(song, drums);
     const core::VoiceRef current = song.channels[(std::size_t)channel].voice;
+    std::vector<ChooserGroup> groups = chooserGroups(song, drums, &libraries());
     if (g.group < 0 || g.group >= (int)groups.size()) {
-        g.group = 0;
-        for (int i = 0; i < (int)groups.size(); i++)
-            for (const CatalogEntry& e : groups[(std::size_t)i].entries)
-                if (e.ref == current && g.group == 0) g.group = i;
+        int ge = -1;
+        findCurrent(groups, current, &g.group, &ge);
+        if (g.group < 0) g.group = 0;
     }
-    const float listH = px(300.0f);
+    // a library file is read when its group is shown
+    if (g.search[0] == 0 && groups[(std::size_t)g.group].file >= 0 && !groups[(std::size_t)g.group].loaded) {
+        loadLibraryFile(groups[(std::size_t)g.group].file);
+        groups = chooserGroups(song, drums, &libraries());
+        if (g.group >= (int)groups.size()) g.group = 0;
+    }
+
+    const float listH = px(320.0f);
     ImGui::PushFont(t.f.bold, 0.0f);
     ImGui::TextUnformatted(TR("Choose a voice"));
     ImGui::PopFont();
@@ -148,39 +196,81 @@ void chooser(App& app, int channel) {
     ImGui::AlignTextToFramePadding();
     label(TR("A click chooses it and plays a note. The list stays open to try the next one."));
 
-    // the groups
-    ImGui::BeginChild("##groups", ImVec2(px(180.0f), listH), ImGuiChildFlags_Borders);
+    // the groups, under the captions of their sections
+    ImGui::BeginChild("##groups", ImVec2(px(210.0f), listH), ImGuiChildFlags_Borders);
+    std::string section;
     for (int i = 0; i < (int)groups.size(); i++) {
-        const CatalogGroup& gr = groups[(std::size_t)i];
+        const ChooserGroup& gr = groups[(std::size_t)i];
+        if (gr.section != section) {
+            section = gr.section;
+            if (i > 0) ImGui::Dummy(ImVec2(0, px(2.0f)));
+            ImGui::PushFont(t.f.bold, 0.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+            ImGui::TextUnformatted(gr.translateSection ? TR(section.c_str()) : section.c_str());
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+        }
+        ImGui::PushID(i);
         const bool sel = i == g.group && g.search[0] == 0;
-        if (ImGui::Selectable(TR(gr.name.c_str()), sel, ImGuiSelectableFlags_NoAutoClosePopups)) {
+        ImGui::Indent(px(8.0f));
+        if (ImGui::Selectable(gr.translateName ? TR(gr.name.c_str()) : gr.name.c_str(), sel, ImGuiSelectableFlags_NoAutoClosePopups)) {
             g.group = i;
             g.search[0] = 0;
         }
-        hint(TR("Show the voices of this group"));
+        ImGui::Unindent(px(8.0f));
+        hint(gr.file >= 0 ? TR("A file of a voice library: its voices are copied into the tune when chosen") : TR("Show the voices of this group"));
+        ImGui::PopID();
     }
     ImGui::EndChild();
     ImGui::SameLine(0, px(8.0f));
     ImGui::BeginGroup();
-    ImGui::SetNextItemWidth(px(300.0f));
+    const float entriesW = px(330.0f);
+    ImGui::SetNextItemWidth(entriesW);
     ImGui::InputTextWithHint("##search", TR("Search all voices"), g.search, sizeof g.search);
     hint(TR("Type part of a name to find a voice in every group"));
-    ImGui::BeginChild("##entries", ImVec2(px(300.0f), listH - ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("##entries", ImVec2(entriesW, listH - ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders);
     int shown = 0;
+    int curGroup = -1, curEntry = -1;
+    findCurrent(groups, current, &curGroup, &curEntry);
     for (int i = 0; i < (int)groups.size(); i++) {
-        if (g.search[0] == 0 && i != g.group) continue;
-        for (std::size_t k = 0; k < groups[(std::size_t)i].entries.size(); k++) {
-            const CatalogEntry& e = groups[(std::size_t)i].entries[k];
+        const ChooserGroup& gr = groups[(std::size_t)i];
+        const bool searching = g.search[0] != 0;
+        if (!searching && i != g.group) continue;
+        if (!searching && !gr.note.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(TR(gr.note.c_str()));
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+        }
+        for (std::size_t k = 0; k < gr.entries.size(); k++) {
+            const ChooserEntry& e = gr.entries[k];
+            if (e.header) {
+                if (!searching) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+                    ImGui::PushFont(nullptr, t.f.smallSize);
+                    ImGui::TextUnformatted(TR(e.name.c_str()));
+                    ImGui::PopFont();
+                    ImGui::PopStyleColor();
+                }
+                continue;
+            }
             if (!nameMatches(e.name, g.search)) continue;
             shown++;
-            ImGui::PushID(i * 1000 + (int)k);
-            const bool sel = e.ref == current;
-            if (ImGui::Selectable(e.name.c_str(), sel, ImGuiSelectableFlags_NoAutoClosePopups) && !sel) {
-                const core::VoiceRef ref = e.ref;
-                app.doc.edit("Change voice", [channel, ref](core::Song& s) { s.channels[(std::size_t)channel].voice = ref; });
+            ImGui::PushID(i * 4096 + (int)k);
+            const bool sel = i == curGroup && (int)k == curEntry;
+            std::string text = e.name;
+            if (searching) text += "   (" + (gr.translateName ? std::string(TR(gr.name.c_str())) : gr.name) + ")";
+            if (ImGui::Selectable(text.c_str(), sel, ImGuiSelectableFlags_NoAutoClosePopups) && !sel) {
+                if (e.file >= 0) chooseLibraryVoice(app, channel, e.file, e.voice);
+                else {
+                    const core::VoiceRef ref = e.ref;
+                    app.doc.edit("Change voice", [channel, ref](core::Song& s) { s.channels[(std::size_t)channel].voice = ref; });
+                    g.chooserMessage.clear();
+                }
                 app.player.noteOn(channel, drums ? 36 : 60, g.velocity);
             }
-            hint(TR("Choose this voice for the channel and hear it"));
+            hint(e.file >= 0 ? TR("Copy this voice into the tune: it becomes the tune's own voice, and this channel plays it") : TR("Choose this voice for the channel and hear it"));
             ImGui::PopID();
         }
     }
@@ -188,15 +278,39 @@ void chooser(App& app, int channel) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
         if (g.search[0] != 0) ImGui::TextUnformatted(TR("No voice has that in its name."));
+        else if (groups[(std::size_t)g.group].file >= 0) ImGui::TextUnformatted(TR("This file has no voices that can be used here."));
         else ImGui::TextUnformatted(TR("This tune has no voices of its own yet. Choose a preset, then press Make it my own."));
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
     ImGui::EndGroup();
+
+    // what happened, and where the libraries come from
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(210.0f) + px(8.0f) + entriesW);
+    if (!g.chooserMessage.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::TextUnformatted(g.chooserMessage.c_str());
+        ImGui::PopStyleColor();
+    }
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextUnformatted(TR("Preset names are General MIDI names for now; the chip's own names and your voice libraries come later."));
+    char line[700];
+    const std::string& folder = librariesFolder();
+    if (drums) {
+        std::snprintf(line, sizeof line, "%s", TR("A drum channel plays a whole kit; library voices are offered on the other channels."));
+    } else if (folder.empty()) {
+        const std::vector<std::string>& tried = librariesTried();
+        std::snprintf(line, sizeof line,
+                      TR("No voice libraries were found. Put Yamaha's voice files into %s, or name another folder in the environment variable EDIFON_VOICES_DIR; tools\\fetch-voices.cmd fills the folder from Yamaha's tools."),
+                      tried.empty() ? "voices" : tried[0].c_str());
+    } else if (!librariesReady()) {
+        std::snprintf(line, sizeof line, TR("Reading the voice libraries in %s. A search finds the voices of the files read so far."), folder.c_str());
+    } else {
+        std::snprintf(line, sizeof line, TR("Voice libraries from %s: %d files."), folder.c_str(), (int)libraries().files().size());
+    }
+    ImGui::TextUnformatted(line);
     ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
 }
 
 // --- the top --------------------------------------------------------------------------------------------------------
@@ -262,7 +376,7 @@ void header(App& app, int channel) {
         ImGui::SameLine(0, px(6.0f));
         if (iconTextButton(TR("Duplicate"), Icon::Plus, ImVec2(0, bh))) {
             core::Voice copy = *own;
-            copy.name = (copy.name.empty() ? songVoiceName(song, ref.voice) : copy.name) + TR(" copy");
+            copy.name = core::voiceLabel(song, ref) + TR(" copy");
             app.doc.edit("Duplicate voice", [channel, copy](core::Song& s) {
                 const int idx = core::addVoice(s, copy);
                 s.channels[(std::size_t)channel].voice = core::VoiceRef::song(idx);
@@ -298,31 +412,51 @@ void presetBody(App& app, int channel) {
     const core::Song& song = app.doc.song();
     const bool drums = isDrumChannel(song, channel);
     const core::Chip chip = song.target.chip;
+    const core::VoiceRef ref = song.channels[(std::size_t)channel].voice;
+    // the preset's own settings, when Yamaha's default voice list for this chip is in the voices folder
+    core::Voice definition;
+    const bool known = !drums && chip != core::Chip::MA7 && presetDefinition(song, ref, defaultVoicesFor(song.target), &definition);
     ImGui::Dummy(ImVec2(0, px(8.0f)));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(px(560.0f), ImGui::GetContentRegionAvail().x));
     if (drums) {
         ImGui::TextUnformatted(TR("This channel plays a drum kit built into the chip. A kit is many voices, one for each key; editing drum voices comes later."));
     } else if (chip == core::Chip::MA7) {
         ImGui::TextUnformatted(TR("This preset is built into the chip and cannot be changed here. MA-7 voices are kept as the file stores them and cannot be edited yet."));
+    } else if (known) {
+        ImGui::TextUnformatted(TR("This preset cannot be changed itself. Make it your own to edit a copy that belongs to the tune."));
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+        ImGui::TextUnformatted(TR("The copy starts from the preset's own settings, from Yamaha's default voice list."));
+        ImGui::PopStyleColor();
     } else {
         ImGui::TextUnformatted(TR("This preset is built into the chip and cannot be changed. Make it your own to edit a copy that belongs to the tune."));
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-        ImGui::TextUnformatted(TR("Edifon does not know the settings of the chip's presets yet, so the copy starts from a plain voice with the preset's name."));
+        ImGui::TextUnformatted(TR("Edifon does not know the settings of this preset, so the copy starts from a plain voice with the preset's name."));
         ImGui::PopStyleColor();
     }
     ImGui::PopTextWrapPos();
     if (drums || chip == core::Chip::MA7) return;
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     const float bh = t.rowHeight + px(2.0f);
+    if (known) {
+        if (iconTextButton(TR("Make it my own"), Icon::Pencil, ImVec2(0, bh))) {
+            core::Voice v = definition;
+            if (v.name.empty()) v.name = core::voiceLabel(song, ref);
+            app.doc.edit("Make the voice the tune's own", [channel, v](core::Song& s) {
+                const core::VoiceRef own = core::copyVoiceToSong(s, v, nullptr);
+                if (own.source == core::VoiceRef::Source::Song) s.channels[(std::size_t)channel].voice = own;
+            });
+        }
+        hint(TR("Copy the preset into the tune, with its settings, so that it can be edited"));
+        return;
+    }
     for (int ops = 2; ops <= 4; ops += 2) {
         if (chip == core::Chip::MA1 && ops == 4) break;
         char text[64];
-        std::snprintf(text, sizeof text, ops == 2 ? TR("Make it my own (2 operators)") : TR("Make it my own (4 operators)"));
+        std::snprintf(text, sizeof text, "%s", ops == 2 ? TR("Make it my own (2 operators)") : TR("Make it my own (4 operators)"));
         if (ops == 4) ImGui::SameLine(0, px(6.0f));
         if (iconTextButton(text, Icon::Pencil, ImVec2(0, bh))) {
             core::Voice v = core::makeVoice(chip, core::VoiceKind::Fm, ops);
-            const core::VoiceRef ref = song.channels[(std::size_t)channel].voice;
-            v.name = presetName(ref, false);
+            v.name = core::voiceLabel(song, ref);
             if (v.name.empty()) v.name = TR("My voice");
             app.doc.edit("Make the voice the tune's own", [channel, v](core::Song& s) {
                 const int idx = core::addVoice(s, v);
@@ -376,6 +510,7 @@ void voiceWindow(App& app, bool* open) {
     if (beginWindow(WindowTitle("Voice", "voice"), open)) {
         const Theme& t = theme();
         developmentVoice(app);
+        pollLibraries();
         const core::Song& song = app.doc.song();
         if (song.channels.empty()) {
             label(TR("The tune has no channels."));

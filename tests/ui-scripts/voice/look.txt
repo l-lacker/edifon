@@ -1,6 +1,6 @@
 # A four-operator voice of the tune's own, scrolled to the waveforms (run with --size 1280x1400, and --theme silver).
 5 press f4
-10 move 540 685
+10 move 303 653
 12 click
 18 shot look-1-top.png
 20 move 700 900

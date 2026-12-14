@@ -1,7 +1,7 @@
 # Rename the tune's own voice by double-clicking its name, change its octave with the wheel, compare with the
 # voice as it was, duplicate it (run with --size 1280x1400).
 5 press f4
-10 move 340 685
+10 move 303 653
 12 click
 18 move 370 525
 20 dblclick

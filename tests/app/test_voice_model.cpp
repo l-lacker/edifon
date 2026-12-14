@@ -172,26 +172,14 @@ TEST_CASE("voice: keys and the catalogue") {
     CHECK_FALSE(isBlackKey(60));
     CHECK_FALSE(isBlackKey(64));
 
+    CHECK(nameMatches("Fretless Bass", "BASS"));
+    CHECK(nameMatches("Fretless Bass", ""));
+    CHECK_FALSE(nameMatches("Fretless Bass", "piano"));
+
     core::Song song = core::makeEmptySong(core::Target());
     core::Voice v = core::makeVoice(core::Chip::MA3, core::VoiceKind::Fm, 2);
     v.name = "Bell";
     CHECK(core::addVoice(song, v) == 0);
-    const std::vector<CatalogGroup> melody = buildCatalog(song, false);
-    REQUIRE(melody.size() == 17);
-    CHECK(melody[0].entries.size() == 8);
-    CHECK(melody[0].entries[0].name == "Acoustic Grand Piano");
-    CHECK(melody.back().entries.size() == 1);
-    CHECK(melody.back().entries[0].name == "Bell");
-    CHECK(melody.back().entries[0].ref == core::VoiceRef::song(0));
-    const std::vector<CatalogGroup> drums = buildCatalog(song, true);
-    REQUIRE(drums.size() == 2);
-    CHECK(drums[0].name == "Drum kits");
-    CHECK(nameMatches("Fretless Bass", "BASS"));
-    CHECK(nameMatches("Fretless Bass", ""));
-    CHECK_FALSE(nameMatches("Fretless Bass", "piano"));
-    CHECK(presetName(core::VoiceRef::preset(0, 0, 35), false) == "Fretless Bass");
-    CHECK(presetName(core::VoiceRef::preset(0, 0, 25), true) == "Analog Kit");
-
     song.channels[1].voice = core::VoiceRef::song(0);
     song.channels[4].voice = core::VoiceRef::song(0);
     song.channels[6].voice = core::VoiceRef::song(0);  // not in use: not counted

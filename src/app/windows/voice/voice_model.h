@@ -1,6 +1,6 @@
 // The Voice window's arithmetic, without Dear ImGui so that tests/app/test_voice_model.cpp checks it: the envelope
 // curve drawn from an operator's rates and levels and the parameters back from a dragged point, the layout of the
-// algorithm pictures, the operator wave shapes, the computer keys of the keyboard, and the chooser's catalogue.
+// algorithm pictures, the operator wave shapes, the computer keys of the keyboard, and the search of the chooser.
 //
 // Header only: the application is not a library the tests could link, and these are small.
 #pragma once
@@ -297,114 +297,7 @@ inline int trackerOffset(char c) {
     return -1;
 }
 
-// --- the chooser's catalogue --------------------------------------------------------------------------------------
-//
-// TEMPORARY: the General MIDI names below stand in for the chip's own preset names until core/presets.h
-// (presetName, the drum kits and the instrument groups) and the user's libraries (core/voicelib.h) arrive. The
-// presets are addressed as bank 0, program 0..127, the way a channel that has no bank select picks a ROM voice
-// (docs/spec/smaf-voices.md 3.4); the drum kits by their General MIDI program numbers, which the chip's drum map
-// may not follow (open question in the spec).
-
-inline const char* gmProgramName(int program) {
-    static const char* const names[128] = {
-        "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano", "Electric Piano 1",
-        "Electric Piano 2", "Harpsichord", "Clavinet", "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba",
-        "Xylophone", "Tubular Bells", "Dulcimer", "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ",
-        "Reed Organ", "Accordion", "Harmonica", "Tango Accordion", "Nylon Guitar", "Steel Guitar", "Jazz Guitar",
-        "Clean Guitar", "Muted Guitar", "Overdriven Guitar", "Distortion Guitar", "Guitar Harmonics", "Acoustic Bass",
-        "Fingered Bass", "Picked Bass", "Fretless Bass", "Slap Bass 1", "Slap Bass 2", "Synth Bass 1", "Synth Bass 2",
-        "Violin", "Viola", "Cello", "Contrabass", "Tremolo Strings", "Pizzicato Strings", "Orchestral Harp", "Timpani",
-        "String Ensemble 1", "String Ensemble 2", "Synth Strings 1", "Synth Strings 2", "Choir Aahs", "Voice Oohs",
-        "Synth Voice", "Orchestra Hit", "Trumpet", "Trombone", "Tuba", "Muted Trumpet", "French Horn", "Brass Section",
-        "Synth Brass 1", "Synth Brass 2", "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Oboe", "English Horn",
-        "Bassoon", "Clarinet", "Piccolo", "Flute", "Recorder", "Pan Flute", "Blown Bottle", "Shakuhachi", "Whistle",
-        "Ocarina", "Square Lead", "Sawtooth Lead", "Calliope Lead", "Chiff Lead", "Charang Lead", "Voice Lead",
-        "Fifths Lead", "Bass and Lead", "New Age Pad", "Warm Pad", "Polysynth Pad", "Choir Pad", "Bowed Pad",
-        "Metallic Pad", "Halo Pad", "Sweep Pad", "Rain", "Soundtrack", "Crystal", "Atmosphere", "Brightness", "Goblins",
-        "Echoes", "Sci-fi", "Sitar", "Banjo", "Shamisen", "Koto", "Kalimba", "Bagpipe", "Fiddle", "Shanai", "Tinkle Bell",
-        "Agogo", "Steel Drums", "Woodblock", "Taiko Drum", "Melodic Tom", "Synth Drum", "Reverse Cymbal",
-        "Guitar Fret Noise", "Breath Noise", "Seashore", "Bird Tweet", "Telephone Ring", "Helicopter", "Applause",
-        "Gunshot",
-    };
-    return program >= 0 && program < 128 ? names[program] : "";
-}
-
-inline const char* gmGroupName(int group) {
-    static const char* const names[16] = {
-        "Pianos", "Chromatic percussion", "Organs", "Guitars", "Basses", "Strings", "Ensembles", "Brass",
-        "Reeds", "Pipes", "Synth leads", "Synth pads", "Synth effects", "Ethnic", "Percussive", "Sound effects",
-    };
-    return group >= 0 && group < 16 ? names[group] : "";
-}
-
-struct DrumKitName {
-    int program;
-    const char* name;
-};
-
-inline const std::vector<DrumKitName>& gmDrumKits() {
-    static const std::vector<DrumKitName> kits = {
-        {0, "Standard Kit"}, {8, "Room Kit"}, {16, "Power Kit"}, {24, "Electronic Kit"}, {25, "Analog Kit"},
-        {32, "Jazz Kit"}, {40, "Brush Kit"}, {48, "Orchestra Kit"}, {56, "Sound Effects Kit"},
-    };
-    return kits;
-}
-
-struct CatalogEntry {
-    std::string name;
-    core::VoiceRef ref;      // what the channel is set to when this entry is chosen
-};
-
-struct CatalogGroup {
-    std::string name;        // English, for the interface to translate (group names) or as the data has it
-    bool translate = true;
-    std::vector<CatalogEntry> entries;
-};
-
-// The name the song gives one of its own voices: its name, or "Voice n".
-inline std::string songVoiceName(const core::Song& song, int index) {
-    if (index >= 0 && index < (int)song.voices.size() && song.voices[(std::size_t)index] && !song.voices[(std::size_t)index]->name.empty())
-        return song.voices[(std::size_t)index]->name;
-    char text[32];
-    std::snprintf(text, sizeof text, "Voice %d", index + 1);
-    return text;
-}
-
-// A preset's name for the user (temporary: General MIDI by program for bank 0).
-inline std::string presetName(const core::VoiceRef& ref, bool drums) {
-    if (drums) {
-        for (const DrumKitName& k : gmDrumKits())
-            if (k.program == ref.program) return k.name;
-        return "Drum Kit";
-    }
-    if (ref.bankMsb == 0 && ref.bankLsb == 0) return gmProgramName(ref.program);
-    return std::string();
-}
-
-// The groups of the chooser for a channel: on a drum channel the drum kits, on any other the chip's presets by
-// instrument group; then the tune's own voices. (A kit and a melody preset are both a program number, so the two
-// lists are never offered together: the same number means a piano on one channel and a kit on the other.)
-inline std::vector<CatalogGroup> buildCatalog(const core::Song& song, bool drums) {
-    std::vector<CatalogGroup> groups;
-    if (drums) {
-        CatalogGroup kits;
-        kits.name = "Drum kits";
-        for (const DrumKitName& k : gmDrumKits()) kits.entries.push_back({k.name, core::VoiceRef::preset(0, 0, k.program)});
-        groups.push_back(kits);
-    } else {
-        for (int g = 0; g < 16; g++) {
-            CatalogGroup group;
-            group.name = gmGroupName(g);
-            for (int p = g * 8; p < g * 8 + 8; p++) group.entries.push_back({gmProgramName(p), core::VoiceRef::preset(0, 0, p)});
-            groups.push_back(group);
-        }
-    }
-    CatalogGroup own;
-    own.name = "This tune's voices";
-    for (int i = 0; i < (int)song.voices.size(); i++) own.entries.push_back({songVoiceName(song, i), core::VoiceRef::song(i)});
-    groups.push_back(own);
-    return groups;
-}
+// --- the chooser -----------------------------------------------------------------------------------------------
 
 // Does a name contain the search text? Letters of the Latin alphabet match in either case; an empty search matches.
 inline bool nameMatches(const std::string& name, const std::string& search) {

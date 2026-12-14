@@ -131,8 +131,9 @@ bool chipRow(core::Chip chip, bool current, bool enabled, float width) {
     const float pad = px(6.0f);
     const float iconW = px(30.0f);
     const float textX = pad + iconW;
-    const float rightW = enabled ? px(24.0f) : ImGui::CalcTextSize(TR("Play and import only")).x + pad;
-    const float textW = std::max(px(80.0f), width - textX - rightW - pad);
+    // the check mark and "Play and import only" stand at the right of the name's line only: the lines under it take
+    // the whole width (they were wrapped a word a line beside the note, Russian at 150 percent)
+    const float textW = std::max(px(80.0f), width - textX - pad);
     const std::string descriptionString = descriptionText(chip);
     const char* description = descriptionString.c_str();
     const std::string facts = factsText(chip);

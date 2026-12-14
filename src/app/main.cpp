@@ -1,6 +1,7 @@
 // Edifon: program entry, the main window, the Direct3D 9 device and the frame loop.
 //
-// Command line (for development and automated checks):
+// Command line: edifon.exe [file] opens a ringtone, a MIDI file or a project.
+// For development and automated checks:
 //   --shot <file.png>   draw a few frames, save the picture of the window's contents, quit
 //   --frames <n>        how many frames to draw before the shot (default 8)
 //   --size <w>x<h>      client size of the window in pixels
@@ -29,10 +30,12 @@
 #include <string>
 #include <vector>
 
+#include "app/settings.h"
 #include "app/shell.h"
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
+#include "platform/crash.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
 #include "ui/theme.h"
@@ -57,6 +60,7 @@ struct Options {
     bool gallery = false;
     bool demo = false;
     std::wstring theme, font, language, script;
+    std::wstring openPath;  // a file named on the command line: opened at start
     float userScale = 1.0f;
 };
 
@@ -74,6 +78,7 @@ float g_captionHeight = 0.0f, g_captionDragLeft = 0.0f, g_captionDragRight = 0.0
 bool g_captionClicked = false;
 bool g_windowActive = true;
 float g_frameScale = 1.0f;  // for the width of the resize border
+std::vector<std::string> g_droppedFiles;
 
 Options parseOptions() {
     Options o;
@@ -94,6 +99,7 @@ Options parseOptions() {
         else if (a == L"--font" && more) o.font = argv[++i];
         else if (a == L"--lang" && more) o.language = argv[++i];
         else if (a == L"--script" && more) o.script = argv[++i];
+        else if (!a.empty() && a[0] != L'-') o.openPath = a;
         else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
     }
     if (argv != nullptr) LocalFree(argv);
@@ -327,6 +333,20 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_NCLBUTTONDOWN:
             if (wParam == HTCAPTION) g_captionClicked = true;
             break;
+        case WM_DROPFILES: {
+            HDROP drop = (HDROP)wParam;
+            const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+            for (UINT i = 0; i < count; i++) {
+                const UINT len = DragQueryFileW(drop, i, nullptr, 0);
+                std::wstring path(len + 1, L'\0');
+                DragQueryFileW(drop, i, &path[0], len + 1);
+                path.resize(len);
+                g_droppedFiles.push_back(edifon::platform::narrow(path));
+            }
+            DragFinish(drop);
+            g_wakeFrames = 3;
+            return 0;
+        }
     }
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) return true;
     switch (msg) {
@@ -390,12 +410,23 @@ bool frameTakeCaptionClick() {
     g_captionClicked = false;
     return was;
 }
+void* frameNativeWindow() { return g_hwnd; }
+std::vector<std::string> frameTakeDroppedFiles() {
+    std::vector<std::string> files;
+    files.swap(g_droppedFiles);
+    return files;
+}
 
 }  // namespace edifon::app
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const Options options = parseOptions();
     const bool shot = !options.shotPath.empty();
+    // A run that only takes pictures or plays back a script neither reads nor writes the user's settings.
+    const bool automated = shot || !options.script.empty() || options.hidden;
+    if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
+    edifon::app::Settings& settings = edifon::app::settings();
+    if (!automated) edifon::app::loadSettings();
 
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof wc);
@@ -414,6 +445,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         h = options.height;
         x = 40;
         y = 40;
+    } else if (settings.windowWidth >= 640 && settings.windowHeight >= 420) {
+        // where it was last time, if that place is still on a screen
+        RECT r = {settings.windowX, settings.windowY, settings.windowX + settings.windowWidth, settings.windowY + settings.windowHeight};
+        if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr) {
+            x = r.left;
+            y = r.top;
+            w = settings.windowWidth;
+            h = settings.windowHeight;
+        }
     }
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Edifon", style, x, y, w, h, nullptr, nullptr, instance, nullptr);
     if (hwnd == nullptr) return 1;
@@ -426,8 +466,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
         return 1;
     }
+    DragAcceptFiles(hwnd, TRUE);
     if (!options.hidden) {
-        ShowWindow(hwnd, shot ? SW_SHOWNOACTIVATE : SW_SHOWDEFAULT);
+        ShowWindow(hwnd, shot ? SW_SHOWNOACTIVATE : (settings.windowMaximized ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT));
         UpdateWindow(hwnd);
     }
 
@@ -441,14 +482,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(g_device);
 
-    if (!options.language.empty()) edifon::ui::setLanguage(edifon::platform::narrow(options.language).c_str());
-    edifon::ui::Look look;
+    if (!options.language.empty()) settings.language = edifon::platform::narrow(options.language);
+    edifon::ui::setLanguage(settings.language.c_str());
+    edifon::ui::Look look = settings.look;
     if (options.theme == L"carbon") look.theme = edifon::ui::ThemeId::Carbon;
     else if (options.theme == L"graphite") look.theme = edifon::ui::ThemeId::Graphite;
     else if (options.theme == L"olive") look.theme = edifon::ui::ThemeId::Olive;
     else if (options.theme == L"silver") look.theme = edifon::ui::ThemeId::Silver;
     if (options.font == L"tahoma") look.font = edifon::ui::FontId::Tahoma;
-    look.userScale = options.userScale > 0.0f ? options.userScale : 1.0f;
+    if (options.userScale > 0.0f && options.userScale != 1.0f) look.userScale = options.userScale;
     edifon::ui::requestLook(look);
     float scale = options.scale > 0.0f ? options.scale : ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
     edifon::ui::applyPendingLook(scale);
@@ -456,6 +498,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     edifon::app::ShellOptions shell;
     shell.showGallery = options.gallery;
     shell.demoSong = options.demo;
+    shell.openPath = edifon::platform::narrow(options.openPath);
 
     ScriptState script;
     if (!options.script.empty()) {
@@ -531,6 +574,23 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         if (g_wakeFrames > 0) g_wakeFrames--;
     }
 
+    if (!automated) {
+        // remember the look, the language and where the window stood
+        WINDOWPLACEMENT wp;
+        ZeroMemory(&wp, sizeof wp);
+        wp.length = sizeof wp;
+        if (GetWindowPlacement(hwnd, &wp)) {
+            settings.windowMaximized = wp.showCmd == SW_SHOWMAXIMIZED;
+            settings.windowX = wp.rcNormalPosition.left;
+            settings.windowY = wp.rcNormalPosition.top;
+            settings.windowWidth = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
+            settings.windowHeight = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+        }
+        settings.look = edifon::ui::look();
+        settings.language = edifon::ui::language();
+        edifon::app::shellStoreSettings();
+        edifon::app::saveSettings();
+    }
     ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();

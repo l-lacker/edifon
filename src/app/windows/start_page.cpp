@@ -1,6 +1,7 @@
 // What the workspace shows when nothing is open: the four things most people come to do, and recent files.
 #include "app/windows.h"
 
+#include "app/settings.h"
 #include "app/tr.h"
 #include "imgui.h"
 #include "ui/draw.h"
@@ -9,11 +10,13 @@
 
 #include <cmath>
 
+#include "platform/path.h"
+
 namespace edifon::app {
 
 using namespace edifon::ui;
 
-StartChoice startPage() {
+StartChoice startPage(std::string* recentPath) {
     const Theme& t = theme();
     StartChoice choice = StartChoice::None;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -63,7 +66,26 @@ StartChoice startPage() {
             drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + columnW, p.y);
             ImGui::Dummy(ImVec2(columnW, px(6.0f)));
         }
-        label(TR("Files you open will be listed here."));
+        const std::vector<std::string>& recent = settings().recentFiles;
+        if (recent.empty()) label(TR("Files you open will be listed here."));
+        for (std::size_t i = 0; i < recent.size() && i < 6; i++) {
+            ImGui::PushID((int)i);
+            const std::string name = platform::baseName(recent[i]);
+            const std::string folder = platform::dirName(recent[i]);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##recent", false, 0, ImVec2(columnW, t.rowHeight))) {
+                choice = StartChoice::Recent;
+                if (recentPath != nullptr) *recentPath = recent[i];
+            }
+            hint(TR("Open this file again"));
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float ty = at.y + std::floor((t.rowHeight - ImGui::GetFontSize()) * 0.5f);
+            dl->AddText(ImVec2(at.x + px(6), ty), t.c.text, name.c_str());
+            const float nameW = ImGui::CalcTextSize(name.c_str()).x;
+            const ImVec4 clip(at.x, at.y, at.x + columnW - px(6), at.y + t.rowHeight);
+            dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + px(6) + nameW + px(12), ty), t.c.textDisabled, folder.c_str(), nullptr, 0.0f, &clip);
+            ImGui::PopID();
+        }
         ImGui::Dummy(ImVec2(0, px(14.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDisabled);
         ImGui::TextUnformatted(TR("You can also drop files anywhere on this window."));

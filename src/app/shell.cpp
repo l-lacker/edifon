@@ -111,7 +111,9 @@ void buildDefaultLayout(ImGuiID dock, const ImGuiViewport* vp) {
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
     ImGuiID left = 0, rest = 0, top = 0, bottom = 0;
-    ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, 0.18f, &left, &rest);
+    // the browser's names need about 230 pixels at 100 percent; at a larger interface size it gets wider, up to 30 percent
+    const float leftShare = std::min(0.3f, std::max(0.18f, px(230.0f) / std::max(1.0f, vp->WorkSize.x)));
+    ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, leftShare, &left, &rest);
     ImGui::DockBuilderSplitNode(rest, ImGuiDir_Up, 0.36f, &top, &bottom);
     ImGui::DockBuilderDockWindow("###browser", left);
     ImGui::DockBuilderDockWindow("###channels", top);

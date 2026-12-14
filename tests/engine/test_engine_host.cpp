@@ -4,6 +4,9 @@
 
 #include <cstring>
 
+#include <algorithm>
+#include <cmath>
+
 #include "engine_test_support.h"
 
 using namespace enginetest;
@@ -305,4 +308,89 @@ TEST_CASE("engine host: a host reused after a load never plays its old blocks ag
     // 8 or 12 ms); before the fix it went back about 80 ms, to the slots after the device's old block
     CHECK(marks[0].ms >= last - 12.0);
     CHECK(marks[0].ms < last + 100.0);
+}
+
+TEST_CASE("engine host: the speed control and the length") {
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) return;
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    auto blocksToEnd = [&](int tempo, int* setResult, int* lengthBefore, int* lengthAfter) {
+        REQUIRE(c.load(core::ByteSpan(data)).ok);
+        *lengthBefore = c.lengthMs();
+        *setResult = c.setTempo(tempo);
+        *lengthAfter = c.lengthMs();
+        REQUIRE(c.render(1) == 0);
+        BlockRecord b = {};
+        int n = 0, last = 0;
+        while (n < 10000 && c.readBlock(&b, 5000)) {
+            n++;
+            if (!b.playing) break;
+            last = b.positionMs;
+        }
+        (void)last;
+        return n;
+    };
+    int r100 = 0, b100 = 0, a100 = 0, r130 = 0, b130 = 0, a130 = 0;
+    const int n100 = blocksToEnd(100, &r100, &b100, &a100);
+    const int n130 = blocksToEnd(130, &r130, &b130, &a130);
+    char text[300];
+    std::snprintf(text, sizeof text, "tempo 100: set %d, length %d then %d, %d blocks; tempo 130: set %d, length %d then %d, %d blocks", r100, b100, a100, n100,
+                  r130, b130, a130, n130);
+    MESSAGE(text);
+    CHECK(r130 == 0);
+    CHECK(a130 == b130);  // the length stays in the file's own time: the speed does not change it
+    CHECK(n130 < n100 * 0.8);  // but the sound gets there sooner: 32 s at 130 % in 24.6 s
+    CHECK(n130 > n100 * 0.72);
+}
+
+TEST_CASE("engine host: the volume control") {
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) return;
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    std::string text;
+    double rms127 = 0.0, rms30 = 0.0;
+    for (int volume : {127, 64, 30, 10}) {
+        REQUIRE(c.load(core::ByteSpan(data)).ok);
+        REQUIRE(c.setVolume(volume) == 0);
+        REQUIRE(c.render(1, 4000) == 0);
+        BlockRecord b = {};
+        int peak = 0, rails = 0;
+        double sum = 0.0;
+        long n = 0;
+        for (int i = 0; i < 300 && c.readBlock(&b, 5000); i++)  // 3 s from 4 s on
+            for (unsigned f = 0; f < kBlockFrames * 2; f++) {
+                const int v = b.pcm[f] < 0 ? -b.pcm[f] : b.pcm[f];
+                peak = v > peak ? v : peak;
+                rails += v >= 32767 ? 1 : 0;
+                sum += (double)v * v;
+                n++;
+            }
+        const double rms = n > 0 ? std::sqrt(sum / n) : 0.0;
+        if (volume == 127) rms127 = rms;
+        if (volume == 30) rms30 = rms;
+        char line[120];
+        std::snprintf(line, sizeof line, "volume %d: peak %d, rms %.0f, %d samples at the rails; ", volume, peak, rms, rails);
+        text += line;
+    }
+    // does a seek while playing keep the volume (and the speed and key)?
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.setVolume(30) == 0);
+    REQUIRE(c.play(1) == 0);
+    REQUIRE(c.seek(4000) == 0);
+    REQUIRE(c.setLeadBlocks(64) == 0);
+    BlockRecord b = {};
+    int peakAfterSeek = 0;
+    for (int i = 0; i < 300 && c.readBlock(&b, 5000); i++)
+        for (unsigned f = 0; f < kBlockFrames * 2; f++) peakAfterSeek = std::max(peakAfterSeek, b.pcm[f] < 0 ? -(int)b.pcm[f] : (int)b.pcm[f]);
+    char more[80];
+    std::snprintf(more, sizeof more, "after a seek at volume 30: peak %d", peakAfterSeek);
+    text += more;
+    MESSAGE(text);
+    CHECK(rms30 < rms127 * 0.7);
 }

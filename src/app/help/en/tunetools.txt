@@ -1,18 +1,18 @@
 @title = Tune tools
 @keywords = loudness, cut, fade, speed, transpose, tidy, tools menu, whole tune
 
-The Tools menu has five tools that change the whole tune: **Loudness**, **Cut and fade**, **Speed**, **Transpose** and **Tidy up**. They open one dialog with the tool chosen at the left. Each page shows what it would change before you press **Apply**, and Apply is one undo step named after the tool. The dialog stays open afterwards. They need a tune with notes; with none, the dialog says so and offers **Open a ringtone**.
+The Tools menu has five tools that change the whole tune: **Loudness**, **Cut and fade**, **Speed**, **Transpose** and **Tidy up**. They open one dialog with the tool chosen at the left. Each page shows what it would change before you press **Apply**, and Apply is one undo step named after the tool. The dialog stays open afterwards. They need a tune with notes; with none, the dialog says so and offers **Open a ringtone...**.
 
 | Tool | What it does |
 | --- | --- |
-| Loudness | makes the whole tune louder or quieter, by decibels (minus 60 to plus 60) or to a level from 0 to 127. On an MA-3, MA-5 or MA-7 it moves the master volume; on an MA-2 it moves the volume of every channel. A table lists every volume that changes |
+| Loudness | makes the whole tune louder or quieter, by decibels (minus 60 to plus 60) or to a level from 0 to 127. On an MA-3, MA-5 or MA-7 it moves the master volume; on an MA-1 or MA-2 it moves the volume of every channel. A table lists every volume that changes |
 | Cut and fade | keeps one part of the tune (two handles on a strip of the notes, which stop at bar lines), adds silence in front of it, and fades the end out in a number of steps. Used together they are done in that order |
 | Speed | plays the tune faster or slower. The notes keep their places in the bars; only the tempo changes. 200 percent is twice as fast, 50 percent half. Shows the tempo and the length now and after |
 | Transpose | moves every note of the melody channels by semitones. Drums, recorded sounds and speech stay as they are. It warns about notes that would leave the keys the chip plays |
 | Tidy up | removes what the tune does not need: notes of no length, repeated controller points, duplicate voices and channels that play nothing. A tick box for each kind shows how many it would remove |
 
-**Hear it** plays the tune with the change made, without keeping it. It goes through a MIDI file, so it plays what MIDI keeps: the lamp, the motor and the tune's own voices are not heard in it.
+**Hear it** plays the tune with the change made, without keeping it. It plays the tune as it is, through the chip's own sound engine, with its own voices.
 
-> A cut goes by whole bars. A cut or a fade turns the tune into one pattern. To apply the same tools to many files at once, see [[batch]].
+> To check the tempo and bars of a ringtone you opened, see [[tempo]]; to cut a long tune into patterns, see [[patternize]]. A cut goes by whole bars. A cut or a fade turns the tune into one pattern. To apply the same tools to many files at once, see [[batch]].
 
-The old Yamaha tools for these jobs were small separate programs: the Master Volume Converter for loudness, the Time Controller for speed.
+The old Yamaha tools for these jobs were small separate programs: the Master Volume Converter for loudness, the Time Controller for cut and fade.

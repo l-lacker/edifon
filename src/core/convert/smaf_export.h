@@ -33,6 +33,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include "core/findings.h"
@@ -49,12 +50,30 @@ struct SmafExportOptions {
     // Encode every part the song models from the song, also where it is not edited. Parts the song has no model for
     // still come from the source. For tests: it proves the decode and encode chain against the engine.
     bool reencode = false;
-    // A voice definition for a preset an MA-2 channel plays (the chip keeps none in ROM). Returns false when there is
-    // none. The voice's place is set to the preset's bank and program by the exporter.
+    // The default voice set of the target (core/voicelib.h defaultVoices: what Yamaha's authoring tool gave a new
+    // tune). MA-2 needs a definition of every built-in voice a channel plays (the chip has none in ROM); MA-3 and
+    // MA-5 get the set's voice where a channel plays the file's own banks (melody 7C/00, drum kits 7D/00 programs 0
+    // and 1) and the song defines nothing there (conversion.md 7). Only for a song that does not come from a file
+    // of the same chip: such a file decides its own voices. Null: none.
+    const std::vector<Voice>* defaultVoices = nullptr;
+    // The same as a function, asked where the set has nothing: a voice for a preset (drum kits: program = the key on
+    // MA-2). Returns false when there is none. The voice's place is set to the preset's by the exporter.
     std::function<bool(Chip chip, int channel, const VoiceRef& preset, Voice* out)> defaultVoice;
+
+    // Channels the user silenced while listening (Channel::muted, and the others when one is soloed). A file has no
+    // mute or solo, so by default every channel is written as it is: muting is for listening, and a ringtone that
+    // lost a channel because it was muted while editing is a surprise. LeaveOut writes them without their notes
+    // (their channel stays, so channel numbers do not move).
+    enum class Silenced : std::uint8_t { Write, LeaveOut };
+    Silenced silenced = Silenced::Write;
+
+    // MA-3: write the sequence Huffman-compressed (format type 1). -1: as Target::compress says. Ignored for the
+    // other chips (convert.smaf.not_compressed when asked).
+    int compress = -1;
 };
 
 struct SmafExportReport {
+    // what the dialog shows after writing
     std::size_t fileBytes = 0;
     std::size_t sequenceBytes = 0;  // the Mtsq chunks' data
     std::size_t voiceBytes = 0;     // voice definitions in the setup data
@@ -63,7 +82,23 @@ struct SmafExportReport {
     std::size_t encodedParts = 0;   // parts encoded from the song
     bool identical = false;         // the whole file is the source file
     std::int64_t largestMoveMicros = 0;  // the largest move of an event to the timebase grid
+    std::size_t voices = 0;         // voice definitions written
+    std::size_t defaultVoices = 0;  // of them, taken from the default set
+    std::size_t waves = 0;          // waves written (stream, audio track, wavetable)
+    std::size_t channels = 0;       // channels with notes in the file
+    std::vector<int> leftOut;       // channels (0-based) left out because they were silenced (Silenced::LeaveOut)
+    bool compressed = false;        // the MA-3 sequence is Huffman-coded
+    std::uint8_t codeType = 0;      // of the contents information written
+    std::uint32_t limitBytes = 0;   // the size the chip's guidelines allow (0: none known); fileBytes above it
+                                    // plays on the emulators but may not on a handset (conversion.md 6)
+    // One line per part: "MTR\x05: written from the song", "CNTI: as it was", ...
+    std::vector<std::string> parts;
 };
+
+// Whether writing the song may take voices from the default set (SmafExportOptions::defaultVoices): an MA-2 song
+// whose channels play built-in voices, an MA-3 or MA-5 song whose channels play the file's own banks (7C/00, the
+// drum kits 7D/00/0 and 1) without voices of the song there. A caller reads the set only then.
+bool needsDefaultVoices(const Song& song);
 
 std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& options = SmafExportOptions(), Findings* findings = nullptr,
                                      SmafExportReport* report = nullptr);

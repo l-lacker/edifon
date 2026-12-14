@@ -1,0 +1,38 @@
+@title = Set up the sound engines
+@keywords = engines, find, voice lists, yamaha, dll, install, use these, copy, search, first start, setup
+
+Edifon plays through Yamaha's own emulators of the sound chips, the engines, and writes MA-2 ringtones with Yamaha's lists of voices. Both come with Yamaha's authoring tools and are not part of Edifon. This dialog looks for them on your computer and copies what Edifon needs. See [[about-sound]] for why Edifon works this way.
+
+# Where it opens
+
+It opens by itself the first time the program starts, when no engine plays. After that you can open it from **Tools > Set up the sound engines...**, from **Find engines...** on the Engines page of [[settings]], and from **Find them...** in a box about a missing engine when the box has that button.
+
+# What it does
+
+It starts looking at once and shows how far it has come, with **Stop** to end the search early. It looks beside the program, in Edifon's folder in your profile, in the folders of Yamaha's tools that are installed on this computer and in Yamaha's folder under Program Files. Then it says what it found in plain words, in two parts.
+
+| Part | What it says |
+| --- | --- |
+| Engines | for MA-1 to MA-5 and for MA-7: which engine was found, which build it is, whether it plays now. When nothing was found it says which Yamaha tools carry them |
+| Voice lists | whether the lists that the voice chooser and MA-2 ringtones need are in place, and how many files there are |
+
+If the search stopped at its limit, the dialog says there may be more.
+
+# What you can do
+
+| Button | What it does |
+| --- | --- |
+| Use these | copies the best engines and the voice lists to where Edifon reads them: beside the program, or in Edifon's folder in your profile when the program's folder cannot be written. Edifon plays with them at once. **What was done** lists the copies |
+| Look in another folder... | searches a folder you choose, for example where a Yamaha tool is installed. Dropping the files or a folder on the dialog does the same |
+| Stop | ends the search and shows what was found so far |
+| Close | closes the dialog |
+
+# Builds
+
+Yamaha shipped several builds of each engine file. Edifon is measured against one of them, the best known. Another build is offered with a word on how it plays, and is used only after you tick **Use this build**. A build that plays differently each time is never used.
+
+# Voice lists
+
+With Yamaha's voice lists in place the 128 preset voices of MA-2 can be edited, and MA-2 ringtones can be written. Without them the voice chooser offers the chips' own voices only and MA-2 tunes cannot be written as ringtones. The lists are copied to a folder named voices beside the program, or into Edifon's folder in your profile.
+
+> Without the engines Edifon does everything but sound: writing, converting, checking and saving work as before. See [[trouble-engines]] if the dialog finds nothing. On the command line, **edifon-cli engines --find** looks and **edifon-cli engines --install** followed by a folder copies.

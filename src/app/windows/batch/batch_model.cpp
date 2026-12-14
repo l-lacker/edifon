@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "app/formats.h"
+#include "app/windows/chips/chip_rows.h"
 #include "app/tr.h"
 #include "core/convert/transform.h"
 #include "core/message.h"
@@ -21,15 +22,6 @@ std::string lowered(const std::string& s) {
         else if (c == '/') c = '\\';
     }
     return out;
-}
-
-std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
-    std::size_t at = 0;
-    while ((at = s.find(from, at)) != std::string::npos) {
-        s.replace(at, from.size(), to);
-        at += to.size();
-    }
-    return s;
 }
 
 }  // namespace
@@ -104,6 +96,17 @@ std::vector<std::string> FileList::usablePaths() const {
 }
 
 // --- the plan ----------------------------------------------------------------------------------------------------------
+
+Plan defaultPlan(int newTuneChip) {
+    Plan p;
+    p.recipe.outputKind = core::FileKind::Smaf;
+    p.fit = true;
+    int chip = newTuneChip;
+    if (chip != 2 && chip != 3 && chip != 5 && chip != 7) chip = 3;
+    p.recipe.fitTarget = chips::retarget(core::Target(), (core::Chip)chip);
+    p.recipe.readTarget = p.recipe.fitTarget;
+    return p;
+}
 
 core::Recipe toRecipe(const Plan& plan) {
     core::Recipe r = plan.recipe;
@@ -217,14 +220,26 @@ std::string summaryLine(std::size_t done, std::size_t skipped, std::size_t faile
 
 ResultRow tryOnFile(const std::string& path, const core::Recipe& recipe) {
     core::BatchHooks hooks = batchHooks();
-    hooks.writeFile = [](const std::string&, const std::vector<std::uint8_t>&, std::string*) { return true; };
+    std::uint64_t written = 0;
+    hooks.writeFile = [&written](const std::string&, const std::vector<std::uint8_t>& data, std::string*) {
+        written = data.size();
+        return true;
+    };
     hooks.makeFolder = [](const std::string&, std::string*) { return true; };
     hooks.fileExists = [](const std::string&) { return false; };
     core::Recipe r = recipe;
     r.onExists = core::OnExists::Overwrite;
     const core::BatchReport report = core::runBatch(std::vector<std::string>(1, path), r, hooks);
     if (report.files.empty()) return ResultRow();
-    return resultRow(report.files[0]);
+    ResultRow row = resultRow(report.files[0]);
+    row.inputKind = core::kindOfPath(path);
+    row.outputKind = recipe.outputKind;
+    row.outputBytes = written;
+    // a MIDI file is read for the chip it is fitted to (toRecipe), so the chip of a ringtone made from it is known;
+    // a ringtone keeps its own chip, which the report does not name
+    row.hasOutputChip = recipe.fit || row.inputKind == core::FileKind::Midi;
+    row.outputChip = recipe.fit ? recipe.fitTarget.chip : recipe.readTarget.chip;
+    return row;
 }
 
 // --- the run -----------------------------------------------------------------------------------------------------------

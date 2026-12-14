@@ -1,0 +1,6 @@
+10 move 560 485
+14 down
+16 up
+20 move 600 600
+30 shot out/stats-select.png
+32 quit

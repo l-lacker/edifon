@@ -2,6 +2,7 @@
 # Начало работы
 start
 firststeps
+make-file
 walk-write
 walk-midi
 walk-sound
@@ -12,6 +13,8 @@ playing
 keyboard
 drums
 tunetools
+tempo
+patternize
 batch
 export
 recovery
@@ -29,9 +32,12 @@ voice
 samples
 speech
 pictures
+stats
 inspector
 chipchooser
 settings
+enginesetup
+history
 usinghelp
 # Что значат слова
 words-chips

@@ -1,18 +1,27 @@
 @title = Pictures
 @keywords = graphics, screen, words, karaoke, picture, phone screen, track, scas
+; REVISE: remove the note about ringtones not carrying pictures when the writer carries them.
 
 A ringtone can show words and pictures on the phone's screen while it plays: a picture for each part of the tune, or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them. Open the Pictures window from the View menu.
 
 # What the window shows
 
-At the top is the phone's screen as the handset would draw it at the play position, on a bezel at a whole-number zoom. Beside it a time display and a slider: drag to move through the tune and watch the screen change (this moves the play position); double-click to go back to the start. Below is a table of what happens, in words: the time, what, for how long, the place and the layer, with the row at the play position marked. Click a row to select it and move the play position to it.
+At the top is the phone's screen as the handset would draw it at the play position, on a bezel at a whole-number zoom. Beside it a time display and a slider: drag to move through the tune and watch the screen change (this moves the play position); double-click to go back to the start. Below is a table of what happens, in words: the bar and the time, what, for how long and the layer, with the row at the play position marked. Click a row to select it and move the play position to it.
 
 # Adding
 
-**Add words** puts words on the screen at the play position: you choose the words (one line; a phone screen is narrow), where they go left to right and top to bottom, their colours, whether the space around the letters stays clear, and how long they stay. **Add a picture** takes a picture from a file (PNG, BMP, JPEG or GIF), reduces it to what a phone needs and shows you the result before it is added. A picture is made smaller to fit the screen and drawn in the phone's 256 colours; its clear parts stay clear. The preview says how many bytes it adds to the file. A track holds 256 pictures at most.
+**Add words** puts words on the screen at the play position: you choose the words (one short line; a phone screen is narrow), where they go left to right and top to bottom, the colours of the letters and the background before and after they light up, whether the space around the letters stays clear, and how long they stay. **Add a picture...** takes a picture from a file (PNG, BMP, JPEG or GIF), reduces it to what a phone needs and shows you the result before it is added. A picture is made smaller to fit the screen and drawn in the phone's 256 colours; its clear parts stay clear. The preview says how many bytes it adds to the file. A track holds 256 pictures at most.
+
+# Words and karaoke
+
+Select an event that shows words and press **Edit words...** to change the words, their place and colours; the time stays, and you change it in the list. Words can light up part by part, as on a karaoke screen. Press **Tap the words in** (or **Tap the words in again** for words that already light up): the tune plays from two seconds before the words appear, and you press **Tap**, or [Enter], at the moment each part is sung. The marked part is the next one. A part is a Latin word cut after hyphens, or one Japanese or Chinese character with the small kana after it. **Done** keeps what you tapped so far, **Start again** forgets the taps, and [Esc] leaves the words as they were. The whole tapping is one undo step. If the tune loops back before all the parts are tapped, tapping ends with the parts done and says so. The times are as fine as the track allows, often a tenth of a second.
+
+Changing the letters of words that already light up takes their times away; tap them in again.
 
 # Changing
 
 Select an event and change its start (drag up or down, in steps of a tenth of a second), **Move to the play position**, or **Delete** it. A picture no other event shows leaves the file with it. Every change is one undo step.
 
-> A new track is always 120 by 130 pixels and its text is Shift-JIS; a character that Shift-JIS lacks becomes a question mark, with a notice. Text blocks other than words, karaoke editing, movement, blinking and fades cannot be made here yet, only looked at in the [[inspector]]. Nothing was checked on a real handset.
+> The pictures and words are kept in a project. Writing them into a ringtone file is not built yet, so a ringtone made from the tune does not carry them; the roadmap says where this stands.
+
+> A new track is always 120 by 130 pixels and its text is Shift-JIS; a character that Shift-JIS lacks becomes a question mark, with a notice. Movement, blinking and fades cannot be made here yet, only looked at in the [[inspector]]. Karaoke times cannot be edited one part at a time, only tapped in again. Edifon's screen draws the words; how a real handset draws them was not checked.

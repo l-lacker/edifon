@@ -1,5 +1,9 @@
 #include "engine/setup.h"
 
+#include <set>
+
+#include "engine/consent.h"
+
 #include <windows.h>
 
 #include <shlobj.h>
@@ -90,8 +94,11 @@ std::vector<std::string> exportNames(core::ByteSpan bytes) {
         for (const Section& s : table) {
             const std::uint32_t span = std::max(s.size, s.rawSize);
             if (rva >= s.va && rva - s.va < span && rva - s.va < s.rawSize) {
-                *out = (std::size_t)s.raw + (rva - s.va);
-                return *out < bytes.size;
+                // in 64 bits: a raw offset near 4 GB must not wrap to a small number in a 32-bit size_t
+                const std::uint64_t at = (std::uint64_t)s.raw + (std::uint64_t)(rva - s.va);
+                if (at >= (std::uint64_t)bytes.size) return false;
+                *out = (std::size_t)at;
+                return true;
             }
         }
         return false;
@@ -116,21 +123,7 @@ std::vector<std::string> exportNames(core::ByteSpan bytes) {
     return names;
 }
 
-std::string fileVersion(const std::string& path) {
-    const std::wstring wide = platform::toWidePath(path);
-    DWORD ignored = 0;
-    const DWORD size = GetFileVersionInfoSizeW(wide.c_str(), &ignored);
-    if (size == 0 || size > 1024u * 1024u) return std::string();
-    std::vector<unsigned char> buf(size);
-    if (!GetFileVersionInfoW(wide.c_str(), 0, size, buf.data())) return std::string();
-    VS_FIXEDFILEINFO* info = nullptr;
-    UINT len = 0;
-    if (!VerQueryValueW(buf.data(), L"\\", (void**)&info, &len) || info == nullptr) return std::string();
-    char text[64];
-    std::snprintf(text, sizeof text, "%u.%u.%u.%u", (unsigned)HIWORD(info->dwFileVersionMS), (unsigned)LOWORD(info->dwFileVersionMS),
-                  (unsigned)HIWORD(info->dwFileVersionLS), (unsigned)LOWORD(info->dwFileVersionLS));
-    return text;
-}
+std::string fileVersion(const std::string& path) { return fileVersionOf(platform::toWidePath(path)); }
 
 std::string engineOfFile(const std::string& file) {
     const std::string f = lower(file);
@@ -187,14 +180,25 @@ std::string regString(HKEY key, const wchar_t* name) {
     if (RegQueryValueExW(key, name, nullptr, &type, (BYTE*)buf, &size) != ERROR_SUCCESS) return std::string();
     if (type != REG_SZ && type != REG_EXPAND_SZ) return std::string();
     buf[size / sizeof(wchar_t)] = 0;
+    if (type == REG_EXPAND_SZ) {
+        wchar_t expanded[1024];
+        const DWORD n = ExpandEnvironmentStringsW(buf, expanded, 1024);
+        if (n == 0 || n > 1024) return std::string();
+        return platform::narrow(std::wstring(expanded));
+    }
     return platform::narrow(std::wstring(buf));
 }
 
+// A folder as a key: normalised, lower-case, without a trailing separator ("c:\\x\\" and "c:\\x" are one folder).
+std::string folderKeyOf(const std::string& path) { return consent::folderKey(path); }
+
 void addPlace(std::vector<Place>* out, PlaceKind kind, const std::string& path, const std::string& product, int depth) {
-    if (path.empty() || !platform::dirExists(path)) return;
-    const std::string key = lower(platform::normalise(path));
+    // only absolute paths: a relative one (from the registry, an MSI record or the environment) would be read
+    // against the current folder
+    if (path.empty() || !platform::isAbsolute(path) || !platform::dirExists(path)) return;
+    const std::string key = folderKeyOf(path);
     for (const Place& p : *out)
-        if (lower(platform::normalise(p.path)) == key) return;
+        if (folderKeyOf(p.path) == key) return;
     Place p;
     p.kind = kind;
     p.path = path;
@@ -206,7 +210,7 @@ void addPlace(std::vector<Place>* out, PlaceKind kind, const std::string& path, 
 void msiPlaces(std::vector<Place>* out) {
     // msi.dll is loaded only for this: the program does not depend on it
     typedef INT(WINAPI * LocateFn)(LPCWSTR, LPWSTR, DWORD*);
-    HMODULE msi = LoadLibraryW(L"msi.dll");
+    HMODULE msi = loadSystemDll(L"msi.dll");
     if (msi == nullptr) return;
     LocateFn locate = (LocateFn)(void*)GetProcAddress(msi, "MsiLocateComponentW");
     if (locate != nullptr) {
@@ -264,7 +268,7 @@ struct Search {
     FindProgress* progress;
     platform::Mutex* lock;
     FindResult result;
-    std::vector<std::string> visited;  // lower-case normalised folders
+    std::set<std::string> visited;  // folder keys
     std::vector<std::pair<EngineFile, int>> files;  // and the index of their place
 
     bool stopped() {
@@ -282,16 +286,44 @@ struct Search {
         if (lock != nullptr) lock->unlock();
     }
 
+    // A folder's entries, at most kMaxEntries of them (a share with millions of files must not fill the memory of a
+    // 32-bit process), stopping when the search is cancelled.
+    static const std::size_t kMaxEntries = 20000;
+    bool listBounded(const std::string& folder, std::vector<platform::DirEntry>* out) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(platform::toWidePath(platform::join(folder, "*")).c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        do {
+            const std::wstring name = fd.cFileName;
+            if (name == L"." || name == L"..") continue;
+            if (out->size() >= kMaxEntries) {
+                result.limited = true;
+                break;
+            }
+            if ((out->size() & 1023) == 0 && cancel != nullptr && cancel->load()) {
+                result.cancelled = true;
+                break;
+            }
+            platform::DirEntry e;
+            e.name = platform::narrow(name);
+            e.isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            e.size = ((std::uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            // a junction or folder link is not followed (it may point above itself)
+            if (e.isDir && (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+            out->push_back(e);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+        return true;
+    }
+
     void walk(const std::string& folder, int depth, int placeIndex) {
         if (stopped()) return;
-        const std::string key = lower(platform::normalise(folder));
-        for (const std::string& v : visited)
-            if (v == key) return;
-        visited.push_back(key);
+        const std::string key = folderKeyOf(folder);
+        if (!visited.insert(key).second) return;
         result.foldersVisited++;
         report(folder);
         std::vector<platform::DirEntry> entries;
-        if (!platform::listDir(folder, &entries)) return;
+        if (!listBounded(folder, &entries)) return;
         for (const platform::DirEntry& e : entries) {
             if (e.isDir || engineOfFile(e.name).empty() || e.size > kMaxEngineFile) continue;
             if (stopped()) return;
@@ -569,13 +601,15 @@ bool canWrite(const std::string& folder) {
     return true;
 }
 
-const char kAccepted[] = "accepted.txt";
+// The file in which consent was kept beside the DLLs before review 5; removed when found, never read.
+const char kOldAccepted[] = "accepted.txt";
 
-void writeAccepted(const std::string& folder, const EnginePair& pair) {
-    std::string text = "# The user chose to play these builds, which are not Edifon's reference builds.\r\n";
-    for (const EngineFile* f : {&pair.chip, &pair.middleware})
-        text += f->sha256 + " " + f->file + " " + (f->version.empty() ? "?" : f->version) + " " + qualityName(f->quality) + "\r\n";
-    platform::writeFileAtomic(platform::join(folder, kAccepted), text.data(), text.size(), nullptr);
+// What the user agreed to for the pair now in folder: the reference needs nothing, any other build is recorded with
+// both hashes in the user's registry (consent.h). False when it could not be recorded.
+bool recordChoice(const std::string& folder, const std::string& engine, const EnginePair& pair, Quality q) {
+    platform::removeFile(platform::join(folder, kOldAccepted), nullptr);
+    if (q == Quality::Reference) return consent::forget(folder, engine);
+    return consent::record(folder, engine, pair.chip.sha256, pair.middleware.sha256);
 }
 
 }  // namespace
@@ -643,6 +677,11 @@ InstallResult install(const std::vector<EnginePair>& pairs, const InstallOptions
         if (!haveChip.sha256.empty() && !haveMid.sha256.empty()) {
             if (haveChip.sha256 == p.chip.sha256 && haveMid.sha256 == p.middleware.sha256) {
                 res.steps.push_back(step(core::Severity::Note, "engine.install.same", "The {0} engine in {1} is already this build.", {title, target}));
+                // the user chose this build now: it plays from now on (review 5: it was "installed" but still refused)
+                if (!recordChoice(target, p.engine, p, q)) {
+                    res.steps.push_back(step(core::Severity::Error, "engine.install.no-consent", "Edifon could not record that the {0} engine may play.", {title}));
+                    res.ok = false;
+                }
                 continue;
             }
             EnginePair have;
@@ -652,6 +691,10 @@ InstallResult install(const std::vector<EnginePair>& pairs, const InstallOptions
                 res.steps.push_back(step(core::Severity::Note, "engine.install.kept",
                                          "The {0} engine in {1} ({2}) is better than the one in {3} ({4}), so it was kept.",
                                          {title, target, qualityName(have.quality()), p.folder, qualityName(q)}));
+                if (!recordChoice(target, p.engine, have, have.quality())) {
+                    res.steps.push_back(step(core::Severity::Error, "engine.install.no-consent", "Edifon could not record that the {0} engine may play.", {title}));
+                    res.ok = false;
+                }
                 continue;
             }
         }
@@ -681,21 +724,38 @@ InstallResult install(const std::vector<EnginePair>& pairs, const InstallOptions
             }
         }
         if (good) {
-            for (const EngineFile* f : {&p.chip, &p.middleware}) {
-                if (!platform::renameFile(platform::join(target, f->file + ".new"), platform::join(target, f->file), &error)) {
-                    res.steps.push_back(step(core::Severity::Error, "engine.install.cannot-write", "Edifon could not write to {0}: {1}", {target, error}));
-                    good = false;
-                    break;
+            // the old pair moves aside first and comes back if the new one cannot be put in whole: never half a pair
+            const EngineFile* files[2] = {&p.chip, &p.middleware};
+            bool moved[2] = {false, false}, placed[2] = {false, false};
+            for (int i = 0; i < 2 && good; i++) {
+                const std::string final = platform::join(target, files[i]->file), old = final + ".old";
+                platform::removeFile(old, nullptr);
+                if (platform::fileExists(final)) {
+                    if (!platform::renameFile(final, old, &error)) good = false;
+                    else moved[i] = true;
+                }
+                if (good && !platform::renameFile(final + ".new", final, &error)) good = false;
+                else if (good) placed[i] = true;
+            }
+            if (!good) {
+                res.steps.push_back(step(core::Severity::Error, "engine.install.cannot-write", "Edifon could not write to {0}: {1}", {target, error}));
+                for (int i = 0; i < 2; i++) {
+                    const std::string final = platform::join(target, files[i]->file);
+                    if (placed[i]) platform::removeFile(final, nullptr);
+                    if (moved[i]) platform::renameFile(final + ".old", final, nullptr);
                 }
             }
+            for (int i = 0; i < 2; i++) platform::removeFile(platform::join(target, files[i]->file) + ".old", nullptr);
         }
         for (const EngineFile* f : {&p.chip, &p.middleware}) platform::removeFile(platform::join(target, f->file + ".new"), nullptr);
         if (!good) {
             res.ok = false;
             continue;
         }
-        if (q == Quality::Reference) platform::removeFile(platform::join(target, kAccepted), nullptr);
-        else writeAccepted(target, p);
+        if (!recordChoice(target, p.engine, p, q)) {
+            res.steps.push_back(step(core::Severity::Error, "engine.install.no-consent", "Edifon could not record that the {0} engine may play.", {title}));
+            res.ok = false;
+        }
         res.installed.push_back(p.engine);
         res.steps.push_back(step(core::Severity::Note, "engine.install.copied", "The {0} engine ({1} {2}, {3} {4}) was copied from {5} to {6}.",
                                  {title, p.chip.file, p.chip.version, p.middleware.file, p.middleware.version, p.folder, target}));
@@ -753,15 +813,15 @@ InstallResult installFrom(const std::vector<std::string>& paths, const InstallOp
 }
 
 bool userAccepted(const std::string& engineFolder, const std::string& engine) {
-    std::string chip, middleware;
+    std::string chip, middleware, chipSha, middlewareSha;
     if (!engineFiles(engine, &chip, &middleware)) return false;
-    std::vector<std::uint8_t> list;
-    if (!platform::readFile(platform::join(engineFolder, kAccepted), &list, nullptr, 64 * 1024)) return false;
-    const std::string text(list.begin(), list.end());
-    for (const std::string& name : {chip, middleware}) {
+    if (!consent::lookup(engineFolder, engine, &chipSha, &middlewareSha)) return false;
+    const std::string wanted[2] = {chipSha, middlewareSha};
+    const std::string names[2] = {chip, middleware};
+    for (int i = 0; i < 2; i++) {
         std::vector<std::uint8_t> bytes;
-        if (!platform::readFile(platform::join(engineFolder, name), &bytes, nullptr, kMaxEngineFile)) return false;
-        if (text.find(sha256Hex(bytes.data(), bytes.size())) == std::string::npos) return false;
+        if (!platform::readFile(platform::join(engineFolder, names[i]), &bytes, nullptr, kMaxEngineFile)) return false;
+        if (sha256Hex(bytes.data(), bytes.size()) != wanted[i]) return false;
     }
     return true;
 }

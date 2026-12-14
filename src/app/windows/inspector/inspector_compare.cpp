@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
+#include <utility>
+#include <vector>
 
 #include "app/tr.h"
 
@@ -119,14 +122,17 @@ struct Builder {
         partSeen[p] = true;
         if (!same) partDiffers[p] = true;
         // children in order: each of the first file's meets the next of the second with the same ID
+        // (the second file's children are indexed by (id, kind) into queues, so that matching is linear)
         std::vector<char> used(y.children.size(), 0);
+        std::map<std::pair<decltype(Node::id), int>, std::pair<std::vector<std::size_t>, std::size_t>> queues;
+        for (std::size_t k = 0; k < y.children.size(); k++) {
+            const Node& c = nb(y.children[k]);
+            queues[std::make_pair(c.id, (int)c.kind)].first.push_back(k);
+        }
         for (int ca : x.children) {
             int found = -1;
-            for (std::size_t k = 0; k < y.children.size(); k++)
-                if (!used[k] && nb(y.children[k]).id == na(ca).id && nb(y.children[k]).kind == na(ca).kind) {
-                    found = (int)k;
-                    break;
-                }
+            const auto q = queues.find(std::make_pair(na(ca).id, (int)na(ca).kind));
+            if (q != queues.end() && q->second.second < q->second.first.size()) found = (int)q->second.first[q->second.second++];
             if (found < 0) {
                 onlyOne(ca, true, depth + 1);
                 same = false;

@@ -47,6 +47,11 @@ On MA-7 the rates of the envelopes go to 31 and every operator has a fixed frequ
 | Pitch envelope | MA-7 wave voices: how the pitch moves while a note sounds. It needs the filter, which comes on with it, open |
 | Key zones | an MA-7 voice made of zones of keys: click a zone on the map to edit the voice of those keys |
 | The AL part | MA-5 AL voices: the source, noise and the filter, and a fixed frequency on each operator |
+| A drum kit | a drum channel lists its kit's sounds, one for each key, with what kind of voice each is and where it comes from. Choose one and its sound is edited below. A sound of a preset kit shows its settings; the first change gives the tune its own copy of that drum, and the channel keeps its kit. A key the tune does not define offers Make it my own. The ROM kit is listed only |
+
+A wave built into the chip is named after what it is ("Kick", "Piano C2"). An MA-7 preset with several key zones shows its zones, and making it the tune's own copies all of them.
+
+When a ringtone is opened, its voices are named after the voices of Yamaha's default list they are; a name with a star is a voice that differs a little from the one named, a name with a question mark is the General MIDI name of the program, a guess.
 
 Click the keys at the bottom to try the voice; with the window active, Z to M and Q to U play two octaves from middle C. **Velocity** sets how hard the keys are struck. **Keep** remembers the voice as it is; **Compare** (held) shows it as it was, so that you hear what you changed.
 
@@ -54,7 +59,7 @@ Click the keys at the bottom to try the voice; with the window active, Z to M an
 
 | Kind | Why |
 | --- | --- |
-| A drum kit | a kit is many voices, one for each key; editing them comes later |
+| The ROM kit | built into the chip: its sounds can be listed, not shown |
 | The sound of a wave | the wave plays as the file has it. Make one from a recording in [[samples]] |
 | A voice kept as raw bytes | its layout is not known, so it is kept byte for byte |
 

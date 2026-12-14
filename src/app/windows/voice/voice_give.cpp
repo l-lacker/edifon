@@ -5,6 +5,7 @@
 
 #include "app/tr.h"
 #include "app/windows/browser/browser_voices.h"
+#include "app/windows/voice/voice_edit.h"
 #include "core/model/edit.h"
 #include "core/voicelib.h"
 #include "imgui.h"
@@ -14,23 +15,48 @@ namespace edifon::app::voiceui {
 
 const char* const kVoiceDragType = "EDIFON_VOICE";
 
-std::string giveVoice(App& app, int channel, const core::Voice& v, const char* label) {
+std::string giveVoices(App& app, int channel, const std::vector<core::Voice>& zones, const char* label, int drumKey) {
+    if (zones.empty()) return std::string();
+    const core::Voice& v = zones[0];
     core::Song probe = app.doc.song();
-    if (core::copyVoiceToSong(probe, v, nullptr).source != core::VoiceRef::Source::Song) {
+    if (core::copyVoicesToSong(probe, zones, nullptr).source != core::VoiceRef::Source::Song) {
         char text[200];
         std::snprintf(text, sizeof text, TR("%s cannot play this kind of voice."), core::chipName(app.doc.song().target.chip));
         return text;
     }
-    app.doc.edit(label, [channel, v](core::Song& s) {
-        const core::VoiceRef ref = core::copyVoiceToSong(s, v, nullptr);
-        if (ref.source == core::VoiceRef::Source::Song) s.channels[(std::size_t)channel].voice = ref;
-    });
+    const int kit = drumKey >= 0 ? channelKitOf(app.doc.song(), channel) : -1;
+    if (kit >= 0) {
+        // a drum channel: the voice becomes the kit's sound on the key shown
+        if (!kitIsDefinable(app.doc.song().target.chip, kit)) return TR("The ROM kit is built into the chip and cannot take sounds of the tune. Choose a preset kit or a kit of the tune first.");
+        const int key = drumKey & 0x7F;
+        app.doc.edit(label, [kit, key, v](core::Song& s) {
+            core::Voice d = v;
+            d.place = drumPlace(s.target.chip, kit, key);
+            if (d.kind == core::VoiceKind::Fm || d.kind == core::VoiceKind::AlFm) d.fm.drumKey = (std::uint8_t)key;
+            const int at = drumSoundOf(s, kit, key);
+            if (at >= 0) {
+                core::Voice fitted = d;
+                if (core::clampVoice(&fitted, s.target.chip)) core::editVoice(s, at) = fitted;
+            } else {
+                core::copyVoiceToSong(s, d, nullptr, &d.place);
+            }
+        });
+    } else {
+        app.doc.edit(label, [channel, zones](core::Song& s) {
+            const core::VoiceRef ref = core::copyVoicesToSong(s, zones, nullptr);
+            if (ref.source == core::VoiceRef::Source::Song) s.channels[(std::size_t)channel].voice = ref;
+        });
+    }
     if (v.chip != app.doc.song().target.chip) {
         char text[200];
         std::snprintf(text, sizeof text, TR("This voice was made for %s and was adapted to %s."), core::chipName(v.chip), core::chipName(app.doc.song().target.chip));
         return text;
     }
     return std::string();
+}
+
+std::string giveVoice(App& app, int channel, const core::Voice& v, const char* label) {
+    return giveVoices(app, channel, std::vector<core::Voice>(1, v), label);
 }
 
 bool readDraggedVoice(const VoiceDrag& drag, core::Voice* out) {

@@ -244,7 +244,7 @@ struct ReadState {
     bool unknownMetaSeen[256] = {};
 };
 
-void parseTrack(ByteSpan chunk, std::uint64_t base, Track* out, ReadState& st) {
+void parseTrack(ByteSpan chunk, std::uint64_t base, Track* out, ReadState& st, bool xf = false) {
     ByteReader br(chunk);
     std::uint64_t tick = 0;
     std::uint8_t running = 0;
@@ -359,7 +359,8 @@ void parseTrack(ByteSpan chunk, std::uint64_t base, Track* out, ReadState& st) {
     }
 
     if (!sawEnd) {
-        if (cleanEnd) st.rep->warn("smf.no_end_of_track", "the track has no end-of-track event; one was added", base + chunk.size);
+        // an XF chunk is a list of events that need not end with end-of-track (XF 2.01: "<delta-time> <Meta Event>")
+        if (cleanEnd && !xf) st.rep->warn("smf.no_end_of_track", "the track has no end-of-track event; one was added", base + chunk.size);
         out->events.push_back(endOfTrack(out->events.empty() ? 0 : out->events.back().tick));
     }
 }
@@ -473,6 +474,11 @@ File read(ByteSpan data, Findings* findings) {
             }
             file.tracks.emplace_back();
             parseTrack(chunk, dataAt, &file.tracks.back(), st);
+        } else if ((tagIs(id.data, "XFIH") || tagIs(id.data, "XFKM")) && file.xf.size() < 16) {
+            XfChunk x;
+            x.id.assign((const char*)id.data, 4);
+            parseTrack(chunk, dataAt, &x.track, st, true);
+            file.xf.push_back(std::move(x));
         } else {
             rep.note("smf.unknown_chunk", "a chunk that is not a track was skipped", at);
         }
@@ -505,7 +511,7 @@ void writeVarLen(ByteWriter& w, std::uint32_t v) {
     while (n > 0) w.u8(tmp[--n]);
 }
 
-void writeTrack(ByteWriter& out, const Track& t, bool runningStatus, Findings* findings) {
+void writeTrack(ByteWriter& out, const Track& t, bool runningStatus, Findings* findings, const char* id = "MTrk") {
     ByteWriter w;
     std::uint64_t prev = 0;
     std::uint8_t running = 0;
@@ -577,7 +583,7 @@ void writeTrack(ByteWriter& out, const Track& t, bool runningStatus, Findings* f
     w.u8(0x2F);
     w.u8(0);
 
-    out.text("MTrk");
+    out.text(id);
     out.u32be((std::uint32_t)w.size());
     out.bytes(w.buffer().data(), w.size());
 }
@@ -618,6 +624,9 @@ std::vector<std::uint8_t> write(const File& file, const WriteOptions& options, F
     body.u16be((std::uint32_t)count);
     body.u16be(divisionField);
     for (std::size_t i = 0; i < count; i++) writeTrack(body, src->tracks[i], options.runningStatus, findings);
+    // the XF chunks after the tracks; an id other than XFIH or XFKM is not written (the reader would skip it)
+    for (const XfChunk& x : file.xf)
+        if (x.id == "XFIH" || x.id == "XFKM") writeTrack(body, x.track, false, findings, x.id.c_str());
 
     if (!options.riff) return std::move(body.buffer());
 

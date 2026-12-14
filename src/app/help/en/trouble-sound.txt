@@ -1,17 +1,15 @@
 @title = There is no sound
 @keywords = silent, nothing plays, engine, device, buffer, volume, mute, null device, crackle
 
-; REVISE: the ringtone writer is still being built; revise item 7 when recorded sounds and speech play in the tune.
-
 Edifon makes sound through Yamaha's emulators of the sound chips. If you hear nothing, look in this order.
 
-1. **A box says the sound engine was not found.** The engine files for the tune's chip are missing; the transport stays off until they are there. See [[trouble-engines]].
+1. **A box says the sound engine is missing.** The engine files for the tune's chip are missing; the transport stays off until they are there. Press **Find engines...** on the Engines page of Settings, or see [[enginesetup]] and [[trouble-engines]].
 2. **Is the right device chosen?** Open Settings, the Sound page, and press **Play a test tone**. If you hear nothing, choose another device, or check the volume of Windows and of your speakers. If Settings says no sound device was found, Edifon plays nothing until one is connected.
 3. **Are the channels switched on?** A channel whose green lamp in the [[channels|Channels window]] is dark is muted. Check its volume knob too. If a channel is soloed with Ctrl and a click, the others are silent.
 4. **Is the tune empty?** The [[problems|Problems window]] says when a tune has no notes.
 5. **Does the sound crackle or stutter?** Make the buffer longer in Settings: 40 ms suits most computers, and a busy one may need more.
-6. **Does one key not sound?** A key plays the selected channel with its voice. On an MA-7 tune the keys play the tune's own voices as MA-5 voices.
-7. **Does a recorded sound or speech not sound?** They reach the chip through the ringtone writer, which is still being built, so they may be silent for now. The Speech window cannot play its script yet. See [[samples]].
-8. **A box says the engine stopped.** Try again. If it happens every time, the tune may hold something the emulator cannot play; the [[problems|Problems window]] may say what.
+6. **Does one key not sound?** A key plays the selected channel with its voice. On an MA-7 tune the keys use MA-5 voices, so they may not sound as the tune does.
+7. **Does a recorded sound or speech not sound?** A recording needs a note that starts it, on a sound channel, or a voice made from it; see [[samples]]. Speech needs a chip that can speak, MA-5 or MA-7, and a speech channel that starts the script; the **Speak** button of the Speech window plays a script once. See [[speech]].
+8. **A box says the engine stopped again and again.** When the engine stops, Edifon starts it again by itself. If it stops again and again on one tune, playing ends; this is a fault of Edifon's playback, not of the tune, so please report it.
 
 > A run that nobody watches, such as a test or a script with a hidden window, uses a device that makes no sound.

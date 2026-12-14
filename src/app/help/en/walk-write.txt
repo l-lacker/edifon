@@ -10,6 +10,7 @@ To write a short tune and keep it, follow these steps.
 5. Double-click a channel's name to open the [[voice]] window and choose the sound of that channel.
 6. Press [Space] to play. The Pattern button in the toolbar plays the pattern you edit; the Song button plays the whole tune as arranged in the [[playlist]].
 7. Look at the problems light. Green means that nothing stands in the way of the tune on its chip.
-8. Press [Ctrl+S]. You choose a name and a kind of file: an Edifon project keeps everything, a MIDI file keeps only what MIDI can hold.
+8. Press [Ctrl+S]. You choose a name and a kind of file: an Edifon project keeps everything, a MIDI file keeps only what MIDI can hold, and a ringtone (.mmf) is the file a phone plays.
+9. To make the file for your phone, open **File > Export...** and follow [[make-file]].
 
 > Every change can be undone with [Ctrl+Z] and done again with [Ctrl+Y], also after a drag. If the program stops before you save, the tune comes back from a recovery copy; see [[recovery]].

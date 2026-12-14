@@ -1,0 +1,47 @@
+@title = Make the file for your phone
+@keywords = ringtone, mmf, export, save, phone, file, size, limit, hear the file, spf, ctrl+e
+
+A phone plays a ringtone file, one that ends in .mmf. Edifon writes that file for the chip of the phone. It does not matter how the tune began: written in Edifon, turned from a MIDI file, made from a sound or opened from another ringtone, the steps are the same.
+
+# The steps
+
+1. **Choose the chip.** The chip button in the toolbar shows the chip the file will be written for. A phone has one chip, and the file must be written for that one; the maker of the phone says which, and Edifon cannot know. Click the button to choose another; see [[chipchooser]].
+2. **Look at the problems light.** Green means nothing stands in the way. Amber and red mean the [[problems|Problems window]] has something to say; many problems have a button that repairs them. Mend what is red before you go on. The light also counts advice; the line at the foot of the Export dialog leaves advice out and says what counts for the file.
+3. **Open the Export dialog** with **File > Export...** or [Ctrl+E]. It opens on its first row, **Ringtone (MMF)**. A tune made for a SMAF Phrase offers **Sound effect (SPF)** there instead.
+4. **Read what the dialog says before you press anything.** It has already made the file in the background, so everything it says is about the file that would be written.
+5. Press **Export**, choose a name and save. The dialog says "The ringtone was saved" with the name and the size of the file.
+6. Press **Hear the file** to play the file you just wrote, through the chip's emulator. It is the proof that the file itself sounds right, not only the tune on the screen. The button turns into **Stop** while it plays. **Open the folder** shows the new file in Explorer.
+7. Put the file on the phone in the way your phone takes files: a cable, a memory card, Bluetooth or the maker's own program. Edifon does not send files to a phone.
+
+# What the dialog tells you
+
+| Line | What it says |
+| --- | --- |
+| Written for | the chip of this tune. **Change...** closes the dialog and opens the chip chooser |
+| Size | a bar of how much of the largest file this chip takes the ringtone fills, and the numbers beside it. When the file is larger than the chip takes, the bar is red and the dialog says so: many phones refuse such a file. Take out voices or recorded sounds, or shorten the tune |
+| Length | how long the tune plays, in minutes and seconds |
+| Voices of its own | voices that belong to the tune and travel in the file, with the room they take; "none, the chip's own are used" when the tune uses only the chip's voices |
+| Recorded sounds | the recordings in the tune and the room they take in the file |
+| The checks | one line under the rest: "The checks found nothing wrong for this chip", or how many problems there are. **Show problems** closes the dialog and opens the Problems window |
+
+When the tune cannot be written as it is, **Export** is dim and a note at the right says in plain words what stands in the way, for example that a voice has no definition for this chip or that a text cannot be written in the chosen code. The note changes when you change the tune or an option.
+
+# More
+
+Under **More** are three choices, which the dialog explains by hints.
+
+| Choice | What it does |
+| --- | --- |
+| Text code | the character code of the title and other texts in the file. **Automatic** picks one that holds all of them; Latin-1, Shift-JIS (Japanese) and UTF-8 are there for a phone that wants one of them |
+| Make the file smaller (MA-3) | writes the tune's sequence packed, which only the MA-3 reads. The sound does not change |
+| Write channels that are silenced | leave it off to write the tune as you hear it now, without the channels you muted |
+
+# Save and Export
+
+**Export** makes a file for the phone and leaves the tune as it is. **Save** ([Ctrl+S]) writes the tune where it came from. A tune opened from a ringtone is written back as a ringtone, in place. A new tune asks for a name and a kind of file: **Ringtone (*.mmf)** writes the file for the phone, **Edifon project (*.edifon)** keeps everything. See [[files]].
+
+A ringtone file cannot hold all that a tune can. When you save as a ringtone, a notice names what is left out and offers **Save a project too**. The usual things are the patterns and the playlist (a ringtone is one long sequence), the names and colours of the channels, and drum lines you added to the rack. Speech scripts and pictures you made in Edifon are not written into ringtone files yet; they stay in the project. Keep a project beside the ringtone if you want to go on working on the tune.
+
+> A ringtone keeps time in steps of a few thousandths of a second, so a tempo that does not fit the step is rounded a little. Ringtones keep no tempo of their own; see [[tempo]] for how Edifon finds it.
+
+> If a phone still refuses the file, see [[trouble-phone]] and look inside it with the [[inspector]].

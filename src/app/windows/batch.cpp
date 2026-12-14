@@ -10,10 +10,12 @@
 #include <vector>
 
 #include "app/formats.h"
+#include "app/settings.h"
 #include "app/shell.h"
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/batch/batch_model.h"
+#include "app/windows/browser/browser_files.h"
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/chips/chip_rows.h"
 #include "app/windows/inspector/inspector_system.h"
@@ -629,6 +631,9 @@ void recipeButtons(State& s) {
 
 void drawPlan(State& s, float width, float height) {
     ImGui::BeginChild("##plan", ImVec2(width, height), kDialogChild);
+    // what is made and where it goes come first: a beginner reads them before the steps
+    saveStep(s);
+    ImGui::Dummy(ImVec2(0, px(8.0f)));
     section(TR("What to do"));
     recipeButtons(s);
     ImGui::Dummy(ImVec2(0, px(4.0f)));
@@ -643,8 +648,6 @@ void drawPlan(State& s, float width, float height) {
     transposeStep(s.plan);
     stepGap();
     tidyStep(s.plan);
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
-    saveStep(s);
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     ImGui::EndChild();
 }
@@ -669,6 +672,22 @@ void changesList(const bm::ResultRow& r, const char* none) {
         ImGui::PopStyleColor();
     }
     ImGui::PopTextWrapPos();
+}
+
+// "It becomes a ringtone for MA-3 of about 4 KB.": what the trial on a file says the file turns into.
+std::string becomesText(const bm::ResultRow& r) {
+    char text[300];
+    const std::string size = r.outputBytes > 0 ? browser::formatSize(r.outputBytes) : std::string("0 B");
+    switch (r.outputKind) {
+        case core::FileKind::Smaf:
+            if (r.hasOutputChip) std::snprintf(text, sizeof text, TR("It becomes a ringtone for %s of about %s."), core::chipName(r.outputChip), size.c_str());
+            else std::snprintf(text, sizeof text, TR("It becomes a ringtone of about %s."), size.c_str());
+            break;
+        case core::FileKind::Midi: std::snprintf(text, sizeof text, TR("It becomes a MIDI file of about %s."), size.c_str()); break;
+        case core::FileKind::Project: std::snprintf(text, sizeof text, TR("It becomes a project of about %s."), size.c_str()); break;
+        default: std::snprintf(text, sizeof text, "%s", TR("It becomes a file of another kind.")); break;
+    }
+    return text;
 }
 
 void drawResults(State& s, float width, float height) {
@@ -698,8 +717,18 @@ void drawResults(State& s, float width, float height) {
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
         } else {
+            // what the file becomes, then what changes in the tune
+            const std::string becomes = becomesText(s.trial);
+            ImGui::PushFont(t.f.bold, 0.0f);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(becomes.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopFont();
+            ImGui::Dummy(ImVec2(0, px(4.0f)));
+            const bool converts = s.trial.inputKind != s.trial.outputKind;
+            if (!s.trial.changes.empty()) label(TR("These things change:"));
             ImGui::BeginChild("##trialchanges", ImVec2(0, 0), ImGuiChildFlags_Borders);
-            changesList(s.trial, TR("Nothing in this file would change."));
+            changesList(s.trial, converts ? TR("The tune itself stays as it is.") : TR("Nothing in this file would change."));
             ImGui::EndChild();
         }
     } else {
@@ -824,7 +853,13 @@ void drawBar(State& s) {
     const std::size_t n = s.list.usableCount();
     const bool ok = n > 0;
     char run[96];
-    std::snprintf(run, sizeof run, TC("Convert %u {#file|files}", {(long long)n}).c_str(), (unsigned)n);
+    // the button says what it makes
+    switch (s.plan.recipe.outputKind) {
+        case core::FileKind::Smaf: std::snprintf(run, sizeof run, TC("Make %u {#ringtone|ringtones}", {(long long)n}).c_str(), (unsigned)n); break;
+        case core::FileKind::Midi: std::snprintf(run, sizeof run, TC("Make %u {#MIDI file|MIDI files}", {(long long)n}).c_str(), (unsigned)n); break;
+        case core::FileKind::Project: std::snprintf(run, sizeof run, TC("Make %u {#project|projects}", {(long long)n}).c_str(), (unsigned)n); break;
+        default: std::snprintf(run, sizeof run, TC("Convert %u {#file|files}", {(long long)n}).c_str(), (unsigned)n); break;
+    }
     const float runW = std::max(px(150.0f), ImGui::CalcTextSize(run).x + px(30.0f));
     const float tryW = buttonWidth(TR("Try on one file"), false) + px(12.0f);
     ImGui::AlignTextToFramePadding();
@@ -898,6 +933,7 @@ void batchWindow(App&, bool* open) {
         // file), and keeps the run from reading or writing the last recipe of the real settings
         const std::string dev = browser::environmentValue("EDIFON_BATCH_FILES");
         s.dev = !dev.empty();
+        s.plan = bm::defaultPlan(settings().newTuneChip);
         if (!s.dev) bm::loadLastPlan(&s.plan);
         std::size_t at = 0;
         int added = 0;

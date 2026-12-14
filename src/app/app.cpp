@@ -8,6 +8,7 @@
 #include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
+#include "core/target.h"
 #include "imgui.h"
 #include "ui/theme.h"
 
@@ -50,6 +51,9 @@ core::Song makeStarterSong() {
     // The chip the user chose in Settings, New tunes are written for.
     Song s = makeEmptySong(chips::retarget(Target(), (Chip)settings().newTuneChip));
     s.time.setTempoBpm(0, 120.0);
+    // At 120 beats a minute a sixteenth is 125 ms: the 5 ms grid holds it exactly, the 4 ms grid does not, and a
+    // tune that is written and opened again keeps its beat. So a new tune takes 5 ms where the chip allows it.
+    if (core::timebaseAllowed(core::limitsOf(s.target), 5)) s.target.timebaseMs = 5;
     // Three channels to begin with, so that the first click already makes a sound: a melody, a bass and drums.
     // "Add a channel" in the rack gives more.
     rack::addChannel(s, 0, 0);

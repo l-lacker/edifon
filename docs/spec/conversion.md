@@ -26,7 +26,10 @@ through the source file (section 3).
 - One song tick is one millisecond: the TimeMap's default (480 ticks a quarter at 125 bpm). Every event of the file
   sits exactly on its time; the export divides by the time base again, so nothing moves on a round trip (designed).
   A caller that wants beats applies a tempo after import through `SmafImportOptions::afterImport`, which runs after
-  the source snapshot is taken (the place for `detectTempo`/`applyTempo` of `core/convert/tempo_detect.h`).
+  the source snapshot is taken; the workstation runs `detectTempo` and `applyTempo` there. An unchanged song
+  still saves byte for byte: the exporter compares in the track's time grid, not in ticks (markers, the starting
+  state's times in real milliseconds, MA-1 by `sameInRealTime`), and applyTempo keeps two control points that land
+  on one tick (section 5.1).
 - One pattern, named after the title (else "Tune"), as long as one pass of the file (smaf-sequence.md section 3),
   played once from the start of the song.
 
@@ -69,13 +72,31 @@ through the source file (section 3).
 - Octave shift and NOP are not events of the Song (the keys already include the shift); the source file keeps them
   (section 3).
 
-### 1.5 Voices and waves
+### 1.5 Voices and recorded sound
 
 Every message of the setup data (`Mtsu`) is split (`smaf::splitSetup`). Voice messages become Song::voices
-(`smaf::decodeVoiceMessage`; one it cannot read becomes a Voice of kind Raw holding its bytes). Every other
-message (wave data of wavetable voices, stream reserve, master volume, FM base waves, unknown) is kept in the source
-file in its place in the list. Stream waves (`Mtsp`), HV data (`Mthv`) and the audio track stay with their chunks
-in the source file (section 3): the Sample type that will hold them belongs to another module.
+(`smaf::decodeVoiceMessage`; one it cannot read becomes a Voice of kind Raw holding its bytes). The other messages
+(stream reserve, master volume, FM base waves, unknown) are kept in the source file in their place in the list.
+
+Recorded sound becomes Song::samples, each keeping the bytes the file had (`Sample::fileWave`, `fileHeader`,
+`fileDescription`) and its sound decoded to 16-bit PCM:
+
+- **Stream waves** (`Mtsp` of the score track, MA-3, MA-5, MA-7): one sample per `Mwa` (the first of a number,
+  smaf-audio.md 3.3), use StreamWave, wave number = the chunk number, coding, rate and channels from its 3-byte
+  header. A wave whose header no engine plays keeps its bytes and has no sound. The notes that start them stay notes
+  of their channel (keys 0..12 and 92..110, smaf-audio.md 3.2); a drum-bank channel whose every note starts a wave
+  gets the role Audio.
+- **The audio track** (`ATR` number 0, MA-1 and MA-2, smaf-audio.md 2): one sample per `Awa`, use AudioTrackWave.
+  Its wave events become notes of one channel with the role Audio (channel 10 when the score leaves it free, else
+  the last free channel; none free: `convert.smaf.audio_no_channel`, a Note, and the wave events are written back as
+  the file had them), the key of wave n being
+  `keyForWave(AudioTrackWave, n)` (core/model/sample.h: the stream keys for waves 1..32, keys 13..42 for 33..62),
+  velocity 127, length the gate. Its volume events give the channel's volume (default 99, the track's own) and a
+  volume lane. An audio-only file (no score track) takes its time base and play range from the audio track. A track
+  the engines refuse (no sequence, two time bases, a wave type no engine plays) is
+  `convert.smaf.audio_no_sequence`, `audio_timebase`, `audio_unplayable` (Warning).
+- **Waves of wavetable voices** (message 03, MA-7 23): use VoiceWave, wave number = the wave ID; the coding and rate
+  are those of the voice that plays it (MODE, Fs), else 4-bit ADPCM at 8000 Hz.
 
 ### 1.6 Contents information
 
@@ -140,10 +161,64 @@ song's length, at least the last event and more than 20 ms (smaf-sequence.md sec
 
 The source file's setup messages in their order (where a track has two `Mtsu`, `Mtsq` or `MspI`, the later one,
 as the libraries use it, smaf-container.md 3; also of two tracks of one number), voice messages re-encoded from the
-song's voices where these changed; new song voices appended. MA-2 needs a definition for every preset a channel
-plays (the chip has no ROM): from `SmafExportOptions::defaultVoice` (the place for `defaultVoices(chip)` of
-`core/presets.h`), which is asked per preset; none is `convert.smaf.no_voice` (Error) naming the channel. More
-than 16 voices on the MA-2: `convert.smaf.too_many_voices`.
+song's voices where these changed; new song voices appended; a wave message kept while its sample is unedited,
+encoded again where it was edited, left out where the sample was removed; new wavetable samples appended.
+
+Default voices (section 7): `SmafExportOptions::defaultVoices`, the chip's default set from core/voicelib.h, read by
+the caller from the voices folder (the workstation and edifon-cli do it when `needsDefaultVoices` says so).
+
+- MA-2 has no voices in ROM: every built-in voice a channel plays needs a definition. A MIDI file for Yamaha's MA-2
+  tools selects the user banks with MSB 122 (melody, LSB = bank) and 123 (drums, LSB = kit); they map to the MA-2
+  banks 0..9 and 128 + kit. A drum channel (bank 123, bank 128 and above, or the role Drums) selects the kit's voice
+  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. Without a definition:
+  one `convert.smaf.no_voice` Error naming the channels; the workstation replaces it by one sentence that names
+  the missing file and tools\fetch-voices.cmd when the voices folder lacks it.
+- MA-3 and MA-5: a channel that plays the file's own banks (melody 7C/00, drum kits 7D/00 programs 0 and 1) without
+  a song voice there gets the default set's voice; the chip's built-in banks need nothing. Only for a song that
+  does not come from a file of the same chip.
+- MA-7: Edifon has no default set (core/voicelib.h), so nothing is added.
+
+More than 16 voices on the MA-2: `convert.smaf.too_many_voices`.
+
+### 2.4a Recorded sound
+
+- **Stream waves** (MA-3, MA-5, MA-7): the `Mtsp` chunk is made from the StreamWave samples, one `Mwa` per wave
+  number 1..32 in number order, as the last sub-chunk of the track. An unedited sample (the very sample import made,
+  or one whose file bytes still decode to its sound) is written with its file bytes; a new or edited one is encoded
+  by `audio::fitSound` with the sample's coding, rate (0: chosen) and stereo flag for the chip's stream limits.
+- **The audio track** (MA-2): made from the AudioTrackWave samples and the notes of the first channel with the role
+  Audio: wave-on events on audio channel 0 (the only one that sounds) with the note's length as gate, the channel's
+  volume (when not 99) and its volume lane, the start and stop points as in the score tracks (the loaders want them
+  equal). One wave type for all waves: the file's where every wave is as it was, else 8000 Hz unless every sample
+  asks for 4000. A song whose only notes are the sound channel's is written as an audio-only file (no score track,
+  as WSC-MA2 writes). The audio track is written where the source file had it, as it was while it encodes the same.
+- **A sound channel** of a new Mobile Standard song selects the drum and stream bank (MSB 125, LSB 0, program 0)
+  unless it is channel 10 with no voice (which is the drum channel by default).
+- What cannot be written (a sound of the other kind, without a wave number or with a taken one, notes that start no
+  sound) is `convert.smaf.dropped`; the checks say the same before saving (section 8).
+
+### 2.4b Master volume
+
+A song made here or from a MIDI file starts with the master volume event that Yamaha's tools write first in every
+Mobile Standard file: `43 79 dd 7F 00 vv` (MA-7: message 20), vv = Song::masterVolume. Without it the MA-3 plays at
+its default of 45: 12 dB below Yamaha's ringtone of the same tune (section 7). A song from a SMAF keeps what its file
+had.
+
+### 2.4c Options and report for the Export dialog
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `codeType` | -1 | the code type of the contents information; -1: the source file's, unless it cannot hold a new text, then the first of Latin-1, Shift-JIS and UTF-8 that holds every text. A code type given that cannot hold a text: `convert.smaf.text_code` (Error) |
+| `compress` | -1 | MA-3: 1 writes the sequence Huffman-coded, 0 plain; -1 as Target::compress says. Other chips: `convert.smaf.not_compressed` (Note) |
+| `silenced` | Write | Write: every channel as it is. LeaveOut: muted channels, and all but the soloed ones when one is soloed, lose their notes (the channels stay, so numbers do not move). The default is Write because a file has no mute or solo: they are for listening, and a ringtone missing a part because it was muted while editing would be a surprise |
+| `defaultVoices` | null | section 2.4 |
+| `reencode` | false | tests: encode every modelled part from the song |
+
+`SmafExportReport`: file, sequence, voice and wave bytes; parts kept and encoded and one line per part ("MTR\x05:
+written from the song", "CNTI: as it was"); whether the file is the source file byte for byte; voices written and
+how many from the default set; waves; channels with notes; channels left out; compressed; the code type; the largest
+move to the time grid; the chip's guideline size (`limitBytes`, 256,000 for MA-3 and MA-5): a file above it plays
+on the emulators (section 6) but may not on a handset.
 
 ### 2.5 Contents information
 
@@ -176,6 +251,8 @@ where it was edited elsewhere.
   not voices (wave data, stream reserve, master volume), option records without a Song field. They are written
   where they were, also when the song was edited, while the target is the source file's generation. To another
   generation they are left out with `convert.smaf.part_dropped`.
+- **Samples** keep the bytes their file had (`Sample::fileWave`); an unedited sample (the one import made, or one
+  whose bytes still decode to its sound) is written with them.
 - The project file keeps the source as its bytes (piece `source/smaf`) and imports them again when loading
   (`core/project/project_ext.cpp`), so a project saved and opened still saves unedited parts byte for byte.
 
@@ -201,7 +278,8 @@ a song saved to a project and loaded saves the identical file.
 
 ## 5. Emulator results
 
-Measured 2026-12-14 with `tests/core/convert/test_smaf_convert_corpus.cpp` (EDIFON_LONG_TESTS=1 for every file) on
+Measured 2026-12-14 with `tests/core/convert/test_smaf_convert_corpus.cpp` (EDIFON_LONG_TESTS=1 for every file; the second
+round, with samples, default voices and the tempo found, measured again the same day with the same results) on
 the 1,262 corpus files (941 distinct) of the demo collection and Yamaha's tools, with the MA-5 engine first and the
 MA-7 engine for what the MA-5 engine refuses, as `edifon-cli render` does. "Renders the same" means the same line as
 the reference renderer's for the first 15 seconds: blocks, end, engine length, FNV and weighted sums of the PCM,
@@ -213,7 +291,8 @@ lamp and motor block counts (tests/engine/engine_test_support.h `renderLine`).
 | --- | --- |
 | Opened as songs | 1,221 of 1,262; 41 not: 35 SMAF Phrase files, 4 of no known generation, 2 not SMAF |
 | Saved unchanged: identical bytes | MA-1 23/23, MA-2 296/296, MA-3 740/740, MA-5 154/154, MA-7 8/8 |
-| Saved re-encoded (`reencode`), opened again: the same song | MA-2 294/296, MA-3 737/740, MA-5 154/154, MA-7 8/8 (MA-1 is not re-encoded) |
+| Opened with the tempo found (as the workstation opens a ringtone) and saved unchanged: identical bytes | all 1,221 (803 of them got a tempo: MA-1 16, MA-2 231, MA-3 396, MA-5 152, MA-7 8) |
+| Saved re-encoded (`reencode`), opened again: the same song | MA-2 279/296, MA-3 733/740, MA-5 154/154, MA-7 8/8 (MA-1 is not re-encoded); every miss is a file with a Warning on import (24, Yamaha's error and chunk-size tests) |
 | Re-encoded, rendered for 15 s: the same as the original | 808 of the 809 distinct files the engines play; 0 refused |
 | A MIDI tune (4 s, three channels) converted for MA-2, MA-3, MA-3 compressed, MA-5, MA-7 | all load; engine length 4,000 ms = the song's; 300 of 300 blocks (3 s) not silent |
 
@@ -228,6 +307,10 @@ Warning on import or re-encoding apart for this reason):
 - `size16.mmf` (two copies): an empty `Mtsq`; a written track needs a sequence, so it gets a minimal one.
 - `multi12.mmf`: its later `Mtsq` (the one the libraries use) is 8 bytes of no events; the engines refuse the
   original.
+- With recorded sound read into the song (round two): the files of Yamaha's ADPCM, chunk-size and time-base tests
+  whose audio track the engines refuse (`size00` to `size06`, `Min.mmf`, `4k-adpcm-1.mmf`, ...): their audio
+  track is written afresh in a form the engines accept. They are marked by the import's Warnings
+  (`convert.smaf.audio_no_sequence`, `audio_timebase`, `audio_unplayable`).
 
 132 distinct files are not in the render comparison: neither engine plays them (SMAF Phrase, error test files) or
 they are MA-1, which is saved only unchanged.
@@ -265,3 +348,116 @@ the full run took 3 to 5 minutes for the byte and song checks and about 45 minut
 hosts). On a busy machine an engine host now and then does not answer in time and is stopped by the client
 (`kTimeout`); the test then starts it again and tries the file once more (one full run lost 155 files to this before
 it did).
+
+## 6. Recorded sound on the emulator
+
+Measured 2026-12-14 with `tests/core/convert/test_smaf_sound.cpp`: the tune "Ringtone from a sound" makes (one sample as
+wave 1, channel 10 with the role Audio, one note on the key of wave 1 as long as the sound, velocity 100; MA-2: an
+audio-track wave) is written for each chip and rendered on the MA-5 engine (MA-2, MA-3, MA-5 content) or the MA-7
+engine. The sound is a tone of 1000 Hz (left) and 1500 Hz (right, for stereo), 3 s, at 44100 Hz; the exporter fits
+it to the rate asked for. "Heard" is the time from the first to the last block that is not silent; the pitch is
+counted by zero crossings in the middle of the sound, so a wrong rate would show as a wrong pitch.
+
+| Chip, rate | File bytes | Heard | Pitch left / right | RMS |
+| --- | --- | --- | --- | --- |
+| MA-2 mono 4000 Hz | 6,083 | 3,010 ms | 999 / 999 Hz | 6,185 |
+| MA-2 mono 8000 Hz | 12,083 | 3,010 ms | 999 / 999 Hz | 7,231 |
+| MA-3 mono 4000 Hz | 6,124 | 3,010 ms | 999 / 999 Hz | 6,552 |
+| MA-3 mono 8000 Hz | 12,124 | 3,010 ms | 999 / 999 Hz | 7,660 |
+| MA-3 stereo asked, 8000 Hz | 12,124 | 3,010 ms | mixed to mono (same both sides) | 5,236 |
+| MA-3 mono 16000 Hz | 24,124 | 3,010 ms | 999 / 999 Hz | 7,910 |
+| MA-3 mono 24000 Hz | 36,124 | 3,010 ms | 999 / 999 Hz | 7,997 |
+| MA-5 mono 8000 Hz | 12,144 | 3,010 ms | 999 / 999 Hz | 12,919 |
+| MA-5 mono 24000 Hz | 36,144 | 3,010 ms | 999 / 999 Hz | 13,489 |
+| MA-5 stereo 12000 Hz | 36,144 | 3,010 ms | 1000 / 1500 Hz | 13,153 / 12,958 |
+| MA-5 stereo 24000 Hz | 72,144 | 3,010 ms | 999 / 1500 Hz | 13,489 / 13,385 |
+| MA-7 mono 8000 Hz | 12,160 | 3,000 ms | 999 / 999 Hz | 13,107 |
+| MA-7 mono 48000 Hz | 72,160 | 3,000 ms | 1000 / 1000 Hz | 13,747 |
+| MA-7 stereo 24000 Hz | 72,160 | 3,000 ms | 999 / 1500 Hz | 13,685 / 13,579 |
+| MA-7 stereo 48000 Hz | 144,160 | 3,000 ms | 1000 / 1500 Hz | 13,747 / 13,695 |
+
+So the top rates smafwave.h claims hold on the emulators (MA-3 content up to 24 kHz, MA-5 24 kHz mono and stereo,
+MA-7 48 kHz mono and stereo), the sound lasts exactly as long as it is (a note as long as the sound is the right
+gate on every chip), and a file read back holds the sample with its channels. Before the master volume event was
+written (2.4b), the MA-3 rows had an RMS of 2,762 to 3,372: the MA-3 default master volume.
+
+**Size.** The emulators load and play files far above the 256,000 bytes of Yamaha's guidelines (GL3 p.31, UM5
+p.89): MA-3 content of 200, 248, 260, 300 and 500 KB, MA-5 of 252, 300 and 492 KB, MA-7 of 264 and 504 KB, and an
+MA-2 audio track of 60 s (240 KB) all played to their end (test "the size limit", EDIFON_LONG_TESTS=1). The limit is
+the handsets' and the tools', not the engines': the check `check.size.file` is therefore a Warning, and the export
+report gives the limit (`limitBytes`) beside the size.
+
+## 7. Default voices: our conversions against Yamaha's
+
+The corpus holds MIDI files together with the ringtone Yamaha's authoring tool made of each
+(`tests/core/convert/test_smaf_yamaha_pairs.cpp`, EDIFON_LONG_TESTS=1 with the voices folder and the engines). Each
+MIDI file is converted for the chip of Yamaha's file with the default set, then both files are compared: the voices
+of the setup data (Yamaha's voices found among ours by content), the time base, what comes before the first note,
+the engine's length and the RMS of the first 15 s. Measured 2026-12-14:
+
+| Pair (chip) | Yamaha: voices, waves, RMS | Ours: voices (the same as Yamaha's), RMS | Same | Different, and why |
+| --- | --- | --- | --- | --- |
+| Music_sample (MA-3) | 14, 0, 9,586 | 14 (14), 9,578 | voices, length, time base, loudness | the order of the set-up events |
+| LMI-MA2 (MA-2) | 10, 2, 7,101 | 10 (10), 9,978 | melody voices | channel 9 plays the ADPCM keys of Yamaha's 2 waves, which the MIDI file does not carry (no voice: Error); Yamaha turns velocity into expression steps through the MA-2 volume table, we play velocity 127 (louder) |
+| Funky_DEMO (MA-2) | 5, 3, 4,702 | 5 (5), 9,440 | the drum voices (kick 36, snare 40, hat 42 from kit 0) and the melody voices | as LMI; Yamaha also spreads the drum keys over channels of their own |
+| Erhu (MA-3) | 5, 5, 3,604 | 1 (1), 2,219 | the default melody voice | 4 of Yamaha's voices are wave voices of the VLW-MA3 library with their waves, which the MIDI file only names |
+| MusicSample (MA-5) | 18, 6, 13,223 | 2 (2), 9,450 | the two voices of bank 7C/00 | Yamaha's other voices are from bank 7C/01 and wave drum kits of the tool's project, not the default set |
+| Wavetable_sample, StreamPCM_sample, ChineseDrum1 (MA-3); StreamPCMSample (MA-5) | 1 / 0 / 7 voices, 1 / 3 / 16 / 4 waves | 0 voices | length, time base | the waves are in the tool's project, not the MIDI file: ours is silent where only waves play |
+| MA7_Sample (MA-7) | 7, 3, 7,803 | 0, 3,597 | time base | no default set is known for the MA-7; Yamaha's file also runs 2.2 s longer than the MIDI file's end |
+| BigBoy, J-Walk (MA-3, by Dave Bristow) | 1 / 20 voices | 0 | length, the master volume (the MIDI file's own, 70) | his voices are his own, not the default set (below) |
+
+BigBoy in detail (measured 2026-12-14, 14 s on the MA-5 engine). Converted on main before this round, ours was
+6.3 dB quieter than Yamaha's: the MIDI file sets master volume 70 by a system exclusive, which became
+Song::masterVolume and was not written, so the MA-3 played at its default. With the master volume written (2.4b)
+ours is 1.8 dB louder (RMS 5183 against 4201) and its loudness follows Yamaha's only loosely (correlation 0.62 of
+the 100 ms envelopes). Putting Yamaha's setup data (`Mtsu`: Dave Bristow's voice 7C/01/52, a stream reserve and an
+unknown message 7F) into our file makes it render exactly as Yamaha's (the same checksum), so nothing else of the
+other differences found (channel 10 status 0x43 against 0x40, copy status 0xFD, the options CA, ES, A0, A2, the
+times of the set-up events) changes the sound. The voice is in no library of the voices folder, and the MIDI file
+cannot carry it: the check `check.voices.undefined` now says that a channel plays a voice of the tune's own banks
+that the tune does not define, with a fix to the built-in voice of the same number.
+
+What we do as Yamaha's tools did: the master volume first (2.4b; it was the whole difference in loudness for
+Music_sample), the default voices of the file banks, the same time base (4 ms) and length. Where theirs is the
+better ringtone and we do not follow yet: MA-2 velocity as expression steps, MA-2 drums on channels of their own, and
+the voices and waves that only the tool's project held.
+
+## 8. One truth with the checks
+
+Everything the exporter leaves out or changes with a Warning is also a problem of `checkSong` before saving:
+
+| Exporter | Check |
+| --- | --- |
+| `convert.smaf.timebase` | `check.timebase.not_allowed` |
+| `convert.smaf.gate_clamped` | `check.timing.long_note` |
+| `convert.smaf.too_many_voices` | `check.voices.count` |
+| `convert.smaf.dropped`: controls the format has no message for, HandyPhone bend and pressure | `check.controls.unsupported` |
+| `convert.smaf.dropped`: sounds of the other kind, without a wave number or with a taken one, empty sounds, notes of the sound channel that start no sound | `check.samples.kind`, `check.samples.number`, `check.samples.empty`, `check.samples.missing` (new, src/core/check/sample_rules.cpp, each with a fix) |
+| a sample rate the chip does not take (fitSound: `smafwave.fit.rate_clamped`) | `check.samples.rate` (new) |
+| `convert.smaf.part_dropped` | `check.source.parts` (new; fix: save for the chip the file came from) |
+| a file above the guideline size | `check.size.file` (now a Warning, section 6) |
+
+Not told before saving: `convert.smaf.no_voice` (whether the default set is there is known only when saving; the
+sentence says what to fetch) and `convert.smaf.text_code` (only with a code type the dialog forces).
+
+## 9. Speech and pictures
+
+The speech scripts (`Mthv`, MA-5 and MA-7) and the graphics track (`GTR`) come from core/convert/smaf_media.h:
+
+1. importSmaf calls `importSmafMedia` before the snapshot, so that SourceFile::imported holds the scripts and the
+   pictures too (Song::scripts, Song::graphics).
+2. Each MA-5 or MA-7 score track gets `TrackOut::hv = hvChunkData(song, first channel, channel count, the source
+   track's Mthv data or null)`; it takes part in the track comparison, so a track whose only change is a script is
+   written again, and its Mthv goes where the source track had one (none when the song has no script there).
+3. The graphics track is written as it was while `graphicsChunkData(song) == graphicsChunkData(imported)`, else from
+   the song (empty: none). A song made here, or from a file of another chip, gets the song's pictures after the
+   tracks: pictures are no longer lost when the chip changes.
+
+Both functions return the chunk's data without its 8-byte header, the source bytes for an unchanged song, and
+nothing when there is none. A speech channel can move only within one track on a Mobile Standard chip (one track
+holds every channel), so the media module's note about chunks in two tracks does not arise here.
+
+Measured: every corpus file with speech or pictures is still saved byte for byte (the corpus check, section 5.1);
+a tune made here with one script (started by a channel pressure event on its speech channel) and one picture reads
+back with both, saves again as the same file, and the MA-5 engine speaks it for 830 ms where the same tune without
+the script is silent (`tests/core/convert/test_smaf_sound.cpp`).

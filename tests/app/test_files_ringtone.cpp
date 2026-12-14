@@ -45,10 +45,8 @@ TEST_CASE("files: a tune made here is written as a ringtone and read back with i
     CHECK(noteCount(back) == noteCount(song));
 }
 
-// TODO(convert): with the tempo found at opening, an unchanged save must still be the file byte for byte. It is not
-// yet for every file (GuitarMan.mmf is re-encoded); until the converter and applyTempo agree, this test checks that
-// the saved file reads back as the same tune and reports how many files came out identical.
-TEST_CASE("files: a ringtone opened and saved unchanged reads back as the same tune") {
+// With the tempo found at opening, an unchanged save is still the file byte for byte.
+TEST_CASE("files: a ringtone opened and saved unchanged is the same file, byte for byte") {
     const char* env = std::getenv("EDIFON_CORPUS_DIR");
     const std::string folder = env != nullptr ? env : "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones";
     int tried = 0, identical = 0;
@@ -67,10 +65,9 @@ TEST_CASE("files: a ringtone opened and saved unchanged reads back as the same t
         core::Findings writeFindings;
         app::RingtoneWritten written;
         REQUIRE(app::writeRingtone(song, &out, &writeFindings, &written));
-        if (written.identical) {
-            identical++;
-            CHECK(out == bytes);
-        }
+        CHECK(written.identical);
+        CHECK(out == bytes);
+        if (out == bytes) identical++;
         core::Song again;
         core::Findings againFindings;
         REQUIRE(app::readRingtone(out, &again, &againFindings));

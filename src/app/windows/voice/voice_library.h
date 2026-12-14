@@ -34,6 +34,8 @@ core::VoiceCatalogue& libraries();
 bool loadLibraryFile(int file);
 // A whole voice of a library file, read on the main thread.
 bool libraryVoice(int file, int index, core::Voice* out, core::Findings* findings);
+// The same with every key zone of an MA-7 voice (core::VoiceCatalogue::voiceZones).
+bool libraryVoiceZones(int file, int index, std::vector<core::Voice>* out, core::Findings* findings);
 
 // The voices Yamaha's tool gave a new tune for a target (core::defaultVoices), read once per target.
 const std::vector<core::Voice>& defaultVoicesFor(const core::Target& target);

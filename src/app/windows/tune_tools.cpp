@@ -3,8 +3,8 @@
 // would change, in the words the transform gives, before the button is pressed, and applying is one undo step. What
 // is decided without drawing is in tune_tools/tools_model.h. See docs/design/ui.md.
 //
-// "Hear it" writes the changed tune as a MIDI file in the temporary folder and gives it to the player's file preview,
-// since the player has no call that plays a given song; the file is removed when the dialog closes.
+// "Hear it" gives the changed tune to the player (Player::previewSong), which plays it as it is, through the engine of its
+// chip, so that the lamp, the motor and the tune's own voices are heard as well.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -45,7 +45,6 @@ struct State {
     bool previewValid = false;
     std::string notice;
     double noticeTime = -100.0;
-    std::string tempPath;
     int grab = 0;  // the strip's handle being dragged: 1 the start of the kept part, 2 its end
 };
 State g;
@@ -482,14 +481,7 @@ void stopHearing(App& app) {
 }
 
 void hear(App& app) {
-    if (g.tempPath.empty()) g.tempPath = platform::join(platform::tempDir(), "edifon-tune-tools-preview.mid");
-    const std::vector<std::uint8_t> bytes = tt::midiBytes(g.preview.result.song);
-    std::string error;
-    if (!platform::writeFileAtomic(g.tempPath, bytes, &error)) {
-        say(TR("The tune could not be written for listening."));
-        return;
-    }
-    app.player.previewFile(g.tempPath);
+    app.player.previewSong(g.preview.result.song);
 }
 
 void refresh(App& app) {
@@ -516,8 +508,6 @@ void applyTool(App& app) {
 
 void closeDialog(App& app, bool* open) {
     stopHearing(app);
-    if (!g.tempPath.empty()) platform::removeFile(g.tempPath, nullptr);
-    g.tempPath.clear();
     g.opened = false;
     g.previewValid = false;
     *open = false;

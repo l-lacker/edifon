@@ -185,6 +185,11 @@ TEST_CASE("help topics follow the window names of Dear ImGui") {
     CHECK(helpTopicFor("Проблемы###problems") == "problems");
     CHECK(helpTopicFor("Channels###channels/##child_1234") == "channels");
     CHECK(helpTopicFor("Help###help") == "start");
+    CHECK(helpTopicFor("Set up the sound engines###enginesetup") == "enginesetup");
+    CHECK(helpTopicFor("Find the patterns###patternize") == "patternize");
+    CHECK(helpTopicFor("Tempo and bars of this tune###tempo") == "tempo");
+    CHECK(helpTopicFor("History###history") == "history");
+    CHECK(helpTopicFor("Edit words###editwords") == "pictures");
     CHECK(helpTopicFor("Something###unknown").empty());
     CHECK(helpTopicFor("No id here").empty());
     CHECK(helpTopicFor(nullptr).empty());
@@ -285,7 +290,7 @@ TEST_CASE("help topics: dialogs and the newer windows") {
 
 TEST_CASE("help pages: the topics of the windows are pages") {
     const Library lib = loadLibrary("en");
-    for (const char* id : {"browser", "channels", "pianoroll", "playlist", "song", "events", "problems", "voice", "settings", "start", "samples", "speech", "pictures", "inspector", "batch", "export", "tunetools", "chipchooser", "walk-midi", "walk-sound", "firststeps"}) {
+    for (const char* id : {"browser", "channels", "pianoroll", "playlist", "song", "events", "problems", "voice", "settings", "start", "samples", "speech", "pictures", "inspector", "batch", "export", "tunetools", "chipchooser", "walk-midi", "walk-sound", "firststeps", "make-file", "enginesetup", "tempo", "patternize", "history"}) {
         INFO(id);
         CHECK(lib.find(id) != nullptr);
     }

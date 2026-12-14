@@ -276,6 +276,17 @@ int main() {
         else if (args[i] == "--dir" && more) folder = args[++i];
         else if (args[i] == "--user" && more) options.user = std::atoi(args[++i].c_str());
         else if (args[i] == "--accept-unknown") options.acceptUnknown = true;
+        else if (args[i] == "--accept" && more) {
+            // the SHA-256 of the builds the user agreed to, comma-separated: checked against the hashes taken here
+            const std::string list = args[++i];
+            std::size_t at = 0;
+            while (at <= list.size()) {
+                std::size_t end = list.find(',', at);
+                if (end == std::string::npos) end = list.size();
+                if (end > at) options.acceptedHashes.push_back(list.substr(at, end - at));
+                at = end + 1;
+            }
+        }
     }
     if (!haveHandles || !haveChip || folder.empty()) {
         std::fprintf(stderr, "edifon-engine is started by Edifon, not by hand.\n");

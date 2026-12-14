@@ -117,7 +117,9 @@ const core::Issue* worstIssue(const Result& result) {
 Light lightOf(const Result& result) {
     if (!result.valid) return Light::Off;
     if (result.errors > 0) return Light::Red;
-    if (result.warnings > 0 || result.advice > 0) return Light::Amber;
+    if (result.warnings > 0) return Light::Amber;
+    // Advice alone leaves the light green: it is something to know, not something wrong. A new tune at 120 beats a
+    // minute used to show a yellow "1 problem" before its first note, for a rounding of two milliseconds.
     return Light::Good;
 }
 

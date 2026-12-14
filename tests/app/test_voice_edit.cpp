@@ -27,7 +27,7 @@ TEST_CASE("voice edit: a change to a preset copies it into the tune first, in th
     preset.place.program = 80;
     VoiceTarget t;
     t.channel = 1;
-    t.preset = std::make_shared<const core::Voice>(preset);
+    t.preset = std::make_shared<const std::vector<core::Voice>>(1, preset);
 
     core::Song a = s;
     core::Voice* v = targetVoice(a, t);
@@ -151,7 +151,7 @@ TEST_CASE("voice edit: the made-up tunes have a voice of each kind, every one wr
             CHECK(c == *v);  // already in range
             CHECK(!core::smaf::encodeVoiceMessage(*v).empty());
         }
-        CHECK(s.channels.back().role == core::ChannelRole::Drums);
+        CHECK((s.channels.size() > 9 ? s.channels[9] : s.channels.back()).role == core::ChannelRole::Drums);
     }
     const core::Song ma7 = voiceDemoTune(core::Chip::MA7);
     int zoned = -1;
@@ -167,4 +167,98 @@ TEST_CASE("voice edit: the made-up tunes have a voice of each kind, every one wr
     CHECK(pitch);
     CHECK(filter);
     CHECK(voiceDemoTune(core::Chip::MA5).samples.size() == 1);
+}
+
+TEST_CASE("voice edit: a preset of several zones is copied whole, and the change goes to its zone") {
+    core::Target tg;
+    tg.chip = core::Chip::MA7;
+    core::Song s = core::makeEmptySong(tg);
+    s.channels[2].voice = core::VoiceRef::preset(124, 0, 0);
+    std::vector<core::Voice> zones;
+    for (int z = 0; z < 3; z++) {
+        core::Voice v = core::makeVoice(core::Chip::MA7, core::VoiceKind::Wave);
+        v.place.bankMsb = 0x7C;
+        v.place.key = (std::uint8_t)(0x80 | (z * 40));
+        v.zoneHigh = (std::uint8_t)(z == 2 ? 127 : z * 40 + 39);
+        v.name = "GrandPno";
+        zones.push_back(v);
+    }
+    VoiceTarget t;
+    t.channel = 2;
+    t.preset = std::make_shared<const std::vector<core::Voice>>(zones);
+    t.presetZone = 1;
+    core::Song a = s;
+    core::Voice* v = targetVoice(a, t);
+    REQUIRE(v != nullptr);
+    core::setVoiceParam(v, core::VoiceParam::WaveAr, 5);
+    REQUIRE(a.voices.size() == 3);
+    CHECK(a.channels[2].voice == core::VoiceRef::song(0));
+    CHECK(zonesOf(a, 0).size() == 3);
+    CHECK(core::voiceParam(*a.voices[1], core::VoiceParam::WaveAr) == 5);
+    CHECK(core::voiceParam(*a.voices[0], core::VoiceParam::WaveAr) != 5);
+    // a second change of the same drag starts again from s and gives the same song
+    core::Song b = s;
+    v = targetVoice(b, t);
+    REQUIRE(v != nullptr);
+    core::setVoiceParam(v, core::VoiceParam::WaveAr, 5);
+    CHECK(b.voices.size() == 3);
+    // once copied, a change of zone 3 goes to the third voice and adds nothing
+    t.presetZone = 2;
+    v = targetVoice(b, t);
+    REQUIRE(v != nullptr);
+    core::setVoiceParam(v, core::VoiceParam::WaveDr, 9);
+    CHECK(b.voices.size() == 3);
+    CHECK(core::voiceParam(*b.voices[2], core::VoiceParam::WaveDr) == 9);
+    // the same preset made the tune's own on another channel goes to another bank: the zones stay apart
+    b.channels[3].voice = core::VoiceRef::preset(124, 0, 0);
+    VoiceTarget t2 = t;
+    t2.channel = 3;
+    t2.presetZone = 0;
+    v = targetVoice(b, t2);
+    REQUIRE(v != nullptr);
+    core::setVoiceParam(v, core::VoiceParam::WaveAr, 7);
+    REQUIRE(b.voices.size() == 6);
+    CHECK(b.voices[3]->place.bankLsb != b.voices[0]->place.bankLsb);
+    CHECK(zonesOf(b, 0).size() == 3);
+    CHECK(zonesOf(b, 3).size() == 3);
+    CHECK(zonesOf(b, 3)[0].voice == 3);
+    CHECK(core::voiceParam(*b.voices[3], core::VoiceParam::WaveAr) == 7);
+    CHECK(core::voiceParam(*b.voices[0], core::VoiceParam::WaveAr) != 7);
+}
+
+TEST_CASE("voice edit: drum kits are sounds by key, copied to the kit's place") {
+    for (core::Chip chip : {core::Chip::MA2, core::Chip::MA5}) {
+        core::Target tg;
+        tg.chip = chip;
+        core::Song s = core::makeEmptySong(tg);
+        const int drumChannel = (int)s.channels.size() - 1;
+        s.channels[(std::size_t)drumChannel].role = core::ChannelRole::Drums;
+        s.channels[(std::size_t)drumChannel].voice = chip == core::Chip::MA2 ? core::VoiceRef::preset(123, 0, 1) : core::VoiceRef::preset(125, 0, 1);
+        CHECK(channelKitOf(s, drumChannel) == 1);
+        CHECK(channelKitOf(s, 0) == -1);
+        CHECK(drumSoundOf(s, 1, 36) == -1);
+        CHECK(kitIsDefinable(chip, 1));
+        CHECK_FALSE(kitIsDefinable(chip, 10));
+        core::Voice preset = core::makeDrumVoice(chip, core::VoiceKind::Fm, 36);
+        preset.place = drumPlace(chip, 1, 36);
+        preset.name = "Bass Drum H";
+        CHECK(preset.isDrum());
+        CHECK(drumKitOf(chip, preset) == 1);
+        CHECK(drumKeyOf(chip, preset) == 36);
+        VoiceTarget t;
+        t.channel = drumChannel;
+        t.drum = true;
+        t.preset = std::make_shared<const std::vector<core::Voice>>(1, preset);
+        core::Voice* v = targetVoice(s, t);
+        REQUIRE(v != nullptr);
+        core::setVoiceParam(v, core::VoiceParam::Ar, 3, 0);
+        CHECK(drumSoundOf(s, 1, 36) == 0);
+        CHECK(s.channels[(std::size_t)drumChannel].voice.source == core::VoiceRef::Source::Preset);  // still the kit
+        v = targetVoice(s, t);
+        REQUIRE(v != nullptr);
+        CHECK(s.voices.size() == 1);
+        const std::vector<int> keys = kitKeys(s, 1);
+        CHECK(keys.front() == 24);
+        CHECK(keys.back() == 84);
+    }
 }

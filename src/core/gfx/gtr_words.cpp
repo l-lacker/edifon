@@ -12,8 +12,6 @@ namespace {
 
 const std::uint8_t kLayoutFlag = 0xF0 | 2 << 2 | 2;
 
-bool isColourTag(std::uint8_t tag) { return tag == 0x10 || tag == 0x11 || tag == 0x14 || tag == 0x15; }
-
 void item(ByteWriter& w, std::uint32_t type, const std::vector<std::uint8_t>& data) {
     w.u8((std::uint8_t)type);
     writeGtrLength(w, (std::uint32_t)data.size());
@@ -305,6 +303,92 @@ std::vector<std::int64_t> tapsOfKaraoke(const std::vector<TapPiece>& pieces, con
     std::vector<std::int64_t> out;
     for (const TapPiece& p : pieces) out.push_back(p.first < karaoke.size() ? (std::int64_t)karaoke[p.first] : -1);
     return out;
+}
+
+// --- the times of karaoke, piece by piece ---------------------------------------------------------------------------
+
+std::vector<TimedPiece> timedPieces(const std::string& utf8, bool block, const std::vector<std::uint32_t>& karaoke) {
+    const std::vector<std::string> chars = drawnCharacters(utf8, block);
+    std::vector<TimedPiece> out;
+    for (std::size_t i = 0; i < chars.size(); i++) {
+        const bool lit = i < karaoke.size();
+        const std::uint32_t tick = lit ? karaoke[i] : 0;
+        if (!out.empty() && out.back().lit == lit && (!lit || out.back().tick == tick)) {
+            out.back().count++;
+            out.back().text += chars[i];
+            continue;
+        }
+        TimedPiece p;
+        p.first = i;
+        p.count = 1;
+        p.tick = tick;
+        p.lit = lit;
+        p.text = chars[i];
+        out.push_back(p);
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> karaokeOf(const std::vector<TimedPiece>& pieces) {
+    std::vector<std::uint32_t> out;
+    std::uint32_t before = 0;
+    for (const TimedPiece& p : pieces) {
+        if (!p.lit) break;
+        const std::uint32_t at = std::max(before, p.tick);
+        for (std::size_t k = 0; k < p.count; k++) out.push_back(at);
+        before = at;
+    }
+    return out;
+}
+
+std::uint32_t movePiece(std::vector<TimedPiece>& pieces, std::size_t i, std::uint32_t tick) {
+    if (i >= pieces.size() || !pieces[i].lit) return 0;
+    // strictly between its neighbours, so that the parts stay apart
+    std::uint32_t lo = i > 0 ? pieces[i - 1].tick + 1 : 0;
+    std::uint32_t hi = i + 1 < pieces.size() && pieces[i + 1].lit ? pieces[i + 1].tick - std::min<std::uint32_t>(1, pieces[i + 1].tick) : 16639;
+    if (i > 0 && hi < lo) hi = lo = pieces[i].tick;
+    pieces[i].tick = std::max(lo, std::min(hi, tick));
+    return pieces[i].tick;
+}
+
+bool joinPieces(std::vector<TimedPiece>& pieces, std::size_t i) {
+    if (i + 1 >= pieces.size() || !pieces[i].lit) return false;
+    pieces[i].count += pieces[i + 1].count;
+    pieces[i].text += pieces[i + 1].text;
+    pieces.erase(pieces.begin() + (std::ptrdiff_t)(i + 1));
+    return true;
+}
+
+bool splitPiece(std::vector<TimedPiece>& pieces, std::size_t i) {
+    if (i >= pieces.size() || !pieces[i].lit || pieces[i].count < 2) return false;
+    const TimedPiece p = pieces[i];
+    const bool nextLit = i + 1 < pieces.size() && pieces[i + 1].lit;
+    std::uint32_t tick = p.tick + 1;
+    if (nextLit) {
+        if (pieces[i + 1].tick < p.tick + 2) return false;
+        tick = p.tick + (pieces[i + 1].tick - p.tick) / 2;
+    }
+    // the characters of the text, to cut it where the count is cut
+    std::vector<std::string> chars;
+    std::size_t at = 0;
+    while (at < p.text.size()) {
+        const std::size_t from = at;
+        core::text::nextCodePoint(p.text, &at);
+        chars.push_back(p.text.substr(from, at - from));
+    }
+    if (chars.size() != p.count) return false;
+    const std::size_t half = p.count / 2;
+    TimedPiece a = p, b = p;
+    a.count = half;
+    a.text.clear();
+    b.first = p.first + half;
+    b.count = p.count - half;
+    b.tick = tick;
+    b.text.clear();
+    for (std::size_t k = 0; k < chars.size(); k++) (k < half ? a.text : b.text) += chars[k];
+    pieces[i] = a;
+    pieces.insert(pieces.begin() + (std::ptrdiff_t)(i + 1), b);
+    return true;
 }
 
 }  // namespace edifon::core::gfx

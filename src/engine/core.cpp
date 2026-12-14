@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "engine/consent.h"
+#include "engine/setup.h"
 #include "engine/sha256.h"
 #include "platform/file.h"
 #include "platform/path.h"
@@ -119,20 +121,7 @@ BOOL WINAPI guardedSetEvent(HANDLE e) {
 
 // ---- files -----------------------------------------------------------------------------------------------------
 
-std::string fileVersion(const std::wstring& path) {
-    DWORD ignored = 0;
-    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
-    if (size == 0) return std::string();
-    std::vector<unsigned char> buf(size);
-    if (!GetFileVersionInfoW(path.c_str(), 0, size, buf.data())) return std::string();
-    VS_FIXEDFILEINFO* info = nullptr;
-    UINT len = 0;
-    if (!VerQueryValueW(buf.data(), L"\\", (void**)&info, &len) || info == nullptr) return std::string();
-    char text[64];
-    std::snprintf(text, sizeof text, "%u.%u.%u.%u", (unsigned)HIWORD(info->dwFileVersionMS), (unsigned)LOWORD(info->dwFileVersionMS),
-                  (unsigned)HIWORD(info->dwFileVersionLS), (unsigned)LOWORD(info->dwFileVersionLS));
-    return text;
-}
+std::string fileVersion(const std::wstring& path) { return fileVersionOf(path); }  // version.dll from the system folder
 
 // MaSound_SetEmuPath takes a path in the ANSI code page. A folder whose name that code page cannot spell is given by
 // its short (8.3) name.
@@ -474,6 +463,27 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
     const char* smwName = chip == Chip::Ma7 ? "M7_EmuSmw7.dll" : "M5_EmuSmw5.dll";
     const std::vector<ManifestEntry>& manifest = options.manifest != nullptr ? *options.manifest : builtinManifest();
 
+    // The folder holds the two engine files and no other DLL: the vendor DLLs load the DLLs they import from their
+    // own folder before Windows' (LOAD_WITH_ALTERED_SEARCH_PATH), and those would not be checked (review 5).
+    {
+        std::string others;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(platform::toWidePath(platform::join(m.folder, "*.dll")).c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                const std::string name = platform::narrow(fd.cFileName);
+                if (lstrcmpiA(name.c_str(), hwName) != 0 && lstrcmpiA(name.c_str(), smwName) != 0) others += (others.empty() ? "" : ", ") + name;
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        if (!others.empty()) {
+            if (error)
+                *error = "The engine folder " + m.folder + " holds other DLL files besides " + hwName + " and " + smwName + " (" + others +
+                         "). The engine could load them in place of Windows' own, so Edifon uses only a folder that holds just its two files. "
+                         "Settings, Engines can set up such a folder.";
+            return false;
+        }
+    }
     m.dlls.clear();
     m.releaseFiles();
     for (const char* name : {hwName, smwName}) {
@@ -491,7 +501,20 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
         for (const ManifestEntry& e : manifest)
             if (e.engine == chipName(chip) && lstrcmpiA(e.file.c_str(), name) == 0 && e.sha256 == info.sha256) info.inManifest = true;
         m.dlls.push_back(info);
-        if (!info.inManifest && !options.acceptUnknown) {
+        bool accepted = false;
+        for (const std::string& h : options.acceptedHashes) accepted = accepted || h == info.sha256;
+        if (!info.inManifest && accepted) {
+            // the user's consent covers this hash, which was taken through the handle the file is loaded by; a build
+            // known to give a different sound on every run is never played
+            const setup::KnownBuild* known = setup::lookup(setup::knownBuilds(), name, info.sha256);
+            if (known != nullptr && known->quality == setup::Quality::Unsteady) {
+                if (error)
+                    *error = std::string(name) + " in " + m.folder + " is a build that gives a different sound on every run (version " +
+                             (info.version.empty() ? "unknown" : info.version) + "), so it is not used. Settings, Engines can set up another.";
+                return false;
+            }
+        }
+        if (!info.inManifest && !accepted && !options.acceptUnknown) {
             if (error)
                 *error = std::string(name) + " in " + m.folder + " is a build of the " + (chip == Chip::Ma7 ? "MA-7" : "MA-5") +
                          " engine that Edifon does not know (version " + (info.version.empty() ? "unknown" : info.version) + ", SHA-256 " +

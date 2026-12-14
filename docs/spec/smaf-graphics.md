@@ -230,6 +230,13 @@ with every one of them written from its fields. Karaoke is written as WipeSeq wi
 characters of one tapped part with delta 0 after the first. The time resolution is the track's tick (100 ms in what
 SCAS writes). Whether a phone shows such karaoke as SCAS's own is not established (assumed from [D] and section 4.4).
 
+Words from a MIDI file (core/smf/words.h, core/gfx/gtr_lyrics.h): the words are read from Yamaha's XF karaoke chunk,
+from lyric events, or from a KAR file's text events (XF Format Specifications 2.01 sections 3 and 4, read; KAR after
+two open readers, read, no specification found). They become text events in sequence 0x20, two rows at the bottom
+(layout coordinates down 110 and 127), lines of up to 20 half-width places by default (PsmPlayer's default as it was
+reported to us; not checked), each character lighting at its syllable's time through WipeSeq. That a phone showed karaoke so is
+assumed from karaoke machines and PsmPlayer; no SCAS file in the corpus has more than one line of karaoke at once.
+
 ## 10. SCAS project files (.cas)
 
 A `.cas` file is SCAS's editable project. The SCAS manual: "Any data that SCAS has output to the SMAF can not be edited.

@@ -1,0 +1,8 @@
+20 move 912 700
+22 click
+32 move 108 14
+34 click
+38 move 119 276
+40 click
+60 shot out/karaoke-pictures.png
+64 quit

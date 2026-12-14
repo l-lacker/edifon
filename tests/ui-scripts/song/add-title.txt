@@ -1,0 +1,19 @@
+10 press f9
+15 move 231 450
+16 down
+18 move 400 450
+20 move 620 450
+22 up
+30 move 380 145
+32 click
+34 key ctrl down
+35 press a
+36 key ctrl up
+37 press backspace
+38 press enter
+40 move 50 155
+42 click
+45 text Ringtone
+47 press enter
+50 shot out/song-addtitle.png
+52 quit

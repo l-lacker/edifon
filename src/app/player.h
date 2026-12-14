@@ -57,10 +57,46 @@ public:
     void liveControl(int channel, int control, int value);
     void liveBend(int channel, int value14);
 
-    // Plays a file (SMAF or MIDI) once, without opening it; stopPreview and every other play action end it.
+    // Plays a file (SMAF or MIDI) once, or again and again with the preview's loop on, without opening it, with the
+    // preview's volume, key and speed; stopPreview and every other play action end it.
     void previewFile(const std::string& path);
+    // Plays a song once from its start, compiled as the tune is for playing, through the engine of its target (the
+    // tune tools' "Hear it"). Its own volume, key and speed, no loop; the controls below act on it too.
+    void previewSong(const core::Song& song);
     void stopPreview();
     bool previewing() const;
+
+    // A player's strip for previews of files and songs (the Browser). All on the main thread, at once; the engine
+    // follows within a few blocks. The settings stay from one file to the next.
+    struct PreviewState {
+        bool active = false;    // a file or song is previewed (playing or paused)
+        bool started = false;   // its sound has begun (the engine took it)
+        bool paused = false;
+        // in the file's own time (at 130 % it passes 1.3 times faster; the length does not change with the speed)
+        int positionMs = 0;     // heard now, from the start of a pass
+        int lengthMs = 0;       // of one pass (0 until started)
+        bool canSeek = false;   // the MA-7 engine cannot seek in a MIDI file
+        bool lamp = false, motor = false;  // of the block heard
+        int volume = 127;       // the engine's volume, 0..127
+        int key = 0;            // semitones, -12..12
+        int tempo = 100;        // percent, 70..130
+        bool loop = false;      // played again and again until stopped
+        std::string name;       // the path, or the song's title
+    };
+    PreviewState previewState() const;
+    // True once after a preview of a file or song came to its end by itself (not stopped): start the next file.
+    bool takePreviewEnded();
+    // Where the engine can seek: on from positionMs. On the MA-5 and MA-7 a seek starts the sequence there anew: a
+    // note that began before that point is not heard (docs/dev/player.md).
+    void previewSeek(int positionMs);
+    void previewPause(bool paused);
+    // Clamped to what the engine takes; heard after the blocks already rendered (about 60 ms).
+    void setPreviewVolume(int volume);
+    void setPreviewKey(int semitones);
+    void setPreviewTempo(int percent);
+    // On: endless passes. Changed while a file plays, the engine starts again where the sound is with the new count
+    // (where it can seek; else from the next file on).
+    void setPreviewLoop(bool loop);
     // Speaks a script of the song (index into Song::scripts) once, as the speech channel would: the smallest file
     // that carries it (speechFile, player_compile.h) through the engine of the target. Does nothing when canSpeak
     // says no. Every play action ends it.

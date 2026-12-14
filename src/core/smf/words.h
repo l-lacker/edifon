@@ -31,6 +31,9 @@ namespace edifon::core::smf {
 
 enum class WordsSource : std::uint8_t { None, Lyrics, XfKaraoke, KarText };
 
+// What one lyric or text event gives at most, in bytes; the rest of a longer one is left out.
+constexpr std::size_t kMaxSyllableBytes = 1024;
+
 enum class Charset : std::uint8_t { Auto, Latin1, ShiftJis, Utf8, Windows1251, Koi8r };
 
 struct Syllable {

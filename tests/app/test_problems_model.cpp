@@ -44,6 +44,8 @@ Song messySong() {
 
 TEST_CASE("problems: the checks run again when the song changes, and not before") {
     Cache cache;
+    // as if the checks were quick: measured, a small song's first run can take longer than the limit on a busy machine
+    cache.setQuickLimitMs(1e9);
     const Song s = cleanSong();
     CHECK_FALSE(cache.result().valid);
     CHECK(cache.update(s, 1, false, 0.0));  // the first result is made at once

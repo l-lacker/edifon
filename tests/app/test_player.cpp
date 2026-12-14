@@ -262,38 +262,34 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     p.resetStats();
     p.play();
     CHECK(p.playing());
+    // conditions are waited for with generous deadlines, never checked after a fixed time: on a busy machine the
+    // device thread and the hosts may be late by hundreds of milliseconds
     REQUIRE(waitFor([&] { return p.position() > 0; }, 15000));
-    frames(300);
     const core::Tick early = p.position();
-    frames(700);
-    const core::Tick later = p.position();
+    CHECK(waitFor([&] { return p.position() != early; }, 10000));
+    CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
+    CHECK(waitFor([&] { return p.meters().voices > 0; }, 10000));
+    CHECK(p.meters().voicesMax > 0);
     const Player::Stats s1 = p.stats();
     // the longest stretch of near silence in the tune itself, to compare the edits with
     p.resetStats();
     frames(2000);
     const Player::Stats plain = p.stats();
-    CHECK(later > early);
-    CHECK(s1.loudFrames > 10000);
-    const Player::Meters m = p.meters();
-    CHECK(m.voices > 0);
-    CHECK(m.voicesMax > 0);
 
     // edits while playing: the sound changes without a stop
     p.resetStats();
     a.doc.edit("Change tempo", [](core::Song& s) { s.time.setTempoBpm(0, 140.0); });
-    waitFor([&] { return p.stats().recompiles >= 1 && p.stats().lastSwitchMs > 0.0; }, 10000);
+    CHECK(waitFor([&] { return p.stats().recompiles >= 1 && p.stats().lastSwitchMs > 0.0; }, 15000));
     frames(1000);
+    CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
     const Player::Stats s2 = p.stats();
-    CHECK(s2.recompiles >= 1);
     CHECK(p.playing());
-    CHECK(s2.loudFrames > 10000);
     p.resetStats();
     const double firstSwitch = p.stats().lastSwitchMs;
     a.doc.edit("Change tempo", [](core::Song& s) { s.time.setTempoBpm(0, 120.0); });
-    waitFor([&] { return p.stats().recompiles >= 2 && p.stats().lastSwitchMs != firstSwitch; }, 10000);
+    CHECK(waitFor([&] { return p.stats().recompiles >= 2 && p.stats().lastSwitchMs != firstSwitch; }, 15000));
     frames(1000);
     const Player::Stats s3 = p.stats();
-    CHECK(s3.recompiles >= 2);
 
     // a seek while playing
     p.seek(core::kTicksPerQuarter * 4);
@@ -329,14 +325,13 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
         p.play();
         REQUIRE(waitFor([&] { return p.position() > core::kTicksPerQuarter * 2; }, 15000));
         p.resetStats();
-        frames(1000);
+        CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
         CHECK(p.playing());
-        CHECK(p.stats().loudFrames > 10000);
         p.resetStats();
         a.doc.edit("Change tempo", [](core::Song& s) { s.time.setTempoBpm(0, 100.0); });
         frames(1500);
+        CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
         const Player::Stats s7 = p.stats();
-        CHECK(s7.loudFrames > 10000);
         char text7[200];
         std::snprintf(text7, sizeof text7, "MA-7: edit to new sound ready %.0f ms; longest near silence around it %u frames", s7.lastSwitchMs, s7.longestSilenceFrames);
         MESSAGE(text7);

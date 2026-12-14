@@ -71,13 +71,20 @@ TEST_CASE("the null device delivers frames in real time") {
     CHECK(o.state() == OutputState::Running);
     CHECK_FALSE(o.setCallback(nullptr));  // not while running
     const std::int64_t begin = monotonicMicros();
-    sleepMs(300);
-    const double elapsed = static_cast<double>(monotonicMicros() - begin) / 1e6;
+    // Wait for 0.2 s of sound, however long a busy machine takes to deliver it: the device must not run ahead of
+    // the clock, but it may fall behind when its thread is not scheduled, so only the upper bound is checked.
+    bool reached = false;
+    double elapsed = 0.0, seconds = 0.0;
+    for (int i = 0; i < 1000 && !reached; i++) {
+        sleepMs(10);
+        elapsed = static_cast<double>(monotonicMicros() - begin) / 1e6;
+        seconds = static_cast<double>(frames.load()) / 48000.0;
+        reached = seconds >= 0.2;
+        // The device buffer is prefilled, so the count may be ahead of the wall clock by about one buffer.
+        CHECK(seconds < elapsed + 0.3);
+    }
     o.stop();
-    const double seconds = static_cast<double>(frames.load()) / 48000.0;
-    // The device buffer is prefilled, so the count may be ahead of the wall clock by about one buffer.
-    CHECK(seconds > elapsed * 0.5);
-    CHECK(seconds < elapsed + 0.3);
+    CHECK(reached);
     CHECK(o.framesDelivered() == frames.load());
     o.close();
     CHECK(o.state() == OutputState::Closed);

@@ -38,6 +38,9 @@ int sequenceFor(GtrTrack& track, std::uint8_t number);
 
 // Puts an event into a sequence at its tick (after the events already there at that tick) and returns its index.
 int addEvent(GtrTrack& track, int sequence, std::uint32_t tick, std::uint8_t command, const std::vector<std::uint8_t>& body);
+// Many events at once, each after the events already at its tick and after those before it in the list: the same as
+// addEvent for each in turn, in one pass (addEvent lays the sequence out again every time). Returns how many.
+std::size_t addEvents(GtrTrack& track, int sequence, const std::vector<GtrCommand>& events);
 // Moves an event to another tick; returns its new index in the sequence (-1 when the indices are wrong).
 int moveEvent(GtrTrack& track, int sequence, int event, std::uint32_t tick);
 bool removeEvent(GtrTrack& track, int sequence, int event);
@@ -61,6 +64,8 @@ struct TextSettings {
     bool clearPaper = false;       // no paper: the paper colour becomes the key colour
     std::uint32_t duration = 30;   // ticks
 };
+// Cuts stored characters (UTF-8, else Shift-JIS) to at most max bytes, at a character's start, never inside one.
+void cutText(std::vector<std::uint8_t>& chars, std::size_t max, bool utf8);
 // The body of a text event in the track's text code. *lossy is set when a character could not be stored.
 std::vector<std::uint8_t> textEventBody(const GtrTrack& track, const TextSettings& settings, bool* lossy);
 

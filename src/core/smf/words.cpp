@@ -110,16 +110,18 @@ struct Piece {
 
 Piece lyricPiece(const std::string& in) {
     Piece p;
-    std::string s = in;
-    // tags at the start: {@LATIN} (a character set, read before) and {#Title=...} (song information)
-    while (!s.empty() && s[0] == '{') {
-        const std::size_t close = s.find('}');
+    // tags at the start: {@LATIN} (a character set, read before) and {#Title=...} (song information); passed over by
+    // an index, since erasing each from the front moved the rest of a long text every time (review 6)
+    std::size_t at = 0;
+    while (at < in.size() && in[at] == '{') {
+        const std::size_t close = in.find('}', at);
         if (close == std::string::npos) break;
-        if (s.size() > 1 && s[1] == '#') p.info = true;
-        s.erase(0, close + 1);
+        if (at + 1 < in.size() && in[at + 1] == '#') p.info = true;
+        at = close + 1;
     }
-    if (p.info && s.empty()) return p;
+    if (p.info && at >= in.size()) return p;
     p.info = false;
+    const std::string s = in.substr(at);
     for (std::size_t i = 0; i < s.size(); i++) {
         const char c = s[i];
         if (c == '\\' && i + 1 < s.size()) {
@@ -262,7 +264,8 @@ Words readWords(const File& f, Charset chosen) {
     for (const Event& e : p.track->events) {
         if (!e.isMeta(p.type)) continue;
         if (w.syllables.size() >= 100000) break;
-        const std::string text = decodeText(ByteSpan(e.bytes), w.charset);
+        // a syllable is short: what one event holds past kMaxSyllableBytes is not words
+        const std::string text = decodeText(ByteSpan(e.bytes.data(), std::min<std::size_t>(e.bytes.size(), kMaxSyllableBytes)), w.charset);
         const Piece piece = p.source == WordsSource::KarText ? karPiece(text) : lyricPiece(text);
         if (piece.info) continue;
         pendingLine = pendingLine || piece.lineBefore;

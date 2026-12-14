@@ -156,7 +156,7 @@ std::vector<std::uint8_t> wordsEventBody(const GtrTrack& t, const WordsEvent& in
         chars.erase(std::remove_if(chars.begin(), chars.end(),
                                    [&in](std::uint8_t c) { return c == 0 || c == '\r' || (!in.block && c == '\n'); }),
                     chars.end());
-        if (chars.size() > 4000) chars.resize(4000);
+        cutText(chars, 4000, t.utf8);  // at a character's start (review 6)
     }
     chars.insert(chars.end(), in.afterNul.begin(), in.afterNul.end());
     ByteWriter object;

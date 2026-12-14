@@ -2,6 +2,7 @@
 #include <set>
 
 #include "../media_test_util.h"
+#include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
 #include "core/convert/smaf_media.h"
 #include "core/convert/smaf_source.h"
@@ -27,7 +28,7 @@ Imported importWithMedia(const Bytes& b) {
     Findings f;
     r.song = importSmaf(ByteSpan(b), SmafImportOptions(), &f);
     if (f.hasErrors() || !r.song.source) return r;
-    importSmafMedia(r.song.source->file, &r.song, &f);
+    importSmafMedia(r.song.source->file, &r.song, &f, r.song.source.get());
     r.ok = true;
     return r;
 }
@@ -136,4 +137,119 @@ TEST_CASE("smaf media: a new song's speech") {
     CHECK(graphicsChunkData(s).empty());
     setGraphics(s, std::make_shared<const gfx::GtrTrack>(gfx::newTrack(120, 130)));
     CHECK(graphicsChunkData(s) == gfx::encodeGtr(gfx::newTrack(120, 130)));
+}
+
+namespace {
+
+smaf::Chunk leafChunk(smaf::ChunkId id, const std::vector<std::uint8_t>& data) {
+    smaf::Chunk c;
+    c.id = id;
+    c.data = data;
+    return c;
+}
+
+// A score track holding an Mthv chunk with one script, for song channels of its own.
+smaf::Chunk trackWithSpeech(std::uint8_t number, std::uint8_t channel, const std::string& script) {
+    smaf::Chunk mhsc;
+    mhsc.id = smaf::chunkId('M', 'h', 's', 'c');
+    mhsc.container = true;
+    mhsc.children.push_back(leafChunk(smaf::chunkId3("Msc", 0), std::vector<std::uint8_t>(script.begin(), script.end())));
+    smaf::Chunk hv;
+    hv.id = smaf::id::kHv;
+    hv.container = true;
+    hv.children.push_back(leafChunk(smaf::chunkId('M', 'h', 'v', 's'), {'C', 'H', 0, 1, channel}));
+    hv.children.push_back(mhsc);
+    smaf::Chunk track;
+    track.id = smaf::chunkId3("MTR", number);
+    track.container = true;
+    track.data = {0x02, 0x00, 0x02, 0x02};
+    track.data.resize(20, 0);
+    track.children.push_back(hv);
+    return track;
+}
+
+}  // namespace
+
+TEST_CASE("smaf media: two score tracks with speech keep their own scripts (review 6)") {
+    smaf::File file;
+    file.valid = true;
+    file.chunks.push_back(trackWithSpeech(5, 2, "HV#Cni3hao3."));
+    file.chunks.push_back(trackWithSpeech(6, 4, "HV#Cxie4xie4."));
+    SourceFile source;
+    SourceTrack a, b;
+    a.chunkIndex = 0;
+    a.firstChannel = 0;
+    a.channelCount = 16;
+    b.chunkIndex = 1;
+    b.firstChannel = 16;
+    b.channelCount = 16;
+    source.tracks = {a, b};
+    Target t;
+    t.chip = Chip::MA5;
+    Song song = makeEmptySong(t);
+    song.channels.resize(32);
+    song.channels[20].role = ChannelRole::Speech;  // channel 4 of the second track
+    Findings f;
+    importSmafMedia(file, &song, &f, &source);
+    CHECK(f.has("convert.media.hv_tracks"));
+    REQUIRE(song.scripts.size() == 1);  // one track's list, not both joined
+    CHECK(song.scripts[0]->text == "HV#Cxie4xie4.");
+    // the first track keeps its speech as it was, also after the song's script is edited
+    const std::vector<std::uint8_t> bodyA = file.chunks[0].lastChild(smaf::id::kHv)->body();
+    const std::vector<std::uint8_t> bodyB = file.chunks[1].lastChild(smaf::id::kHv)->body();
+    editScript(song, 0).text = "HV#Czai4jian4.";
+    CHECK(hvChunkData(song, 0, 16, &bodyA) == bodyA);
+    Findings d;
+    const hv::HvData back = hv::decodeMthv(ByteSpan(hvChunkData(song, 16, 16, &bodyB)), &d);
+    REQUIRE(back.scripts.size() == 1);
+    CHECK(back.scripts[0].text == "HV#Czai4jian4.");
+    CHECK(back.channel == 4);
+    // without the tracks' channels the first track with speech is taken
+    Song plain = makeEmptySong(t);
+    importSmafMedia(file, &plain, nullptr);
+    REQUIRE(plain.scripts.size() == 1);
+    CHECK(plain.scripts[0]->text == "HV#Cni3hao3.");
+}
+
+TEST_CASE("smaf media: an edited script is written into the source's speech chunk, its voice block and records kept") {
+    // the exporter gave hvChunkData the Mthv chunk's own data, which is empty for a chunk read as a container, so an
+    // edited script was written into a chunk made afresh (review 6)
+    std::vector<std::string> files = sortedFiles(corpusRoot(), ".mmf");
+    if (files.empty()) {
+        MESSAGE("corpus not found; skipped");
+        return;
+    }
+    int tried = 0;
+    for (const std::string& path : files) {
+        Bytes b;
+        if (tried >= 6 || !readBytes(path, &b) || !contains(b, "Mthv")) continue;
+        Findings f;
+        Song song = importSmaf(ByteSpan(b), SmafImportOptions(), &f);
+        if (f.hasErrors() || !song.source || song.scripts.empty()) continue;
+        const smaf::Chunk* was = nullptr;
+        for (const SourceTrack& t : song.source->tracks)
+            if (const smaf::Chunk* h = song.source->file.chunks[t.chunkIndex].lastChild(smaf::id::kHv)) was = h;
+        if (was == nullptr) continue;
+        Findings d;
+        const hv::HvData before = hv::decodeMthv(ByteSpan(was->body()), &d);
+        if (!before.hasVoiceBlock) continue;
+        Script& s = editScript(song, 0);
+        s.text = s.dialect == ScriptDialect::Chinese ? "HV#Cni3hao3." : "HV#J\xE3\x81\x82\xE3\x81\x84";
+        s.fileBytes.clear();
+        const std::vector<std::uint8_t> out = exportSmaf(song);
+        const smaf::File again = smaf::read(out);
+        const smaf::Chunk* now = nullptr;
+        for (const smaf::Chunk& c : again.chunks)
+            if (c.hasPrefix(smaf::id::kScoreTrack) && c.container && c.lastChild(smaf::id::kHv) != nullptr) now = c.lastChild(smaf::id::kHv);
+        REQUIRE_MESSAGE(now != nullptr, path);
+        const hv::HvData after = hv::decodeMthv(ByteSpan(now->body()), &d);
+        CHECK_MESSAGE(after.voiceBlock == before.voiceBlock, path);
+        CHECK_MESSAGE(after.records.size() == before.records.size(), path);
+        CHECK_MESSAGE(after.scripts.size() == before.scripts.size(), path);
+        REQUIRE(!after.scripts.empty());
+        CHECK(after.scripts[0].text == s.text);
+        tried++;
+    }
+    MESSAGE(tried << " ringtones with speech saved with an edited script");
+    CHECK(tried > 0);
 }

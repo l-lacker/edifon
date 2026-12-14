@@ -283,8 +283,14 @@ void midiImportDialog(App& app) {
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - nowW - bgap * 2.0f - px(16.0f));
     bool close = false;
     // For people who only want the file: the tune opens and the Export dialog at once (walks r3-02-ma2)
+    // the words as chosen here, for both ways of opening (the tune was read with them, at the default length and
+    // letters; review 6 found the first button opening it so, whatever the row of words said)
+    auto withWords = []() {
+        g.fitted.graphics = g.wordsOut ? nullptr : g.wordsTrack;
+        return std::move(g.fitted);
+    };
     if (button(TR("Make the ringtone now..."), ImVec2(nowW, 0))) {
-        openImportedSong(app, std::move(g.fitted), g.path);
+        openImportedSong(app, withWords(), g.path);
         app.view.showExport = true;
         app.view.showProblems = false;  // the Export dialog is on top and says what stops it
         close = true;
@@ -292,9 +298,7 @@ void midiImportDialog(App& app) {
     hint(TR("Open the tune fitted to this chip and go straight to Export, to save the ringtone file"));
     ImGui::SameLine(0, bgap);
     if (primaryButton(TR("Open the tune"), ImVec2(bw, 0)) || dialogEnter()) {
-        // the words as chosen here (the tune was read with them, at the default length and letters)
-        g.fitted.graphics = g.wordsOut ? nullptr : g.wordsTrack;
-        openImportedSong(app, std::move(g.fitted), g.path);
+        openImportedSong(app, withWords(), g.path);
         close = true;
     }
     hint(TR("Open the tune fitted to this chip as a new, unsaved tune. The Problems window lists what is still open"));

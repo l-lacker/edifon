@@ -1321,7 +1321,10 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     // the source track had its Mthv. hvChunkData gives the source's bytes for unedited scripts.
     if (spec.number == 6 || spec.number == 7) {
         const smaf::Chunk* was = source != nullptr && spec.source != nullptr ? source->file.chunks[spec.source->chunkIndex].lastChild(smaf::id::kHv) : nullptr;
-        out.hv = hvChunkData(song, spec.first, spec.count, was != nullptr ? &was->data : nullptr);
+        // the whole chunk as stored: Mthv is read as a container, so its data alone is its (empty) header and the
+        // records, voice block and scripts are its children (review 6)
+        const Bytes wasBody = was != nullptr ? was->body() : Bytes();
+        out.hv = hvChunkData(song, spec.first, spec.count, was != nullptr ? &wasBody : nullptr);
         out.hasHv = !out.hv.empty();
     }
     // the stream waves of a Mobile Standard track (the one track that carries all channels)

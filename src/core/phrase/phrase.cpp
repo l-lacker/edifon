@@ -6,33 +6,6 @@ namespace edifon::core::phrase {
 
 namespace {
 
-std::vector<PhraseChunk> split(ByteSpan d, std::vector<std::uint8_t>* trailing, Findings* f, const char* where) {
-    std::vector<PhraseChunk> out;
-    std::size_t pos = 0;
-    while (pos + 8 <= d.size) {
-        PhraseChunk c;
-        c.tag.assign((const char*)d.data + pos, 4);
-        ByteReader r(d.sub(pos + 4, 4));
-        c.declaredSize = r.u32be();
-        std::size_t n = c.declaredSize;
-        if (n > d.size - pos - 8) {
-            n = d.size - pos - 8;
-            f->warn("phrase.truncated", std::string(where) + " " + c.tag + " says " + std::to_string(c.declaredSize) + " bytes");
-        }
-        c.data = d.sub(pos + 8, n).copy();
-        out.push_back(c);
-        pos += 8 + n;
-    }
-    if (trailing != nullptr && pos < d.size) trailing->assign(d.data + pos, d.data + d.size);
-    return out;
-}
-
-void put(ByteWriter& w, const std::string& tag, const std::vector<std::uint8_t>& data, std::uint32_t declared = 0) {
-    w.text(tag);
-    w.u32be(declared > data.size() ? declared : (std::uint32_t)data.size());
-    w.bytes(data.data(), data.size());
-}
-
 // HandyPhone lengths: one byte below 0x80, else two: 128 + (b0 & 0x7F) << 7 + b1.
 bool flex(ByteReader& r, std::uint32_t* v) {
     if (r.remaining() < 1) return false;
@@ -57,15 +30,28 @@ void putFlex(ByteWriter& w, std::uint32_t v) {
     w.u8(v & 0x7F);
 }
 
-PhraseVoice classify(const PhraseChunk& c) {
+std::string tagOf(smaf::ChunkId id) {
+    std::string s(4, ' ');
+    for (int i = 0; i < 4; i++) s[(std::size_t)i] = (char)(id >> (24 - 8 * i));
+    return s;
+}
+
+smaf::ChunkId idOf(const std::string& tag) {
+    if (tag.size() != 4) return smaf::chunkId('?', '?', '?', '?');
+    return smaf::chunkId(tag[0], tag[1], tag[2], tag[3]);
+}
+
+bool isVoiceTag(const std::string& t) { return t == "DEVO" || t == "EXVO" || t == "EXWV"; }
+
+PhraseVoice classify(const std::string& tag, const std::vector<std::uint8_t>& data) {
     PhraseVoice v;
-    v.tag = c.tag;
-    v.data = c.data;
-    const std::vector<std::uint8_t>& d = c.data;
-    if (c.tag == "DEVO" && !d.empty()) {
+    v.tag = tag;
+    v.data = data;
+    const std::vector<std::uint8_t>& d = data;
+    if (tag == "DEVO" && !d.empty()) {
         v.kind = PhraseVoice::Kind::Default;
         v.program = d[0] & 0x7F;
-    } else if (c.tag == "EXVO" && d.size() >= 6 && d[0] == 0xFF && d[1] == 0xF0 && d[3] == 0x43) {
+    } else if (tag == "EXVO" && d.size() >= 6 && d[0] == 0xFF && d[1] == 0xF0 && d[3] == 0x43) {
         const std::size_t len = d[2];
         const bool closed = len + 2 < d.size() && d[len + 2] == 0xF7;
         if (d[4] == 0x03 && (len == 18 || len == 28) && closed) {
@@ -78,7 +64,7 @@ PhraseVoice classify(const PhraseChunk& c) {
             v.kind = PhraseVoice::Kind::Ma5Fm;
             v.operators = d[5] == 0x02 ? 2 : (d[5] == 0x01 ? 4 : 0);  // by the sizes of the L2 samples (assumed)
         }
-    } else if (c.tag == "EXWV" && d.size() >= 4 && d[0] == 0xFF && d[1] == 0xF1) {
+    } else if (tag == "EXWV" && d.size() >= 4 && d[0] == 0xFF && d[1] == 0xF1) {
         v.kind = PhraseVoice::Kind::Wave;
     }
     return v;
@@ -151,95 +137,58 @@ void readSequence(ByteSpan s, PhraseFile* file, Findings* f) {
 
 }  // namespace
 
-std::uint16_t smafCrc(ByteSpan b) {
-    std::uint32_t crc = 0xFFFF;
-    for (std::size_t i = 0; i < b.size; i++) {
-        crc ^= (std::uint32_t)b[i] << 8;
-        for (int k = 0; k < 8; k++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
-    }
-    return (std::uint16_t)(~crc & 0xFFFF);
-}
-
 PhraseFile readPhrase(ByteSpan b, Findings* f) {
     PhraseFile file;
-    if (b.size < 10 || std::memcmp(b.data, "MMMD", 4) != 0) {
-        f->error("phrase.not_smaf", "no MMMD header");
-        return file;
-    }
-    ByteReader head(b.sub(4, 4));
-    const std::uint32_t declared = head.u32be();
-    std::size_t end = (std::size_t)declared + 8;
-    if (end != b.size) f->warn("phrase.size", "MMMD says " + std::to_string(declared) + " bytes for a file of " + std::to_string(b.size));
-    if (end > b.size) end = b.size;
-    if (end < 10) end = b.size;
-    file.fileTrailing = b.sub(end, b.size - end).copy();
-    const std::uint16_t stored = (std::uint16_t)(b[end - 2] << 8 | b[end - 1]);
-    file.crcOk = stored == smafCrc(b.sub(0, end - 2));
-    if (!file.crcOk) f->warn("phrase.crc", "the CRC is wrong");
-
-    std::vector<std::uint8_t> ignored;
-    file.chunks = split(b.sub(8, end - 10), &ignored, f, "MMMD");
-    bool haveMmmg = false;
-    for (PhraseChunk& c : file.chunks) {
-        if (c.tag == "CNTI" && c.data.size() >= 5 && !c.rebuilt) {
-            file.contentsClass = c.data[0];
-            file.contentsType = c.data[1];
-            file.codeType = c.data[2];
-            file.copyStatus = c.data[3];
-            file.copyCount = c.data[4];
-            file.cntiOptions.assign(c.data.begin() + 5, c.data.end());
-            c.rebuilt = c.declaredSize == c.data.size();
+    file.container = smaf::read(b, f);
+    if (!file.container.valid) return file;
+    if (const smaf::Chunk* cnti = file.container.find(smaf::id::kContents)) {
+        if (!cnti->container && cnti->data.size() >= 5) {
+            const std::vector<std::uint8_t>& d = cnti->data;
+            file.contentsDecoded = true;
+            file.contentsClass = d[0];
+            file.contentsType = d[1];
+            file.codeType = d[2];
+            file.copyStatus = d[3];
+            file.copyCount = d[4];
+            file.cntiOptions.assign(d.begin() + 5, d.end());
             if (file.contentsClass != 0) f->warn("phrase.class", "contents class " + std::to_string(file.contentsClass));
             if (file.contentsType != 0xF0) f->warn("phrase.type", "contents type " + std::to_string(file.contentsType));
-        } else if (c.tag == "MMMG" && !haveMmmg && c.data.size() >= 2 && c.declaredSize == c.data.size()) {
-            haveMmmg = true;
-            c.rebuilt = true;
-            file.version = c.data[0];
-            file.timebase = c.data[1];
-            if (file.version != 1) f->note("phrase.version", "MMMG version " + std::to_string(file.version));
-            if (file.timebase != 20) f->warn("phrase.timebase", "time base " + std::to_string(file.timebase) + " ms");
-            std::vector<std::uint8_t> trailing;
-            file.mmmg = split(ByteSpan(c.data).sub(2, c.data.size() - 2), &trailing, f, "MMMG");
-            if (!trailing.empty()) {
-                PhraseChunk t;  // bytes that do not form a chunk, kept at the end
-                t.data = trailing;
-                file.mmmg.push_back(t);
-            }
-            bool haveSequ = false, haveVoic = false;
-            for (PhraseChunk& m : file.mmmg) {
-                if (m.tag == "SEQU" && !haveSequ && m.declaredSize == m.data.size()) {
-                    haveSequ = true;
-                    m.rebuilt = true;
-                    readSequence(m.data, &file, f);
-                } else if (m.tag == "VOIC" && !haveVoic && m.declaredSize == m.data.size()) {
-                    haveVoic = true;
-                    m.rebuilt = true;
-                    std::vector<std::uint8_t> vt;
-                    file.voic = split(m.data, &vt, f, "VOIC");
-                    if (!vt.empty()) {
-                        PhraseChunk t;
-                        t.data = vt;
-                        file.voic.push_back(t);
-                    }
-                    for (PhraseChunk& v : file.voic) {
-                        if ((v.tag == "DEVO" || v.tag == "EXVO" || v.tag == "EXWV") && v.declaredSize == v.data.size()) {
-                            const PhraseVoice voice = classify(v);
-                            if (voice.kind == PhraseVoice::Kind::Unknown) f->note("phrase.voice_unknown", v.tag + " of " + std::to_string(v.data.size()) + " bytes");
-                            file.voices.push_back(voice);
-                            v.rebuilt = true;
-                        }
-                    }
-                    if (file.voices.size() > 4 && file.version == 1) f->warn("phrase.voices", std::to_string(file.voices.size()) + " voices; the player takes the first 4");
-                }
-            }
-            if (!haveSequ) f->error("phrase.no_sequ", "MMMG has no SEQU");
         }
     }
-    if (!haveMmmg) f->error("phrase.no_mmmg", "no MMMG chunk");
+    const smaf::Chunk* mmmg = file.container.find(smaf::id::kPhrase);
+    if (mmmg == nullptr || !mmmg->container || mmmg->data.size() != 2) {
+        f->error("phrase.no_mmmg", "no MMMG chunk whose sub-chunks can be read");
+        return file;
+    }
+    file.decoded = true;
+    file.version = mmmg->data[0];
+    file.timebase = mmmg->data[1];
+    if (file.version != 1) f->note("phrase.version", "MMMG version " + std::to_string(file.version));
+    if (file.timebase != 20) f->warn("phrase.timebase", "time base " + std::to_string(file.timebase) + " ms");
+    if (const smaf::Chunk* voic = mmmg->child(smaf::chunkId('V', 'O', 'I', 'C'))) {
+        if (voic->container) {
+            for (std::size_t i = 0; i < voic->children.size(); i++) {
+                const smaf::Chunk& v = voic->children[i];
+                const std::string tag = tagOf(v.id);
+                if (v.container || !isVoiceTag(tag)) continue;
+                PhraseVoice voice = classify(tag, v.data);
+                voice.slot = (std::int32_t)i;
+                if (voice.kind == PhraseVoice::Kind::Unknown) f->note("phrase.voice_unknown", tag + " of " + std::to_string(v.data.size()) + " bytes");
+                file.voices.push_back(voice);
+            }
+        }
+    }
+    if (file.voices.size() > 4 && file.version == 1) f->warn("phrase.voices", std::to_string(file.voices.size()) + " voices; the player takes the first 4");
+    const smaf::Chunk* sequ = mmmg->child(smaf::chunkId('S', 'E', 'Q', 'U'));
+    if (sequ == nullptr || sequ->container) {
+        f->error("phrase.no_sequ", "MMMG has no SEQU");
+    } else {
+        readSequence(sequ->data, &file, f);
+    }
     std::uint32_t total = 0;
     for (const PhraseEvent& e : file.events) total += e.delta;
     file.lengthTicks = total;
-    if (haveMmmg && total <= 1) f->warn("phrase.short", "the sequence lasts " + std::to_string(total) + " ticks");
+    if (sequ != nullptr && total <= 1) f->warn("phrase.short", "the sequence lasts " + std::to_string(total) + " ticks");
     return file;
 }
 
@@ -270,59 +219,64 @@ std::vector<std::uint8_t> encodeEvent(const PhraseEvent& e) {
 }
 
 std::vector<std::uint8_t> writePhrase(const PhraseFile& file) {
-    ByteWriter body;
-    for (const PhraseChunk& c : file.chunks) {
-        if (!c.rebuilt) {
-            put(body, c.tag, c.data, c.declaredSize);
-        } else if (c.tag == "CNTI") {
+    smaf::File out = file.container;
+    if (!out.valid) return out.original;
+    if (file.contentsDecoded) {
+        if (smaf::Chunk* cnti = out.find(smaf::id::kContents)) {
             std::vector<std::uint8_t> d = {file.contentsClass, file.contentsType, file.codeType, file.copyStatus, file.copyCount};
             d.insert(d.end(), file.cntiOptions.begin(), file.cntiOptions.end());
-            put(body, "CNTI", d);
-        } else {  // MMMG
-            ByteWriter m;
-            m.u8(file.version);
-            m.u8(file.timebase);
-            for (const PhraseChunk& s : file.mmmg) {
-                if (s.tag.empty()) {
-                    m.bytes(s.data.data(), s.data.size());
-                } else if (!s.rebuilt) {
-                    put(m, s.tag, s.data, s.declaredSize);
-                } else if (s.tag == "SEQU") {
-                    ByteWriter q;
-                    for (const PhraseEvent& e : file.events) {
-                        const std::vector<std::uint8_t> b = encodeEvent(e);
-                        q.bytes(b.data(), b.size());
-                    }
-                    q.bytes(file.sequenceTrailing.data(), file.sequenceTrailing.size());
-                    put(m, "SEQU", q.buffer());
-                } else {  // VOIC
-                    ByteWriter v;
-                    std::size_t next = 0;
-                    for (const PhraseChunk& c2 : file.voic) {
-                        if (c2.tag.empty()) {
-                            v.bytes(c2.data.data(), c2.data.size());
-                        } else if (!c2.rebuilt) {
-                            put(v, c2.tag, c2.data, c2.declaredSize);
-                        } else if (next < file.voices.size()) {
-                            put(v, file.voices[next].tag, file.voices[next].data);
-                            next++;
-                        }
-                    }
-                    for (; next < file.voices.size(); next++) put(v, file.voices[next].tag, file.voices[next].data);
-                    put(m, "VOIC", v.buffer());
-                }
-            }
-            put(body, "MMMG", m.buffer());
+            cnti->data = d;
         }
     }
-    ByteWriter w;
-    w.text("MMMD");
-    w.u32be((std::uint32_t)body.size() + 2);
-    w.bytes(body.buffer().data(), body.size());
-    const std::uint16_t crc = smafCrc(w.buffer());
-    w.u16be(crc);
-    w.bytes(file.fileTrailing.data(), file.fileTrailing.size());
-    return w.buffer();
+    smaf::Chunk* mmmg = out.find(smaf::id::kPhrase);
+    if (file.decoded && mmmg != nullptr && mmmg->container) {
+        mmmg->data = {file.version, file.timebase};
+        // the voices take the places of the voice chunks they were read from, in order; one more goes at the end of
+        // VOIC (made when there is none), one fewer leaves its place out
+        smaf::Chunk* voic = mmmg->child(smaf::chunkId('V', 'O', 'I', 'C'));
+        if (voic == nullptr && !file.voices.empty()) {
+            smaf::Chunk made;
+            made.id = smaf::chunkId('V', 'O', 'I', 'C');
+            made.container = true;
+            std::size_t at = 0;
+            while (at < mmmg->children.size() && mmmg->children[at].id != smaf::chunkId('S', 'E', 'Q', 'U')) at++;
+            mmmg->children.insert(mmmg->children.begin() + (long)at, made);
+            voic = mmmg->child(smaf::chunkId('V', 'O', 'I', 'C'));
+        }
+        if (voic != nullptr && voic->container) {
+            std::vector<smaf::Chunk> children;
+            std::size_t next = 0;
+            for (const smaf::Chunk& c : voic->children) {
+                if (c.container || !isVoiceTag(tagOf(c.id))) {
+                    children.push_back(c);
+                } else if (next < file.voices.size()) {
+                    smaf::Chunk v = c;
+                    v.id = idOf(file.voices[next].tag);
+                    v.data = file.voices[next++].data;
+                    children.push_back(v);
+                }
+            }
+            for (; next < file.voices.size(); next++) {
+                smaf::Chunk v;
+                v.id = idOf(file.voices[next].tag);
+                v.data = file.voices[next].data;
+                children.push_back(v);
+            }
+            voic->children = children;
+        }
+        if (smaf::Chunk* sequ = mmmg->child(smaf::chunkId('S', 'E', 'Q', 'U'))) {
+            if (!sequ->container) {
+                ByteWriter q;
+                for (const PhraseEvent& e : file.events) {
+                    const std::vector<std::uint8_t> b = encodeEvent(e);
+                    q.bytes(b.data(), b.size());
+                }
+                q.bytes(file.sequenceTrailing.data(), file.sequenceTrailing.size());
+                sequ->data = q.buffer();
+            }
+        }
+    }
+    return smaf::write(out);
 }
 
 PhraseScore toScore(const PhraseFile& file) {

@@ -10,17 +10,14 @@
 //       SEQU     the sequence
 //   CRC-16
 //
-// readPhrase keeps every chunk; writePhrase rebuilds VOIC and SEQU from the decoded voices and events and writes the
-// rest as it was, so that writePhrase(readPhrase(x)) == x for every file whose CRC was right (the writer computes
-// the CRC anew).
+// The file's chunks are read and written by core/smaf (container.h); this module decodes what MMMG holds. writePhrase
+// puts the decoded fields back into the chunk tree and writes it, so writePhrase(readPhrase(x)) == x for every file,
+// and a changed phrase gets its sizes and CRC computed afresh.
 //
-// Finding codes:
-//   phrase.not_smaf        Error    no MMMD header
-//   phrase.size            Warning  the MMMD size does not match the file
-//   phrase.crc             Warning  the CRC is wrong
+// Finding codes (beside the container's smaf.* codes):
 //   phrase.class           Warning  contents class not 0x00 (the L1 player refuses it)
 //   phrase.type            Warning  contents type not 0xF0
-//   phrase.no_mmmg         Error    no MMMG chunk
+//   phrase.no_mmmg         Error    no MMMG chunk, or one whose sub-chunks could not be read
 //   phrase.version         Note     MMMG version other than 1 (2 is L2; the L1 player refuses it)
 //   phrase.timebase        Warning  a time base other than 20 ms
 //   phrase.no_sequ         Error    MMMG without SEQU
@@ -29,7 +26,6 @@
 //   phrase.voice_unknown   Note     an EXVO the L1 player does not take (it plays program 0 instead)
 //   phrase.sequence        Warning  the sequence ends inside an event; the rest is kept as bytes
 //   phrase.short           Warning  the sequence lasts 1 tick or less (the L1 player refuses it)
-//   phrase.truncated       Warning  a chunk says more than there is
 #pragma once
 #include <cstdint>
 #include <string>
@@ -37,15 +33,9 @@
 
 #include "core/bytes.h"
 #include "core/findings.h"
+#include "core/smaf/container.h"
 
 namespace edifon::core::phrase {
-
-struct PhraseChunk {
-    std::string tag;                  // 4 bytes
-    std::vector<std::uint8_t> data;
-    std::uint32_t declaredSize = 0;
-    bool rebuilt = false;             // written from the decoded fields
-};
 
 struct PhraseVoice {
     enum class Kind : std::uint8_t {
@@ -59,6 +49,7 @@ struct PhraseVoice {
     Kind kind = Kind::Unknown;
     std::string tag;                  // DEVO, EXVO, EXWV or another
     std::vector<std::uint8_t> data;   // the chunk's data as stored
+    std::int32_t slot = -1;           // its place among VOIC's sub-chunks as read; -1 for a voice added in the program
     std::int32_t program = -1;        // Default: the program number
     std::int32_t operators = 0;       // FM: 2 or 4
 };
@@ -88,24 +79,22 @@ struct PhraseEvent {
 };
 
 struct PhraseFile {
-    std::vector<PhraseChunk> chunks;       // the file's chunks in order; MMMG is rebuilt
+    smaf::File container;                  // the file's chunks; CNTI, MMMG's header, VOIC and SEQU are written from below
+    bool decoded = false;                  // MMMG was found and read
     std::uint8_t version = 1, timebase = 20;
-    std::vector<PhraseChunk> mmmg;         // MMMG's sub-chunks in order; VOIC and SEQU are rebuilt
-    std::vector<PhraseChunk> voic;         // VOIC's sub-chunks in order: voices rebuilt, others kept
     std::vector<PhraseVoice> voices;       // DEVO, EXVO, EXWV in order (in L1 the first four are voices 0..3)
     std::vector<PhraseEvent> events;
     std::vector<std::uint8_t> sequenceTrailing;  // bytes after the last whole event
-    std::vector<std::uint8_t> fileTrailing;      // bytes after the declared end of MMMD
+    bool contentsDecoded = false;                // CNTI held its 5 bytes
     std::uint8_t contentsClass = 0, contentsType = 0xF0, codeType = 0, copyStatus = 0, copyCount = 0;
     std::vector<std::uint8_t> cntiOptions;       // L1 options text after the 5 bytes
-    bool crcOk = false;
     std::uint32_t lengthTicks = 0;               // the sum of all durations
+    bool crcOk() const { return container.crcOk(); }
 };
 
 PhraseFile readPhrase(ByteSpan bytes, Findings* findings);
 std::vector<std::uint8_t> writePhrase(const PhraseFile& file);
 std::vector<std::uint8_t> encodeEvent(const PhraseEvent& event);  // raw if present, else built from the fields
-std::uint16_t smafCrc(ByteSpan bytes);                              // SMAF's CRC-16 over these bytes
 
 // The sequence as a score: what each of the four channels plays, with times in ticks of the time base.
 struct PhraseNote {

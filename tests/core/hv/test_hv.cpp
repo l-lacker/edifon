@@ -251,8 +251,7 @@ TEST_CASE("hv: every Mthv chunk of the corpus round-trips") {
         Bytes b;
         if (!readBytes(path, &b) || !contains(b, "Mthv")) continue;
         if (path.compare(0, corpusRoot().size(), corpusRoot()) == 0) corpusFiles++;
-        for (const Found& c : smafChunks(b, "Mthv")) {
-            const Bytes data(b.begin() + (long)c.offset, b.begin() + (long)(c.offset + c.size));
+        for (const Bytes& data : mthvChunks(b)) {
             if (!distinct.insert(data).second) continue;
             withVoice++;
             Findings f;

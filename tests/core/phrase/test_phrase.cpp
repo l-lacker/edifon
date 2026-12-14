@@ -30,11 +30,14 @@ Bytes makePhrase(const Bytes& sequence) {
     const std::size_t size = body.size() + 2;
     for (int s = 24; s >= 0; s -= 8) file.push_back((std::uint8_t)(size >> s));
     file.insert(file.end(), body.begin(), body.end());
-    const std::uint16_t crc = smafCrc(file);
+    const std::uint16_t crc = smaf::crc16(file);
     file.push_back((std::uint8_t)(crc >> 8));
     file.push_back((std::uint8_t)crc);
     return file;
 }
+
+// No warnings or errors: notes are allowed (the container notes DEVO and EXWV as chunk IDs it does not know).
+bool quiet(const Findings& f) { return f.count(Severity::Warning) == 0 && !f.hasErrors(); }
 
 }  // namespace
 
@@ -47,8 +50,8 @@ TEST_CASE("phrase: events and notes of a made phrase") {
     const Bytes file = makePhrase(seq);
     Findings f;
     const PhraseFile p = readPhrase(file, &f);
-    CHECK(f.empty());
-    CHECK(p.crcOk);
+    CHECK(quiet(f));
+    CHECK(p.crcOk());
     CHECK(p.version == 1);
     REQUIRE(p.voices.size() == 1);
     CHECK(p.voices[0].kind == PhraseVoice::Kind::Default);
@@ -89,7 +92,7 @@ TEST_CASE("phrase: events and notes of a made phrase") {
     edited.events.push_back(note);
     Findings g;
     const PhraseFile back = readPhrase(writePhrase(edited), &g);
-    CHECK(g.empty());
+    CHECK(quiet(g));
     REQUIRE(back.events.size() == 8);
     CHECK(back.events[7].delta == 300);
     CHECK(back.events[7].gate == 130);
@@ -104,7 +107,6 @@ TEST_CASE("phrase: damaged files never crash and come back as they were") {
         if (seed % 5 == 0) b.resize((std::size_t)seed % b.size());
         Findings f;
         const PhraseFile p = readPhrase(b, &f);
-        if (f.hasErrors() || !p.crcOk) continue;  // a damaged frame is not written back
         CHECK(writePhrase(p) == b);
     }
 }
@@ -125,23 +127,13 @@ TEST_CASE("phrase: every phrase of the corpus and the tools round-trips") {
         Findings f;
         const PhraseFile p = readPhrase(b, &f);
         for (const Finding& x : f.all()) codes[x.code]++;
-        const Bytes w = writePhrase(p);
         done++;
-        if (p.crcOk) {
-            CHECK_MESSAGE(w == b, path);
-            exact += w == b ? 1 : 0;
-        } else {
-            // the writer computes the CRC anew: everything else is the same
-            crcBad++;
-            CHECK_MESSAGE(w.size() == b.size(), path);
-            if (w.size() == b.size() && b.size() >= 2 + p.fileTrailing.size()) {
-                const std::size_t crcAt = b.size() - p.fileTrailing.size() - 2;
-                Bytes x = w;
-                x[crcAt] = b[crcAt];
-                x[crcAt + 1] = b[crcAt + 1];
-                CHECK_MESSAGE(x == b, path);
-            }
-        }
+        crcBad += p.crcOk() ? 0 : 1;
+        const bool same = writePhrase(p) == b;
+        CHECK_MESSAGE(same, path);
+        exact += same ? 1 : 0;
+        // the tree written afresh is the file with its CRC put right
+        if (p.decoded && p.crcOk() && quiet(f)) CHECK_MESSAGE(smaf::writeFresh(p.container) == b, path);
         CHECK_MESSAGE(p.sequenceTrailing.empty(), path);
         level2 += p.version == 2 ? 1 : 0;
         events += p.events.size();
@@ -152,7 +144,7 @@ TEST_CASE("phrase: every phrase of the corpus and the tools round-trips") {
     for (const auto& kv : codes) summary += " " + kv.first + "=" + std::to_string(kv.second);
     MESSAGE(".spf: " << done << " files, " << exact << " exact, " << crcBad << " with a wrong CRC, " << level2 << " level 2, "
             << events << " events, " << notes << " notes; findings:" << summary);
-    CHECK(exact + crcBad == done);
+    CHECK(exact == done);
 }
 
 TEST_CASE("phrase: OK.spf is a C major scale") {

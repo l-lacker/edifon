@@ -266,8 +266,7 @@ TEST_CASE("gfx: every graphics track of the corpus round-trips and draws") {
     for (const std::string& path : files) {
         Bytes b;
         if (!readBytes(path, &b) || !contains(b, "GTR")) continue;
-        for (const Found& c : smafChunks(b, "GTR")) {
-            const Bytes data(b.begin() + (long)c.offset, b.begin() + (long)(c.offset + c.size));
+        for (const Bytes& data : gtrChunks(b)) {
             if (!distinct.insert(data).second) continue;
             tracks++;
             Findings f;
@@ -292,8 +291,7 @@ TEST_CASE("gfx: every graphics track of the corpus round-trips and draws") {
     for (const auto& kv : codes) summary += " " + kv.first + "=" + std::to_string(kv.second);
     MESSAGE("GTR: " << tracks << " distinct tracks, " << shown << " shown (EDIFON_LONG_TESTS=1 for all), " << events << " display events, " << texts << " texts, "
             << pictures << " pictures, " << frames << " frames drawn; findings:" << summary);
-    // 49 distinct tracks are in the material; one is in a file whose MMMD size is broken on purpose (size25.mmf)
-    CHECK(tracks >= 48);
+    CHECK(tracks >= 48);  // 49 distinct in the material
     CHECK(shown >= (longTests() ? 45u : 14u));
 }
 

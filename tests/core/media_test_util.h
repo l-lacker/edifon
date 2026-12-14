@@ -1,5 +1,5 @@
 // Helpers for the tests of the multimedia parts of SMAF (core/hv, core/gfx, core/phrase): the reference material on
-// this machine, finding files in it, and a small chunk walker for the tests.
+// this machine, finding files in it, and the chunks they hold.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/smaf/container.h"
 #include "platform/file.h"
 
 namespace mediatest {
@@ -74,42 +75,22 @@ inline std::vector<std::string> sortedFiles(const std::string& root, const char*
     return v;
 }
 
-inline std::uint32_t be32(const std::uint8_t* p) { return (std::uint32_t)p[0] << 24 | (std::uint32_t)p[1] << 16 | (std::uint32_t)p[2] << 8 | p[3]; }
-
-struct Found {
-    std::size_t offset = 0, size = 0;  // the chunk's data
-};
-
-// TODO: use core/smaf's container parser once it is merged. Until then: the data of every chunk whose tag starts with
-// prefix (3 or 4 bytes), looked for among MMMD's top-level chunks and, one level down, inside each score track (MTR)
-// after its header. The score track header's length is not fixed, so the track is searched for the tag where a
-// chunk of that size fits.
-inline std::vector<Found> smafChunks(const Bytes& b, const char* prefix) {
-    std::vector<Found> out;
-    const std::size_t plen = std::strlen(prefix);
-    if (b.size() < 10 || std::memcmp(b.data(), "MMMD", 4) != 0) return out;
-    std::size_t end = (std::size_t)be32(&b[4]) + 8;
-    if (end > b.size()) end = b.size();
-    for (std::size_t pos = 8; pos + 8 <= end;) {
-        const std::size_t n = be32(&b[pos + 4]);
-        if (n > end - pos - 8) break;
-        if (std::memcmp(&b[pos], prefix, plen) == 0) out.push_back(Found{pos + 8, n});
-        if (std::memcmp(&b[pos], "MTR", 3) == 0 && plen == 4) {
-            const std::uint8_t* first = &b[pos + 8];
-            const std::uint8_t* last = first + n;
-            for (const std::uint8_t* p = first; p + 8 <= last; p++) {
-                p = (const std::uint8_t*)std::memchr(p, (unsigned char)prefix[0], (std::size_t)(last - p));
-                if (p == nullptr || p + 8 > last) break;
-                if (std::memcmp(p, prefix, plen) != 0) continue;
-                const std::size_t m = be32(p + 4);
-                if (m <= (std::size_t)(last - p - 8)) {
-                    out.push_back(Found{(std::size_t)(p - b.data()) + 8, m});
-                    p += 7 + m;
-                }
-            }
-        }
-        pos += 8 + n;
+// The payloads of the score tracks' Mthv chunks and of the graphics tracks, found by core/smaf's container reader.
+inline std::vector<Bytes> mthvChunks(const Bytes& b) {
+    std::vector<Bytes> out;
+    const edifon::core::smaf::File f = edifon::core::smaf::read(b);
+    for (const edifon::core::smaf::Chunk& c : f.chunks) {
+        if (!c.hasPrefix(edifon::core::smaf::id::kScoreTrack) || !c.container) continue;
+        for (const edifon::core::smaf::Chunk& k : c.children)
+            if (k.id == edifon::core::smaf::id::kHv) out.push_back(k.body());
     }
+    return out;
+}
+inline std::vector<Bytes> gtrChunks(const Bytes& b) {
+    std::vector<Bytes> out;
+    const edifon::core::smaf::File f = edifon::core::smaf::read(b);
+    for (const edifon::core::smaf::Chunk& c : f.chunks)
+        if (c.hasPrefix(edifon::core::smaf::id::kGraphicsTrack)) out.push_back(c.body());
     return out;
 }
 

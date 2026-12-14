@@ -1,6 +1,8 @@
 #include "app/shell.h"
 
 #include "app/app.h"
+#include "app/files.h"
+#include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
 #include "imgui.h"
@@ -26,6 +28,16 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.stop();
     a.haveDocument = true;
+}
+
+void openPath(App& a, const std::string& path) {
+    if (path.empty()) return;
+    Problem problem;
+    if (!openDocument(a, path, &problem)) showProblem(problem);
+}
+
+void openWithDialog(App& a, bool midiOnly) {
+    openPath(a, askOpenPath(midiOnly));
 }
 
 void togglePlay(App& a) {
@@ -92,11 +104,17 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("File"))) {
         if (ImGui::MenuItem(TR("New"), "Ctrl+N")) newTune(a);
-        ImGui::MenuItem(TR("Open..."), "Ctrl+O", false, false);
+        if (ImGui::MenuItem(TR("Open..."), "Ctrl+O")) openWithDialog(a, false);
+        if (ImGui::BeginMenu(TR("Open recent"), !settings().recentFiles.empty())) {
+            const std::vector<std::string> recent = settings().recentFiles;
+            for (const std::string& path : recent)
+                if (ImGui::MenuItem(path.c_str())) openPath(a, path);
+            ImGui::EndMenu();
+        }
         ImGui::MenuItem(TR("Save"), "Ctrl+S", false, false);
         ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, false);
         ImGui::Separator();
-        ImGui::MenuItem(TR("Import MIDI..."), nullptr, false, false);
+        if (ImGui::MenuItem(TR("Import MIDI..."))) openWithDialog(a, true);
         ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, false);
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) *quit = true;
@@ -221,7 +239,7 @@ void toolbar(App& a) {
         if (iconButton("##new", Icon::New)) newTune(a);
         hint(TR("New: start an empty tune (Ctrl+N)"));
         ImGui::SameLine(0, gap);
-        iconButton("##open", Icon::Open);
+        if (iconButton("##open", Icon::Open)) openWithDialog(a, false);
         hint(TR("Open: load a ringtone, a MIDI file or a project (Ctrl+O)"));
         ImGui::SameLine(0, gap);
         ImGui::BeginDisabled(!have);
@@ -379,6 +397,7 @@ void shortcuts(App& a) {
     if (io.WantTextInput) return;
     const bool ctrl = io.KeyCtrl;
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) newTune(a);
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) openWithDialog(a, false);
     if (!a.haveDocument) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) togglePlay(a);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, true)) a.doc.undo();
@@ -391,6 +410,15 @@ void shortcuts(App& a) {
 
 }  // namespace
 
+void shellStoreSettings() {
+    const App& a = app();
+    Settings& s = settings();
+    s.showBrowser = a.view.showBrowser;
+    s.showChannels = a.view.showChannels;
+    s.showPianoRoll = a.view.showPianoRoll;
+    s.showPlaylist = a.view.showPlaylist;
+}
+
 bool shellWantsFrames() {
     return app().haveDocument && app().player.playing();
 }
@@ -401,10 +429,15 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (first) {
         first = false;
         a.view.showGallery = options.showGallery;
+        a.view.showBrowser = settings().showBrowser;
+        a.view.showChannels = settings().showChannels;
+        a.view.showPianoRoll = settings().showPianoRoll;
+        a.view.showPlaylist = settings().showPlaylist;
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
             a.haveDocument = true;
         }
+        if (!options.openPath.empty()) openPath(a, options.openPath);
     }
     bool quit = false;
     shortcuts(a);
@@ -437,10 +470,19 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showPlaylist) playlistWindow(a, &a.view.showPlaylist);
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
     } else {
-        const StartChoice choice = startPage();
+        std::string recentPath;
+        const StartChoice choice = startPage(&recentPath);
         if (choice == StartChoice::New) newTune(a);
+        else if (choice == StartChoice::Open) openWithDialog(a, false);
+        else if (choice == StartChoice::ImportMidi) openWithDialog(a, true);
+        else if (choice == StartChoice::Recent) openPath(a, recentPath);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
+    {
+        const std::vector<std::string> dropped = frameTakeDroppedFiles();
+        if (!dropped.empty()) openPath(a, dropped[0]);
+    }
+    problemBox();
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one
         const ImGuiViewport* vp = ImGui::GetMainViewport();

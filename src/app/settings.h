@@ -1,0 +1,37 @@
+// What the user chose, kept between runs: the look, the language, where the window was, recent files.
+//
+// The file is edifon.ini: beside the program when a file of that name is there already (a portable copy on a
+// stick), otherwise in %APPDATA%\\Edifon.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "ui/theme.h"
+
+namespace edifon::app {
+
+struct Settings {
+    // look
+    ui::Look look;
+    std::string language = "en";
+    // the main window, in screen pixels; width 0 = let Windows decide
+    int windowX = 0, windowY = 0, windowWidth = 0, windowHeight = 0;
+    bool windowMaximized = false;
+    // files
+    std::vector<std::string> recentFiles;  // newest first
+    std::string lastFolder;                // where the last file was opened or saved
+    // which windows were open
+    bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false;
+};
+
+Settings& settings();
+
+// Reads edifon.ini. Missing or damaged values keep their defaults. Returns the path that was used.
+std::string loadSettings();
+// Writes the file if anything differs from what was last read or written. False when it could not be written.
+bool saveSettings();
+
+// Puts a file at the top of the recent list (and removes it further down); the list holds ten.
+void addRecentFile(const std::string& path);
+
+}  // namespace edifon::app

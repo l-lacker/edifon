@@ -5,10 +5,10 @@
 
 namespace edifon::app {
 
-enum class StartChoice { None, Open, ImportMidi, New, Batch };
+enum class StartChoice { None, Open, ImportMidi, New, Batch, Recent };
 
-// Fills the workspace when nothing is open. Returns what the user chose.
-StartChoice startPage();
+// Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file.
+StartChoice startPage(std::string* recentPath);
 
 void browserWindow(App& app, bool* open);
 void channelRackWindow(App& app, bool* open);

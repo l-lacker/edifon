@@ -55,6 +55,9 @@ struct State {
         std::int32_t ms = 0;
     };
     std::vector<Row> rows;
+    bool canSpeak = false;
+    std::string cannotSpeak;      // why the voice cannot be heard, for the Speak button's hint
+    double speakCheckedAt = -1.0;
     std::uint32_t cursor = 0, selStart = 0, selEnd = 0;  // in the text, as the editor last had them
     bool editorActive = false;
     int wantCursor = -1, wantSelEnd = -1;  // to give the editor when it is next active
@@ -510,12 +513,20 @@ void topRow(App& app, const core::Script& sc) {
     }
 
     ImGui::SameLine(0.0f, px(12.0f));
+    // whether the voice can be heard: the chip has it and its engine is there (looked at twice a second, not every
+    // frame, since it looks for the engine's files)
+    const double now = ImGui::GetTime();
+    if (now - s.speakCheckedAt > 0.5 || now < s.speakCheckedAt) {
+        s.canSpeak = app.player.canSpeak(&s.cannotSpeak);
+        s.speakCheckedAt = now;
+    }
+    ImGui::BeginDisabled(!s.canSpeak);
     if (iconTextButton(TR("Speak"), Icon::Speaker)) {
         commitPending(app);
         app.player.previewScript(app.view.speechScript);
-        say(app, TR("The voice cannot be heard in Edifon yet: the player for speech is still being built."), false);
     }
-    hint(TR("Hear the script once, as the phone would say it"));
+    ImGui::EndDisabled();
+    hint(s.canSpeak ? TR("Hear the script once, as the phone would say it") : s.cannotSpeak.c_str());
     (void)t;
 }
 

@@ -1,0 +1,14 @@
+# The Yamaha emulator DLL pairs that a package carries in its engines folder.
+# tools/dev/package.py looks for each file under EDIFON_ENGINES_DIR (default D:/GitHub/edifon-ref/engines), anywhere
+# below it, by name and SHA-256, and copies a pair only when both files are found unchanged. The DLLs themselves are
+# Yamaha's and never enter this repository.
+#
+# Chosen: the newest version of each pair listed in D:/GitHub/edifon-ref/installed/INDEX.md (read on 2026-12-14).
+# ma5: M5_EmuHw 1.6.0.0 + M5_EmuSmw5 2.2.0.0 (SCAS-MA7-SMAF 751/752, SSD-123, MidRadio 7.2), MA-1/2/3/5 content.
+# ma7: M7_EmuHw 1.12.0.0 + M7_EmuSmw7 1.6.0.2 (MCP-MA7-162, SCAS-MA7-SMAF 751/752), MA-7 content.
+#
+# pair                       file             SHA-256
+ma5-hw1.6.0.0-smw2.2.0.0     M5_EmuHw.dll     f2702720d01730b3555d042cd22edd5ff58066b59da8f11241236170f26c4732
+ma5-hw1.6.0.0-smw2.2.0.0     M5_EmuSmw5.dll   9bd7a8e24f9fb6430b66e3a11d9f55b98549caf0ffeb42a005da851b316eac7b
+ma7-hw1.12.0.0-smw1.6.0.2    M7_EmuHw.dll     9943a62862e20ff0bf1deb235060c8f56d91e62c6fde952182f5a231d5720e43
+ma7-hw1.12.0.0-smw1.6.0.2    M7_EmuSmw7.dll   0c9024ea228274d04dc1f431d307837a9e17ab634303cecefe2d5a44cb8453ff

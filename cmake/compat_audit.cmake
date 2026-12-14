@@ -1,4 +1,4 @@
-# The compatibility audit as a test: ctest runs tools/compat/audit.py against the Windows XP SP3 and Windows 7 SP1
+# The programs of the build, and the compatibility audit as a test: ctest runs tools/compat/audit.py against the Windows XP SP3 and Windows 7 SP1
 # export baselines on every program this build produces, and fails on any import those systems do not have.
 #
 # The list of programs comes from the build itself (every executable target), so a new program such as
@@ -24,6 +24,16 @@ function(_edifon_collect_executables dir out)
     list(APPEND found ${below})
   endforeach()
   set(${out} "${found}" PARENT_SCOPE)
+endfunction()
+
+# build/<preset>/programs.txt: one line per executable target, "name<TAB>path", for tools/dev/package.py.
+function(edifon_write_program_list)
+  _edifon_collect_executables("${CMAKE_SOURCE_DIR}" programs)
+  set(content "")
+  foreach(t IN LISTS programs)
+    string(APPEND content "${t}\t$<TARGET_FILE:${t}>\n")
+  endforeach()
+  file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/programs.txt" CONTENT "${content}")
 endfunction()
 
 function(edifon_add_compat_audit_test)

@@ -44,6 +44,23 @@ lack (see "The audit" in [toolchain.md](toolchain.md)):
 Without Python 3 and its `pefile` module the audit is reported as skipped, with the reason. A static audit is not a
 run on Windows XP or 7; that has not been done yet.
 
+## A package for users
+
+    tools\dev\package.cmd
+
+builds `mingw-i686-release`, runs its tests, audits the programs once more (and refuses to package when the audit
+fails or cannot run), then assembles `dist\Edifon-<version>\` and zips it to `dist\Edifon-<version>.zip`:
+
+| In the package | From |
+| --- | --- |
+| `edifon.exe`, `edifon-cli.exe` and every later program | the build's own list of executables (`programs.txt`), without the test program |
+| `engines\<pair>\*.dll` | `EDIFON_ENGINES_DIR` (default `D:\GitHub\edifon-ref\engines`), searched by file name and SHA-256 as listed in `tools\engines.manifest`; a pair is copied only when both files match, otherwise the package says it has none |
+| `licences\` | the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
+| `README.txt` | a few lines for the user, written by `tools\dev\package.py` |
+
+The version is the one in the top `CMakeLists.txt`. Yamaha's DLLs go into `dist` (which git ignores) and never into
+the repository. The engine manifest names the newest MA-5 and MA-7 pairs of `D:/GitHub/edifon-ref/installed/INDEX.md`.
+
 ## Looking at the interface without a person
 
     build\msvc-x86-debug\bin\edifon.exe --shot out.png --hidden --size 1280x800 --scale 1 --gallery

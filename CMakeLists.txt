@@ -34,9 +34,14 @@ option(EDIFON_BUILD_TESTS "Build the unit tests" ON)
 if(EDIFON_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
-  # The XP-capable build checks every program it makes against XP's and Windows 7's system DLLs (docs/dev/toolchain.md).
-  if(NOT MSVC)
-    include(cmake/compat_audit.cmake)
+endif()
+
+# The XP-capable build lists its programs for packaging and checks every one of them against XP's and Windows 7's
+# system DLLs (docs/dev/toolchain.md).
+if(NOT MSVC)
+  include(cmake/compat_audit.cmake)
+  edifon_write_program_list()
+  if(EDIFON_BUILD_TESTS)
     edifon_add_compat_audit_test()
   endif()
 endif()

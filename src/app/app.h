@@ -22,6 +22,11 @@ struct View {
     bool showChannels = true;
     bool showPianoRoll = true;
     bool showPlaylist = false;
+    bool showSong = false;      // the Song window: title, artist, rights, the target
+    bool showEvents = false;    // the Events window: a channel's events as a list
+    bool showProblems = false;  // the Problems window: what the checks found
+    bool showAbout = false;
+    bool showSettings = false;
     bool showGallery = false;
 };
 
@@ -39,6 +44,9 @@ public:
     void noteOn(int channel, int key, int velocity) { (void)channel; (void)key; (void)velocity; }
     void noteOff(int channel, int key) { (void)channel; (void)key; }
     void allNotesOff() {}
+    // Plays a file from the browser without opening it (a click on it); stopPreview ends that.
+    void previewFile(const std::string& path) { (void)path; }
+    void stopPreview() {}
     // Called once a frame with the time that passed.
     void advance(const core::Song& song, bool songMode, int pattern, double seconds);
 

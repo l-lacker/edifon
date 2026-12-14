@@ -1,0 +1,114 @@
+// The checks: what is wrong with a song for its target, in plain words, where, and how to fix it.
+//
+// Yamaha's tools refused to save a file that broke a chip's rules, with cryptic messages, and left the user to
+// compute things by hand. checkSong looks at the song as it sounds (flatten) and returns issues the interface can
+// show, jump to and, where there is a fix, repair with one click. The limits come from core/target; the rules are
+// in docs/spec/targets.md and docs/spec/checks.md, each with its source.
+//
+// Severity: Error = the file would not play or the tool refused it; Warning = it plays but not as written, or a
+// guideline is broken; Advice = worth knowing. Where two documents disagree the stricter reading is a Warning, never
+// an Error, until the emulator has been asked.
+//
+// Rules are switched off by code prefix: disabling "check.density" turns off every rule whose code begins with it.
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "core/model/song.h"
+#include "core/target.h"
+
+namespace edifon::core {
+
+enum class CheckSeverity : std::uint8_t { Advice, Warning, Error };
+
+// Where an issue is; -1 means the field does not apply. tick is song time; pattern and patternTick say where that
+// tick is inside a pattern when a clip of the playlist plays it, so that an editor can open the right pattern.
+struct Place {
+    int channel = -1;
+    Tick tick = -1;
+    Tick endTick = -1;  // for an issue about a stretch of time
+    int key = -1;
+    int voice = -1;     // an index of Song::voices, or a count of the song's voices where one is wanted
+    int pattern = -1;
+    Tick patternTick = -1;
+};
+
+// A repair: a sentence for the button, and a function that returns the song with the repair made. The function
+// works on whatever song it is given (the user may have edited since), so it looks things up again.
+struct Fix {
+    std::string description;  // "Shorten the earliest note"
+    std::function<Song(const Song&)> apply;
+    bool valid() const { return (bool)apply; }
+};
+
+struct Issue {
+    CheckSeverity severity = CheckSeverity::Warning;
+    std::string code;  // stable, lower-case: "check.polyphony.fm"
+    Place place;
+    long long found = -1;    // the number that was found ...
+    long long allowed = -1;  // ... and the number the target allows; -1 when neither applies
+    // The sentence in English as a person would say it, with {0}, {1} ... where the arguments go. The English
+    // text is the key the interface translates; args are kept apart so that a translation can reorder them.
+    std::string message;
+    std::vector<std::string> args;
+    Fix fix;
+};
+
+// The message with its arguments put in.
+std::string issueText(const Issue& issue);
+
+// Numbers that are not in the song model yet and that the exporter supplies. -1 = not known, so not checked.
+struct StreamUse {
+    Tick start = 0;
+    Tick end = 0;
+    int bytesPerSecond = 0;  // see streamBytesPerSecond in core/target.h
+};
+
+struct CheckOptions {
+    std::vector<std::string> disabled;  // code prefixes of rules to skip
+
+    int densityWindowMs = 1000;         // the tool offers 100, 200, 500, 1000, 1500 or 2000 (UM5 p.63); its default is not stated
+    long long voiceMemoryBytes = -1;    // voice parameters, waves and stream reserve in use
+    long long fileBytes = -1;           // the size the file would have
+    std::vector<StreamUse> streams;     // stream or audio waves as placed in the song
+
+    bool enabled(const char* code) const;
+};
+
+// Every issue for the song's own target, most serious first, then by time. Takes about a millisecond for a
+// thousand notes and a few tens of milliseconds for twenty thousand (tests/core/check/test_check_speed.cpp).
+std::vector<Issue> checkSong(const Song& song, const CheckOptions& options = CheckOptions());
+
+// What kind of voice sounds on a channel. This is the one place that decides it: until voices are merged into the
+// song, presets count as FM (4 operator for an MA-2 preset of bank LSB 1), a drum channel plays sampled drums on
+// every chip that has sampled voices (FM drums on MA-1 and MA-2), an audio channel plays a stream, a speech
+// channel is HV.
+enum class VoiceClass : std::uint8_t { Fm2Op, Fm4Op, Pcm, Stream, Hv };
+VoiceClass voiceClassOf(const Song& song, int channel);
+
+// --- numbers for the toolbar meters ----------------------------------------------------------------------------
+
+struct Polyphony {
+    int fm = 0, pcm = 0, stream = 0, hv = 0;  // the highest number of notes sounding at once of each kind
+    int total = 0;                            // the highest number of all kinds together
+    Tick totalAt = 0;                         // the first time the total reached its highest
+    int operators = 0;                        // the highest sum of operators of the FM notes (2 or 4 per note)
+};
+Polyphony polyphonyOf(const Song& song);
+
+// Notes sounding at a tick (a note sounds from its start up to, not including, its end), all kinds together.
+int polyphonyAt(const Song& song, Tick tick);
+
+struct Density {
+    double averageBytesPerSecond = 0;
+    double peakBytesPerSecond = 0;  // the busiest window of windowMs
+    Tick peakAt = 0;                // where that window begins
+};
+// The documented estimate: a note costs 6 bytes, a controller 3, a voice change 2, a pitch bend 3, a raw message
+// its length plus 2, counted at the time of the event. Chips without a density rule are measured the same way.
+Density densityOf(const Song& song, int windowMs);
+// Bytes per second in consecutive bins of binMs, for drawing; each bin holds what its own events cost.
+std::vector<float> densityCurve(const Song& song, int binMs);
+
+}  // namespace edifon::core

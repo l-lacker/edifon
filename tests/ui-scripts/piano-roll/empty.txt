@@ -1,0 +1,20 @@
+# An empty channel: the help in the middle of the grid with the Draw tool, then with the Select tool and its
+# "Draw notes" button, which takes up the Draw tool; a click then draws the first note.
+3 move 620 400
+4 click
+7 move 610 520
+8 click
+12 move 700 600
+14 shot pr_empty_1_draw.png
+16 move 332 400
+17 click
+20 move 700 600
+22 shot pr_empty_2_select.png
+24 move 870 552
+26 shot pr_empty_3_button.png
+27 click
+30 move 700 560
+31 click
+34 move 900 640
+36 shot pr_empty_4_drawn.png
+38 quit

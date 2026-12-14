@@ -1,0 +1,24 @@
+# The Settings dialog: open it from the Tools menu, look at each section, preview Silver at 150 percent and cancel.
+5 move 148 14
+8 click
+12 move 160 72
+14 click
+20 shot dialog-1-sound.png
+22 move 373 295
+24 click
+28 shot dialog-2-folders.png
+30 move 373 338
+32 click
+40 shot dialog-3-engines.png
+42 move 373 252
+44 click
+48 shot dialog-4-look.png
+50 move 930 250
+52 click
+58 shot dialog-5-silver.png
+60 move 806 386
+62 click
+70 shot dialog-6-silver-150.png
+72 press escape
+78 shot dialog-7-cancelled.png
+80 quit

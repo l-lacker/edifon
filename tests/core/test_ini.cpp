@@ -194,3 +194,16 @@ TEST_CASE("hostile input does not crash") {
     ini.load(big);
     CHECK(ini.getInt("s1999", "k", 0) == 1999);
 }
+
+TEST_CASE("erasing a key or a section that is written twice removes every copy") {
+    Ini ini;
+    ini.load("[A]\nx=1\nx=2\n[B]\ny=3\n[a]\nx=4\nz=5\n");
+    CHECK(ini.getInt("A", "x", 0) == 1);
+    CHECK(ini.erase("A", "x"));
+    CHECK_FALSE(ini.has("A", "x"));
+    CHECK(ini.getInt("A", "z", 0) == 5);
+    CHECK(ini.eraseSection("A"));
+    CHECK_FALSE(ini.has("A", "z"));
+    CHECK(ini.sections() == std::vector<std::string>{"B"});
+    CHECK(ini.serialise() == "[B]\ny=3\n");
+}

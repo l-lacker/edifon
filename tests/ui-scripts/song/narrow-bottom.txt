@@ -1,0 +1,5 @@
+10 press f9
+12 move 110 400
+14 wheel -40
+20 shot out/song-narrow-bottom.png
+22 quit

@@ -1,0 +1,2 @@
+3 shot build/ui-shots/browser/empty.png
+4 quit

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Lists the interface texts that have no translation yet.
+
+Every text the user sees is written in the sources as TR("English text") (or ui::T("...")). This script collects
+them from src/app and src/ui and compares them with the keys of src/ui/lang/<code>.txt.
+
+    python tools/dev/i18n_check.py            report for every language file
+    python tools/dev/i18n_check.py --missing ru   print the missing keys as "key = " lines, ready to translate
+
+Exit status 1 when a language misses keys, so that a release can insist on complete translations.
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CALL = re.compile(r'\b(?:TR|T|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"')
+
+
+def unescape_c(s):
+    return bytes(s, 'utf-8').decode('unicode_escape').encode('latin-1').decode('utf-8')
+
+
+def source_keys():
+    keys = {}
+    for sub in ('src/app', 'src/ui'):
+        for folder, _, files in os.walk(os.path.join(ROOT, sub)):
+            for name in files:
+                if not name.endswith(('.cpp', '.h')):
+                    continue
+                path = os.path.join(folder, name)
+                text = open(path, encoding='utf-8').read()
+                for m in CALL.finditer(text):
+                    key = unescape_c(m.group(1))
+                    if key:
+                        keys.setdefault(key, os.path.relpath(path, ROOT).replace('\\', '/'))
+    return keys
+
+
+def escape_key(key):
+    out = key.replace('\\', '\\\\').replace('=', '\\=').replace('\n', '\\n').replace('\t', '\\t')
+    if out[:1] in '#@':
+        out = '\\' + out
+    if out[:1] == ' ':
+        out = '\\s' + out[1:]
+    if out[-1:] == ' ':
+        out = out[:-1] + '\\s'
+    return out
+
+
+def lang_keys(path):
+    keys = set()
+    for line in open(path, encoding='utf-8'):
+        line = line.rstrip('\n')
+        if not line.strip() or line.lstrip().startswith(('#', '@')):
+            continue
+        # the first unescaped '=' ends the key
+        i, key = 0, []
+        while i < len(line):
+            c = line[i]
+            if c == '\\' and i + 1 < len(line):
+                n = line[i + 1]
+                key.append({'n': '\n', 't': '\t', 's': ' '}.get(n, n))
+                i += 2
+                continue
+            if c == '=':
+                break
+            key.append(c)
+            i += 1
+        k = ''.join(key).strip(' ')
+        if k and i < len(line) and line[i + 1:].strip():
+            keys.add(k)
+    return keys
+
+
+def main():
+    keys = source_keys()
+    lang_dir = os.path.join(ROOT, 'src', 'ui', 'lang')
+    want = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == '--missing' else None
+    bad = False
+    for name in sorted(os.listdir(lang_dir)):
+        if not name.endswith('.txt'):
+            continue
+        code = name[:-4]
+        have = lang_keys(os.path.join(lang_dir, name))
+        missing = sorted(k for k in keys if k not in have)
+        unused = sorted(k for k in have if k not in keys)
+        if want == code:
+            for k in missing:
+                print('%s = ' % escape_key(k))
+            continue
+        if want is None:
+            print('%s: %d texts in the sources, %d translated, %d missing, %d no longer used' % (code, len(keys), len(keys) - len(missing), len(missing), len(unused)))
+            for k in missing[:15]:
+                print('  missing: %s   (%s)' % (k, keys[k]))
+            if len(missing) > 15:
+                print('  ... and %d more' % (len(missing) - 15))
+        bad = bad or bool(missing)
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

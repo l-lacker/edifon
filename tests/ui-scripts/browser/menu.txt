@@ -1,0 +1,8 @@
+3 move 100 271
+4 click 1
+7 shot build/ui-shots/browser/menu-1-file.png
+8 press escape
+9 move 60 172
+10 click 1
+13 shot build/ui-shots/browser/menu-2-place.png
+14 quit

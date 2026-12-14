@@ -21,11 +21,15 @@ TEST_CASE("every 4 ms step of a SMAF survives the trip through ticks at 40 beats
     for (double bpm : tempos) {
         TimeMap t;
         t.setTempoBpm(0, bpm);
-        for (std::int64_t ms = 0; ms <= 600000; ms += 4) {
+        // Counted rather than asserted step by step: 150000 assertions per tempo cost seconds and say no more.
+        std::int64_t firstWrong = -1;
+        for (std::int64_t ms = 0; ms <= 600000 && firstWrong < 0; ms += 4) {
             const Tick tick = t.msToTicks((double)ms);
             const std::int64_t back = (t.ticksToMicros(tick) + 2000) / 4000 * 4;  // to the nearest 4 ms
-            REQUIRE(back == ms);
+            if (back != ms) firstWrong = ms;
         }
+        INFO("tempo " << bpm << " first wrong at " << firstWrong << " ms");
+        CHECK(firstWrong == -1);
     }
 }
 

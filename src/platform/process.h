@@ -15,7 +15,9 @@ std::string buildCommandLine(const std::string& exePath, const std::vector<std::
 struct ProcessOptions {
     std::string workingDir;       // empty: the current folder
     bool inheritHandles = false;  // the child gets every inheritable handle of this process
-    // Handles for the child's standard streams (they must be inheritable). Null leaves the stream closed.
+    // Handles for the child's standard streams (they must be inheritable). Null leaves the stream closed. A handle
+    // that is inheritable reaches every child any thread starts while it is, so make it inheritable just before
+    // start and close this process's copy just after; runCapture does that for its pipe under a lock with start.
     void* stdIn = nullptr;
     void* stdOut = nullptr;
     void* stdErr = nullptr;

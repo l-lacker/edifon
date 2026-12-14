@@ -1,0 +1,30 @@
+# Ctrl+wheel zooms time around the mouse, Alt+wheel zooms the key height, the wheel scrolls the keys, Shift+wheel
+# scrolls time, the middle button drags the view.
+5 move 700 550
+6 key ctrl down
+7 wheel 1
+9 wheel 1
+10 key ctrl up
+12 shot pr_zoom_1_zoomin.png
+14 key ctrl down
+15 wheel -3
+17 wheel -3
+18 key ctrl up
+20 shot pr_zoom_2_zoomout.png
+22 key alt down
+23 wheel 2
+24 key alt up
+26 shot pr_zoom_3_altzoom.png
+28 wheel -2
+30 shot pr_zoom_4_scroll.png
+32 key shift down
+33 wheel -2
+34 key shift up
+36 shot pr_zoom_5_shiftscroll.png
+38 move 700 550
+39 down 2
+41 move 650 500
+43 move 600 450
+44 up 2
+46 shot pr_zoom_6_pan.png
+48 quit

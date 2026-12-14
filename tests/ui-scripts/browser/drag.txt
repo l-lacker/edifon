@@ -1,0 +1,7 @@
+3 move 90 252
+4 down
+6 move 150 270
+8 move 400 300
+10 shot build/ui-shots/browser/drag-1-payload-preview.png
+11 up
+12 quit

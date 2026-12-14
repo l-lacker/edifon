@@ -1,11 +1,14 @@
 // The main window's contents: menu, toolbar, workspace, status bar.
 #pragma once
+#include <string>
+#include <vector>
 
 namespace edifon::app {
 
 struct ShellOptions {
     bool showGallery = false;   // the control gallery, for looking at the theme
     bool demoSong = false;      // start with the demo tune open
+    std::string openPath;       // a file to open at start
 };
 
 // Draws one frame of the interface. "seconds" is the time since the last frame. Returns false when the user
@@ -14,6 +17,9 @@ bool shellFrame(const ShellOptions& options, double seconds);
 
 // True while something moves by itself (playback): the frame loop must not sleep.
 bool shellWantsFrames();
+
+// Copies what the shell knows (which windows are open) into the settings, before they are saved.
+void shellStoreSettings();
 
 // --- the window's frame -------------------------------------------------------------------------------------------
 // Edifon draws its own title bar. The interface tells the frame where the bar may be grabbed, and asks it to
@@ -26,5 +32,9 @@ bool frameIsMaximized();
 bool frameIsActive();      // the window has the keyboard focus
 // True once after the user grabbed the title bar: open menus should close, as they would on any click outside.
 bool frameTakeCaptionClick();
+// The window's handle (an HWND), for system dialogs that want an owner.
+void* frameNativeWindow();
+// Files dropped on the window since the last call, as UTF-8 paths.
+std::vector<std::string> frameTakeDroppedFiles();
 
 }  // namespace edifon::app

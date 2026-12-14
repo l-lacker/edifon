@@ -5,15 +5,31 @@
 
 namespace edifon::app {
 
-enum class StartChoice { None, Open, ImportMidi, New, Batch };
+enum class StartChoice { None, Open, ImportMidi, New, Batch, Recent };
 
-// Fills the workspace when nothing is open. Returns what the user chose.
-StartChoice startPage();
+// Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file.
+StartChoice startPage(std::string* recentPath);
 
 void browserWindow(App& app, bool* open);
 void channelRackWindow(App& app, bool* open);
 void pianoRollWindow(App& app, bool* open);
 void playlistWindow(App& app, bool* open);
+void songWindow(App& app, bool* open);
+void eventsWindow(App& app, bool* open);
+void problemsWindow(App& app, bool* open);
+
+// The toolbar's light for the state of the tune: green when nothing is wrong for its chip, amber for warnings, red
+// when the file would not play. A click opens the Problems window.
+void problemsLight(App& app);
+
+// The About box, a modal dialog opened from the Help menu.
+void aboutBox(bool* open);
+
+// The Settings dialog (Options menu): sound device, look, language, folders, the engines.
+void settingsDialog(App& app, bool* open);
+
+// The toolbar's chip button with its chooser: shows the chip the tune is written for and lets the user pick another.
+void chipButton(App& app, float widthAt100);
 
 // Every control of the theme in one window, for judging the look.
 void galleryWindow(bool* open);

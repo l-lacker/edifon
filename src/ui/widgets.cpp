@@ -425,6 +425,62 @@ void meter(const char* strId, float left, float right, bool clipLeft, bool clipR
     }
 }
 
+// --- windows ------------------------------------------------------------------------------------------------------
+
+bool beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) {
+    // a docked window is closed by its tab; the node's own close and menu buttons would only repeat that
+    static ImGuiWindowClass windowClass;
+    windowClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoCloseButton | ImGuiDockNodeFlags_NoWindowMenuButton;
+    ImGui::SetNextWindowClass(&windowClass);
+    const bool visible = ImGui::Begin(name, open, flags);
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (!window->DockIsActive && !(flags & ImGuiWindowFlags_NoTitleBar) && !window->Collapsed) {
+        // light from above on the title bar, and the line that parts it from the body
+        const ImRect bar = window->TitleBarRect();
+        ImDrawList* dl = window->DrawList;
+        dl->PushClipRect(window->Pos, window->Pos + window->Size, false);
+        const float r = window->WindowRounding;
+        dl->AddRectFilledMultiColor(ImVec2(bar.Min.x + r, bar.Min.y + 1.0f), ImVec2(bar.Max.x - r, bar.Max.y),
+                                    withAlpha(IM_COL32_WHITE, 0.07f), withAlpha(IM_COL32_WHITE, 0.07f),
+                                    withAlpha(IM_COL32_BLACK, 0.10f), withAlpha(IM_COL32_BLACK, 0.10f));
+        dl->AddRectFilled(ImVec2(bar.Min.x + r, bar.Min.y + 1.0f), ImVec2(bar.Max.x - r, bar.Min.y + 2.0f), withAlpha(IM_COL32_WHITE, 0.10f));
+        drawEtchedH(dl, bar.Min.x + 1.0f, bar.Max.x - 1.0f, bar.Max.y - 1.0f);
+        dl->PopClipRect();
+    }
+    return visible;
+}
+
+bool actionRow(const char* strId, Icon icon, const char* title, const char* description, float widthAt100) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems) return false;
+    const Theme& t = theme();
+    const ImGuiID id = window->GetID(strId);
+    const float width = widthAt100 > 0.0f ? px(widthAt100) : ImGui::GetContentRegionAvail().x;
+    const float height = px(52.0f);
+    ImRect bb;
+    if (!place(ImVec2(width, height), id, &bb)) return false;
+    bool hovered = false, held = false;
+    const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
+    ImDrawList* dl = window->DrawList;
+    const ImU32 face = hovered ? t.c.raisedHover : mix(t.c.panel, t.c.raised, 0.6f);
+    drawSurface(dl, bb.Min, bb.Max, held ? Surface::Pressed : Surface::Raised, face, px(4.0f));
+    ImGui::RenderNavCursor(bb, id);
+    const ImVec2 nudge = held ? ImVec2(0, 1) : ImVec2(0, 0);
+    // the picture sits in a small well of its own
+    const float well = px(34.0f);
+    const ImVec2 wa(bb.Min.x + px(9.0f), std::floor(bb.GetCenter().y - well * 0.5f));
+    drawSurface(dl, wa + nudge, wa + ImVec2(well, well) + nudge, Surface::Inset, t.c.inset, px(4.0f));
+    drawIcon(dl, icon, wa + ImVec2(well, well) * 0.5f + nudge, px(18.0f), hovered ? t.c.accent : t.c.textDim);
+    const float tx = wa.x + well + px(11.0f);
+    ImGui::PushFont(t.f.bold, 0.0f);
+    const float lineH = ImGui::GetFontSize();
+    dl->AddText(ImVec2(tx, bb.Min.y + px(8.0f)) + nudge, hovered ? t.c.textBright : t.c.text, title);
+    ImGui::PopFont();
+    const ImVec4 clip(tx, bb.Min.y, bb.Max.x - px(8.0f), bb.Max.y);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, bb.Min.y + px(8.0f) + lineH + px(3.0f)) + nudge, t.c.textDim, description, nullptr, 0.0f, &clip);
+    return pressed;
+}
+
 // --- structure ----------------------------------------------------------------------------------------------------
 
 void section(const char* caption) {

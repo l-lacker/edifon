@@ -42,6 +42,15 @@ bool fader(const char* id, float* value, float vmin, float vmax, float vdefault,
 // A stereo level meter with segments and clip lamps. Levels are 0..1 of full scale.
 void meter(const char* id, float left, float right, bool clipLeft, bool clipRight, ImVec2 sizeAt100);
 
+// --- windows ------------------------------------------------------------------------------------------------------
+// ImGui::Begin with Edifon's window material: a shaded title bar with an etched line under it. Use it for every
+// tool window; pair it with ImGui::End as usual.
+bool beginWindow(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0);
+
+// A wide button with a picture, a title and a line of explanation: the choices of the start page and of dialogs
+// that ask "what do you want to do". Width 0 takes the available width.
+bool actionRow(const char* id, Icon icon, const char* title, const char* description, float widthAt100 = 0);
+
 // --- structure ----------------------------------------------------------------------------------------------------
 // A caption with an etched line to its right: starts a group of controls.
 void section(const char* caption);

@@ -21,6 +21,7 @@ struct State {
     bool playing = false, recording = false, loop = true, songMode = false;
     float tempo = 120.0f;
     bool layoutDone = false;
+    bool haveSong = false;
 };
 State g;
 
@@ -181,7 +182,7 @@ void statusBar() {
 void placeholderWindows() {
     const Theme& t = theme();
     if (g.browser) {
-        if (ImGui::Begin("Browser", &g.browser)) {
+        if (beginWindow("Browser", &g.browser)) {
             ImGui::SetNextItemOpen(true, ImGuiCond_Once);
             if (ImGui::TreeNode("Voices")) {
                 ImGui::SetNextItemOpen(true, ImGuiCond_Once);
@@ -201,7 +202,7 @@ void placeholderWindows() {
         ImGui::End();
     }
     if (g.channels) {
-        if (ImGui::Begin("Channels", &g.channels)) {
+        if (beginWindow("Channels", &g.channels)) {
             static bool mute[4] = {true, true, true, false};
             static float vol[4] = {100, 90, 110, 100}, pan[4] = {0, -20, 20, 0};
             static bool steps[4][16] = {};
@@ -238,7 +239,7 @@ void placeholderWindows() {
         ImGui::End();
     }
     if (g.pianoRoll) {
-        if (ImGui::Begin("Piano roll", &g.pianoRoll)) {
+        if (beginWindow("Piano roll", &g.pianoRoll)) {
             label("The piano roll comes here.");
         }
         ImGui::End();
@@ -251,6 +252,7 @@ bool shellFrame(const ShellOptions& options) {
     static bool first = true;
     if (first) {
         g.gallery = options.showGallery;
+        g.haveSong = options.demoSong;
         first = false;
     }
     bool quit = false;
@@ -273,9 +275,13 @@ bool shellFrame(const ShellOptions& options) {
         ImGui::DockBuilderDockWindow("Piano roll", bottom);
         ImGui::DockBuilderFinish(dock);
     }
-    ImGui::DockSpaceOverViewport(dock, vp);
-
-    placeholderWindows();
+    if (g.haveSong) {
+        ImGui::DockSpaceOverViewport(dock, vp);
+        placeholderWindows();
+    } else {
+        const StartChoice choice = startPage();
+        if (choice == StartChoice::New) g.haveSong = true;
+    }
     if (g.gallery) galleryWindow(&g.gallery);
     return !quit;
 }

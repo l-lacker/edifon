@@ -8,6 +8,7 @@
 //   --mouse <x>,<y>     pretend the mouse is at this client position (to look at hover states)
 //   --hidden            do not show the window
 //   --gallery           open the control gallery
+//   --demo              pretend a tune is open
 #include <windows.h>
 
 #include <d3d9.h>
@@ -44,6 +45,7 @@ struct Options {
     float mouseX = 0, mouseY = 0;
     bool hidden = false;
     bool gallery = false;
+    bool demo = false;
 };
 
 IDirect3D9* g_d3d = nullptr;
@@ -68,6 +70,7 @@ Options parseOptions() {
         else if (a == L"--mouse" && more) o.haveMouse = swscanf(argv[++i], L"%f,%f", &o.mouseX, &o.mouseY) == 2;
         else if (a == L"--hidden") o.hidden = true;
         else if (a == L"--gallery") o.gallery = true;
+        else if (a == L"--demo") o.demo = true;
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
@@ -216,6 +219,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
     edifon::app::ShellOptions shell;
     shell.showGallery = options.gallery;
+    shell.demoSong = options.demo;
 
     int frame = 0;
     bool done = false;

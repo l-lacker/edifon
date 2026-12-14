@@ -159,7 +159,11 @@ void applyTheme(float scale) {
     s.WindowMenuButtonPosition = ImGuiDir_None;
     s.SeparatorTextBorderSize = 1;
     s.SeparatorTextPadding = ImVec2(8, 4);
-    s.DockingSeparatorSize = 3;
+    s.DockingSeparatorSize = 2;
+    s.TabBarBorderSize = 1;
+    s.TabBarOverlineSize = 2;
+    s.TabCloseButtonMinWidthSelected = 0.0f;
+    s.TabCloseButtonMinWidthUnselected = 0.0f;
     s.DisabledAlpha = 0.5f;
     s.HoverStationaryDelay = 0.25f;
     s.HoverDelayNormal = 0.55f;
@@ -178,9 +182,9 @@ void applyTheme(float scale) {
     col[ImGuiCol_FrameBg] = v4(c.inset);
     col[ImGuiCol_FrameBgHovered] = v4(lighten(c.inset, 0.05f));
     col[ImGuiCol_FrameBgActive] = v4(lighten(c.inset, 0.08f));
-    col[ImGuiCol_TitleBg] = v4(c.raised);
+    col[ImGuiCol_TitleBg] = v4(mix(c.panel, c.raised, 0.5f));
     col[ImGuiCol_TitleBgActive] = v4(c.raised);
-    col[ImGuiCol_TitleBgCollapsed] = v4(c.raised);
+    col[ImGuiCol_TitleBgCollapsed] = v4(mix(c.panel, c.raised, 0.5f));
     col[ImGuiCol_MenuBarBg] = v4(c.raised);
     col[ImGuiCol_ScrollbarBg] = v4(withAlpha(c.inset, 0.55f));
     col[ImGuiCol_ScrollbarGrab] = v4(c.raisedHover);
@@ -195,7 +199,7 @@ void applyTheme(float scale) {
     col[ImGuiCol_Header] = v4(withAlpha(c.accent, 0.26f));
     col[ImGuiCol_HeaderHovered] = v4(withAlpha(c.textBright, 0.08f));
     col[ImGuiCol_HeaderActive] = v4(withAlpha(c.accent, 0.36f));
-    col[ImGuiCol_Separator] = v4(c.outline);
+    col[ImGuiCol_Separator] = v4(mix(c.outline, c.workspace, 0.35f));
     col[ImGuiCol_SeparatorHovered] = v4(c.accentDim);
     col[ImGuiCol_SeparatorActive] = v4(c.accent);
     col[ImGuiCol_ResizeGrip] = v4(withAlpha(c.textDim, 0.15f));
@@ -203,10 +207,10 @@ void applyTheme(float scale) {
     col[ImGuiCol_ResizeGripActive] = v4(withAlpha(c.accent, 0.80f));
     col[ImGuiCol_InputTextCursor] = v4(c.textBright);
     col[ImGuiCol_TabHovered] = v4(c.raisedHover);
-    col[ImGuiCol_Tab] = v4(darken(c.panel, 0.10f));
+    col[ImGuiCol_Tab] = v4(withAlpha(c.panel, 0.0f));
     col[ImGuiCol_TabSelected] = v4(c.panel);
     col[ImGuiCol_TabSelectedOverline] = v4(c.accent);
-    col[ImGuiCol_TabDimmed] = v4(darken(c.panel, 0.10f));
+    col[ImGuiCol_TabDimmed] = v4(withAlpha(c.panel, 0.0f));
     col[ImGuiCol_TabDimmedSelected] = v4(c.panel);
     col[ImGuiCol_TabDimmedSelectedOverline] = v4(c.textDisabled);
     col[ImGuiCol_DockingPreview] = v4(withAlpha(c.accent, 0.35f));

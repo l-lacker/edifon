@@ -15,7 +15,7 @@ using namespace edifon::ui;
 
 void galleryWindow(bool* open) {
     ImGui::SetNextWindowSize(ImVec2(px(620), px(560)), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Control gallery", open)) {
+    if (!beginWindow("Control gallery", open)) {
         ImGui::End();
         return;
     }

@@ -89,6 +89,17 @@ public:
         int voicesMax = 0;   // the most the target plays at once (0: not known)
     };
     Meters meters() const;
+    // How large the file would be if saved now: exported as SMAF on a worker half a second after the document last
+    // changed. known is false until the first answer, and in a build without the SMAF exporter (show a dash then,
+    // not a number); current is false while an answer for the latest change is still being made.
+    struct FileSize {
+        bool known = false;
+        bool current = false;
+        std::size_t bytes = 0;
+        int limit = 0;      // the target's largest file in bytes, 0 when no document states one
+        bool over = false;  // bytes > limit
+    };
+    FileSize fileSize() const;
     // One sentence when something keeps the player from working (no engine, no sound device), else empty.
     std::string statusLine() const;
     // A problem to show the user in a box, each kind once per run (the shell shows it with showProblem).

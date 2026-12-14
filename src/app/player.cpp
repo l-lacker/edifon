@@ -97,6 +97,7 @@ struct WorkerEvent {
     bool recompile = false;     // Started: after an edit while playing
     bool loopWholeAfter = false; // Started: a cut file plays once; at its end, start the whole from the beginning
     bool sound = false;         // Started: a recorded sound (previewSound) plays
+    std::string fallback;       // Started: the tune plays as MIDI because SMAF could not be: why
 };
 
 // What a play job is asked to do.
@@ -162,7 +163,23 @@ struct Player::Impl {
     std::uint64_t playedRevision = 0;
     LevelMeter left, right;
     Meters meters;
+    // the size of the file as it would be saved, made on a worker of its own half a second after the last change
+    Worker sizeWorker;
+    struct SizeResult {
+        std::uint64_t revision = 0;
+        bool known = false;
+        std::size_t bytes = 0;
+        std::string why;
+    };
+    platform::Queue<SizeResult> sizeResults;
+    std::uint64_t sizeSeen = 0, sizeAsked = 0;
+    double sizeChangedAt = 0.0;
+    bool sizeBusy = false;
+    SizeResult size;
+    std::string sizeWhyNoted;
+    void updateSize(const App& a, double now);
     std::string statusLine;
+    std::string lastFallback;   // said once in the log, while it stays the same
     std::string deviceOverride;
     std::vector<std::string> problemsShown;
     std::vector<app::Problem> pendingProblems;
@@ -631,6 +648,7 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     e.recompile = true;
     e.loopWholeAfter = loopWholeAfter;
     e.played = job.played;
+    e.fallback = program.fallback;
     post(e);
     return true;
 }
@@ -669,7 +687,17 @@ void Player::Impl::runPlay(PlayJob job) {
         failed(job.generation, false);
         return;
     }
-    const engine::LoadResult r = c->load(core::ByteSpan(program.bytes));
+    engine::LoadResult r = c->load(core::ByteSpan(program.bytes));
+    if (!r.ok && program.kind == engine::FileKind::Smaf) {
+        // the engine refused the SMAF file: the tune still plays, as MIDI with the chip's preset voices
+        char why[200];
+        std::snprintf(why, sizeof why, "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
+                      r.message.c_str());
+        program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, false);
+        program.fallback = why;
+        offsetMs = cut ? program.song.time.ticksToMs(program.fromTick) : 0.0;
+        r = c->load(core::ByteSpan(program.bytes));
+    }
     if (!r.ok) {
         char details[400];
         std::snprintf(details, sizeof details, "code %d (stage %d, Yamaha's code %d): %s", engine::loadErrorNumber(r), r.stage, r.code, r.message.c_str());
@@ -723,6 +751,7 @@ void Player::Impl::runPlay(PlayJob job) {
     e.recompile = job.followCurrent;
     e.loopWholeAfter = loopWholeAfter;
     e.played = job.played;
+    e.fallback = program.fallback;
     post(e);
     // the other host of this chip takes the next edit: start it now, while the sound plays, so that an edit does not
     // wait for a host to start
@@ -969,6 +998,11 @@ void Player::Impl::handleEvents() {
             expect = Expect();
         } else if (e.type == WorkerEvent::Started) {
             statusLine.clear();
+            if (!e.fallback.empty()) {
+                if (e.fallback != lastFallback) note("playing as MIDI: " + e.fallback);
+                statusLine = TR("The tune plays as a MIDI file with the chip's preset voices: it could not be written as SMAF.");
+            }
+            lastFallback = e.fallback;
             expect.valid = true;
             expect.generation = e.generation;
             expect.client = e.client;
@@ -989,6 +1023,35 @@ void Player::Impl::handleEvents() {
             statusLine = TR("The engine stopped and was started again.");
         }
     }
+}
+
+void Player::Impl::updateSize(const App& a, double now) {
+    SizeResult r;
+    while (sizeResults.tryPop(&r)) {
+        sizeBusy = false;
+        size = r;
+        if (!r.known && r.why != sizeWhyNoted) {
+            sizeWhyNoted = r.why;
+            note("the size of the file is not known: " + r.why);
+        }
+    }
+    if (!a.haveDocument || !haveSmafExporter()) return;
+    const std::uint64_t revision = a.doc.revision();
+    if (revision != sizeSeen) {
+        sizeSeen = revision;
+        sizeChangedAt = now;
+    }
+    if (sizeBusy || sizeAsked == revision || a.doc.inGesture() || now - sizeChangedAt < 500.0) return;
+    if (!sizeWorker.running()) sizeWorker.start("file size", std::function<void()>());
+    sizeBusy = true;
+    sizeAsked = revision;
+    std::shared_ptr<const core::Song> song = std::make_shared<const core::Song>(a.doc.song());
+    sizeWorker.post([this, song, revision] {
+        SizeResult out;
+        out.revision = revision;
+        out.known = savedSize(*song, &out.bytes, &out.why);
+        sizeResults.push(out);
+    });
 }
 
 // ---- Player -------------------------------------------------------------------------------------------------------
@@ -1045,6 +1108,7 @@ void Player::stop() {
 
 void Player::reset() {
     Impl& m = *impl_;
+    m.size = Impl::SizeResult();  // of the document before: not shown for the new one
     if (m.previewing) stopPreview();
     if (m.playing) stop();
     m.stoppedAt = 0;
@@ -1287,6 +1351,7 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
     App& a = app();
     const double now = nowMs();
     m.handleEvents();
+    m.updateSize(a, now);
 
     // MIDI keyboard: plays the selected channel
     const std::string& wanted = settings().midiInput;
@@ -1377,6 +1442,20 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
 
 Player::Meters Player::meters() const { return impl_->meters; }
 
+Player::FileSize Player::fileSize() const {
+    const Impl& m = *impl_;
+    FileSize f;
+    const core::Song& song = app().doc.song();
+    const core::TargetLimits limits = core::limitsOf(song.target);
+    f.limit = limits.fileSizeMax > 0 ? limits.fileSizeMax : 0;
+    if (!m.size.known || m.size.revision == 0) return f;
+    f.known = true;
+    f.bytes = m.size.bytes;
+    f.current = m.size.revision == app().doc.revision();
+    f.over = f.limit > 0 && f.bytes > (std::size_t)f.limit;
+    return f;
+}
+
 bool Player::takeProblem(Problem* out) {
     Impl& m = *impl_;
     if (m.pendingProblems.empty()) return false;
@@ -1404,6 +1483,9 @@ void Player::shutdown() {
         m.playWorker.post([&m] { m.closePlay(); });
         m.playWorker.stop();
     }
+    m.sizeWorker.stop();
+    m.sizeBusy = false;
+    m.sizeAsked = 0;
     m.quitting.store(false);
 }
 

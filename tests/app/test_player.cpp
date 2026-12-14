@@ -236,6 +236,41 @@ TEST_CASE("player: a recorded sound is heard once, followed, and ends by itself"
     p.shutdown();
 }
 
+TEST_CASE("player compile: SMAF when the exporter is there, MIDI with a reason when it cannot be") {
+    const core::Song song = makeDemoSong();
+    if (!haveSmafExporter()) {
+        const PlaybackProgram p = compileForPlayback(song, false, 0);
+        CHECK(p.kind == engine::FileKind::Midi);
+        CHECK(p.fallback.empty());  // nothing was wanted that could not be
+        std::size_t bytes = 1;
+        std::string why;
+        CHECK_FALSE(savedSize(song, &bytes, &why));
+        CHECK_FALSE(why.empty());
+        MESSAGE("this build has no SMAF exporter: the player plays MIDI and the size shows a dash");
+        return;
+    }
+    const PlaybackProgram p = compileForPlayback(song, false, 0);
+    CHECK(p.kind == engine::FileKind::Smaf);
+    CHECK(engine::detectFileKind(core::ByteSpan(p.bytes)) == engine::FileKind::Smaf);
+    std::size_t bytes = 0;
+    std::string why;
+    CHECK(savedSize(song, &bytes, &why));
+    CHECK(bytes > 100);
+    // muted and soloed channels leave the file, as they leave the MIDI file
+    core::Song quiet = song;
+    for (core::Channel& c : quiet.channels) c.muted = true;
+    const PlaybackProgram q = compileForPlayback(quiet, false, 0);
+    CHECK(q.kind == engine::FileKind::Smaf);
+    CHECK(q.bytes.size() < p.bytes.size());
+    CHECK(q.length == p.length);
+    // a target the SMAF writer refuses (MA-1 is only ever saved unchanged): MIDI, and why
+    core::Song old = song;
+    old.target.chip = core::Chip::MA1;
+    const PlaybackProgram m = compileForPlayback(old, false, 0);
+    CHECK(m.kind == engine::FileKind::Midi);
+    CHECK_FALSE(m.fallback.empty());
+}
+
 TEST_CASE("player: without a sound device, play stops at once and says why") {
     App& a = edifon::app::app();
     Player& p = a.player;
@@ -363,6 +398,15 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     p.resetStats();
     frames(1200);
     CHECK(p.stats().clicks == 0);
+
+    // the size of the file: a number only with the SMAF exporter, a dash without
+    if (haveSmafExporter()) {
+        CHECK(waitFor([&] { return p.fileSize().known && p.fileSize().current; }, 10000));
+        CHECK(p.fileSize().bytes > 100);
+    } else {
+        frames(700);
+        CHECK_FALSE(p.fileSize().known);
+    }
 
     // a seek while playing
     p.seek(core::kTicksPerQuarter * 4);

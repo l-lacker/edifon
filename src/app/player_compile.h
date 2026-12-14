@@ -1,10 +1,14 @@
 // What the player hands an engine: the song as it should sound, compiled into a file the engine takes.
 //
-// For now the compiler writes a Standard MIDI File (core::exportSmf), which the engine's own SMF player plays with
-// the chip's voices. A SMAF compiler will take its place; everything that depends on the format is behind
+// The tune is compiled to SMAF with core::exportSmaf when this build has the SMAF exporter, so that it sounds with
+// its own voices, sample channels and speech, exactly as the saved file will; when the exporter reports an error
+// (or the engine refuses its file) it falls back to a Standard MIDI File (core::exportSmf), which the engine's own
+// SMF player plays with the chip's preset voices, and says why. Everything that depends on the format is behind
 // compileForPlayback.
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "core/model/song.h"
@@ -20,7 +24,11 @@ struct PlaybackProgram {
     core::Tick length = 0;      // ticks of what is played, from its start (not from fromTick)
     bool ma7 = false;           // the MA-7 engine plays it (an MA-7 target); the MA-5 engine otherwise
     int notes = 0;              // notes in the compiled file, for the log
+    std::string fallback;       // MIDI although SMAF was wanted: why (the exporter's first error); empty otherwise
 };
+
+// Whether this build has the SMAF exporter (core/convert/smaf_export.h).
+bool haveSmafExporter();
 
 // The song as played: in pattern mode one pattern as a song of one clip, otherwise the whole song; channels that
 // are muted, or not soloed while another channel is, are muted.
@@ -59,6 +67,11 @@ SpeechProgram speechFile(const core::Song& song, int scriptIndex);
 int voicesAllowed(const core::Song& song);
 
 // Compiles what should sound. fromTick > 0 cuts the start off (for an engine that cannot seek in a file).
-PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0);
+// smaf false: MIDI whatever the build has (after the engine refused the SMAF file).
+PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0, bool smaf = true);
+
+// The song as it would be saved (all of it, mute and solo are not saved states), written as SMAF to learn its size:
+// true with the bytes, or false with the reason (no exporter in this build, or the exporter's first error).
+bool savedSize(const core::Song& song, std::size_t* bytes, std::string* why);
 
 }  // namespace edifon::app

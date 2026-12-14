@@ -51,6 +51,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/crash.h"
+#include "platform/dialogs.h"
 #include "platform/instance.h"
 #include "platform/path.h"
 #include "platform/time.h"
@@ -524,6 +525,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     // A run that only takes pictures or plays back a script neither reads nor writes the user's settings.
     const bool automated = shot || !options.script.empty() || options.hidden;
     if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
+    if (options.hidden) edifon::platform::refuseDialogs(true);  // nobody would see an Open dialog, nor answer it
     else {
         // A crash in a run a person watches leaves a report (and a minidump) in %APPDATA%\Edifon\crashes, runs the
         // recovery hook, and says so in one box.

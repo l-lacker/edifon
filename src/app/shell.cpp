@@ -241,6 +241,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
         ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
         ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
+        ImGui::MenuItem(TR("Inspector"), "F12", &a.view.showInspector);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -549,6 +550,7 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
     if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
     if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) a.view.showProblems = !a.view.showProblems;
+    if (ImGui::IsKeyPressed(ImGuiKey_F12, false)) a.view.showInspector = !a.view.showInspector;
 }
 
 }  // namespace
@@ -578,6 +580,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         a.view.showPianoRoll = settings().showPianoRoll;
         a.view.showPlaylist = settings().showPlaylist;
         a.view.showSong = settings().showSong;
+        if (inspectorDevelopmentPath()[0] != 0) a.view.showInspector = true;
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
             a.haveDocument = true;
@@ -612,6 +615,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###events", bottom);
             ImGui::DockBuilderDockWindow("###problems", bottom);
             ImGui::DockBuilderDockWindow("###voice", bottom);
+            ImGui::DockBuilderDockWindow("###inspector", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -623,6 +627,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
         if (a.view.showProblems) problemsWindow(a, &a.view.showProblems);
         if (a.view.showVoice) voiceWindow(a, &a.view.showVoice);
+        if (a.view.showInspector) inspectorWindow(a, &a.view.showInspector);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);
@@ -634,7 +639,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty()) attempt(a, After::Open, dropped[0]);
+        if (!dropped.empty() && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);

@@ -35,6 +35,8 @@ struct View {
     // help
     bool showHelp = false;      // the Help window
     std::string helpPage;       // a page to show next: set by F1 from the window in front, cleared by the Help window
+    // inspector
+    bool showInspector = false;  // the Inspector window: a ringtone file as it is on disk
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

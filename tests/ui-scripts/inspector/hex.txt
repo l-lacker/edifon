@@ -1,0 +1,10 @@
+4 move 400 700
+5 wheel -20
+8 move 400 749
+9 click
+12 shot build/ui-shots/inspector/hex-1-wave.png
+13 move 400 905
+14 move 401 905
+15 click
+18 shot build/ui-shots/inspector/hex-2-byte-hover.png
+19 quit

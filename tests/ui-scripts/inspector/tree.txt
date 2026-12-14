@@ -1,0 +1,11 @@
+4 shot build/ui-shots/inspector/tree-1-start.png
+5 move 360 553
+6 click
+9 shot build/ui-shots/inspector/tree-2-contents.png
+10 move 360 693
+11 click
+14 shot build/ui-shots/inspector/tree-3-sequence.png
+15 move 360 673
+16 click
+19 shot build/ui-shots/inspector/tree-4-setup-messages.png
+20 quit

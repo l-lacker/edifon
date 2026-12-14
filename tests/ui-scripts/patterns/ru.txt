@@ -2,8 +2,8 @@
 11 click
 14 move 220 156
 15 click
-20 move 249 280
+20 move 249 361
 21 click
-30 move 520 375
+30 move 520 425
 80 shot build/ui-shots/patterns/ru.png
 82 quit

@@ -118,6 +118,42 @@ The live host is an MA-5 even for an MA-7 target: live MIDI on the MA-7 is not v
 previewFile reads the file on the play worker, tries the MA-5 engine, then the MA-7 engine for what the MA-5 refuses,
 and plays it once through a play host. Any play action, and stopPreview, ends it.
 
+## Phrases
+
+A SMAF Phrase (.spf) plays through the MA-5's phrase interface (Phrase_Initialize, _SetData, _Play ..., spec 13.5),
+which the engine host drives like a ringtone: the same blocks, the same position and end. Converter 2 is refused by
+every build, and the MA-7's phrase calls are not driven, so phrases always play on the MA-5 engine (level 1 and level
+2 alike). A file preview of a .spf, a phrase document (the workstation compiles it with core::exportPhrase, silenced
+channels left out) and edifon-cli render all go that way. The phrase interface has no speed or key control: on a
+phrase those controls of a preview do nothing.
+
+## Previews with a player's controls
+
+previewFile (the Browser) and previewSong (the tune tools' "Hear it") play through a play host with the controls of
+a player, for a strip of buttons (previewState, takePreviewEnded and the setters in player.h):
+
+- Position and length are in the file's own time: the engine reports the sequence's position, and its length of one
+  pass does not change with the speed (measured on GuitarMan: 32000 ms at 100 % and at 130 %, but the end comes after
+  2461 blocks instead of 3200). At 130 % the position passes 1.3 times faster.
+- Pause stops the mixer reading the host; the host keeps what it rendered, so resume goes on at the same sample.
+- Volume (0..127, the engine starts at 127), key (-12..12 semitones) and speed (70..130 %) go to the engine's own
+  controls (spec 3.2), clamped there; they are heard after the blocks already rendered, about 60 ms. They stay from one
+  file to the next, as on a player; previewSong uses the plain settings.
+- Loop on plays endless passes, without a gap at the turn. Changed while a file plays, the file is loaded again (the
+  engine keeps the pass count of its first start after a load, spec 5.6) and starts where the sound was (a short jump,
+  as a seek); where it cannot seek, the change counts from the next file.
+- A seek, and a pause and resume, never stop the preview on their own; a seek the engine refuses ends it.
+- takePreviewEnded is true once after a preview came to its end by itself, never after a stop: the strip starts the
+  next file then.
+- The lamp and motor of the block heard are in previewState, and on the toolbar as for the tune.
+
+What a listener hears on a seek (spec 5.4 and 5.5, measured): the engine stops, starts its sequence anew at the
+point, and the ring is flushed, so the new place is heard after about one block and the device buffer (31 ms plus the
+buffer, measured on the MA-5). The setup before the point (tempo, voices, volume, pan) is in force, but a note that
+began before the point is not sounded: a chord or a long note held across it is silent until the next note of its
+channel, and the first second or two can sound thinner than playing through. Drums and short notes sound at once.
+The MA-7 engine cannot seek in a MIDI file at all; such a file plays from the start only (canSeek false).
+
 ## Recorded sounds
 
 previewSound plays a Sound of any rate, mono or stereo, once: the play worker converts it to the mixer's rate, 48 kHz
@@ -142,8 +178,11 @@ target's limit (named in the hint), and a dash while no size is known: always wi
 
 ## Meters
 
-The level meter shows the peaks of the block being heard: it jumps up at once, falls back by 20 dB a second and holds
-the clip lamp for a second. The lamp and motor lights are those of the block being heard. VOICES is the number of
+The level meter shows what goes to the device: the tune, keys played by hand, recorded sounds and the metronome's
+clicks together, measured by the callback on the mixed output (the peak since the main thread last looked, and the
+samples at the rails for the clip lamps).
+
+It jumps up at once, falls back by 20 dB a second and holds the clip lamp for a second. The lamp and motor lights are those of the block being heard. VOICES is the number of
 notes sounding at the position by the song's own count (core::polyphonyAt), over the most the target plays at once
 (core::limitsOf).
 
@@ -182,7 +221,6 @@ busy with other builds; the MSVC debug build gives about the same numbers.
 
 ## What is not yet right
 
-- The metronome and recorded sounds do not move the level meter (it shows the tune's blocks).
 - Speech on an MA-7 target uses the MA-7 engine and a format 3 file; only one corpus file of that kind exists, so
   the voice block and channel rules are taken from the MA-5 files.
 - The SMAF path was tried on a trial merge of the exporter branch (the player's tests pass with it); it is not in

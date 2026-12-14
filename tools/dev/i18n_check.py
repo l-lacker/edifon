@@ -18,7 +18,14 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CALL = re.compile(r'\b(?:TR|T|TC|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"')
+# The first literal and the literals written right after it (C++ joins neighbours: a long sentence over several lines).
+CALL = re.compile(r'\b(?:TR|T|TC|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"((?:\s*"(?:[^"\\]|\\.)*")*)')
+MORE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def joined(m):
+    """The text of a call's literals, adjacent ones joined."""
+    return m.group(1) + ''.join(p.group(1) for p in MORE.finditer(m.group(2)))
 STR = r'"((?:[^"\\]|\\.)*)"'
 # Sentences the core hands to the interface with English keys (core cannot call TR). Each pattern captures the sentence;
 # the interface looks them up with ui::T at run time, so they belong in the language files like every other text.
@@ -116,7 +123,7 @@ def source_keys():
                 path = os.path.join(folder, name)
                 text = open(path, encoding='utf-8').read()
                 for m in CALL.finditer(text):
-                    key = unescape_c(m.group(1))
+                    key = unescape_c(joined(m))
                     if key:
                         keys.setdefault(key, []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
     for entry in LITERAL_FILES:
@@ -189,7 +196,7 @@ def lang_keys(path):
 # The three "100 %" sentences wait for a source fix: "100 % p" reads as a printf conversion to the test, so the
 # Russian text cannot repeat it; written "100%" in the source they can be translated.
 KEEP_AS_IS = {
-    'ADPCM', 'CRC', 'Edifon', 'FM', 'JPEG', 'MA-3', 'MA-5', 'MA-7', 'MP3', 'PCM', 'PNG', 'SMAF Phrase', 'TwinVQ',
+    'AL FM', 'FM 2', 'FM 4', 'ADPCM', 'CRC', 'Edifon', 'FM', 'JPEG', 'MA-3', 'MA-5', 'MA-7', 'MP3', 'PCM', 'PNG', 'SMAF Phrase', 'TwinVQ',
     '%s: %s, %s, %s',
     '100 % keeps the velocities, less makes the notes softer',
     '200 % makes the notes twice as slow, 50 % twice as fast',

@@ -1,0 +1,61 @@
+10 shot out/r1-01-start.png
+14 move 630 460
+16 click
+32 shot out/r1-02-new.png
+36 move 488 203
+38 click
+40 move 574 203
+42 click
+44 move 660 203
+46 click
+48 move 488 239
+50 click
+52 move 546 239
+54 click
+56 move 488 304
+58 click
+60 move 574 304
+62 click
+64 move 660 304
+66 click
+68 move 746 304
+70 click
+72 move 574 329
+74 click
+76 move 746 329
+78 click
+80 move 400 203
+82 click
+84 move 500 520
+86 click
+92 shot out/r1-03-steps.png
+96 move 179 49
+98 click
+124 shot out/r1-04-play.png
+128 move 206 49
+130 click
+138 move 400 239
+140 click
+142 dblclick
+154 shot out/r1-05-voice-panel.png
+158 move 670 389
+160 click
+172 shot out/r1-06-chooser.png
+176 move 950 570
+178 click
+186 shot out/r1-07-chosen.png
+190 press escape
+200 press escape
+210 move 44 14
+212 click
+222 shot out/r1-08-file-menu.png
+226 move 57 220
+228 click
+244 shot out/r1-09-export-page.png
+248 move 855 626
+250 click
+266 shot out/r1-10-done.png
+270 move 960 626
+272 click
+282 shot out/r1-11-closed.png
+288 quit

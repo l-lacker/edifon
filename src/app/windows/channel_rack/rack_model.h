@@ -50,6 +50,17 @@ StepWindow stepWindow(int totalSteps, int barSteps, int wantSteps, int firstBar)
 // The first bar that keeps a playing step in view: the window's own when the step is in it, else the step's bar.
 int followBar(const StepWindow& window, int playStep);
 
+// A drag along a row of steps (painting steps or drum hits) paints, each frame, every step from the one it was over
+// at the last frame to the one it is over now. When the steps shown moved under the mouse since (the pager, Follow)
+// or the drag just began, only the step now: the ones in between were never under the hand. Steps of the pattern;
+// first is the window's first step now, lastFirst at the last frame.
+std::vector<int> strokeSteps(int last, int lastFirst, int now, int first);
+
+// Whether a drag along the steps goes on: it ends when its button is let go, and it is over without a word when the
+// document's gesture ended under it (Ctrl+Z during the drag cancels the gesture).
+enum class Stroke { GoesOn, Released, Undone };
+Stroke strokeState(bool mouseDown, bool inGesture);
+
 // Which steps are lit (only meaningful when fitsSteps is true).
 std::vector<bool> stepStates(const core::Part* part, int steps);
 
@@ -91,5 +102,15 @@ void toggleSolo(core::Song& song, int channel);
 
 // True while a note of the channel sounds at a tick: of the pattern (pattern mode) or of the song (song mode).
 bool soundingAt(const core::Song& song, bool songMode, int pattern, int channel, core::Tick tick);
+
+// The clip that plays at a tick of the song, for the rack's Follow in Song mode: of the unmuted clips under the tick,
+// the first whose pattern has a part for the channel, else the first of them. pattern is -1 when no clip is under
+// the tick; within is where the tick falls in the pattern (offset counted).
+struct PlayedClip {
+    int clip = -1;
+    int pattern = -1;
+    core::Tick within = 0;
+};
+PlayedClip clipUnder(const core::Song& song, int channel, core::Tick tick);
 
 }  // namespace edifon::app::rack

@@ -61,6 +61,9 @@ void tuneToolsDialog(App& app, bool* open);
 // "Find the patterns" (Tools menu): splits a tune into the patterns it repeats. joinIntoOnePattern is the reverse,
 // "Make it one pattern", as one undo step; false when it could not keep the sound (the tune is left as it is).
 void patternizeDialog(App& app, bool* open);
+
+// The History window (Edit, History...): the undo history as a list; a click goes back or forward to a step.
+void historyWindow(App& app, bool* open);
 bool joinIntoOnePattern(App& app);
 
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
@@ -71,6 +74,18 @@ void aboutBox(bool* open);
 
 // The Settings dialog (Options menu): sound device, look, language, folders, the engines.
 void settingsDialog(App& app, bool* open);
+
+// The "Set up the sound engines" dialog: finds Yamaha's engines and voice lists and copies them where Edifon reads
+// them. Drawn by the shell, or inside the Settings dialog when that is open (a dialog over a dialog).
+void engineSetupDialog(App& app, bool* open);
+// Opens it at the next frame (from the player's problem box, Settings, the first start).
+void openEngineSetup();
+// Files or folders dropped while it is open: it searches there. False when it is not open.
+bool engineSetupAcceptDrop(const std::vector<std::string>& paths);
+
+// The "Tempo and bars of this tune" dialog (Tools menu): the tempo found at opening, the others it weighed, a typed or
+// tapped tempo, the meter and bar 1, with the notes against the bar lines; Apply is one undo step.
+void tempoDialog(App& app, bool* open);
 
 // The toolbar's chip button with its chooser: shows the chip the tune is written for and lets the user pick another.
 void chipButton(App& app, float widthAt100, bool compact = false);

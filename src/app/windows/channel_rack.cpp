@@ -8,8 +8,8 @@
 
 #include "app/tr.h"
 #include "app/windows/channel_rack/drum_grid.h"
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/channel_rack/rack_model.h"
+#include "app/windows/voice/voice_give.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
 #include "imgui.h"
@@ -53,6 +53,7 @@ struct StepPaint {
     bool value = false;  // what the drag does to the steps it crosses
     int key = 60;
     int last = -1;       // the step the mouse was over last frame
+    int first = -1;      // the first step the rack showed then (-1: not known yet)
     std::vector<int> done;
 };
 
@@ -72,6 +73,7 @@ struct DrumPaint {
     int channel = -1, pattern = -1, key = 0, steps = 0;
     bool value = false;
     int last = -1;
+    int first = -1;  // the first step the rack showed at the last frame (-1: not known yet)
     std::vector<int> done;
 };
 
@@ -94,7 +96,7 @@ DrumPaint g_drum;
 VelocityDrag g_velocity;
 Audition g_audition;
 std::map<int, bool> g_drumOpen;               // drum channels the user opened or closed; the others follow the selection
-// sounds added with "Add a sound" live in channel_rack/drum_lines.h, which the project file keeps with the tune
+// sounds added with "Add a sound" are core::Channel::drumLines, kept with the tune
 Rename g_rename;
 int g_menuChannel = -1;     // the channel whose right-click menu is open
 float g_stepScroll = 0.0f;  // how far the steps are scrolled sideways when they do not fit
@@ -103,6 +105,11 @@ int g_windowSteps = 32;      // the Steps choice for such a pattern: how many st
 int g_firstBar = 0;          // the first bar shown, from 0
 bool g_follow = true;        // keep the playing bar in view
 int g_windowPattern = -1;    // the pattern the window belongs to; another one starts at its first bar
+// Where the play position is in the pattern shown, -1 when it does not play that pattern: the pattern's own time in
+// Pattern mode; in Song mode the time inside the clip under the play position, when that clip plays this pattern.
+core::Tick g_playIn = -1;
+int g_followed = -1;         // the pattern Follow showed last in Song mode; another one chosen by hand stops Follow
+int g_followedFrame = -1;    // the frame it was shown at: a rack that was hidden since knows nothing of a choice
 rack::StepWindow g_window;   // as worked out at the start of this frame
 
 // --- small helpers ----------------------------------------------------------------------------------------------
@@ -452,9 +459,11 @@ void startPaint(App& app, int channel, int pattern, int steps, int button, bool 
 }
 
 void endPaintIfReleased(App& app) {
-    if (!g_paint.active || ImGui::IsMouseDown(g_paint.button)) return;
-    g_paint.active = false;
-    if (app.doc.inGesture()) app.doc.endGesture();
+    if (!g_paint.active) return;
+    const rack::Stroke s = rack::strokeState(ImGui::IsMouseDown(g_paint.button), app.doc.inGesture());
+    if (s == rack::Stroke::GoesOn) return;
+    g_paint.active = false;  // let go, or undone under the hand (Ctrl+Z): then there is no gesture left to end
+    if (s == rack::Stroke::Released) app.doc.endGesture();
 }
 
 void openPianoRoll(App& app, int channel) {
@@ -627,7 +636,15 @@ void headerRow(App& app, int patternCount) {
         hint(TR("Show the bars after these"));
         ImGui::SameLine(0, gap);
         toggleButton(TR("Follow"), &g_follow, ImVec2(0, h));
-        hint(TR("Keep the playing bar in view while the tune plays"));
+        hint(app.view.songMode ? TR("While the tune plays, show the pattern of the clip that plays and keep its playing bar in view")
+                               : TR("Keep the playing bar in view while the tune plays"));
+    } else if (app.view.songMode) {
+        // in Song mode Follow also chooses the pattern, so it is there for short patterns too
+        ImGui::SameLine(0, px(12.0f));
+        toolbarDivider();
+        ImGui::SameLine(0, px(4.0f));
+        toggleButton(TR("Follow"), &g_follow, ImVec2(0, h));
+        hint(TR("While the tune plays, show the pattern of the clip that plays and keep its playing bar in view"));
     }
 
     // the length of the pattern in steps, at the right end
@@ -886,13 +903,9 @@ void stepsRow(App& app, const Layout& L, int channel, const core::Part* part, Im
     if (g_paint.active && g_paint.channel == channel && g_paint.pattern == pattern) {
         const int now = stepAtX(L, ImGui::GetIO().MousePos.x) + L.first;
         if (now >= 0) {
-            const int from = g_paint.last < 0 ? now : g_paint.last;
-            const int dir = now >= from ? 1 : -1;
-            for (int s = from;; s += dir) {
-                paintStep(app, s);
-                if (s == now) break;
-            }
+            for (int s : rack::strokeSteps(g_paint.last, g_paint.first, now, L.first)) paintStep(app, s);
             g_paint.last = now;
+            g_paint.first = L.first;
         }
     }
 }
@@ -956,20 +969,17 @@ bool drumStep(const char* strId, int velocity, int index, ImVec2 size, ImU32 col
     return pressed;
 }
 
-// Would a paint with this value change the step? (A hit to set, or something to clear.)
-bool drumStepChanges(const std::vector<int>& velocities, const std::vector<core::Tick>& offGrid, int step, bool value) {
-    bool off = false;
-    for (core::Tick tick : offGrid)
-        if (tick / rack::kStepTicks == step) off = true;
-    const bool hit = velocities[(std::size_t)step] > 0;
+// Would a paint with this value change the step? (A hit to set, or something to clear.) Only that step is looked at.
+bool drumStepChanges(const core::Part* part, int key, int step, bool value) {
+    const bool off = !rack::offGridHitsIn(part, key, step, 1).empty();
+    const bool hit = rack::stepVelocitiesIn(part, key, step, 1)[0] > 0;
     return value ? (!hit || off) : (hit || off);
 }
 
 void paintDrumStep(App& app, int step) {
     if (!g_drum.active || step < 0 || step >= g_drum.steps) return;
     const core::Part* part = partOf(app.doc.song(), g_drum.pattern, g_drum.channel);
-    if (!drumStepChanges(rack::stepVelocities(part, g_drum.key, g_drum.steps), rack::offGridHits(part, g_drum.key, g_drum.steps), step, g_drum.value))
-        return;
+    if (!drumStepChanges(part, g_drum.key, step, g_drum.value)) return;
     g_drum.done.push_back(step);
     const DrumPaint p = g_drum;
     app.doc.gestureEdit([&p](core::Song& s) {
@@ -979,10 +989,12 @@ void paintDrumStep(App& app, int step) {
 }
 
 void endDrumGestures(App& app) {
-    if (g_drum.active && !ImGui::IsMouseDown(g_drum.button)) {
-        g_drum.active = false;
-        if (app.doc.inGesture()) app.doc.endGesture();
+    if (g_drum.active) {
+        const rack::Stroke s = rack::strokeState(ImGui::IsMouseDown(g_drum.button), app.doc.inGesture());
+        if (s != rack::Stroke::GoesOn) g_drum.active = false;  // let go, or undone under the hand (Ctrl+Z)
+        if (s == rack::Stroke::Released) app.doc.endGesture();
     }
+    if (g_velocity.active && !app.doc.inGesture()) g_velocity.active = false;  // undone under the hand
     if (g_velocity.active && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         g_velocity.active = false;
         if (app.doc.inGesture()) {
@@ -1038,8 +1050,9 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
     soundButton(app, L, channel, key, name, color, top);
 
     const core::Part* part = partOf(app.doc.song(), pattern, channel);
-    const std::vector<int> velocities = rack::stepVelocities(part, key, L.total);
-    const std::vector<core::Tick> offGrid = rack::offGridHits(part, key, L.total);
+    // only the steps shown: a long pattern can have a million
+    const std::vector<int> velocities = rack::stepVelocitiesIn(part, key, L.first, L.steps);
+    const std::vector<core::Tick> offGrid = rack::offGridHitsIn(part, key, L.first, L.steps);
     const float h = L.lineH - px(4.0f);
     const float y = top + std::floor((L.lineH - h) * 0.5f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1051,10 +1064,11 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
         const int st = ws + L.first;  // the step in the pattern
         ImGui::PushID(st);
         at(x, y);
-        const int vel = velocities[(std::size_t)st];
+        const int vel = ws < (int)velocities.size() ? velocities[(std::size_t)ws] : 0;
         bool hovered = false;
         const bool pressed = drumStep("##hit", vel, st, ImVec2(L.stepW, h), color, &hovered);
         if (pressed) {
+            app.view.channel = channel;  // a hit selects the kit, which keeps its grid open (it folds when it is not selected and has notes)
             if (io.KeyShift && vel > 0) {
                 // Shift and a drag up or down: the velocity of this hit
                 g_velocity = VelocityDrag();
@@ -1124,13 +1138,9 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
     if (g_drum.active && g_drum.channel == channel && g_drum.key == key && g_drum.pattern == pattern) {
         const int now = stepAtX(L, io.MousePos.x) + L.first;
         if (now >= 0) {
-            const int from = g_drum.last < 0 ? now : g_drum.last;
-            const int dir = now >= from ? 1 : -1;
-            for (int st = from;; st += dir) {
-                paintDrumStep(app, st);
-                if (st == now) break;
-            }
+            for (int st : rack::strokeSteps(g_drum.last, g_drum.first, now, L.first)) paintDrumStep(app, st);
             g_drum.last = now;
+            g_drum.first = L.first;
         }
     }
     if (g_velocity.active && g_velocity.channel == channel && g_velocity.key == key && g_velocity.pattern == pattern) {
@@ -1149,7 +1159,9 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
     const Theme& t = theme();
     ImGui::PushID("drums");
     const float top = ImGui::GetCursorScreenPos().y;
-    const std::vector<int>& extra = rack::addedDrumLines(channel);
+    std::vector<int> extra;
+    if (channel >= 0 && channel < (int)app.doc.song().channels.size())
+        for (std::uint8_t key : app.doc.song().channels[(std::size_t)channel].drumLines) extra.push_back(key);
     const std::vector<int> lines = rack::drumLines(app.doc.song(), channel, partOf(app.doc.song(), app.view.pattern, channel), extra);
     for (int key : lines) drumLineRow(app, L, channel, key, color, playStep);
     // Add a sound
@@ -1166,7 +1178,12 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
             if (name.empty()) std::snprintf(text, sizeof text, TR("Key %d"), key);
             else std::snprintf(text, sizeof text, "%s", name.c_str());
             ImGui::PushID(key);
-            if (ImGui::MenuItem(text)) rack::addDrumLine(channel, key);
+            if (ImGui::MenuItem(text))
+                app.doc.edit("Add a drum line", [&](core::Song& s) {
+                    if (channel < 0 || channel >= (int)s.channels.size()) return;
+                    std::vector<std::uint8_t>& keys = s.channels[(std::size_t)channel].drumLines;
+                    if (std::find(keys.begin(), keys.end(), (std::uint8_t)key) == keys.end()) keys.push_back((std::uint8_t)key);
+                });
             hint(TR("Add a line for this sound"));
             ImGui::PopID();
         }
@@ -1230,6 +1247,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         }
     } else {
         const NameButtonResult r = nameButton("##name", name, color, app.view.channel == channel, ch.muted, ImVec2(L.nameW, t.rowHeight));
+        voiceui::acceptVoiceDropOnItem(app, channel);  // a voice dragged from the browser
         if (r.clicked) app.view.channel = channel;
         if (r.doubleClicked) openVoice(app, channel);
         if (r.rightClicked) {
@@ -1247,9 +1265,9 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         // a drum channel shows its notes as a picture in its row; its steps are in the grid under it
         const bool drums = isDrumChannel(app.doc.song(), channel);
         const bool showsSteps = !drums && L.grid && rack::fitsStepGrid(part, L.total);
-        const bool patternPlaying = playing && !app.view.songMode;
-        if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(playTick / rack::kStepTicks) - L.first : -1);
-        else miniature(app, L, channel, part, color, ch.muted, top, patternPlaying, playTick);
+        const bool patternPlaying = g_playIn >= 0;
+        if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(g_playIn / rack::kStepTicks) - L.first : -1);
+        else miniature(app, L, channel, part, color, ch.muted, top, patternPlaying, g_playIn);
         ImGui::PopClipRect();
     }
 
@@ -1276,7 +1294,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     if (drumRow) drumArrow(app, L, channel, top);
     at(L.x0, top);
     ImGui::Dummy(ImVec2(L.width, L.rowH));
-    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, playing && !app.view.songMode ? (int)(playTick / rack::kStepTicks) - L.first : -1);
+    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, g_playIn >= 0 ? (int)(g_playIn / rack::kStepTicks) - L.first : -1);
     ImGui::PopID();
 }
 
@@ -1346,6 +1364,23 @@ void channelRackWindow(App& app, bool* open) {
             {
                 // the window of bars over a long pattern, and Follow while it plays
                 const core::Song& song0 = app.doc.song();
+                g_playIn = -1;
+                // the time of what was started, which the Pattern and Song buttons do not change while it plays
+                if (app.player.playing() && !app.player.playingSong()) {
+                    if (!app.view.songMode) g_playIn = app.player.position();
+                } else if (app.player.playing() && app.view.songMode) {
+                    // Song mode: the pattern of the clip under the play position, shown while Follow is on
+                    if (g_follow && g_followed >= 0 && g_followedFrame == ImGui::GetFrameCount() - 1 && app.view.pattern != g_followed) g_follow = false;  // chosen by hand
+                    const rack::PlayedClip pc = rack::clipUnder(song0, app.view.channel, app.player.position());
+                    // not while something is being done to the pattern shown: a drag, a gesture, an open menu
+                    const bool busy = ImGui::IsAnyItemActive() || app.doc.inGesture() || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+                                      ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+                    if (g_follow && pc.pattern >= 0 && pc.pattern != app.view.pattern && !busy) app.view.pattern = pc.pattern;
+                    g_followed = g_follow ? app.view.pattern : -1;
+                    g_followedFrame = ImGui::GetFrameCount();
+                    if (pc.pattern >= 0 && pc.pattern == app.view.pattern) g_playIn = pc.within;
+                }
+                if (!app.player.playing() || !app.view.songMode) g_followed = -1;
                 if (g_windowPattern != app.view.pattern) {
                     g_windowPattern = app.view.pattern;
                     g_firstBar = 0;
@@ -1353,8 +1388,10 @@ void channelRackWindow(App& app, bool* open) {
                 const core::Tick barTicks = std::max<core::Tick>(rack::kStepTicks, song0.time.ticksPerBarAt(0));
                 const int barSteps = (int)std::max<core::Tick>(1, barTicks / rack::kStepTicks);
                 g_window = rack::stepWindow(rack::patternSteps(song0, app.view.pattern), barSteps, g_windowSteps, g_firstBar);
-                if (g_window.paged && g_follow && app.player.playing() && !app.view.songMode) {
-                    g_firstBar = rack::followBar(g_window, (int)(app.player.position() / rack::kStepTicks));
+                // not while a drag paints steps: the steps would move under the hand
+                const bool stroking = g_paint.active || g_drum.active || g_velocity.active;
+                if (g_window.paged && g_follow && g_playIn >= 0 && !stroking) {
+                    g_firstBar = rack::followBar(g_window, (int)(g_playIn / rack::kStepTicks));
                     g_window = rack::stepWindow(g_window.total, barSteps, g_windowSteps, g_firstBar);
                 }
                 g_firstBar = g_window.firstBar;

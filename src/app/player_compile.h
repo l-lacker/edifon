@@ -31,6 +31,8 @@ struct PlaybackProgram {
 // player_smaf.cpp). After the header first appears, an existing build tree must compile player_smaf.cpp again
 // (ninja does not know it depends on a header that did not exist): touch it, or build afresh.
 bool haveSmafExporter();
+// A phrase song (Target::phrase) as played, as a SMAF Phrase file; false with the exporter's first error.
+bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why);
 // The played song (silenced channels are left out) as SMAF bytes; false with the exporter's first error.
 bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why);
 

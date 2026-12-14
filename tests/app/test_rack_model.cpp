@@ -4,6 +4,7 @@
 // on core alone; it is compiled into the tests by including its source here, once.
 #include "doctest.h"
 
+#include "app/document.h"
 #include "app/windows/channel_rack/rack_model.cpp"
 
 using namespace edifon::core;
@@ -238,8 +239,10 @@ TEST_CASE("rack: duplicating a channel copies its settings and notes into a free
     addNote(editPart(s, 0, 1), note(0, 120, 40));
     const int second = addPattern(s, "Pattern 2");
     addNote(editPart(s, second, 1), note(480, 120, 43));
+    s.channels[1].drumLines = {56};
     const int to = duplicateChannel(s, 1, "Bass 2");
     CHECK(to == 2);
+    CHECK(s.channels[2].drumLines == std::vector<std::uint8_t>{56});  // the added lines go with the copy
     CHECK(s.channels[2].volume == 70);
     CHECK(s.channels[2].name == "Bass 2");
     CHECK_FALSE(s.channels[2].solo);
@@ -255,4 +258,76 @@ TEST_CASE("rack: duplicating a channel copies its settings and notes into a free
     CHECK(duplicateChannel(s, 1, "") == 9);
     CHECK(duplicateChannel(s, 1, "") == -1);
     CHECK(duplicateChannel(s, 40, "") == -1);
+}
+
+TEST_CASE("rack model: the clip under the play position, for Follow in Song mode") {
+    Song s = makeEmptySong(Target());
+    const int drums = addPattern(s, "Drums");
+    addNote(editPart(s, 0, 0), Note{0, 480, 60, 100});
+    addNote(editPart(s, drums, 9), Note{0, 120, 36, 100});
+    editPattern(s, 0).length = 1920;
+    editPattern(s, drums).length = 1920;
+    s.playlist.clear();
+    Clip a;
+    a.pattern = drums;
+    a.start = 0;
+    a.row = 1;
+    addClip(s, a);
+    Clip b;
+    b.pattern = 0;
+    b.start = 0;
+    b.row = 0;
+    addClip(s, b);
+    Clip later;
+    later.pattern = 0;
+    later.start = 3840;
+    later.offset = 480;
+    later.length = 960;
+    addClip(s, later);
+    // channel 1 plays in pattern 0, so its clip is taken although the drum clip is under the tick too
+    PlayedClip pc = clipUnder(s, 0, 100);
+    CHECK(pc.pattern == 0);
+    CHECK(pc.within == 100);
+    // the drum channel follows the drum clip
+    CHECK(clipUnder(s, 9, 100).pattern == drums);
+    // a channel in neither: the first clip under the tick
+    CHECK(clipUnder(s, 5, 100).pattern >= 0);
+    // between the clips nothing plays
+    CHECK(clipUnder(s, 0, 2500).pattern == -1);
+    // the offset counts, and the clip ends after its own length
+    pc = clipUnder(s, 0, 3840 + 10);
+    CHECK(pc.pattern == 0);
+    CHECK(pc.within == 490);
+    CHECK(clipUnder(s, 0, 3840 + 960).pattern == -1);
+    // a muted clip does not play
+    s.playlist[s.playlist.size() - 1].muted = true;
+    CHECK(clipUnder(s, 0, 3850).pattern == -1);
+}
+
+TEST_CASE("rack model: a drag paints only the steps that were under the hand, also when the steps shown move") {
+    // the steps between the last and the present one, both included, either way
+    CHECK(strokeSteps(3, 0, 6, 0) == std::vector<int>{3, 4, 5, 6});
+    CHECK(strokeSteps(6, 0, 4, 0) == std::vector<int>{6, 5, 4});
+    CHECK(strokeSteps(5, 0, 5, 0) == std::vector<int>{5});
+    // just begun: the step now
+    CHECK(strokeSteps(-1, -1, 9, 0) == std::vector<int>{9});
+    // Follow (or the pager) moved the window from bar 9 back to bar 1 under a held button: the mouse was over step
+    // 130 of the old window and is over step 2 of the new one; the 127 steps between were never touched
+    CHECK(strokeSteps(130, 128, 2, 0) == std::vector<int>{2});
+    CHECK(strokeSteps(3, 0, 130, 128) == std::vector<int>{130});
+    CHECK(strokeSteps(3, 0, -1, 0).empty());
+}
+
+TEST_CASE("rack model: Ctrl+Z during a drag ends the drag without ending a gesture") {
+    edifon::app::Document doc;
+    doc.reset(makeEmptySong(Target()), std::string());
+    doc.beginGesture("Set drum hits");
+    doc.gestureEdit([](Song& s) { addNote(editPart(s, 0, 9), Note{0, 100, 36, 100}); });
+    CHECK(strokeState(true, doc.inGesture()) == Stroke::GoesOn);
+    CHECK(strokeState(false, doc.inGesture()) == Stroke::Released);
+    doc.undo();  // what Ctrl+Z does while the button is still held: the gesture is cancelled
+    CHECK_FALSE(doc.inGesture());
+    CHECK(strokeState(true, doc.inGesture()) == Stroke::Undone);
+    CHECK(strokeState(false, doc.inGesture()) == Stroke::Undone);
+    CHECK_FALSE(doc.canUndo());  // nothing was kept of the stroke
 }

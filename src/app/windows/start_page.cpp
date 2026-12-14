@@ -5,6 +5,7 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
@@ -146,7 +147,15 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         const float columnW = px(520.0f);
         const float contentH = px(480.0f) + recoveryBlockHeight();
         const ImVec2 avail = ImGui::GetContentRegionAvail();
-        const float x0 = std::floor((avail.x - columnW) * 0.5f);
+        float x0 = std::floor((avail.x - columnW) * 0.5f);
+        // The browser floats over the left of the page; when the centred column would run under it (a large interface in a
+        // small window), the column is centred in what is left beside it (walks r1-01-start at 150 percent).
+        if (const ImGuiWindow* browser = ImGui::FindWindowByName("###browser")) {
+            if (browser->WasActive && !browser->Hidden) {
+                const float left = std::max(0.0f, browser->Pos.x + browser->Size.x + px(12.0f) - vp->WorkPos.x);
+                if (x0 < left) x0 = left + std::max(0.0f, std::floor((avail.x - left - columnW) * 0.5f));
+            }
+        }
         float y0 = std::floor((avail.y - contentH) * 0.42f);
         if (y0 < px(16.0f)) y0 = px(16.0f);
         ImGui::SetCursorPos(ImVec2(x0 > 0 ? x0 : 0, y0));

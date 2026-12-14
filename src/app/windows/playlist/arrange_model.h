@@ -111,6 +111,20 @@ inline Tick clipEnd(const Clip& c, const Lengths& lengths) {
     return c.start + clipLength(c, lengths);
 }
 
+// The channel to show when a clip's pattern is opened: the current one when it has notes in the pattern, else the
+// first channel that has, else the current one.
+inline int channelToShow(const core::Song& song, int pattern, int current) {
+    const core::Pattern* p = song.pattern(pattern);
+    if (p == nullptr) return current;
+    const core::Part* mine = p->part(current);
+    if (mine != nullptr && !mine->notes.empty()) return current;
+    for (int ch = 0; ch < (int)song.channels.size(); ch++) {
+        const core::Part* part = p->part(ch);
+        if (part != nullptr && !part->notes.empty()) return ch;
+    }
+    return current;
+}
+
 // The rows to show: at least kMinRows, and one free row under the lowest one in use.
 inline int rowsShown(const std::vector<Clip>& clips) {
     int rows = kMinRows;

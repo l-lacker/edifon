@@ -180,6 +180,9 @@ TEST_CASE("phrase convert: every phrase of the corpus round-trips") {
         keep.original = &b;
         const bool same = exportPhrase(s1, keep) == b;
         CHECK_MESSAGE(same, path);
+        Song withLines = s1;  // drum lines added in the rack are not part of the file
+        if (!withLines.channels.empty()) withLines.channels[0].drumLines = {56};
+        CHECK_MESSAGE(exportPhrase(withLines, keep) == b, path);
         byteExact += same ? 1 : 0;
         Findings w;
         const std::vector<std::uint8_t> fresh = exportPhrase(s1, PhraseExportOptions(), &w);

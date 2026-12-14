@@ -1,0 +1,21 @@
+20 shot out/r3-01-dialog.png
+24 move 520 300
+26 click
+36 shot out/r3-02-ma2.png
+40 move 661 485
+42 click
+52 shot out/r3-03-details.png
+56 move 912 690
+58 click
+90 shot out/r3-04-opened.png
+94 move 850 49
+96 click
+108 shot out/r3-05-problems.png
+112 key ctrl down
+114 press e
+116 key ctrl up
+132 shot out/r3-06-export.png
+136 move 855 626
+138 click
+154 shot out/r3-07-done.png
+160 quit

@@ -592,6 +592,12 @@ M7_EmuSmw7 (or M7_DmbIF.dll), imports Windows' `midiIn*` for a keyboard, and imp
 What 0x100 identifies and how M7_AuthMgr opens it (MaSmw_Init / MaSmw_Open) was not read, and none of this was run:
 live MIDI on the MA-7 is **not verified**. Mapi_Din_* (open with a callback) may be another input path (assumed).
 
+Measured in the player's third round (a probe in the engine host, removed afterwards): with the MA-7 initialised as for
+a file (Mapi_EmuInitialize offline, Mapi_Initialize, MaSound_Initialize), `MaSmw_Ctrl(0x100, 0x36, packed, 0)` returns
+-1 for a controller (B0 07 64), a program change (C0 50) and a note (90 45 64), and 80 blocks after them are silent.
+So 0x100 is not usable without the MaSmw_Init / MaSmw_Open that M7_AuthMgr makes first; their arguments are still
+not read. Until they are, the workstation sounds keys of an MA-7 tune through the MA-5 engine.
+
 ## 5. Behaviour a host must know (measured)
 
 All with the harness on this PC (AMD Ryzen 5 3600, Windows 11), 48 kHz, 480-frame blocks, MA-5 2.0.1.4 USER 2 and
@@ -653,7 +659,12 @@ reference does (the harness sets both). On both chips, GuitarMan (32 s), 110 s r
 
 GET_POSITION returns to 0 at each repeat. The end of a sequence is seen as GET_STATE changing from 4 to 3 (polled
 after each block, as the reference renderer does) or as event 127 through the callback; both happen in the same
-block. After the end the MA-5 is silent; the MA-7 continues with the release (and for SMF a constant -20, polyfon).
+block.
+
+The pass count is fixed by the first MaSound_Start after a load (measured on the MA-5 through the engine host,
+`tests/engine/test_engine_host.cpp`): once a sequence was started for one pass, a later Start, after a Stop or by a seek,
+with 0, 100 or 255 passes plays one pass and ends; after a fresh load the same Start repeats. MaSound_Start takes 0
+to 255 passes (256 returns -2). A host that changes the count must load the file again. After the end the MA-5 is silent; the MA-7 continues with the release (and for SMF a constant -20, polyfon).
 
 ### 5.7 Generate call sizes
 
@@ -1064,3 +1075,22 @@ shows fewer arguments than the MA-5 header has, which is a limit of the export, 
 What to measure first: that `Phrase_Initialize` succeeds after the offline initialisation; that the pump drives the
 phrase sequencer (the position advances while generating); which USER builds accept L2 files; when the end event
 comes against the play length; and whether a phrase and a ringtone sound together.
+
+### 13.5 Measured through the engine host (MA-5 2.0.1.4, default USER)
+
+The host plays phrases this way since the player's third round (`src/engine/core.cpp`, `tests/engine/test_engine_host.cpp`
+"SMAF Phrase files through the MA-5's phrase interface"):
+
+- `Phrase_Initialize` returns 0 after the offline initialisation (no audio device), and the pump drives the phrase
+  sequencer: `func/prog.spf` (`Phrase_GetLength` 18000 ms) ends after 1802 blocks of 10 ms, sounding in 1801 of them;
+  `vol.spf` (8000 ms) after 802, `UserEvent.spf` (12380 ms) after 1240; `Voice/122-0-001.spf` (36560 ms) is at
+  29980 ms after 3000 blocks. So the end comes at the play length, to the block.
+- `Phrase_GetStatus` is 3 while playing and leaves 3/4 at the end; `Phrase_GetPosition` then answers -1.
+- `Phrase_Seek(0, 5000)` before `Phrase_Play` starts the phrase at 5000 ms (the first block reports 5000 to 5200).
+- A SMAF Phrase is recognised by its contents type: the files start with `MMMD` and a `CNTI` whose second byte is
+  0xF0, not with `MMMG` (`MMMG` is a chunk inside).
+- Level 2 plays too: Yamaha's L2 samples `DeadHeat.spf`, `ThinkingTime.spf` and `LevelUp.spf` (ATS-SMAFPhraseL2
+  1.3.4.1) render with sound through the default build (DeadHeat: 32.7 s of its 33.4 s above -40 dB).
+- The phrase interface has no speed or key control; the host answers `kNotAvailable` for those.
+- Not measured: the MA-7's `Mapi_Phrase_*` (not driven; the host refuses a phrase on the MA-7 with kNotAvailable),
+  other USER builds, a phrase and a ringtone sounding together, and the user events (modes 0..15) beyond counting.

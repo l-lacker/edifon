@@ -71,6 +71,21 @@ void startLibraries() {
     }
 }
 
+void restartLibraries() {
+    Libraries& s = state();
+    s.stop = true;
+    s.thread.join();
+    s.loading.reset();
+    s.stop = false;
+    s.done = false;
+    s.ready = false;
+    s.started = false;
+    s.loadMs = 0.0;
+    s.loadMicros = 0;
+    s.defaults.clear();
+    startLibraries();
+}
+
 void pollLibraries() {
     Libraries& s = state();
     if (!s.started || s.ready || !s.done.load()) return;

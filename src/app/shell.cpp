@@ -11,11 +11,11 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
 #include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
+#include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/file.h"
@@ -135,7 +135,6 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.reset();
     a.haveDocument = true;
-    rack::clearAddedDrumLines();
 }
 
 void openPath(App& a, const std::string& path) {
@@ -160,16 +159,18 @@ bool saveAs(App& a) {
     return false;
 }
 
-// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
-// back yet, is asked for a name.
+// Saves to the document's own file: a project, a MIDI file, a ringtone or a sound effect. A tune that has none yet, or
+// that came from another kind of file, is asked for a name.
 bool saveCurrent(App& a) {
     const std::string& path = a.doc.path();
-    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
-    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    const std::string ext = platform::extension(path);
+    const bool writable = ext == ".edifon" || saveKindOf(path) != SaveKind::Project;
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+    const SaveKind kind = saveKindOf(path);
+    if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -349,6 +350,9 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(text, "Ctrl+Z", false, a.haveDocument && a.doc.canUndo())) a.doc.undo();
         std::snprintf(text, sizeof text, "%s %s", TR("Redo"), TR(a.doc.redoLabel()));
         if (ImGui::MenuItem(text, "Ctrl+Y", false, a.haveDocument && a.doc.canRedo())) a.doc.redo();
+        ImGui::Separator();
+        ImGui::MenuItem(TR("History..."), nullptr, &a.view.showHistory, a.haveDocument);
+        hint(TR("Show every change as a list, and go back or forward to any of them with a click"));
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("View"))) {
@@ -418,6 +422,8 @@ void menuBar(App& a, bool* quit) {
                 a.view.tuneTool = i;
                 a.view.showTuneTools = true;
             }
+        if (ImGui::MenuItem(TR("Tempo and bars of this tune..."), nullptr, false, a.haveDocument)) a.view.showTempo = true;
+        hint(TR("Check the tempo found for a ringtone and the place of its bars, and change them"));
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Find the patterns..."), nullptr, false, a.haveDocument)) a.view.showPatternize = true;
         hint(TR("Splits a tune that is one long pattern into the patterns it repeats"));
@@ -427,6 +433,8 @@ void menuBar(App& a, bool* quit) {
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
+        if (ImGui::MenuItem(TR("Set up the sound engines..."))) a.view.showEngineSetup = true;
+        hint(TR("Find Yamaha's engines and voice lists on this computer and copy them where Edifon reads them"));
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
     }
@@ -767,8 +775,27 @@ void statusBar(App& a) {
         dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.0f), ImVec2(p1.x, p0.y + 2.0f), withAlpha(IM_COL32_WHITE, 0.07f));
         const char* text = currentHint();
         const std::string playerLine = a.player.statusLine();
+        // once after opening a ringtone whose tempo could not be told: say so, with the way to tell it
+        const bool tempoUntold = a.haveDocument && !tempoNotice().empty() && tempoNotice() == a.doc.path();
+        float noticeW = 0.0f;
+        if (tempoUntold) {
+            const char* open = TR("Tempo and bars...");
+            noticeW = ImGui::CalcTextSize(open).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(12);
+            const ImVec2 keep = ImGui::GetCursorPos();
+            ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() * 0.55f, keep.y - px(1)));
+            if (button(open, ImVec2(noticeW, t.rowHeight - px(2)))) {
+                a.view.showTempo = true;
+                clearTempoNotice();
+            }
+            hint(TR("Tell Edifon the tempo and where bar 1 begins"));
+            ImGui::SetCursorPos(keep);
+        }
         if (text[0] != 0) ImGui::TextUnformatted(text);
-        else if (a.haveDocument && drawRingtoneNotice(a)) {
+        else if (tempoUntold) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::TextUnformatted(TR("The tempo of this tune could not be told: bars are in milliseconds."));
+            ImGui::PopStyleColor();
+        } else if (a.haveDocument && drawRingtoneNotice(a)) {
         } else if (!playerLine.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(playerLine.c_str());
@@ -962,15 +989,23 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         // a hidden run is a scripted one: nobody listens, so nothing reaches a sound device
         if (frameNativeWindow() == nullptr || !IsWindowVisible((HWND)frameNativeWindow())) a.player.setDeviceOverride("null:0");
         if (options.newTune) newTune(a);
+        // the first start without an engine: the setup dialog offers to find them, once
+        if (!options.automated && !settings().engineSetupOffered) {
+            settings().engineSetupOffered = true;
+            saveSettings();
+            bool plays = false;
+            for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
+            if (!plays) a.view.showEngineSetup = true;
+        }
         if (!options.windows.empty()) {
             // for pictures of one window at a time: exactly the windows named
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1052,6 +1087,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
+        else if (choice == StartChoice::Batch) a.view.showBatch = true;
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
         // the tools that need no tune float over the start page
         const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1069,7 +1105,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
+        if (!dropped.empty() && !engineSetupAcceptDrop(dropped) && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
             // sound files let go over the Samples window are added there; anything else is opened as the tune
             bool added = false;
             for (const std::string& path : dropped) added = samplesAcceptDrop(path) || added;
@@ -1078,11 +1114,14 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
-    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);  // draws the engine setup over itself when asked
+    else if (a.view.showEngineSetup) engineSetupDialog(a, &a.view.showEngineSetup);
+    if (a.view.showTempo && a.haveDocument) tempoDialog(a, &a.view.showTempo);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
     if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
+    if (a.view.showHistory && a.haveDocument) historyWindow(a, &a.view.showHistory);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

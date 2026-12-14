@@ -1,0 +1,12 @@
+20 shot out/r3b-01-dialog-ma3.png
+24 move 912 690
+26 click
+58 shot out/r3b-02-opened.png
+62 key ctrl down
+64 press e
+66 key ctrl up
+82 shot out/r3b-03-export.png
+86 move 855 626
+88 click
+104 shot out/r3b-04-done.png
+110 quit

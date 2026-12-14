@@ -17,6 +17,7 @@
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/voice/voice_catalog.h"
 #include "app/windows/voice/voice_edit.h"
+#include "app/windows/voice/voice_give.h"
 #include "app/windows/voice/voice_library.h"
 #include "app/windows/voice/voice_model.h"
 #include "core/presets.h"
@@ -181,49 +182,7 @@ void developmentVoice(App& app) {
 
 // --- the chooser ----------------------------------------------------------------------------------------------------
 
-// Gives the channel a library voice: copies it into the tune (adapted to the chip) as one undoable step. A voice
-// the chip cannot play is refused with a sentence, and nothing changes.
-// Copies a voice into the tune (adapted to the chip) and gives it to the channel, as one undoable step. Returns what
-// needs saying: why it was refused, or that it was adapted; "" when nothing does.
-std::string giveVoice(App& app, int channel, const std::vector<core::Voice>& zones, const char* label) {
-    if (zones.empty()) return std::string();
-    const core::Voice& v = zones[0];
-    core::Song probe = app.doc.song();
-    if (core::copyVoicesToSong(probe, zones, nullptr).source != core::VoiceRef::Source::Song) {
-        char text[200];
-        std::snprintf(text, sizeof text, TR("%s cannot play this kind of voice."), core::chipName(app.doc.song().target.chip));
-        return text;
-    }
-    const int kit = channelKitOf(app.doc.song(), channel);
-    if (kit >= 0) {
-        // a drum channel: the voice becomes the kit's sound on the key shown
-        if (!kitIsDefinable(app.doc.song().target.chip, kit)) return TR("The ROM kit is built into the chip and cannot take sounds of the tune. Choose a preset kit or a kit of the tune first.");
-        const int key = g.drumKey;
-        app.doc.edit(label, [kit, key, v](core::Song& s) {
-            core::Voice d = v;
-            d.place = drumPlace(s.target.chip, kit, key);
-            if (d.kind == core::VoiceKind::Fm || d.kind == core::VoiceKind::AlFm) d.fm.drumKey = (std::uint8_t)key;
-            const int at = drumSoundOf(s, kit, key);
-            if (at >= 0) {
-                core::Voice fitted = d;
-                if (core::clampVoice(&fitted, s.target.chip)) core::editVoice(s, at) = fitted;
-            } else {
-                core::copyVoiceToSong(s, d, nullptr, &d.place);
-            }
-        });
-    } else {
-        app.doc.edit(label, [channel, zones](core::Song& s) {
-            const core::VoiceRef ref = core::copyVoicesToSong(s, zones, nullptr);
-            if (ref.source == core::VoiceRef::Source::Song) s.channels[(std::size_t)channel].voice = ref;
-        });
-    }
-    if (v.chip != app.doc.song().target.chip) {
-        char text[200];
-        std::snprintf(text, sizeof text, TR("This voice was made for %s and was adapted to %s."), core::chipName(v.chip), core::chipName(app.doc.song().target.chip));
-        return text;
-    }
-    return std::string();
-}
+// (giveVoice, which copies a voice into the tune for a channel, is in voice/voice_give.h: the browser uses it too)
 
 void chooseLibraryVoice(App& app, int channel, int file, int index) {
     std::vector<core::Voice> zones;
@@ -232,7 +191,7 @@ void chooseLibraryVoice(App& app, int channel, int file, int index) {
         g.chooserMessage = TR("This voice could not be read from its file.");
         return;
     }
-    g.chooserMessage = giveVoice(app, channel, zones, "Copy a library voice into the tune");
+    g.chooserMessage = giveVoices(app, channel, zones, "Copy a library voice into the tune", g.drumKey);
 }
 
 void chooser(App& app, int channel) {
@@ -502,7 +461,7 @@ void pasteVoice(App& app, int channel) {
         say(channel, TR("The clipboard holds no voice. Copy one with the button beside this one first."));
         return;
     }
-    say(channel, giveVoice(app, channel, {v}, "Paste voice"));
+    say(channel, giveVoices(app, channel, {v}, "Paste voice", g.drumKey));
 }
 
 std::string fileLeaf(const std::string& path) {
@@ -553,7 +512,7 @@ void loadVoiceFile(App& app, int channel) {
         std::snprintf(text, sizeof text, TR("No voice could be read from %s."), fileLeaf(paths[0]).c_str());
         say(channel, text);
     } else if (voices.size() == 1) {
-        say(channel, giveVoice(app, channel, {voices[0]}, "Load a voice from a file"));
+        say(channel, giveVoices(app, channel, {voices[0]}, "Load a voice from a file", g.drumKey));
     } else {
         g.fileVoices = voices;
         g.fileName = fileLeaf(paths[0]);
@@ -577,7 +536,7 @@ void fileVoicesPopup(App& app, int channel) {
         std::snprintf(item, sizeof item, "%3d  %s", (int)i + 1, fv.name.empty() ? TR("Unnamed") : fv.name.c_str());
         ImGui::PushID((int)i);
         if (ImGui::Selectable(item)) {
-            say(channel, giveVoice(app, channel, {fv}, "Load a voice from a file"));
+            say(channel, giveVoices(app, channel, {fv}, "Load a voice from a file", g.drumKey));
             ImGui::CloseCurrentPopup();
         }
         ImGui::PopID();

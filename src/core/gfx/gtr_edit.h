@@ -61,6 +61,8 @@ struct TextSettings {
     bool clearPaper = false;       // no paper: the paper colour becomes the key colour
     std::uint32_t duration = 30;   // ticks
 };
+// Cuts stored characters (UTF-8, else Shift-JIS) to at most max bytes, at a character's start, never inside one.
+void cutText(std::vector<std::uint8_t>& chars, std::size_t max, bool utf8);
 // The body of a text event in the track's text code. *lossy is set when a character could not be stored.
 std::vector<std::uint8_t> textEventBody(const GtrTrack& track, const TextSettings& settings, bool* lossy);
 

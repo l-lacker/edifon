@@ -285,12 +285,26 @@ void item(ByteWriter& w, std::uint32_t type, const std::vector<std::uint8_t>& da
 
 }  // namespace
 
+void cutText(std::vector<std::uint8_t>& chars, std::size_t max, bool utf8) {
+    if (chars.size() <= max) return;
+    std::size_t at = 0;
+    while (at < chars.size()) {
+        const std::uint8_t b = chars[at];
+        std::size_t len = 1;
+        if (utf8) len = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+        else len = core::text::sjisLead(b) ? 2 : 1;
+        if (at + len > max) break;
+        at += len;
+    }
+    chars.resize(at);
+}
+
 std::vector<std::uint8_t> textEventBody(const GtrTrack& t, const TextSettings& s, bool* lossy) {
     bool whole = true;
     std::vector<std::uint8_t> chars = t.utf8 ? std::vector<std::uint8_t>(s.utf8.begin(), s.utf8.end()) : text::utf8ToSjis(s.utf8, &whole);
     // a NUL would end the text early; line ends do nothing in a one-line text
     chars.erase(std::remove_if(chars.begin(), chars.end(), [](std::uint8_t c) { return c == 0 || c == '\r' || c == '\n'; }), chars.end());
-    if (chars.size() > 1000) chars.resize(1000);
+    cutText(chars, 1000, t.utf8);
     if (lossy != nullptr) *lossy = !whole;
     ByteWriter w;
     writeGtrLength(w, std::max<std::uint32_t>(1, std::min<std::uint32_t>(s.duration, 16639)));

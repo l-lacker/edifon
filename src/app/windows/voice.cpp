@@ -316,7 +316,7 @@ void chooser(App& app, int channel) {
     // what happened, and where the libraries come from
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(210.0f) + px(8.0f) + entriesW);
     if (!g.chooserMessage.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(g.chooserMessage.c_str());
         ImGui::PopStyleColor();
     }
@@ -442,7 +442,7 @@ void header(App& app, int channel) {
         label(shared);
     }
     if (!g.toolMessage.empty() && g.toolMessageChannel == channel) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         label(g.toolMessage.c_str());
         ImGui::PopStyleColor();
     }
@@ -742,7 +742,7 @@ void voiceEditor(VoiceCtx& c, const std::vector<VoiceZone>& zones) {
     label(line);
     if (c.readOnly) {
         ImGui::SameLine(0, px(10.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(TR("Showing the voice as it was. Release Compare to edit."));
         ImGui::PopStyleColor();
     }

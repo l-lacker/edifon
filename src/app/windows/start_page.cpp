@@ -44,7 +44,7 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
     const Theme& t = theme();
     const std::vector<recovery::Entry> list = recovery::leftovers();
     if (list.empty()) return;
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
     ImGui::PushFont(t.f.bold, 0.0f);
     ImGui::TextUnformatted(TR("Edifon was closed without saving these tunes"));
     ImGui::PopFont();

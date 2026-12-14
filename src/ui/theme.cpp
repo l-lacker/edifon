@@ -172,6 +172,7 @@ Palette silver() {
     p.good = rgb(0x58B030);
     p.bad = rgb(0xD0412F);
     p.warn = rgb(0xD0A018);
+    p.warnInk = rgb(0x7D600E);  // the amber of the lamps is too light for text on these panels
     p.info = rgb(0x2F7FC2);
     p.motor = rgb(0x7E57C2);
     p.lcdBack = rgb(0x1C221E);
@@ -185,13 +186,16 @@ Palette silver() {
 }
 
 Palette paletteOf(ThemeId id) {
+    Palette p;
     switch (id) {
-        case ThemeId::Carbon: return carbon();
-        case ThemeId::Graphite: return graphite();
-        case ThemeId::Olive: return olive();
-        case ThemeId::Silver: return silver();
-        default: return slate();
+        case ThemeId::Carbon: p = carbon(); break;
+        case ThemeId::Graphite: p = graphite(); break;
+        case ThemeId::Olive: p = olive(); break;
+        case ThemeId::Silver: p = silver(); break;
+        default: p = slate(); break;
     }
+    if (p.warnInk == 0) p.warnInk = p.warn;
+    return p;
 }
 
 Look g_look;

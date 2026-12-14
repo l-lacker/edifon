@@ -232,7 +232,7 @@ void changeList(const tt::Preview& p) {
     const Theme& t = theme();
     for (const core::Change& c : p.result.changes) {
         if (c.code == "trim.empty" || c.code == "loudness.none") {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             wrapped(fit::changeSentence(c, fit::translate).c_str(), false);
             ImGui::PopStyleColor();
             continue;

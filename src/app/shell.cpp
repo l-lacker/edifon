@@ -809,12 +809,12 @@ void statusBar(App& a) {
         }
         if (text[0] != 0) ImGui::TextUnformatted(text);
         else if (tempoUntold) {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             ImGui::TextUnformatted(TR("The tempo of this tune could not be told: bars are in milliseconds."));
             ImGui::PopStyleColor();
         } else if (a.haveDocument && drawRingtoneNotice(a)) {
         } else if (!playerLine.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             ImGui::TextUnformatted(playerLine.c_str());
             ImGui::PopStyleColor();
         } else label(TR("Point at anything to see what it does."));

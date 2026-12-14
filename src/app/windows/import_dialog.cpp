@@ -89,7 +89,7 @@ void wordsRow() {
     if (!g.words.readable) {
         char line[200];
         std::snprintf(line, sizeof line, TR("The words are in a character set Edifon cannot read (%s), so they are left out."), g.words.charsetName.c_str());
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(line);
         ImGui::PopStyleColor();
         return;
@@ -132,7 +132,7 @@ void wordsRow() {
     std::snprintf(line, sizeof line, TC("%d {#line|lines} of words, the first: %s", {g.wordLines}).c_str(), g.wordLines, first.c_str());
     chips::wrappedDim(line);
     if (g.wordsTrack && g.wordsTrack->utf8) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(TR("Some letters are not in Shift-JIS, the character set of the first phones with pictures: the words are stored as UTF-8, which later phones read. Which phones show them is not known."));
         ImGui::PopTextWrapPos();

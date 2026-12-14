@@ -301,7 +301,7 @@ void numbers(const core::Song& song, const core::PatternizeResult& r) {
     }
     if (r.mutedClips > 0 || r.unplayedPatterns > 0) {
         std::snprintf(text, sizeof text, TR("Muted clips (%d) and patterns that no clip plays (%d) do not sound, so they are left out."), r.mutedClips, r.unplayedPatterns);
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         wrapped(text, false);
         ImGui::PopStyleColor();
     }
@@ -456,7 +456,7 @@ void patternizeDialog(App& app, bool* open) {
             ImGui::Dummy(ImVec2(0, px(6.0f)));
             numbers(song, g.result);
         } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             wrapped(TR(g.result.problem.c_str()), false);
             ImGui::PopStyleColor();
         }

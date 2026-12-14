@@ -913,7 +913,7 @@ void scriptPane(App& app, const core::Script& sc) {
     editor(app, sc, editorH);
     const Layout& l = layoutOf(s.text);
     if (l.dialect == ScriptDialect::Global) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(TR("Phones do not speak romaji. Press Convert to kana before you save the tune."));
         ImGui::PopTextWrapPos();

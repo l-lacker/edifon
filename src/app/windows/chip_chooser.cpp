@@ -241,10 +241,7 @@ void chipButton(App& app, float widthAt100, bool compact) {
         ImGui::TextUnformatted(g_change.done.c_str());
     } else if (tuneHasNotes(app.doc.song())) {
         ImGui::PopStyleColor();
-        // the warning colour is made for dark panels; on a light one it is darkened to stay readable
-        const ImU32 p = t.c.panel;
-        const bool light = 0.299f * (float)(p & 0xFF) + 0.587f * (float)((p >> 8) & 0xFF) + 0.114f * (float)((p >> 16) & 0xFF) > 140.0f;
-        ImGui::PushStyleColor(ImGuiCol_Text, light ? darken(t.c.warn, 0.4f) : t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);  // readable on light panels too
         ImGui::TextUnformatted(TR("Before the chip changes, Edifon shows what has to change so that the tune plays on it."));
     }
     ImGui::PopStyleColor();

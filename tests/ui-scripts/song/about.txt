@@ -1,0 +1,9 @@
+10 move 188 14
+12 click
+16 shot out/about-menu.png
+18 move 220 40
+20 click
+26 shot out/about.png
+30 press escape
+34 shot out/about-closed.png
+36 quit

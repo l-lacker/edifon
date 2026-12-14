@@ -1,0 +1,25 @@
+# The chip chooser: open it, choose MA-5, change its mode, close, undo both, open it again.
+5 move 615 49
+8 click
+14 shot chooser-1-open.png
+16 move 800 565
+18 click
+24 shot chooser-2-ma5.png
+26 move 740 471
+28 click
+32 shot chooser-3-fm32.png
+34 press escape
+38 move 74 14
+40 click
+44 shot chooser-4-editmenu.png
+46 press escape
+50 key ctrl down
+51 press z
+53 key ctrl up
+55 key ctrl down
+56 press z
+58 key ctrl up
+62 move 615 49
+64 click
+70 shot chooser-5-undone.png
+72 quit

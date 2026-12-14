@@ -206,3 +206,44 @@ TEST_CASE("paths beyond 260 characters work") {
     CHECK(entries.size() == 1);
     // the temporary folder's own cleanup walks the same long paths
 }
+
+namespace {
+// Puts the current folder back at the end of a scope.
+struct CurrentFolderAgain {
+    std::wstring saved;
+    CurrentFolderAgain() {
+        wchar_t buf[32768];
+        const DWORD n = GetCurrentDirectoryW(32768, buf);
+        saved.assign(buf, n < 32768 ? n : 0);
+    }
+    ~CurrentFolderAgain() {
+        if (!saved.empty()) SetCurrentDirectoryW(saved.c_str());
+    }
+};
+}  // namespace
+
+TEST_CASE("a relative path that is long only together with the current folder works") {
+    TempFolder dir;
+    std::string base = dir.path();
+    while (base.size() < 216) base = join(base, std::string(20, 'c'));
+    REQUIRE(makeDirs(base, nullptr));
+    CurrentFolderAgain restore;
+    REQUIRE(SetCurrentDirectoryW(widen(base).c_str()));
+    // short enough on its own, too long once the system puts the current folder in front
+    const std::string rel = std::string(60, 'd') + "\\" + std::string(60, 'e');
+    REQUIRE(base.size() + rel.size() > 260);
+    std::string error;
+    REQUIRE_MESSAGE(makeDirs(rel, &error), error);
+    const std::string path = join(rel, "f.bin");
+    REQUIRE_MESSAGE(writeFileAtomic(path, bytes("rel"), &error), error);
+    std::vector<std::uint8_t> back;
+    REQUIRE_MESSAGE(readFile(path, &back, &error), error);
+    CHECK(back == bytes("rel"));
+    CHECK(fileExists(path));
+    std::vector<DirEntry> entries;
+    CHECK(listDir(rel, &entries));
+    CHECK(entries.size() == 1);
+    // a device name stays a device name, whatever the system makes of it with the long current folder in front
+    const std::wstring device = toWidePath(std::string(30, 'x') + "\\..\\NUL");
+    CHECK(device.compare(0, 7, L"\\\\?\\UNC") != 0);
+}

@@ -520,6 +520,26 @@ TEST_CASE("smf: writer computes deltas, keeps order and puts end-of-track last")
     CHECK(eb.tracks[0].events.size() == 1);
 }
 
+TEST_CASE("smf: a RIFF chunk of 4 GB minus one ends the search for the data chunk") {
+    // 0xFFFFFFFF and its pad byte make 4 GB, which wraps to 0 in 32 bits; the reader must not take that as "skip
+    // nothing" and find a data chunk inside the claimed length.
+    Bytes body = bytes({0x00, 0x90, 0x3C, 0x64});
+    append(body, endOfTrackBytes());
+    const Bytes smfBytes = file0(body);
+    Bytes riff;
+    auto le32 = [&](std::uint32_t v) { for (int i = 0; i < 4; i++) riff.push_back((std::uint8_t)(v >> (8 * i))); };
+    riff.insert(riff.end(), {'R', 'I', 'F', 'F'});
+    le32(0);
+    riff.insert(riff.end(), {'R', 'M', 'I', 'D', 'J', 'U', 'N', 'K'});
+    le32(0xFFFFFFFFu);
+    riff.insert(riff.end(), {'d', 'a', 't', 'a'});
+    le32((std::uint32_t)smfBytes.size());
+    append(riff, smfBytes);
+    Findings f;
+    CHECK(readBytes(riff, &f).tracks.empty());
+    CHECK(f.has("smf.riff_no_data"));
+}
+
 TEST_CASE("smf: writer reports what it cannot write") {
     File file;
     Track t;

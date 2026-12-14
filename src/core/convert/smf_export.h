@@ -1,0 +1,30 @@
+// A Song becomes a Standard MIDI File.
+//
+// The song is flattened first (clips and patterns resolved). Format 1 gives a conductor track (title, copyright,
+// tempo, meter, master volume, START and STOP cue points) and one track per channel that has something to say; a
+// channel track starts with the channel's bank, program, volume, pan, expression and bend range at tick 0. Format 0
+// puts all of it in one track. Channels above 15 are written through port meta events. Importing the result gives
+// the song back (tests/core/convert checks this).
+//
+// What a MIDI file cannot hold is left out: channel colour, lamp, motor, solo, the song's own voices and samples,
+// loop markers. A channel name needs a track of its own, so format 0 loses channel names. An unnamed channel
+// stays unnamed.
+//
+// Finding codes:
+//   convert.smf.text_lossy          Warning  a text had characters that Latin-1 cannot write; they became "?"
+//   convert.smf.song_voice_not_written Note  a channel uses a voice the song defines; a MIDI file cannot say that
+#pragma once
+#include "core/findings.h"
+#include "core/model/song.h"
+#include "core/smf/smf.h"
+
+namespace edifon::core {
+
+struct SmfExportOptions {
+    int format = 1;            // 0 or 1
+    bool skipMuted = false;    // leave out the channels marked as muted
+};
+
+smf::File exportSmf(const Song& song, const SmfExportOptions& options = SmfExportOptions(), Findings* findings = nullptr);
+
+}  // namespace edifon::core

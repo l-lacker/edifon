@@ -4,9 +4,13 @@ The order things are built in. Each step ends with something that works and is t
 
 ## 1. Foundation
 
-- Repository, build, the look of the interface, the control set. (done: shell and controls)
-- Knowledge: specifications of the format, the emulator DLLs' interface, what the old tools did. (`docs/spec`, `docs/research`)
+- Repository, build, the look of the interface, the control set. Done: five themes, a custom title bar, tooltips,
+  English and Russian, interface sizes, pictures and scripted input for checking the look without a person.
+- Knowledge: specifications of the format, the emulator DLLs' interface, what the old tools did. Done:
+  `docs/spec`, `docs/research`; open questions are listed at the end of each specification.
 - A toolchain whose output runs on Windows XP, and a check of every build against XP's and Windows 7's system DLLs.
+  Done on paper and by static audit (`docs/dev/toolchain.md`); a run on a real XP has not happened.
+- Platform layer, MIDI files, audio output and MIDI input, the song model with undo. Done.
 
 ## 2. Sound
 

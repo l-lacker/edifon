@@ -400,9 +400,10 @@ File read(ByteSpan data, Findings* findings) {
                 found = true;
                 break;
             }
-            const std::size_t skip = (std::size_t)len + (len & 1);
+            // In 64 bits: a length of 0xFFFFFFFF plus its pad byte would wrap to 0 in a 32-bit size_t.
+            const std::uint64_t skip = (std::uint64_t)len + (len & 1);
             if (skip > rr.remaining()) break;
-            rr.skip(skip);
+            rr.skip((std::size_t)skip);
         }
         if (!found) {
             rep.error("smf.riff_no_data", "the RIFF RMID file has no data chunk", 0);
@@ -530,8 +531,10 @@ void writeTrack(ByteWriter& out, const Track& t, bool runningStatus, Findings* f
             endTick = std::max(endTick, e.tick);
             continue;
         }
-        const bool ok = (e.kind == EventKind::Channel && e.status >= 0x80 && e.status <= 0xEF) ||
-                        (e.kind == EventKind::SysEx && (e.status == 0xF0 || e.status == 0xF7)) || e.kind == EventKind::Meta;
+        // A length is a variable-length number too, so data longer than kMaxDelta cannot be written either.
+        const bool ok = ((e.kind == EventKind::Channel && e.status >= 0x80 && e.status <= 0xEF) ||
+                         (e.kind == EventKind::SysEx && (e.status == 0xF0 || e.status == 0xF7)) || e.kind == EventKind::Meta) &&
+                        e.bytes.size() <= kMaxDelta;
         if (!ok) {
             if (!badWarned && findings != nullptr) findings->warn("smf.write.bad_event", "an event that cannot be written was left out");
             badWarned = true;

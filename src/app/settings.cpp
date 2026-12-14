@@ -1,0 +1,155 @@
+#include "app/settings.h"
+
+#include <cstdio>
+
+#include "core/ini.h"
+#include "platform/file.h"
+#include "platform/path.h"
+
+namespace edifon::app {
+namespace {
+
+Settings g_settings;
+std::string g_path;
+std::string g_lastWritten;
+core::Ini g_ini;  // kept, so that comments and unknown keys of the file survive
+
+const int kRecentCount = 10;
+
+const char* themeKey(ui::ThemeId id) {
+    switch (id) {
+        case ui::ThemeId::Carbon: return "carbon";
+        case ui::ThemeId::Graphite: return "graphite";
+        case ui::ThemeId::Olive: return "olive";
+        case ui::ThemeId::Silver: return "silver";
+        default: return "slate";
+    }
+}
+
+ui::ThemeId themeOf(const std::string& key) {
+    for (int i = 0; i < ui::kThemeCount; i++)
+        if (key == themeKey((ui::ThemeId)i)) return (ui::ThemeId)i;
+    return ui::ThemeId::Slate;
+}
+
+std::string settingsPath() {
+    const std::string beside = platform::join(platform::exeDirectory(), "edifon.ini");
+    if (platform::fileExists(beside)) return beside;
+    return platform::join(platform::appDataDir(), "edifon.ini");
+}
+
+void fill(core::Ini& ini, const Settings& s) {
+    ini.set("look", "theme", themeKey(s.look.theme));
+    ini.set("look", "font", s.look.font == ui::FontId::Tahoma ? "tahoma" : "segoe");
+    ini.setInt("look", "scale", (int)(s.look.userScale * 100.0f + 0.5f));
+    ini.set("look", "language", s.language);
+    ini.setInt("window", "x", s.windowX);
+    ini.setInt("window", "y", s.windowY);
+    ini.setInt("window", "width", s.windowWidth);
+    ini.setInt("window", "height", s.windowHeight);
+    ini.setBool("window", "maximized", s.windowMaximized);
+    ini.setBool("windows", "browser", s.showBrowser);
+    ini.setBool("windows", "channels", s.showChannels);
+    ini.setBool("windows", "pianoroll", s.showPianoRoll);
+    ini.setBool("windows", "playlist", s.showPlaylist);
+    ini.setBool("windows", "song", s.showSong);
+    ini.eraseSection("browser");
+    for (std::size_t i = 0; i < s.browserFolders.size() && i < 64; i++) {
+        char key[16];
+        std::snprintf(key, sizeof key, "folder%d", (int)i);
+        ini.set("browser", key, s.browserFolders[i]);
+    }
+    ini.set("files", "folder", s.lastFolder);
+    ini.set("files", "projects", s.projectFolder);
+    ini.set("sound", "device", s.audioDevice);
+    ini.setInt("sound", "buffer", s.audioBufferMs);
+    ini.set("midi", "input", s.midiInput);
+    ini.eraseSection("recent");
+    for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
+        char key[16];
+        std::snprintf(key, sizeof key, "file%d", (int)i);
+        ini.set("recent", key, s.recentFiles[i]);
+    }
+}
+
+}  // namespace
+
+Settings& settings() {
+    return g_settings;
+}
+
+std::string loadSettings() {
+    g_path = settingsPath();
+    Settings s;
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (platform::readFile(g_path, &bytes, &error, 1024 * 1024)) {
+        g_ini.load(std::string_view((const char*)bytes.data(), bytes.size()));
+        s.look.theme = themeOf(g_ini.getString("look", "theme", "slate"));
+        s.look.font = g_ini.getString("look", "font", "segoe") == "tahoma" ? ui::FontId::Tahoma : ui::FontId::Segoe;
+        int scale = g_ini.getInt("look", "scale", 100);
+        if (scale < 50) scale = 50;
+        if (scale > 300) scale = 300;
+        s.look.userScale = (float)scale / 100.0f;
+        s.language = g_ini.getString("look", "language", "en");
+        s.windowX = g_ini.getInt("window", "x", 0);
+        s.windowY = g_ini.getInt("window", "y", 0);
+        s.windowWidth = g_ini.getInt("window", "width", 0);
+        s.windowHeight = g_ini.getInt("window", "height", 0);
+        s.windowMaximized = g_ini.getBool("window", "maximized", false);
+        s.showBrowser = g_ini.getBool("windows", "browser", true);
+        s.showChannels = g_ini.getBool("windows", "channels", true);
+        s.showPianoRoll = g_ini.getBool("windows", "pianoroll", true);
+        s.showPlaylist = g_ini.getBool("windows", "playlist", false);
+        s.showSong = g_ini.getBool("windows", "song", false);
+        for (int i = 0; i < 64; i++) {
+            char key[16];
+            std::snprintf(key, sizeof key, "folder%d", i);
+            const std::string folder = g_ini.getString("browser", key);
+            if (!folder.empty()) s.browserFolders.push_back(folder);
+        }
+        s.lastFolder = g_ini.getString("files", "folder");
+        s.projectFolder = g_ini.getString("files", "projects");
+        s.audioDevice = g_ini.getString("sound", "device");
+        s.audioBufferMs = g_ini.getInt("sound", "buffer", 40);
+        if (s.audioBufferMs < 10) s.audioBufferMs = 10;
+        if (s.audioBufferMs > 500) s.audioBufferMs = 500;
+        s.midiInput = g_ini.getString("midi", "input");
+        for (int i = 0; i < kRecentCount; i++) {
+            char key[16];
+            std::snprintf(key, sizeof key, "file%d", i);
+            const std::string path = g_ini.getString("recent", key);
+            if (!path.empty()) s.recentFiles.push_back(path);
+        }
+    }
+    g_settings = s;
+    fill(g_ini, g_settings);
+    g_lastWritten = g_ini.serialise();
+    return g_path;
+}
+
+bool saveSettings() {
+    if (g_path.empty()) g_path = settingsPath();
+    fill(g_ini, g_settings);
+    const std::string text = g_ini.serialise();
+    if (text == g_lastWritten) return true;
+    std::string error;
+    platform::makeDirs(platform::dirName(g_path), &error);
+    if (!platform::writeFileAtomic(g_path, text.data(), text.size(), &error)) return false;
+    g_lastWritten = text;
+    return true;
+}
+
+void addRecentFile(const std::string& path) {
+    if (path.empty()) return;
+    std::vector<std::string>& r = g_settings.recentFiles;
+    for (std::size_t i = 0; i < r.size();) {
+        if (r[i] == path) r.erase(r.begin() + (long)i);
+        else i++;
+    }
+    r.insert(r.begin(), path);
+    if ((int)r.size() > kRecentCount) r.resize((std::size_t)kRecentCount);
+    g_settings.lastFolder = platform::dirName(path);
+}
+
+}  // namespace edifon::app

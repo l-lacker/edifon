@@ -1,0 +1,16 @@
+3 move 90 191
+4 click
+8 press left
+12 shot build/ui-shots/browser/keys-1-closed.png
+14 press right
+18 press right
+22 press down
+26 shot build/ui-shots/browser/keys-2-moved-into-folder.png
+28 press left
+32 press left
+36 shot build/ui-shots/browser/keys-3-back-to-parent.png
+38 press end
+42 shot build/ui-shots/browser/keys-4-end.png
+44 press home
+48 shot build/ui-shots/browser/keys-5-home.png
+49 quit

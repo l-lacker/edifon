@@ -1,6 +1,8 @@
 #include "app/shell.h"
 
 #include "app/app.h"
+#include "app/files.h"
+#include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
 #include "imgui.h"
@@ -26,6 +28,16 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.stop();
     a.haveDocument = true;
+}
+
+void openPath(App& a, const std::string& path) {
+    if (path.empty()) return;
+    Problem problem;
+    if (!openDocument(a, path, &problem)) showProblem(problem);
+}
+
+void openWithDialog(App& a, bool midiOnly) {
+    openPath(a, askOpenPath(midiOnly));
 }
 
 void togglePlay(App& a) {
@@ -92,11 +104,17 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("File"))) {
         if (ImGui::MenuItem(TR("New"), "Ctrl+N")) newTune(a);
-        ImGui::MenuItem(TR("Open..."), "Ctrl+O", false, false);
+        if (ImGui::MenuItem(TR("Open..."), "Ctrl+O")) openWithDialog(a, false);
+        if (ImGui::BeginMenu(TR("Open recent"), !settings().recentFiles.empty())) {
+            const std::vector<std::string> recent = settings().recentFiles;
+            for (const std::string& path : recent)
+                if (ImGui::MenuItem(path.c_str())) openPath(a, path);
+            ImGui::EndMenu();
+        }
         ImGui::MenuItem(TR("Save"), "Ctrl+S", false, false);
         ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, false);
         ImGui::Separator();
-        ImGui::MenuItem(TR("Import MIDI..."), nullptr, false, false);
+        if (ImGui::MenuItem(TR("Import MIDI..."))) openWithDialog(a, true);
         ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, false);
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) *quit = true;
@@ -115,6 +133,9 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Channels"), "F6", &a.view.showChannels);
         ImGui::MenuItem(TR("Piano roll"), "F7", &a.view.showPianoRoll);
         ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
+        ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
+        ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
+        ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -155,10 +176,12 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
         ImGui::MenuItem(TR("Convert files..."), nullptr, false, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Help"))) {
-        ImGui::MenuItem(TR("About Edifon"), nullptr, false, false);
+        if (ImGui::MenuItem(TR("About Edifon"))) a.view.showAbout = true;
         ImGui::EndMenu();
     }
     {
@@ -221,7 +244,7 @@ void toolbar(App& a) {
         if (iconButton("##new", Icon::New)) newTune(a);
         hint(TR("New: start an empty tune (Ctrl+N)"));
         ImGui::SameLine(0, gap);
-        iconButton("##open", Icon::Open);
+        if (iconButton("##open", Icon::Open)) openWithDialog(a, false);
         hint(TR("Open: load a ringtone, a MIDI file or a project (Ctrl+O)"));
         ImGui::SameLine(0, gap);
         ImGui::BeginDisabled(!have);
@@ -263,11 +286,11 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(10));
         char pos[32];
         formatPosition(a, pos, sizeof pos);
-        lcd("##time", pos, 86);
+        lcd("##time", pos, 86, TR("TIME"));
         hint(TR("Position in the tune: minutes, seconds, milliseconds"));
         ImGui::SameLine(0, px(4));
         float bpm = have ? (float)a.doc.song().time.bpmAt(0) : 120.0f;
-        if (lcdDrag("##tempo", &bpm, 20, 400, 0.5f, "%.0f", 46)) {
+        if (lcdDrag("##tempo", &bpm, 20, 400, 0.5f, "%.0f", 40, TR("TEMPO"))) {
             if (!a.doc.inGesture()) a.doc.beginGesture("Change tempo");
             a.doc.gestureEdit([&](core::Song& s) { s.time.setTempoBpm(0, std::floor(bpm + 0.5f)); });
         }
@@ -277,13 +300,14 @@ void toolbar(App& a) {
         toolbarDivider();
 
         ImGui::SameLine(0, px(6));
-        iconTextButton(have ? core::chipName(a.doc.song().target.chip) : "MA-3", Icon::Chip, ImVec2(px(78), t.rowHeight + px(2)));
-        hint(TR("The sound chip this tune is written for. Click to choose another"));
+        chipButton(a, 78);
+        ImGui::SameLine(0, px(4));
+        problemsLight(a);
         ImGui::SameLine(0, px(6));
-        lcd("##voices", "0/40", 54);
+        lcd("##voices", "0/40", 50, TR("VOICES"));
         hint(TR("Voices sounding now, and the most this chip can play at once"));
         ImGui::SameLine(0, px(4));
-        lcd("##size", "0 B", 64);
+        lcd("##size", "0 B", 56, TR("SIZE"));
         hint(TR("Size of the finished file"));
         ImGui::SameLine(0, px(8));
         ImGui::BeginGroup();
@@ -297,6 +321,46 @@ void toolbar(App& a) {
         ImGui::SameLine(0, 0);
         lamp("##vib", t.c.motor, 0.0f);
         hint(TR("The handset's vibration motor, as this tune drives it"));
+
+        // the windows of the workspace, by name, at the right end
+        struct WindowButton { const char* name; Icon icon; bool* shown; const char* hintText; };
+        const WindowButton buttons[] = {
+            {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)")},
+            {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
+            {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
+            {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
+            {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
+        };
+        const float avail = ImGui::GetWindowWidth() - (ImGui::GetItemRectMax().x - p0.x) - px(16);
+        float wordsW = 0.0f;
+        for (const WindowButton& b : buttons) wordsW += ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22) + gap;
+        const bool words = wordsW <= avail;  // words when there is room, pictures alone when not
+        const float iconsW = (float)(sizeof buttons / sizeof buttons[0]) * (t.rowHeight + px(2) + gap);
+        const float total = words ? wordsW : iconsW;
+        if (total <= avail) {
+            ImGui::SameLine(ImGui::GetWindowWidth() - total - px(8) + gap);
+            for (const WindowButton& b : buttons) {
+                ImGui::PushID(b.name);
+                if (words) {
+                    // a latching button with a picture and the window's name
+                    const bool on = *b.shown;
+                    if (on) ImGui::PushStyleColor(ImGuiCol_Text, t.c.textBright);
+                    bool latched = on;
+                    const float w = ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22);
+                    const ImVec2 at = ImGui::GetCursorScreenPos();
+                    if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
+                    const ImU32 ink = on ? t.c.textBright : t.c.text;
+                    ImDrawList* wdl = ImGui::GetWindowDrawList();
+                    drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
+                    wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
+                    if (on) ImGui::PopStyleColor();
+                } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+                hint(b.hintText);
+                ImGui::PopID();
+                ImGui::SameLine(0, gap);
+            }
+            ImGui::NewLine();
+        }
         ImGui::EndDisabled();
     }
     ImGui::End();
@@ -340,6 +404,7 @@ void shortcuts(App& a) {
     if (io.WantTextInput) return;
     const bool ctrl = io.KeyCtrl;
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) newTune(a);
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) openWithDialog(a, false);
     if (!a.haveDocument) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) togglePlay(a);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, true)) a.doc.undo();
@@ -348,9 +413,22 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) a.view.showChannels = !a.view.showChannels;
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) a.view.showPianoRoll = !a.view.showPianoRoll;
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
+    if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
+    if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) a.view.showProblems = !a.view.showProblems;
 }
 
 }  // namespace
+
+void shellStoreSettings() {
+    const App& a = app();
+    Settings& s = settings();
+    s.showBrowser = a.view.showBrowser;
+    s.showChannels = a.view.showChannels;
+    s.showPianoRoll = a.view.showPianoRoll;
+    s.showPlaylist = a.view.showPlaylist;
+    s.showSong = a.view.showSong;
+}
 
 bool shellWantsFrames() {
     return app().haveDocument && app().player.playing();
@@ -362,10 +440,16 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (first) {
         first = false;
         a.view.showGallery = options.showGallery;
+        a.view.showBrowser = settings().showBrowser;
+        a.view.showChannels = settings().showChannels;
+        a.view.showPianoRoll = settings().showPianoRoll;
+        a.view.showPlaylist = settings().showPlaylist;
+        a.view.showSong = settings().showSong;
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
             a.haveDocument = true;
         }
+        if (!options.openPath.empty()) openPath(a, options.openPath);
     }
     bool quit = false;
     shortcuts(a);
@@ -390,6 +474,9 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###channels", top);
             ImGui::DockBuilderDockWindow("###pianoroll", bottom);
             ImGui::DockBuilderDockWindow("###playlist", bottom);
+            ImGui::DockBuilderDockWindow("###song", left);
+            ImGui::DockBuilderDockWindow("###events", bottom);
+            ImGui::DockBuilderDockWindow("###problems", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -397,11 +484,26 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showChannels) channelRackWindow(a, &a.view.showChannels);
         if (a.view.showPlaylist) playlistWindow(a, &a.view.showPlaylist);
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
+        if (a.view.showSong) songWindow(a, &a.view.showSong);
+        if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
+        if (a.view.showProblems) problemsWindow(a, &a.view.showProblems);
     } else {
-        const StartChoice choice = startPage();
+        std::string recentPath;
+        const StartChoice choice = startPage(&recentPath);
         if (choice == StartChoice::New) newTune(a);
+        else if (choice == StartChoice::Open) openWithDialog(a, false);
+        else if (choice == StartChoice::ImportMidi) openWithDialog(a, true);
+        else if (choice == StartChoice::Recent) openPath(a, recentPath);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
+    {
+        const std::vector<std::string> dropped = frameTakeDroppedFiles();
+        if (!dropped.empty()) openPath(a, dropped[0]);
+        openPath(a, takeOpenRequest());
+    }
+    if (a.view.showAbout) aboutBox(&a.view.showAbout);
+    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    problemBox();
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one
         const ImGuiViewport* vp = ImGui::GetMainViewport();

@@ -11,6 +11,9 @@
 #   {wavs}     two WAV files from the reference material, separated by |
 #   {fixture}  the browser's folder tree (tests/ui-scripts/browser/make-fixture.cmd)
 #   {engines}  the engines folder beside the program; {tmp} a scratch folder of this run; {here} the script's folder
+#   {ringtone} a scratch copy of the corpus file GuitarMan.mmf (a script may save it)
+#   {threenotes} a scratch ringtone of three notes, whose tempo cannot be told
+# A placeholder may stand alone among the options: it is then one argument (a file to open), spaces and all.
 
 batch/empty.txt : --size 1400x860 --demo ; EDIFON_BATCH_FILES=-
 batch/* : --size 1400x860 --demo ; EDIFON_BATCH_FILES={mididir}
@@ -33,6 +36,10 @@ drumgrid/* : --size 1280x1400 --demo ; EDIFON_ENGINES_DIR={engines}
 
 events/* : --size 1280x800 --demo
 
+exportmmf/export.txt : --size 1280x800 --demo ; EDIFON_EXPORT_FOLDER={tmp}
+exportmmf/notice.txt : --size 1280x800 --demo ; EDIFON_NOTICE_DEMO=1
+exportmmf/* : --size 1280x800 --demo
+
 export/write-fails.txt : --size 1280x800 --demo ; EDIFON_EXPORT_FOLDER={tmp}\missing\folder
 export/look.txt : --size 1280x800 --demo --theme silver --scale 1.5 ; EDIFON_ENGINES_DIR={engines}
 export/* : --size 1280x800 --demo ; EDIFON_ENGINES_DIR={engines} ; EDIFON_EXPORT_FOLDER={tmp} ; EDIFON_EXPORT_SLOW_MS=30
@@ -52,6 +59,11 @@ inspector/phrase.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\MA-3 mi
 inspector/compare.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Software\VLF-MA2\Classic1.mmf ; EDIFON_INSPECT2={corpus}\Software\VLF-MA3\Classic_MA3.mmf
 
 live-input/* : --size 1280x800 --demo
+
+patterns/empty.txt : --size 1280x800 --new
+patterns/look15.txt : --size 1280x800 --scale 1.5 --theme silver --demo ; EDIFON_PATTERNIZE_DEMO=1
+patterns/ru.txt : --size 1280x800 --lang ru --demo ; EDIFON_PATTERNIZE_DEMO=1
+patterns/* : --size 1280x800 --demo ; EDIFON_PATTERNIZE_DEMO=1
 
 piano-roll/key_chords.txt : --size 1280x800 --demo --windows pianoroll
 piano-roll/tools_scale150.txt : --size 1280x800 --scale 1.5 --theme silver --demo
@@ -77,6 +89,9 @@ rack2/s15.txt : --size 1400x1400 --scale 1.5 --demo
 rack2/first.txt : --size 1280x900 --demo ; EDIFON_ENGINES_DIR={engines}
 rack2/* : --size 1280x900 --demo
 
+rack3/history15.txt : --size 1280x800 --scale 1.5 --demo ; EDIFON_PATTERNIZE_DEMO=1 ; EDIFON_ENGINES_DIR={engines}
+rack3/* : --size 1280x800 --demo ; EDIFON_PATTERNIZE_DEMO=1 ; EDIFON_ENGINES_DIR={engines}
+
 recovery/* : --size 1400x860 ; EDIFON_RECOVERY_DEMO=1
 
 samples/empty.txt : --size 1280x1100 --demo
@@ -87,6 +102,12 @@ samples/* : --size 1280x1100 --demo ; EDIFON_SAMPLES_DEMO=1
 
 settings/scale150.txt : --size 1280x800 --scale 1.5 --demo ; EDIFON_ENGINES_DIR={engines}
 settings/* : --size 1280x800 --demo ; EDIFON_ENGINES_DIR={engines}
+
+setup/engine-setup.txt : --size 1280x800 --demo --windows enginesetup
+setup/settings-engines.txt : --size 1280x800 --demo --windows settings ; EDIFON_ENGINES_DIR={engines}
+setup/problem-box.txt : --size 1280x800 --demo ; EDIFON_ENGINES_DIR={tmp}\no-engines
+setup/tempo.txt : --size 1280x800 --windows tempo {ringtone}
+setup/tempo-notice.txt : --size 1280x800 {threenotes}
 
 song/look-wide-scale15.txt : --size 1600x1000 --scale 1.5 --demo
 song/about-scale15.txt : --size 1280x800 --scale 1.5 --demo
@@ -119,3 +140,12 @@ voice/scale150.txt : --size 1280x1400 --scale 1.5 --demo
 voice/narrow.txt : --size 720x1000 --demo
 voice/look.txt : --size 1280x1400 --demo --theme silver
 voice/* : --size 1280x1400 --demo
+
+walks/start.txt : --size 1280x800
+walks/open-given.txt : --size 1280x800 {ringtone}
+walks/road1.txt : --size 1280x800 ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road2.txt : --size 1280x800 {ringtone}
+walks/road3.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road3b.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road4.txt : --size 1280x800 ; EDIFON_SOUNDTUNE_DEMO={corpus}\GuitarMan.mp3 ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road5.txt : --size 1280x800 ; EDIFON_BATCH_FILES={mididir}

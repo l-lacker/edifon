@@ -97,7 +97,14 @@ def prepare(bin_dir, tmp):
     engines = os.path.join(bin_dir, 'engines')
     if not os.path.isdir(engines) and os.path.exists(os.path.join(ROOT, 'tools', 'fetch-engines.cmd')):
         subprocess.call(['cmd', '/c', os.path.join(ROOT, 'tools', 'fetch-engines.cmd'), bin_dir], stdout=subprocess.DEVNULL)
+    ringtone = os.path.join(tmp, 'ringtone', 'GuitarMan.mmf')
+    os.makedirs(os.path.dirname(ringtone), exist_ok=True)
+    if os.path.exists(os.path.join(corpus, 'GuitarMan.mmf')):
+        shutil.copyfile(os.path.join(corpus, 'GuitarMan.mmf'), ringtone)
+    threenotes = make_three_notes(bin_dir, tmp)
     return {
+        '{ringtone}': ringtone,
+        '{threenotes}': threenotes,
         '{corpus}': corpus,
         '{midi}': midi,
         '{mididir}': mididir,
@@ -106,6 +113,22 @@ def prepare(bin_dir, tmp):
         '{engines}': engines,
         '{tmp}': tmp,
     }
+
+
+def make_three_notes(bin_dir, tmp):
+    """A ringtone of three notes, made with edifon-cli from a MIDI file written here: its tempo cannot be told."""
+    mid = os.path.join(tmp, 'three.mid')
+    out = os.path.join(tmp, 'three.mmf')
+    events = bytes([0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20])  # tempo 120
+    for key in (60, 64, 67):
+        events += bytes([0x00, 0x90, key, 0x64, 0x83, 0x60, 0x80, key, 0x40])  # a quarter note each (480 ticks)
+    events += bytes([0x00, 0xFF, 0x2F, 0x00])
+    with open(mid, 'wb') as fh:
+        fh.write(b'MThd' + (6).to_bytes(4, 'big') + bytes([0, 0, 0, 1, 0x01, 0xE0]))
+        fh.write(b'MTrk' + len(events).to_bytes(4, 'big') + events)
+    cli = os.path.join(bin_dir, 'edifon-cli.exe')
+    subprocess.call([cli, 'midi-to-smaf', mid, out, '--chip', 'ma3'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return out
 
 
 def fill(text, values, here):

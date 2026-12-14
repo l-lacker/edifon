@@ -67,6 +67,16 @@ pair and a close ma7 pair through the InstallShield entries, and every pair in `
 quality above. The engine host takes the first of places 1 to 3 that holds both files of an engine
 (`src/engine/locate.cpp`).
 
+## The setup dialog
+
+`src/app/windows/engine_setup.cpp`, "Set up the sound engines", is how a user gets them: from the player's box when an
+engine is missing (**Find them...**), from Settings, Engines (**Find engines...**), from the Tools menu, and by itself
+once at the first start of a copy that has no engine that plays. It runs `Finder` and the voice finder of
+`src/app/setup/voice_setup.h` at once, says what was found in words (`src/app/setup/engine_words.h`), asks for a tick
+before a build other than the reference is installed, and installs with `install()`; folders chosen with "Look in
+another folder..." or dropped on it are searched as user folders. The player forgets its "missing" messages
+(`Player::enginesChanged`) and starts the engines afresh at the next sound, so no restart is needed.
+
 ## Installing them
 
 Installing copies the best usable pair of each engine into `engines\<engine>` beside the program when that

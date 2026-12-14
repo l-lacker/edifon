@@ -29,6 +29,7 @@ struct Settings {
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
     bool typingKeyboard = false;           // the letter keys play notes in the piano roll and the channel rack
     // help
+    bool engineSetupOffered = false;       // the first start offered the "Set up the sound engines" dialog
     bool firstStepsDone = false;           // the first steps card was finished or put away; Help, Show first steps clears it
     // which windows were open
     bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false, showSong = false;

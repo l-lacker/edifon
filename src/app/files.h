@@ -1,5 +1,6 @@
 // Opening and saving the document.
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,9 @@ struct Problem {
     std::string title;    // one short sentence
     std::string text;     // why, and what to do
     std::string details;  // for those who want them: codes, findings, the path
+    // One thing the box can do about it, as its main button beside OK ("Find them..."); none when the label is empty.
+    std::string actionLabel;
+    std::function<void()> action;
 };
 
 // Opens a file as the document. False and a filled Problem when it cannot be opened.

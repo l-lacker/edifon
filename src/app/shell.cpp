@@ -15,6 +15,7 @@
 #include "app/windows/first_steps_card.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
+#include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/file.h"
@@ -419,6 +420,8 @@ void menuBar(App& a, bool* quit) {
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
+        if (ImGui::MenuItem(TR("Set up the sound engines..."))) a.view.showEngineSetup = true;
+        hint(TR("Find Yamaha's engines and voice lists on this computer and copy them where Edifon reads them"));
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
     }
@@ -931,15 +934,23 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         // a hidden run is a scripted one: nobody listens, so nothing reaches a sound device
         if (frameNativeWindow() == nullptr || !IsWindowVisible((HWND)frameNativeWindow())) a.player.setDeviceOverride("null:0");
         if (options.newTune) newTune(a);
+        // the first start without an engine: the setup dialog offers to find them, once
+        if (!options.automated && !settings().engineSetupOffered) {
+            settings().engineSetupOffered = true;
+            saveSettings();
+            bool plays = false;
+            for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
+            if (!plays) a.view.showEngineSetup = true;
+        }
         if (!options.windows.empty()) {
             // for pictures of one window at a time: exactly the windows named
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1038,7 +1049,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
+        if (!dropped.empty() && !engineSetupAcceptDrop(dropped) && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
             // sound files let go over the Samples window are added there; anything else is opened as the tune
             bool added = false;
             for (const std::string& path : dropped) added = samplesAcceptDrop(path) || added;
@@ -1047,7 +1058,8 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
-    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);  // draws the engine setup over itself when asked
+    else if (a.view.showEngineSetup) engineSetupDialog(a, &a.view.showEngineSetup);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);

@@ -70,6 +70,7 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.set("midi", "input", s.midiInput);
     ini.setBool("midi", "typing", s.typingKeyboard);
     ini.setBool("help", "firststeps", s.firstStepsDone);
+    ini.setBool("engines", "offered", s.engineSetupOffered);
     ini.eraseSection("recent");
     for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
         char key[16];
@@ -128,6 +129,7 @@ std::string loadSettings(const std::string& path) {
         s.midiInput = g_ini.getString("midi", "input");
         s.typingKeyboard = g_ini.getBool("midi", "typing", false);
         s.firstStepsDone = g_ini.getBool("help", "firststeps", false);
+        s.engineSetupOffered = g_ini.getBool("engines", "offered", false);
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];
             std::snprintf(key, sizeof key, "file%d", i);

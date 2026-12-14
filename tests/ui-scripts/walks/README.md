@@ -2,8 +2,10 @@
 
 One scripted run per road, a picture at every step, to be read as a beginner reads them (see the report walk.md for what they showed).
 Run all of them with `run.cmd <scratch folder> [lang] [scale]` (English, Russian with `ru`, 150 percent with 1.5). Always hidden, no
-sound. The clicks are placed for 1280x800 at scale 1 and the English interface; at 1.5 or in Russian some moves land beside a
-control and the picture shows it. Delete the scratch folder afterwards.
+sound. The scripts name the controls they click by their labels (`click-item Export...`, `click-item step@5`, see the comment
+at the top of src/app/main.cpp), so they keep working when rows are added and run in Russian too; only the drags inside the piano
+roll's grid and the sound's wave are given as places inside those surfaces (`move-in`), which depend on the window's size.
+`dump-items <file>` in a script writes every label of a frame, to write new steps by. Delete the scratch folder afterwards.
 
 | Script | Road | Needs |
 | --- | --- | --- |

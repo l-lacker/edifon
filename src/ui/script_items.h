@@ -20,9 +20,12 @@ void scriptItemLabel(ImGuiID id, const char* label);
 // The centre of the item a script names, from the frame drawn last. The name is matched against an item's visible
 // label (what comes before "##"), its id (what comes after "##" or "###") and the whole label; a name that matches
 // nothing is tried once more translated into the interface's language, so that a script in English also runs in
-// Russian. Of several matches the visible one drawn last wins (popups are drawn after what they cover). A name may
+// Russian. A name ending in "*" matches the beginning of a visible label ("Convert *"). Of several matches the visible one in the window drawn in front wins, then the one drawn last. A name may
 // end with "@n" to take the n-th visible match instead (from 1, in the order of drawing).
 bool findScriptItem(const std::string& name, ImVec2* centre);
+// The same, at a place inside the item: fx and fy from 0 (left, top) to 1 (right, bottom). For drags in a surface
+// such as a grid or a wave.
+bool findScriptItemAt(const std::string& name, float fx, float fy, ImVec2* point);
 
 // Writes every labelled item of the frame drawn last, one a line ("label<TAB>x0 y0 x1 y1<TAB>visible|hidden"), to help
 // write a script. False when the file cannot be written.

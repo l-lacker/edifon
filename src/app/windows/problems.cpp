@@ -16,6 +16,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -358,6 +359,7 @@ void problemsLight(App& app, bool allowWords) {
     const ImGuiID id = window->GetID("##problems");
     ImGui::ItemSize(size, ImGui::GetStyle().FramePadding.y);
     if (!ImGui::ItemAdd(bb, id)) return;
+    ui::scriptItemLabel(id, "##problems");  // a script clicks it as "problems"
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;

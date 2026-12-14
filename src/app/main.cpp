@@ -13,7 +13,9 @@
 //                         click-item <label> | rclick-item <label> | dblclick-item <label> | move-item <label>:
 //                         the mouse goes to the control with that label or id, from the frame drawn last
 //                         (ui/script_items.h: "Export...", "play", "Settings...@2"); one not found is named on
-//                         standard error and the line is skipped; dump-items <file.txt> writes every label found
+//                         standard error and the line is skipped; dump-items <file.txt> writes every label found;
+//                         move-in <fx> <fy> <label> goes to a point inside the item (0 0 its top left, 1 1 its
+//                         bottom right), for a drag in a grid or a wave
 //                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
 //                       down, home, end, ctrl, shift, alt)
 //   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D: only for runs that
@@ -264,6 +266,18 @@ void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
         } else if (l.command == "text") io.AddInputCharactersUTF8(l.rest.c_str());
         else if (l.command == "shot") st.shots.push_back(l.rest);
         else if (l.command == "dump-items") edifon::ui::dumpScriptItems(l.rest);
+        else if (l.command == "move-in" && l.args.size() >= 3) {
+            // move-in <fx> <fy> <label>: a point inside the item, for a drag in a grid or a wave
+            const std::size_t a = l.rest.find(' '), b = a == std::string::npos ? a : l.rest.find(' ', a + 1);
+            ImVec2 p;
+            if (b != std::string::npos && edifon::ui::findScriptItemAt(l.rest.substr(b + 1), (float)std::atof(l.args[0].c_str()), (float)std::atof(l.args[1].c_str()), &p)) {
+                st.mouseX = p.x;
+                st.mouseY = p.y;
+                io.AddMousePosEvent(p.x, p.y);
+            } else {
+                std::fprintf(stderr, "script: frame %d: no item \"%s\"\n", frame, l.rest.c_str());
+            }
+        }
         else if (l.command == "click-item" || l.command == "rclick-item" || l.command == "dblclick-item" || l.command == "move-item") {
             ImVec2 c;
             if (!edifon::ui::findScriptItem(l.rest, &c)) {

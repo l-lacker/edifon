@@ -20,7 +20,16 @@ struct Item {
     ImRect rect;
     bool visible = false;
     std::string label;
+    ImGuiWindow* root = nullptr;  // the window it is in, to prefer what is in front
 };
+
+// How far in front a window is drawn (Dear ImGui keeps its windows back to front); -1 when it is gone.
+int frontness(const ImGuiWindow* root) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (int i = g.Windows.Size - 1; i >= 0; i--)
+        if (g.Windows[i] == root) return i;
+    return -1;
+}
 
 struct Frame {
     std::vector<Item> items;
@@ -48,6 +57,7 @@ void onItemAdd(ImGuiContext* ctx, ImGuiID id, const ImRect& bb) {
     item->rect = bb;
     const ImGuiWindow* w = ctx->CurrentWindow;
     item->visible = w != nullptr && bb.Overlaps(w->ClipRect) && !w->Hidden && !w->SkipItems;
+    item->root = w != nullptr ? w->RootWindow : nullptr;
 }
 
 void onItemInfo(ImGuiContext*, ImGuiID id, const char* label) {
@@ -58,6 +68,14 @@ const char* onItemLabel(ImGuiContext*, ImGuiID id) {
     for (const Item& item : g_last.items)
         if (item.id == id && !item.label.empty()) return item.label.c_str();
     return nullptr;
+}
+
+// A label matches a name by its visible part, its id or as a whole; a name ending in "*" matches the visible part's
+// beginning ("Convert *" for "Convert 4 files").
+bool matches(const std::string& label, const std::string& want) {
+    const std::string visible = visibleLabel(label);
+    if (!want.empty() && want.back() == '*') return visible.compare(0, want.size() - 1, want, 0, want.size() - 1) == 0 && visible.size() >= want.size() - 1;
+    return visible == want || labelId(label) == want || label == want;
 }
 
 }  // namespace
@@ -115,6 +133,10 @@ std::string labelId(const std::string& label) {
 }
 
 bool findScriptItem(const std::string& nameArg, ImVec2* centre) {
+    return findScriptItemAt(nameArg, 0.5f, 0.5f, centre);
+}
+
+bool findScriptItemAt(const std::string& nameArg, float fx, float fy, ImVec2* centre) {
     std::string name = nameArg;
     int nth = 0;
     const std::size_t at = name.rfind('@');
@@ -127,10 +149,10 @@ bool findScriptItem(const std::string& nameArg, ImVec2* centre) {
         if (pass == 1 && want == name) break;
         const Item* best = nullptr;
         const Item* bestHidden = nullptr;
-        int seen = 0;
+        int seen = 0, bestFront = -2;
         for (const Item& item : g_last.items) {
             if (item.label.empty()) continue;
-            if (visibleLabel(item.label) != want && labelId(item.label) != want && item.label != want) continue;
+            if (!matches(item.label, want)) continue;
             if (!item.visible) {
                 bestHidden = &item;
                 continue;
@@ -140,11 +162,16 @@ bool findScriptItem(const std::string& nameArg, ImVec2* centre) {
                 best = &item;
                 break;
             }
-            if (nth == 0) best = &item;
+            // of several, the one in the window in front (a dialog over the start page), then the one drawn last
+            const int front = frontness(item.root);
+            if (nth == 0 && front >= bestFront) {
+                best = &item;
+                bestFront = front;
+            }
         }
         if (best == nullptr) best = bestHidden;
         if (best != nullptr) {
-            *centre = ImVec2((best->rect.Min.x + best->rect.Max.x) * 0.5f, (best->rect.Min.y + best->rect.Max.y) * 0.5f);
+            *centre = ImVec2(best->rect.Min.x + (best->rect.Max.x - best->rect.Min.x) * fx, best->rect.Min.y + (best->rect.Max.y - best->rect.Min.y) * fy);
             return true;
         }
     }

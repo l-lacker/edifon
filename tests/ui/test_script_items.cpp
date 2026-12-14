@@ -44,6 +44,8 @@ TEST_CASE("script items: a control is found by its label or its id in the frame 
     CHECK(b.y < a.y);
     CHECK(ui::findScriptItem("play", &d));
     CHECK_FALSE(ui::findScriptItem("Load", &d));
+    CHECK(ui::findScriptItem("Sa*", &d));  // the beginning of a label
+    CHECK_FALSE(ui::findScriptItem("Lo*", &d));
     ui::scriptItemsEnable(false);
     ImGui::DestroyContext(ctx);
 }

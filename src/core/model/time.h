@@ -13,6 +13,10 @@ namespace edifon::core {
 typedef std::int64_t Tick;
 
 const int kTicksPerQuarter = 480;
+// The latest tick the time functions take; later ones are treated as this one. 2^36 ticks are more than 240 days
+// at 400 beats per minute, and keep every product of a tick and a tempo, and every bar number, inside 64 and 32
+// bits. A hostile MIDI file can ask for far more: one tick per quarter note and a delta of 2^32 is 2^41 ticks here.
+const Tick kMaxTick = (Tick)1 << 36;
 const double kSlowestImportBpm = 40.0;
 
 // From this tick on, a quarter note lasts this many microseconds (60,000,000 / beats per minute).
@@ -47,7 +51,7 @@ public:
     std::uint32_t microsPerQuarterAt(Tick tick) const;
 
     // Time of a tick in microseconds from the start, rounded to the nearest microsecond, and the tick at a time,
-    // rounded to the nearest tick. Negative inputs are taken as zero.
+    // rounded to the nearest tick. Negative inputs are taken as zero, ticks above kMaxTick as kMaxTick.
     std::int64_t ticksToMicros(Tick tick) const;
     Tick microsToTicks(std::int64_t micros) const;
     double ticksToMs(Tick tick) const { return (double)ticksToMicros(tick) / 1000.0; }

@@ -227,7 +227,8 @@ int channelCount(const Target& target);
 Tick songLength(const Song& song);
 
 // The song as it sounds: every channel's notes and events with absolute times, clips and patterns resolved, muted
-// clips left out. Notes cut by the end of their clip are shortened; notes that start outside it are dropped.
+// clips left out. Notes cut by the end of their clip are shortened; notes that start outside it are dropped. A clip
+// that starts inside its pattern starts with the control values and the voice that are in force there.
 struct FlatChannel {
     std::vector<Note> notes;
     std::vector<ControlLane> lanes;

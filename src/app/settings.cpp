@@ -12,6 +12,7 @@ namespace {
 Settings g_settings;
 std::string g_path;
 std::string g_lastWritten;
+bool g_unreadable = false;  // the file is there but could not be read: writing would replace it with defaults
 core::Ini g_ini;  // kept, so that comments and unknown keys of the file survive
 
 const int kRecentCount = 10;
@@ -35,7 +36,9 @@ ui::ThemeId themeOf(const std::string& key) {
 std::string settingsPath() {
     const std::string beside = platform::join(platform::exeDirectory(), "edifon.ini");
     if (platform::fileExists(beside)) return beside;
-    return platform::join(platform::appDataDir(), "edifon.ini");
+    // without a usable %APPDATA% the file goes beside the program, never into whatever the current folder is
+    const std::string data = platform::appDataDir();
+    return data.empty() ? beside : platform::join(data, "edifon.ini");
 }
 
 void fill(core::Ini& ini, const Settings& s) {
@@ -78,12 +81,16 @@ Settings& settings() {
     return g_settings;
 }
 
-std::string loadSettings() {
-    g_path = settingsPath();
+std::string loadSettings(const std::string& path) {
+    g_path = path.empty() ? settingsPath() : path;
+    g_ini = core::Ini();
     Settings s;
     std::vector<std::uint8_t> bytes;
     std::string error;
-    if (platform::readFile(g_path, &bytes, &error, 1024 * 1024)) {
+    g_unreadable = false;
+    if (!platform::readFile(g_path, &bytes, &error, 1024 * 1024)) {
+        g_unreadable = platform::fileExists(g_path);
+    } else {
         g_ini.load(std::string_view((const char*)bytes.data(), bytes.size()));
         s.look.theme = themeOf(g_ini.getString("look", "theme", "slate"));
         s.look.font = g_ini.getString("look", "font", "segoe") == "tahoma" ? ui::FontId::Tahoma : ui::FontId::Segoe;
@@ -118,8 +125,8 @@ std::string loadSettings() {
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];
             std::snprintf(key, sizeof key, "file%d", i);
-            const std::string path = g_ini.getString("recent", key);
-            if (!path.empty()) s.recentFiles.push_back(path);
+            const std::string recent = g_ini.getString("recent", key);
+            if (!recent.empty()) s.recentFiles.push_back(recent);
         }
     }
     g_settings = s;
@@ -130,6 +137,7 @@ std::string loadSettings() {
 
 bool saveSettings() {
     if (g_path.empty()) g_path = settingsPath();
+    if (g_unreadable) return false;
     fill(g_ini, g_settings);
     const std::string text = g_ini.serialise();
     if (text == g_lastWritten) return true;

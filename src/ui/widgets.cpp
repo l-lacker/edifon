@@ -20,6 +20,29 @@ float clamp01(float v) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
+// Dear ImGui shows a disabled item by lowering the style's alpha, which only its own drawing applies. These controls
+// draw with the theme's colours straight into the draw list, so each applies it itself to what it drew: without
+// this a disabled button looks exactly like one that works.
+class Fade {
+public:
+    explicit Fade(ImDrawList* dl) : dl_(dl), start_(dl->VtxBuffer.Size) {}
+    ~Fade() {
+        const float alpha = ImGui::GetStyle().Alpha;
+        if (alpha >= 1.0f) return;
+        for (int i = start_; i < dl_->VtxBuffer.Size; i++) {
+            ImU32& c = dl_->VtxBuffer.Data[i].col;
+            const ImU32 a = (ImU32)((float)((c >> IM_COL32_A_SHIFT) & 0xFF) * alpha + 0.5f);
+            c = (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+        }
+    }
+    Fade(const Fade&) = delete;
+    Fade& operator=(const Fade&) = delete;
+
+private:
+    ImDrawList* dl_;
+    int start_;
+};
+
 // Lays out an item of the given size at the cursor and registers it. Returns false when it is clipped.
 bool place(ImVec2 size, ImGuiID id, ImRect* bb, float baselineY = -1.0f) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -52,6 +75,7 @@ bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Ico
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
 
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     const bool down = held || latched;
     ImU32 face = t.c.raised;
     ImU32 text = t.c.text;
@@ -148,6 +172,7 @@ bool iconButton(const char* strId, Icon icon, bool on, ImU32 onColor, float side
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     if (onColor == 0) onColor = t.c.accent;
     const ImU32 face = on ? mix(t.c.raised, onColor, 0.35f) : (hovered ? t.c.raisedHover : t.c.raised);
     drawSurface(dl, bb.Min, bb.Max, (held || on) ? Surface::Pressed : Surface::Raised, face, t.rounding);
@@ -169,6 +194,7 @@ void lamp(const char* strId, ImU32 color, float level) {
     const float r = px(4.5f);
     ImRect bb;
     if (!place(ImVec2(r * 2.0f + px(6.0f), t.rowHeight), window->GetID(strId), &bb, ImGui::GetStyle().FramePadding.y)) return;
+    Fade fade(window->DrawList);
     drawLamp(window->DrawList, bb.GetCenter(), r, color, level);
 }
 
@@ -183,6 +209,7 @@ bool lampToggle(const char* strId, bool* on, ImU32 color) {
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     if (pressed) *on = !*on;
+    Fade fade(window->DrawList);
     ImGui::RenderNavCursor(bb, id);
     drawLamp(window->DrawList, bb.GetCenter(), r, color, *on ? 1.0f : (hovered ? 0.25f : 0.0f));
     return pressed;
@@ -230,6 +257,7 @@ void lcd(const char* strId, const char* text, float widthAt100, const char* capt
     if (window->SkipItems) return;
     ImRect bb;
     if (!place(lcdSize(text, widthAt100, caption), window->GetID(strId), &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return;
+    Fade fade(window->DrawList);
     lcdFrame(window->DrawList, bb, text, false, caption);
 }
 
@@ -263,6 +291,7 @@ bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perP
         }
     }
     std::snprintf(text, sizeof text, format, *value);
+    Fade fade(window->DrawList);
     lcdFrame(window->DrawList, bb, text, hovered || held, caption);
     ImGui::RenderNavCursor(bb, id);
     return changed;
@@ -304,6 +333,7 @@ bool knob(const char* strId, float* value, float vmin, float vmax, float vdefaul
     }
 
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     const ImVec2 c = bb.GetCenter();
     const float r = d * 0.5f;
     const float a0 = kPi * 0.75f, a1 = kPi * 2.25f;  // from lower left, over the top, to lower right
@@ -374,6 +404,7 @@ bool fader(const char* strId, float* value, float vmin, float vmax, float vdefau
         if (v != *value) { *value = v; changed = true; }
     }
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     const float k = range != 0.0f ? clamp01((*value - vmin) / range) : 0.0f;
     const float groove = px(4.0f);
     if (vertical) {
@@ -405,6 +436,7 @@ void meter(const char* strId, float left, float right, bool clipLeft, bool clipR
     ImRect bb;
     if (!place(size, window->GetID(strId), &bb)) return;
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     drawSurface(dl, bb.Min, bb.Max, Surface::Inset, t.c.lcdBack, px(2.0f));
     const bool horizontal = size.x > size.y;
     const float pad = px(2.0f);
@@ -479,6 +511,7 @@ bool actionRow(const char* strId, Icon icon, const char* title, const char* desc
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     const ImU32 face = hovered ? t.c.raisedHover : mix(t.c.panel, t.c.raised, 0.6f);
     drawSurface(dl, bb.Min, bb.Max, held ? Surface::Pressed : Surface::Raised, face, px(4.0f));
     ImGui::RenderNavCursor(bb, id);
@@ -512,6 +545,7 @@ void section(const char* caption) {
     const ImRect bb(pos, ImVec2(right, pos.y + ts.y));
     ImGui::ItemSize(bb.GetSize());
     if (ImGui::ItemAdd(bb, 0)) {
+        Fade fade(window->DrawList);
         window->DrawList->AddText(pos, t.c.textDim, caption, ImGui::FindRenderedTextEnd(caption));
         const float y = std::floor(pos.y + ts.y * 0.5f);
         if (pos.x + ts.x + px(8.0f) < right) drawEtchedH(window->DrawList, pos.x + ts.x + px(8.0f), right, y);
@@ -533,6 +567,7 @@ void toolbarDivider() {
     const ImVec2 pos = window->DC.CursorPos;
     const ImVec2 size(px(9.0f), t.rowHeight + px(2.0f));
     ImGui::ItemSize(size);
+    Fade fade(window->DrawList);
     drawEtchedV(window->DrawList, std::floor(pos.x + size.x * 0.5f) - 1.0f, pos.y + px(1.0f), pos.y + size.y - px(1.0f));
 }
 
@@ -550,6 +585,7 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
     ImU32 face = oddGroup ? mix(t.c.raised, t.c.bad, 0.16f) : t.c.raised;
     if (hovered) face = lighten(face, 0.08f);
     ImDrawList* dl = window->DrawList;
+    Fade fade(dl);
     if (*on) {
         drawSurface(dl, bb.Min, bb.Max, Surface::Raised, mix(color, IM_COL32_WHITE, 0.12f), px(2.0f));
         dl->AddRectFilled(bb.Min + ImVec2(px(3.0f), px(3.0f)), ImVec2(bb.Max.x - px(3.0f), bb.Min.y + px(5.0f)), withAlpha(IM_COL32_WHITE, 0.35f), 1.0f);

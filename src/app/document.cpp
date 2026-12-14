@@ -88,6 +88,7 @@ void Document::cancelGesture() {
 }
 
 const char* Document::undoLabel() const {
+    if (gesture_ && gestureChanged_) return gestureLabel_.c_str();
     return canUndo() ? history_[(std::size_t)index_].label.c_str() : "";
 }
 
@@ -96,7 +97,11 @@ const char* Document::redoLabel() const {
 }
 
 void Document::undo() {
-    if (gesture_) cancelGesture();
+    if (gesture_) {
+        const bool changed = gestureChanged_;
+        cancelGesture();
+        if (changed) return;
+    }
     if (!canUndo()) return;
     index_--;
     current_ = history_[(std::size_t)index_].song;
@@ -104,7 +109,11 @@ void Document::undo() {
 }
 
 void Document::redo() {
-    if (gesture_) cancelGesture();
+    if (gesture_) {
+        const bool changed = gestureChanged_;
+        cancelGesture();
+        if (changed) return;
+    }
     if (!canRedo()) return;
     index_++;
     current_ = history_[(std::size_t)index_].song;

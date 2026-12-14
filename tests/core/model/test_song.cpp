@@ -99,8 +99,12 @@ TEST_CASE("flatten resolves clips: shift, window, cut notes, skip muted") {
     CHECK(n[2].start == 1920 + 480);  // 1440 - 960 into the second clip
     CHECK(n[2].length == 480);
     REQUIRE(flat[0].lanes.size() == 1);
-    CHECK(flat[0].lanes[0].points.size() == 1);  // the point at 0 is outside the second clip's window
+    // the point at 0 is outside the second clip's window, but its value is in force there: it is carried to the start
+    REQUIRE(flat[0].lanes[0].points.size() == 2);
+    CHECK(flat[0].lanes[0].points[1].tick == 1920);
+    CHECK(flat[0].lanes[0].points[1].value == 80);
     CHECK(flat[1].notes.empty());
+    CHECK(flat[1].lanes.empty());  // a channel with nothing in a window gets no empty lane
 
     const std::vector<FlatChannel> one = flattenPattern(s, 0);
     CHECK(one[0].notes.size() == 2);
@@ -113,4 +117,47 @@ TEST_CASE("a pattern is as long as its contents, in whole bars, unless told othe
     editPattern(s, 0).length = 960;
     CHECK(patternLength(s, 0) == 960);
     CHECK(patternLength(s, 5) == 0);
+}
+
+TEST_CASE("a clip that starts inside its pattern starts with the controls and the voice in force there") {
+    Song s = makeEmptySong(Target());
+    Part& a = editPart(s, 0, 0);
+    setControl(a, kControlVolume, 0, 40);
+    setControl(a, kControlVolume, 480, 90);
+    setControl(a, kControlPan, 0, 10);
+    setControl(a, kControlPan, 960, 120);  // exactly where the clip begins: no carried point is needed
+    VoiceChange v;
+    v.tick = 100;
+    v.voice = VoiceRef::preset(0, 0, 33);
+    a.voiceChanges.push_back(v);
+    addNote(a, note(1000, 100, 60));
+    editPattern(s, 0).length = 1920;
+    s.playlist.clear();
+    Clip c;
+    c.start = 3840;
+    c.offset = 960;
+    addClip(s, c);
+
+    const std::vector<FlatChannel> flat = flatten(s);
+    REQUIRE(flat[0].lanes.size() == 2);
+    const ControlLane& volume = flat[0].lanes[0];
+    const ControlLane& pan = flat[0].lanes[1];
+    CHECK(volume.control == kControlVolume);
+    REQUIRE(volume.points.size() == 1);
+    CHECK(volume.points[0].tick == 3840);
+    CHECK(volume.points[0].value == 90);  // the later of the two points before the window
+    REQUIRE(pan.points.size() == 1);
+    CHECK(pan.points[0].tick == 3840);
+    CHECK(pan.points[0].value == 120);
+    REQUIRE(flat[0].voiceChanges.size() == 1);
+    CHECK(flat[0].voiceChanges[0].tick == 3840);
+    CHECK(flat[0].voiceChanges[0].voice.program == 33);
+    REQUIRE(flat[0].notes.size() == 1);
+    CHECK(flat[0].notes[0].start == 3840 + 40);
+
+    // from the start of the pattern nothing is carried
+    s.playlist[0].offset = 0;
+    const std::vector<FlatChannel> whole = flatten(s);
+    CHECK(whole[0].lanes[0].points.size() == 2);
+    CHECK(whole[0].voiceChanges[0].tick == 3840 + 100);
 }

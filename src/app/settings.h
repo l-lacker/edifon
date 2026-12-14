@@ -32,9 +32,11 @@ struct Settings {
 
 Settings& settings();
 
-// Reads edifon.ini. Missing or damaged values keep their defaults. Returns the path that was used.
-std::string loadSettings();
-// Writes the file if anything differs from what was last read or written. False when it could not be written.
+// Reads edifon.ini. Missing or damaged values keep their defaults. Returns the path that was used. A path given
+// here is used instead of the usual place (the tests use a temporary folder); saveSettings writes there too.
+std::string loadSettings(const std::string& path = std::string());
+// Writes the file if anything differs from what was last read or written. False when it could not be written, and
+// when the file was there but could not be read (it is then left as it is rather than replaced by defaults).
 bool saveSettings();
 
 // Puts a file at the top of the recent list (and removes it further down); the list holds ten.

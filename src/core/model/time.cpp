@@ -6,6 +6,14 @@
 namespace edifon::core {
 namespace {
 
+Tick clampTick(Tick t) {
+    return t < 0 ? 0 : (t > kMaxTick ? kMaxTick : t);
+}
+
+// The time of kMaxTick at the slowest tempo, with room: a time beyond it is past every tick there is, and its
+// product with kTicksPerQuarter stays inside 64 bits.
+const std::int64_t kMaxMicros = (std::int64_t)1 << 53;
+
 // a * b / c with rounding to nearest, for values where a * b fits in 64 bits (ticks of a day at 1 us resolution do)
 std::int64_t mulDivRound(std::int64_t a, std::int64_t b, std::int64_t c) {
     const std::int64_t p = a * b;
@@ -57,7 +65,7 @@ TimeMap::TimeMap() {
 
 void TimeMap::setTempo(Tick tick, std::uint32_t microsPerQuarter) {
     TempoChange e;
-    e.tick = tick < 0 ? 0 : tick;
+    e.tick = clampTick(tick);
     e.microsPerQuarter = microsPerQuarter < 1u ? 1u : (microsPerQuarter > 16777215u ? 16777215u : microsPerQuarter);
     setEntry(tempos_, e);
 }
@@ -72,7 +80,7 @@ void TimeMap::removeTempo(Tick tick) {
 
 void TimeMap::setMeter(Tick tick, int numerator, int denominator) {
     MeterChange e;
-    e.tick = tick < 0 ? 0 : tick;
+    e.tick = clampTick(tick);
     e.numerator = (std::uint8_t)(numerator < 1 ? 1 : (numerator > 64 ? 64 : numerator));
     int d = 1;
     while (d < denominator && d < 32) d *= 2;
@@ -94,6 +102,7 @@ double TimeMap::bpmAt(Tick tick) const {
 
 std::int64_t TimeMap::ticksToMicros(Tick tick) const {
     if (tick <= 0) return 0;
+    tick = clampTick(tick);
     // Sum whole segments exactly as ticks * micros, divide once at the end of each segment with the remainder
     // carried, so that no error builds up over many tempo changes.
     std::int64_t micros = 0;
@@ -112,6 +121,7 @@ std::int64_t TimeMap::ticksToMicros(Tick tick) const {
 
 Tick TimeMap::microsToTicks(std::int64_t micros) const {
     if (micros <= 0) return 0;
+    if (micros > kMaxMicros) micros = kMaxMicros;
     // find the segment that holds the time, then divide inside it
     Tick segStart = 0;
     std::int64_t segMicrosNum = 0;  // time of segStart in units of 1/kTicksPerQuarter microseconds
@@ -124,11 +134,12 @@ Tick TimeMap::microsToTicks(std::int64_t micros) const {
         segStart = tempos_[i].tick;
         mpq = tempos_[i].microsPerQuarter;
     }
-    return segStart + mulDivRound(target - segMicrosNum, 1, (std::int64_t)mpq);
+    return clampTick(segStart + mulDivRound(target - segMicrosNum, 1, (std::int64_t)mpq));
 }
 
 Tick TimeMap::msToTicks(double ms) const {
     if (!(ms > 0.0)) return 0;
+    if (ms > (double)kMaxMicros / 1000.0) return microsToTicks(kMaxMicros);
     return microsToTicks((std::int64_t)std::floor(ms * 1000.0 + 0.5));
 }
 
@@ -144,7 +155,7 @@ Tick TimeMap::ticksPerBarAt(Tick tick) const {
 
 TimeMap::BarBeat TimeMap::barBeatAt(Tick tick) const {
     BarBeat r;
-    if (tick < 0) tick = 0;
+    tick = clampTick(tick);
     int bar = 1;
     for (std::size_t i = 0; i < meters_.size(); i++) {
         const MeterChange& m = meters_[i];
@@ -172,10 +183,10 @@ Tick TimeMap::tickOfBar(int bar) const {
     for (std::size_t i = 0; i < meters_.size(); i++) {
         const MeterChange& m = meters_[i];
         const Tick perBar = (Tick)kTicksPerQuarter * 4 * m.numerator / m.denominator;
-        if (i + 1 >= meters_.size()) return m.tick + (Tick)(bar - first) * perBar;
+        if (i + 1 >= meters_.size()) return clampTick(m.tick + (Tick)(bar - first) * perBar);
         const Tick span = meters_[i + 1].tick - m.tick;
         const int bars = (int)((span + perBar - 1) / perBar);
-        if (bar < first + bars) return m.tick + (Tick)(bar - first) * perBar;
+        if (bar < first + bars) return clampTick(m.tick + (Tick)(bar - first) * perBar);
         first += bars;
     }
     return 0;

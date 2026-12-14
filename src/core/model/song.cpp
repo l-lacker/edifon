@@ -172,14 +172,32 @@ void addWindow(std::vector<FlatChannel>& out, const Pattern& pattern, Tick from,
             m.start += shift;
             if (m.length > 0) dst.notes.push_back(m);
         }
+        // A control holds its value until the next point, so a window that starts after a point starts with that
+        // point's value: without it, a clip that begins in the middle of a pattern would play with whatever the
+        // clip before it left behind.
         for (const ControlLane& lane : part->lanes) {
+            std::vector<ControlPoint> points;
+            const ControlPoint* before = nullptr;
+            for (const ControlPoint& p : lane.points) {
+                if (p.tick < from) before = &p;
+                else if (p.tick < to) points.push_back(ControlPoint{p.tick + shift, p.value});
+            }
+            if (before != nullptr && (points.empty() || points.front().tick != at)) points.insert(points.begin(), ControlPoint{at, before->value});
+            if (points.empty()) continue;
             ControlLane& l = laneOf(dst, lane.control);
-            for (const ControlPoint& p : lane.points)
-                if (p.tick >= from && p.tick < to) {
-                    ControlPoint q = p;
-                    q.tick += shift;
-                    l.points.push_back(q);
-                }
+            l.points.insert(l.points.end(), points.begin(), points.end());
+        }
+        // the same for the voice
+        const VoiceChange* voiceBefore = nullptr;
+        bool voiceAtStart = false;
+        for (const VoiceChange& v : part->voiceChanges) {
+            if (v.tick < from) voiceBefore = &v;
+            if (v.tick == from) voiceAtStart = true;
+        }
+        if (voiceBefore != nullptr && !voiceAtStart) {
+            VoiceChange carried = *voiceBefore;
+            carried.tick = at;
+            dst.voiceChanges.push_back(carried);
         }
         for (const VoiceChange& v : part->voiceChanges)
             if (v.tick >= from && v.tick < to) {

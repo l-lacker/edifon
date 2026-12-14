@@ -49,14 +49,17 @@ struct HvData {
 };
 
 HvData decodeMthv(ByteSpan data, Findings* findings);
-std::vector<std::uint8_t> encodeMthv(const HvData& hv);
+// Reports hv.write.text_lossy when a script has characters its code page cannot write.
+std::vector<std::uint8_t> encodeMthv(const HvData& hv, Findings* findings = nullptr);
 
 // A script from its stored bytes: the dialect from the header, the text decoded from the dialect's code page
 // (Shift-JIS for J, G and unknown headers; ASCII with other bytes as Latin-1 for C and K, whose comments may hold
 // GB2312, Big5 or Korean that no table here reads).
 Script scriptFromBytes(std::int32_t number, ByteSpan bytes);
 // The bytes to store: the file's own while they still decode to the text, else the text encoded.
-std::vector<std::uint8_t> scriptToBytes(const Script& script);
+// The bytes of a script: as read when its text was not changed, else the text in the script's code page. *lossless is set to false
+// when a character could not be written (it is left alone otherwise).
+std::vector<std::uint8_t> scriptToBytes(const Script& script, bool* lossless = nullptr);
 ScriptDialect dialectOf(ByteSpan bytes);
 
 }  // namespace edifon::core::hv

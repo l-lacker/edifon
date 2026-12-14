@@ -73,7 +73,8 @@ struct GtrTrack {
 };
 
 GtrTrack decodeGtr(ByteSpan data, Findings* findings);
-std::vector<std::uint8_t> encodeGtr(const GtrTrack& track);
+// What the format cannot hold (more than 255 option bytes, a delay or body over 16639) is cut and reported (gtr.write.value_cut).
+std::vector<std::uint8_t> encodeGtr(const GtrTrack& track, Findings* findings = nullptr);
 
 // ms per tick of a time base code (smaf-graphics.md 2.1), 0 for an unknown code.
 std::int32_t gtrTickMs(std::uint8_t code);

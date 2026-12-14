@@ -169,14 +169,14 @@ std::vector<std::uint8_t> writeVoiceList(const VoiceList& list, Findings* findin
         }
         const VoicePlace& p = lv.voice.place;
         w.u16be(lv.serial);
-        if (!vm3) writeNameField(w, lv.voice.name, lv.rawName);
+        if (!vm3) writeNameField(w, lv.voice.name, lv.rawName, findings);
         w.u8((std::uint32_t)length);
         w.u8(p.bankMsb);
         w.u8(p.bankLsb);
         w.u8(p.program);
         w.u8(p.key);
         w.u8(smaf::voiceTypeByte(lv.voice));
-        if (vm3) writeNameField(w, lv.voice.name, lv.rawName);
+        if (vm3) writeNameField(w, lv.voice.name, lv.rawName, findings);
         w.bytes(d.data(), d.size());
     }
     w.bytes(list.recordTrailing.data(), list.recordTrailing.size());
@@ -195,7 +195,7 @@ std::vector<std::uint8_t> writeVoiceList(const VoiceList& list, Findings* findin
                     continue;
                 }
                 w.u8(wave.id);
-                if (wvm5) writeNameField(w, wave.name, wave.rawName);
+                if (wvm5) writeNameField(w, wave.name, wave.rawName, findings);
                 w.u16be(wave.zeroSize && size <= 1 ? 0 : (std::uint32_t)size);
                 w.bytes(wave.header.data(), wave.header.size());
                 w.bytes(wave.samples.data(), wave.samples.size());

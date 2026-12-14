@@ -32,7 +32,9 @@ struct ScriptSet {  // .hs5
     std::vector<std::uint8_t> trailing;
 };
 ScriptSet readHs5(ByteSpan bytes, Findings* findings);
-std::vector<std::uint8_t> writeHs5(const ScriptSet& set);
+// A script name longer than its 16 bytes is cut, and text that the script's code page cannot write is replaced; both are reported when
+// findings is given (hv.write.field_cut, hv.write.text_lossy).
+std::vector<std::uint8_t> writeHs5(const ScriptSet& set, Findings* findings = nullptr);
 
 // A voice of the extended voice files: its number, name and the parameter bytes nobody has documented.
 struct HvVoice {
@@ -48,7 +50,8 @@ struct HvVoiceFile {  // .hvp and .hv5
 };
 HvVoiceFile readHvp(ByteSpan bytes, Findings* findings);
 HvVoiceFile readHv5(ByteSpan bytes, Findings* findings);
-std::vector<std::uint8_t> writeHvVoiceFile(const HvVoiceFile& file);
+// A name or parameter block longer than its field is cut and reported (hv.write.field_cut).
+std::vector<std::uint8_t> writeHvVoiceFile(const HvVoiceFile& file, Findings* findings = nullptr);
 
 // A 16-byte name as UTF-8 (Shift-JIS, up to the first NUL).
 std::string nameText(const std::vector<std::uint8_t>& name);

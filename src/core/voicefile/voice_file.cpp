@@ -44,19 +44,23 @@ std::string nameFromField(ByteSpan field) {
     return s;
 }
 
-void writeNameField(ByteWriter& out, const std::string& name, const std::uint8_t* original) {
+void writeNameField(ByteWriter& out, const std::string& name, const std::uint8_t* original, Findings* findings) {
     if (original != nullptr && nameFromField(ByteSpan(original, 16)) == name) {
         out.bytes(original, 16);
         return;
     }
+    bool cut = name.size() > 16;
     for (std::size_t i = 0; i < 16; i++) {
         if (i >= name.size()) {
             out.u8(0);
             continue;
         }
         const std::uint8_t c = (std::uint8_t)name[i];
+        cut = cut || !(c >= 0x20 && c < 0x7F);
         out.u8((c >= 0x20 && c < 0x7F) ? c : '?');
     }
+    if (cut && findings != nullptr)
+        findings->warn("voicefile.write.name_cut", "the name \"" + name + "\" does not fit the field (16 ASCII characters); it was cut or its other characters became \"?\"");
 }
 
 }  // namespace edifon::core::voicefile

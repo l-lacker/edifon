@@ -35,7 +35,7 @@ enum class VelocityCurve : std::uint8_t {
     Unknown,
     None,     // the chip has no velocity
     Table32,  // MA-2: velocity becomes an Expression step of a 32 step table
-    Log20,    // gain in dB is 20 log(v^2 / 127^2)
+    Log20,    // gain in dB is 20 log(v / 127) (VOLBAL p.4, GL5 p.6; MA-3's channel volume is 20 log(v^2 / 127^2))
     Log40     // gain in dB is 40 log(v / 127)
 };
 

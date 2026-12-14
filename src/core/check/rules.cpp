@@ -374,7 +374,6 @@ void rulePolyphony(Context& c) {
         const PolyOver& o = sweep.over[r.kind];
         if (!o.over) continue;
         if (r.limit == 0 && (r.kind == kPolyStream || r.kind == kPolyHv)) continue;  // reported as a missing kind of channel
-        std::string what = r.what;
         std::string text;
         std::vector<std::string> args;
         if (r.kind == kPolyOperators) {
@@ -384,8 +383,15 @@ void rulePolyphony(Context& c) {
             text = "At {0}, {1} {1#note sounds|notes sound} at once; {2} allows {3} in all.";
             args = {c.when(o.firstTick), num(o.firstCount), targetName(c), num(r.limit)};
         } else {
-            text = "At {0}, {1} {4} {1#note sounds|notes sound} at once; {2} allows {3}.";
-            args = {c.when(o.firstTick), num(o.firstCount), targetName(c), num(r.limit), what};
+            // one whole sentence for each kind, so that a translation can put the kind where its grammar wants it
+            switch (r.kind) {
+                case kPolyFm: text = "At {0}, {1} FM notes sound at once; {2} allows {3}."; break;
+                case kPolyPcm: text = "At {0}, {1} sampled notes sound at once; {2} allows {3}."; break;
+                case kPolyStream: text = "At {0}, {1} recorded sound notes sound at once; {2} allows {3}."; break;
+                case kPolyHv: text = "At {0}, {1} speech notes sound at once; {2} allows {3}."; break;
+                default: text = "At {0}, {1} 4 operator notes sound at once; {2} allows {3}."; break;
+            }
+            args = {c.when(o.firstTick), num(o.firstCount), targetName(c), num(r.limit)};
         }
         Issue& is = c.add(strictOrWarn(c), r.code, text, args);
         is.place = c.placeAt(o.firstChannel, o.firstTick);

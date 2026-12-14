@@ -15,6 +15,7 @@ void channelRackWindow(App& app, bool* open);
 void pianoRollWindow(App& app, bool* open);
 void playlistWindow(App& app, bool* open);
 void songWindow(App& app, bool* open);
+void eventsWindow(App& app, bool* open);
 
 // The About box, a modal dialog opened from the Help menu.
 void aboutBox(bool* open);

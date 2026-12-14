@@ -134,6 +134,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Piano roll"), "F7", &a.view.showPianoRoll);
         ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
         ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
+        ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -410,6 +411,7 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) a.view.showPianoRoll = !a.view.showPianoRoll;
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
+    if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
 }
 
 }  // namespace
@@ -469,6 +471,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###pianoroll", bottom);
             ImGui::DockBuilderDockWindow("###playlist", bottom);
             ImGui::DockBuilderDockWindow("###song", left);
+            ImGui::DockBuilderDockWindow("###events", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -477,6 +480,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showPlaylist) playlistWindow(a, &a.view.showPlaylist);
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
         if (a.view.showSong) songWindow(a, &a.view.showSong);
+        if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);

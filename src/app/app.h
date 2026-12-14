@@ -23,6 +23,7 @@ struct View {
     bool showPianoRoll = true;
     bool showPlaylist = false;
     bool showSong = false;      // the Song window: title, artist, rights, the target
+    bool showEvents = false;    // the Events window: a channel's events as a list
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

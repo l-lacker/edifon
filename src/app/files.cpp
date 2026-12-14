@@ -122,7 +122,7 @@ void openImportedSong(App& app, core::Song song, const std::string& midiPath) {
             app.view.channel = (int)i;
             break;
         }
-    app.player.stop();
+    app.player.reset();  // a new document: back to the start, as openDocument does (stop kept the old tune's place)
     app.haveDocument = true;
     app.view.showProblems = true;  // what the fit could not settle is listed there
 }

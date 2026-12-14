@@ -1,0 +1,6 @@
+20 move 797 185
+21 click
+24 move 900 430
+25 click
+30 shot out/soundtune-ma2.png
+32 quit

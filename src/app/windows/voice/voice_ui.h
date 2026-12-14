@@ -21,6 +21,7 @@ struct VoiceCtx {
     int channel = 0;
     int voiceIndex = -1;     // into Song::voices; -1 while a preset is shown
     VoiceTarget target;      // what an edit writes to (a preset is copied into the tune by the first change)
+    int drumKit = -1, drumKey = -1;  // a sound of a drum kit: its kit and key
     core::Voice voice;
     bool readOnly = false;   // comparing with the voice as it was: nothing is edited
     std::vector<core::VoiceParamInfo> params;
@@ -40,7 +41,7 @@ struct CopyNote {
     int channel = -1;
     int voice = -1;
     std::string name;
-    std::shared_ptr<const core::Voice> preset;  // the preset's settings, for Compare
+    std::shared_ptr<const std::vector<core::Voice>> preset;  // the preset's settings (every zone), for Compare
 };
 CopyNote& copyNote();
 
@@ -105,7 +106,7 @@ void alEditor(VoiceCtx& c);
 // The filter and pitch panels a voice has (MA-7), beside the panels of the open row; ends the row.
 void extraPanels(VoiceCtx& c);
 // The keys of an MA-7 multi-zone voice as a small keyboard map; a click on a zone chooses it to edit. *zone is the
-// voice of the zone shown.
+// index in zones of the zone shown.
 void zoneMap(VoiceCtx& c, const std::vector<VoiceZone>& zones, int* zone, float width);
 void knownList(VoiceCtx& c, core::ParamGroup group, const char* sentence);
 // The filter switch of an MA-7 voice and, for a wave voice, the pitch envelope's, kept consistent (the pitch envelope

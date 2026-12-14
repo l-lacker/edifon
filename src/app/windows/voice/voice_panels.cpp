@@ -283,8 +283,8 @@ void zoneMap(VoiceCtx& c, const std::vector<VoiceZone>& zones, int* zone, float 
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID((int)i);
         ImGui::InvisibleButton("##zone", ImVec2(std::max(2.0f, b.x - a.x), b.y - a.y));
-        const bool sel = z.voice == *zone;
-        if (ImGui::IsItemClicked()) *zone = z.voice;
+        const bool sel = (int)i == *zone;
+        if (ImGui::IsItemClicked()) *zone = (int)i;
         char low[8], high[8], text[96];
         keyText(z.low, low, sizeof low);
         keyText(z.high, high, sizeof high);
@@ -299,8 +299,9 @@ void zoneMap(VoiceCtx& c, const std::vector<VoiceZone>& zones, int* zone, float 
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(inner, barH + rulerH));
     // the keys of the zone shown
-    for (const VoiceZone& z : zones) {
-        if (z.voice != *zone) continue;
+    for (std::size_t i = 0; i < zones.size(); i++) {
+        const VoiceZone& z = zones[i];
+        if ((int)i != *zone) continue;
         char low[8], high[8], line[96];
         keyText(z.low, low, sizeof low);
         keyText(z.high, high, sizeof high);

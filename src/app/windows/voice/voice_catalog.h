@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/model/song.h"
+#include "core/model/voice.h"
 #include "core/voicelib.h"
 
 namespace edifon::app::voiceui {
@@ -39,7 +40,10 @@ std::vector<ChooserGroup> chooserGroups(const core::Song& song, bool drums, cons
 void findCurrent(const std::vector<ChooserGroup>& groups, const core::VoiceRef& current, int* group, int* entry);
 
 // The voice of the default voice set that a preset of the chip stands for, or false when the set does not have it
-// (a ROM voice, a user bank, a chip without a default set). defaults is what core::defaultVoices returned.
-bool presetDefinition(const core::Song& song, const core::VoiceRef& preset, const std::vector<core::Voice>& defaults, core::Voice* out);
+// (a ROM voice, a user bank, a chip without a default set). An MA-7 voice of several key zones gives one voice per
+// zone, in key order. defaults is what core::defaultVoices returned.
+bool presetDefinition(const core::Song& song, const core::VoiceRef& preset, const std::vector<core::Voice>& defaults, std::vector<core::Voice>* out);
+// The sound of a preset drum kit on a key, from the default voice set, or false.
+bool kitSoundDefinition(const core::Song& song, int kit, int key, const std::vector<core::Voice>& defaults, core::Voice* out);
 
 }  // namespace edifon::app::voiceui

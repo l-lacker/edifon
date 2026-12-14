@@ -115,6 +115,11 @@ bool libraryVoice(int file, int index, core::Voice* out, core::Findings* finding
     return state().main.voice(file, index, out, findings);
 }
 
+bool libraryVoiceZones(int file, int index, std::vector<core::Voice>* out, core::Findings* findings) {
+    if (!loadLibraryFile(file)) return false;
+    return state().main.voiceZones(file, index, out, findings);
+}
+
 const std::vector<core::Voice>& defaultVoicesFor(const core::Target& target) {
     Libraries& s = state();
     const int key = (int)target.chip * 4 + target.fmMode;

@@ -218,9 +218,21 @@ std::string changeLabel(const core::VoiceParamInfo& info) {
 
 void refreshVoice(VoiceCtx& c) {
     const core::Song& s = c.app->doc.song();
-    int vi = songVoiceOf(s, c.channel);
-    // a zone of a multi-zone voice that is not the one the channel names
-    if (c.target.voice >= 0 && c.target.voice < (int)s.voices.size() && s.voices[(std::size_t)c.target.voice] && !c.target.preset) vi = c.target.voice;
+    int vi = -1;
+    if (c.drumKit >= 0) {
+        vi = drumSoundOf(s, c.drumKit, c.drumKey);
+    } else if (c.target.preset && !c.target.preset->empty()) {
+        vi = songVoiceOf(s, c.channel);
+        if (vi >= 0 && c.target.preset->size() > 1) {
+            const std::size_t z = (std::size_t)std::max(0, std::min(c.target.presetZone, (int)c.target.preset->size() - 1));
+            const int zv = zoneVoiceOf(s, (*c.target.preset)[z], vi);
+            if (zv >= 0) vi = zv;
+        }
+    } else if (c.target.voice >= 0 && c.target.voice < (int)s.voices.size() && s.voices[(std::size_t)c.target.voice]) {
+        vi = c.target.voice;  // a zone of a multi-zone voice that is not the one the channel names
+    } else {
+        vi = songVoiceOf(s, c.channel);
+    }
     if (vi < 0) return;
     c.voiceIndex = vi;
     c.voice = *s.voices[(std::size_t)vi];
@@ -238,7 +250,7 @@ CopyNote& copyNote() {
 void changeVoice(VoiceCtx& c, const char* label, const std::function<void(core::Voice&)>& change, bool gesture) {
     if (c.readOnly) return;
     const VoiceTarget t = c.target;
-    const bool fromPreset = t.preset && songVoiceOf(c.app->doc.song(), c.channel) < 0;
+    const bool fromPreset = t.preset && !t.drum && songVoiceOf(c.app->doc.song(), c.channel) < 0;
     auto edit = [t, change](core::Song& s) {
         core::Voice* v = targetVoice(s, t);
         if (v != nullptr) change(*v);
@@ -251,7 +263,7 @@ void changeVoice(VoiceCtx& c, const char* label, const std::function<void(core::
         CopyNote& n = copyNote();
         n.channel = c.channel;
         n.voice = now;
-        n.name = t.preset->name;
+        n.name = t.preset->empty() ? std::string() : (*t.preset)[0].name;
         n.preset = t.preset;
     }
 }
@@ -839,7 +851,7 @@ int romWaves(core::Chip chip) {
     return core::romWaveCount(chip);
 }
 
-// "Kick (built-in wave 0)", or "Built-in wave 9" when the wave has no name.
+// The wave's name with its number, or the number alone when the wave has no name.
 std::string romWaveText(core::Chip chip, int id) {
     char text[96];
     const char* name = core::romWaveName(chip, id);

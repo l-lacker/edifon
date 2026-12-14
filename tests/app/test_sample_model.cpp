@@ -556,3 +556,34 @@ TEST_CASE("samples: the sounds made for looking at the window are sound") {
         CHECK(audio::peakOf(s.sound) > 1000);
     }
 }
+
+TEST_CASE("samples: a rate change too long to hold is refused, not applied as an empty sound") {
+    // eight channels at 1 kHz to 192 kHz: 192 times the frames, past what audio::resample holds
+    Sound s;
+    s.rate = 1000;
+    s.channels = 8;
+    s.samples.assign((std::size_t)400000 * 8, 100);
+    ToolParams p;
+    p.rate = 192000;
+    CHECK(toolBlocked(Tool::Resample, s, Selection(), p) != nullptr);
+    Selection after;
+    CHECK_FALSE(applyTool(s, Tool::Resample, Selection(), p, &after));
+    CHECK(s.frames() == 400000);
+    // a short one still changes
+    Sound small = ramp(1000);
+    p.rate = 16000;
+    REQUIRE(applyTool(small, Tool::Resample, Selection(), p, &after));
+    CHECK(small.frames() == 2000);
+}
+
+TEST_CASE("samples: normalise is blocked only for a part that is all silence") {
+    Sound s;
+    s.rate = 8000;
+    s.channels = 2;
+    s.samples.assign(200, 0);
+    s.samples[150] = 5;  // frame 75, left
+    ToolParams p;
+    CHECK(toolBlocked(Tool::Normalise, s, selectRange(0, 50, 100), p) != nullptr);
+    CHECK(toolBlocked(Tool::Normalise, s, selectRange(70, 80, 100), p) == nullptr);
+    CHECK(toolBlocked(Tool::Normalise, s, Selection(), p) == nullptr);
+}

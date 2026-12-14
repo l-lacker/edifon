@@ -178,6 +178,15 @@ struct Player::Impl {
     SizeResult size;
     std::string sizeWhyNoted;
     void updateSize(const App& a, double now);
+    // main thread: a box for the user, each kind once per run
+    bool showOnce(const std::string& key, const app::Problem& p) {
+        for (const std::string& k : problemsShown)
+            if (k == key) return false;
+        problemsShown.push_back(key);
+        pendingProblems.push_back(p);
+        return true;
+    }
+    bool engineReady(engine::Chip chip);
     std::string statusLine;
     std::string lastFallback;   // said once in the log, while it stays the same
     std::string deviceOverride;
@@ -469,7 +478,7 @@ engine::Client* Player::Impl::ensureHost(int chip, int slot) {
         const engine::Chip which = chipOf(chip);
         const std::string dll = engine::chipDllName(which), middleware = engine::middlewareDllName(which), folder = engine::chipName(which);
         const std::string details = "searched: " + searched + "\n" + error;
-        problem(std::string("missing-") + name, [name, dll, middleware, folder, details] {
+        problem(std::string("engine-") + name, [name, dll, middleware, folder, details] {
             app::Problem p;
             p.title = format(TR("The %s engine is missing, so Edifon cannot play this tune."), name);
             p.text = format(TR("Edifon plays through Yamaha's own emulator, the files %s and %s."), dll.c_str(), middleware.c_str()) + " " +
@@ -892,7 +901,7 @@ bool Player::Impl::ensureLive() {
     // so an MA-7 tune's keys sound with MA-5 voices for now.
     if (!live.start(engine::Chip::Ma5, o, &error)) {
         if (engine::findEngineFolder(engine::Chip::Ma5).empty())
-            problem("missing-MA-5", [error] {
+            problem("engine-MA-5", [error] {
                 app::Problem p;
                 p.title = TR("The MA-5 engine is missing, so Edifon cannot sound keys.");
                 p.text = TR("Put Yamaha's M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5 beside edifon.exe.");
@@ -1025,6 +1034,34 @@ void Player::Impl::handleEvents() {
     }
 }
 
+// Before anything is started: the host program and the chip's engine are there. Else one box says what is
+// missing and what to do, the status line repeats it, and nothing looks as if it played.
+bool Player::Impl::engineReady(engine::Chip chip) {
+    std::string searched;
+    const bool host = platform::fileExists(engine::hostExecutable());
+    const bool dlls = !engine::findEngineFolder(chip, &searched).empty();
+    if (host && dlls) return true;
+    app::Problem p;
+    std::string key;
+    if (!host) {
+        key = "host";
+        p.title = TR("Edifon cannot play: the program edifon-engine.exe is missing.");
+        p.text = TR("It belongs in the same folder as edifon.exe. Copy the whole folder of the program again.");
+        p.details = engine::hostExecutable();
+    } else {
+        const char* name = chip == engine::Chip::Ma7 ? "MA-7" : "MA-5";
+        key = std::string("engine-") + name;
+        p.title = format(TR("Edifon cannot play: the %s sound engine is missing."), name);
+        p.text = TR("Edifon plays through Yamaha's own chip emulators, which do not come with it. Put M5_EmuHw.dll and M5_EmuSmw5.dll "
+                    "into the folder engines\\ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines\\ma7, both beside "
+                    "edifon.exe. In a copy built from the source code, tools\\fetch-engines.cmd puts them there.");
+        p.details = "searched: " + searched;
+    }
+    if (showOnce(key, p)) note(p.title + " (" + p.details + ")");
+    statusLine = p.title;
+    return false;
+}
+
 void Player::Impl::updateSize(const App& a, double now) {
     SizeResult r;
     while (sizeResults.tryPop(&r)) {
@@ -1069,6 +1106,7 @@ void Player::play() {
     if (m.previewing) stopPreview();
     if (m.playing) return;
     if (core::songLength(songAsPlayed(a.doc.song(), a.view.songMode, a.view.pattern)) <= 0) return;  // nothing to play
+    if (!m.engineReady(a.doc.song().target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5)) return;
     m.playing = true;
     m.songMode = a.view.songMode;
     m.pattern = a.view.pattern;
@@ -1136,6 +1174,7 @@ void Player::noteOn(int channel, int key, int velocity) {
     Impl& m = *impl_;
     const core::Song& song = app().doc.song();
     if (channel < 0 || channel >= (int)song.channels.size() || key < 0 || key > 127) return;
+    if (!m.engineReady(engine::Chip::Ma5)) return;  // keys always sound through the MA-5
     m.ensureWorkers();
     const core::Channel& ch = song.channels[(std::size_t)channel];
     const int midi = channel & 15;
@@ -1256,6 +1295,8 @@ void Player::previewFile(const std::string& path) {
     Impl& m = *impl_;
     if (m.playing) pause();
     if (m.previewing) stopPreview();
+    // either engine will do: the MA-7 takes what the MA-5 refuses
+    if (engine::findEngineFolder(engine::Chip::Ma7).empty() && !m.engineReady(engine::Chip::Ma5)) return;
     m.ensureWorkers();
     m.previewing = true;
     m.previewKind = Impl::PreviewKind::File;

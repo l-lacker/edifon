@@ -542,6 +542,10 @@ What is wrong with the tune for its chip comes here. = Здесь будет с�
 Nothing is wrong with the tune for its chip = С мелодией для её чипа всё в порядке
 
 # Player
+Edifon cannot play: the program edifon-engine.exe is missing. = Edifon не может играть: нет программы edifon-engine.exe.
+It belongs in the same folder as edifon.exe. Copy the whole folder of the program again. = Она должна лежать в той же папке, что и edifon.exe. Скопируйте папку программы целиком ещё раз.
+Edifon cannot play: the %s sound engine is missing. = Edifon не может играть: нет звукового движка %s.
+Edifon plays through Yamaha's own chip emulators, which do not come with it. Put M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines\\ma7, both beside edifon.exe. In a copy built from the source code, tools\\fetch-engines.cmd puts them there. = Edifon играет через эмуляторы чипов самой Yamaha, которые в него не входят. Положите M5_EmuHw.dll и M5_EmuSmw5.dll в папку engines\\ma5, а M7_EmuHw.dll и M7_EmuSmw7.dll в папку engines\\ma7, обе рядом с edifon.exe. В копии, собранной из исходного кода, их туда кладёт tools\\fetch-engines.cmd.
 Size of the finished file: not known yet = Размер готового файла: пока неизвестен
 Size of the finished file: larger than the %s takes (%s) = Размер готового файла: больше, чем принимает %s (%s)
 Size of the finished file. The %s takes files up to %s = Размер готового файла. %s принимает файлы до %s

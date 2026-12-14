@@ -168,8 +168,10 @@ Default voices (section 7): `SmafExportOptions::defaultVoices`, the chip's defau
 the caller from the voices folder (the workstation and edifon-cli do it when `needsDefaultVoices` says so).
 
 - MA-2 has no voices in ROM: every built-in voice a channel plays needs a definition. A MIDI file for Yamaha's MA-2
-  tools selects the user banks with MSB 122 (melody, LSB = bank) and 123 (drums, LSB = kit); they map to the MA-2
-  banks 0..9 and 128 + kit. A drum channel (bank 123, bank 128 and above, or the role Drums) selects the kit's voice
+  tools selects the user banks with MSB 122 (melody, LSB = bank) and 123 (drums, LSB 0, the program the kit: program 0
+  the 2 operator kit, 1 the 4 operator kit; read: um132_e 3.4.2.2 and p.65); they map to the MA-2 banks 0..9 and
+  128 + kit. A MIDI file that names another chip's standard banks (124/0, kits 125) is moved to these by the fit
+  (fit.md section 3). A drum channel (bank 123, bank 128 and above, or the role Drums) selects the kit's voice
   of each key (program = key, as fm_temp.vma numbers them) before every note of another key. Without a definition:
   one `convert.smaf.no_voice` Error naming the channels; the workstation replaces it by one sentence that names
   the missing file and tools\fetch-voices.cmd when the voices folder lacks it.

@@ -35,9 +35,12 @@ std::vector<std::uint8_t> writeM7p(const M7pFile& file);
 
 // A voice of the set: every record with tag 898 and what its children hold.
 struct M7pVoice {
-    Voice voice;            // chip MA-7, kind Raw. name from record C8; the place from record 4B0 (byte 1 program,
-                            // byte 3 bank MSB: assumed); extra = the FM block of record 578 when there is one, which
-                            // has the layout of message 21 type 02 data (rawType is then 2)
+    Voice voice;            // chip MA-7, kind Raw. name from record C8; the place from record 4B0: bytes 3, 4, 5, 6
+                            // are bank MSB, bank LSB, program and drum key (measured on default.m7p: 20 banks 7C/00..09
+                            // and 7D/00 kits 0..9 count through them; bytes 0-1 are a number, assumed the voice's index in a table of
+                            // the tool); extra = the FM
+                            // block of record 578 when there is one, which has the layout of message 21 type 02 data
+                            // (rawType is then 2)
     std::string category;   // the text after the name in record C8 ("Tune", "FEG")
     std::vector<std::uint8_t> header;     // record 4B0, 24 bytes
     std::vector<std::uint8_t> fmBlock;    // record 578, 59 bytes

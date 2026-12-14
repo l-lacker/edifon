@@ -24,8 +24,10 @@ inline std::string lower(std::string s) {
 
 inline bool hasExtension(const std::string& name, const std::vector<std::string>& extensions) {
     const std::string n = lower(name);
-    for (const std::string& e : extensions)
+    for (const std::string& ending : extensions) {
+        const std::string e = lower(ending);
         if (n.size() >= e.size() && n.compare(n.size() - e.size(), e.size(), e) == 0) return true;
+    }
     return false;
 }
 
@@ -48,10 +50,27 @@ inline std::vector<std::string> referenceRoots() {
     return roots;
 }
 
-inline std::vector<std::string> referenceFiles(const std::vector<std::string>& extensions) {
-    std::vector<std::string> files;
-    for (const std::string& r : referenceRoots()) collect(r, extensions, &files);
+// Every voice and SMAF file of the reference folders, found once per run.
+inline const std::vector<std::string>& allReferenceFiles() {
+    static std::vector<std::string> files;
+    static bool done = false;
+    if (!done) {
+        for (const std::string& r : referenceRoots())
+            collect(r, {".vma", ".vm3", ".vm5", ".sm3", ".sm5", ".m7p", ".mmf", ".m3h"}, &files);
+        done = true;
+    }
     return files;
+}
+
+// The reference files whose name ends with one of the given endings (an extension, or a whole file name).
+inline std::vector<std::string> referenceFiles(const std::vector<std::string>& endings) {
+    std::vector<std::string> out;
+    for (const std::string& f : allReferenceFiles()) {
+        const std::size_t slash = f.find_last_of("/\\");
+        const std::string name = slash == std::string::npos ? f : f.substr(slash + 1);
+        if (hasExtension(name, endings)) out.push_back(f);
+    }
+    return out;
 }
 
 inline bool readAll(const std::string& path, Bytes* out) {

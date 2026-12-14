@@ -1,0 +1,236 @@
+#include "ui/theme.h"
+
+#include "ui/font_gdi.h"
+
+#include <cmath>
+
+namespace edifon::ui {
+namespace {
+
+Theme g_theme;
+
+ImU32 rgb(unsigned hex, float alpha = 1.0f) {
+    return IM_COL32((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF, (int)(alpha * 255.0f + 0.5f));
+}
+
+ImVec4 v4(ImU32 c) {
+    return ImGui::ColorConvertU32ToFloat4(c);
+}
+
+Palette slate() {
+    Palette p;
+    p.outline = rgb(0x15181A);
+    p.inset = rgb(0x1F2427);
+    p.workspace = rgb(0x282E32);
+    p.lane = rgb(0x30373C);
+    p.panel = rgb(0x3B434A);
+    p.raised = rgb(0x48525A);
+    p.raisedHover = rgb(0x535E67);
+    p.edgeLight = rgb(0x5C6871);
+    p.textDisabled = rgb(0x717C84);
+    p.textDim = rgb(0x9DA8AF);
+    p.text = rgb(0xD6DCE0);
+    p.textBright = rgb(0xF3F5F6);
+    p.accent = rgb(0xE9A23B);
+    p.accentDim = rgb(0xA8752B);
+    p.accentText = rgb(0x231A0B);
+    p.good = rgb(0x8CC858);
+    p.bad = rgb(0xDD5B47);
+    p.warn = rgb(0xE2C24C);
+    p.info = rgb(0x62A4D9);
+    p.motor = rgb(0xAC8BD9);
+    p.lcdBack = rgb(0x1A201C);
+    p.lcdText = rgb(0xBADB7C);
+    p.lcdDim = rgb(0x34432F);
+    return p;
+}
+
+}  // namespace
+
+Theme& theme() {
+    return g_theme;
+}
+
+float px(float at100) {
+    float v = std::floor(at100 * g_theme.scale + 0.5f);
+    if (at100 > 0.0f && v < 1.0f) v = 1.0f;
+    return v;
+}
+
+ImU32 mix(ImU32 a, ImU32 b, float t) {
+    ImVec4 x = v4(a), y = v4(b);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t, x.w + (y.w - x.w) * t));
+}
+
+ImU32 withAlpha(ImU32 c, float alpha) {
+    int a = (int)(alpha * 255.0f + 0.5f);
+    if (a < 0) a = 0;
+    if (a > 255) a = 255;
+    return (c & ~IM_COL32_A_MASK) | ((ImU32)a << IM_COL32_A_SHIFT);
+}
+
+ImU32 lighten(ImU32 c, float amount) {
+    return mix(c, (c & IM_COL32_A_MASK) | 0x00FFFFFF, amount);
+}
+
+ImU32 darken(ImU32 c, float amount) {
+    return mix(c, (c & IM_COL32_A_MASK), amount);
+}
+
+ImU32 channelColor(int index) {
+    static const unsigned colors[16] = {
+        0x8FBF5A, 0x5FA9D6, 0xE0A04A, 0xD9706A, 0xA98AD6, 0x5BBFAE, 0xD6C05A, 0xD98AB8,
+        0x7FA0E0, 0xB8C76A, 0xE08A5A, 0x6CC0D9, 0xC39AD9, 0x9ACB8A, 0xD9A97A, 0x9AA8B8,
+    };
+    return rgb(colors[((index % 16) + 16) % 16]);
+}
+
+void loadFonts() {
+    ImGuiIO& io = ImGui::GetIO();
+    Fonts& f = g_theme.f;
+
+    // Segoe UI where it exists (Vista and later), Tahoma on Windows XP. Both carry Latin, Cyrillic and Greek.
+    const bool segoe = gdiFontInstalled(L"Segoe UI");
+    const wchar_t* face = segoe ? L"Segoe UI" : L"Tahoma";
+    f.uiSize = segoe ? 16.0f : 13.0f;  // the character cell: 9 pt Segoe UI, 8 pt Tahoma
+    f.smallSize = segoe ? 14.0f : 12.0f;
+    f.lcdSize = 18.0f;
+
+    // Fallbacks for the scripts SMAF titles are written in; the first installed of each group is merged in.
+    static const wchar_t* const japanese[] = {L"Meiryo UI", L"Meiryo", L"Yu Gothic UI", L"MS UI Gothic", L"MS Gothic"};
+    static const wchar_t* const korean[] = {L"Malgun Gothic", L"Gulim"};
+    static const wchar_t* const chinese[] = {L"Microsoft YaHei UI", L"Microsoft YaHei", L"SimSun"};
+    static const wchar_t* const symbols[] = {L"Segoe UI Symbol", L"Arial Unicode MS", L"Lucida Sans Unicode"};
+    auto addFallbacks = [&](float size) {
+        auto first = [&](const wchar_t* const* list, int count) {
+            for (int i = 0; i < count; i++)
+                if (gdiFontInstalled(list[i])) {
+                    addGdiFont(io.Fonts, list[i], size, 400, true);
+                    return;
+                }
+        };
+        first(japanese, 5);
+        first(korean, 2);
+        first(chinese, 3);
+        first(symbols, 3);
+    };
+
+    f.ui = addGdiFont(io.Fonts, face, f.uiSize, 400);
+    addFallbacks(f.uiSize);
+    f.bold = addGdiFont(io.Fonts, face, f.uiSize, segoe ? 600 : 700);
+    addFallbacks(f.uiSize);
+
+    const wchar_t* mono = gdiFontInstalled(L"Consolas") ? L"Consolas" : L"Lucida Console";
+    f.mono = addGdiFont(io.Fonts, mono, segoe ? 15.0f : 12.0f, 400);
+    addFallbacks(f.uiSize);
+    f.lcd = addGdiFont(io.Fonts, mono, f.lcdSize, 700);
+
+    io.FontDefault = f.ui;
+}
+
+void applyTheme(float scale) {
+    Theme& t = g_theme;
+    t.scale = scale;
+    t.c = slate();
+    const Palette& c = t.c;
+
+    ImGuiStyle s;  // start from the defaults every time: ScaleAllSizes is not reversible
+    s.WindowPadding = ImVec2(8, 8);
+    s.FramePadding = ImVec2(7, 3);
+    s.ItemSpacing = ImVec2(6, 5);
+    s.ItemInnerSpacing = ImVec2(5, 4);
+    s.CellPadding = ImVec2(6, 3);
+    s.IndentSpacing = 16;
+    s.ScrollbarSize = 13;
+    s.GrabMinSize = 10;
+    s.WindowBorderSize = 1;
+    s.ChildBorderSize = 1;
+    s.PopupBorderSize = 1;
+    s.FrameBorderSize = 1;
+    s.TabBorderSize = 0;
+    s.WindowRounding = 4;
+    s.ChildRounding = 3;
+    s.FrameRounding = 3;
+    s.PopupRounding = 4;
+    s.ScrollbarRounding = 3;
+    s.GrabRounding = 2;
+    s.TabRounding = 3;
+    s.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+    s.WindowMenuButtonPosition = ImGuiDir_None;
+    s.SeparatorTextBorderSize = 1;
+    s.SeparatorTextPadding = ImVec2(8, 4);
+    s.DockingSeparatorSize = 3;
+    s.DisabledAlpha = 0.5f;
+    s.HoverStationaryDelay = 0.25f;
+    s.HoverDelayNormal = 0.55f;
+    s.FontSizeBase = t.f.uiSize;
+    s.FontScaleDpi = scale;
+    s.ScaleAllSizes(scale);
+
+    ImVec4* col = s.Colors;
+    col[ImGuiCol_Text] = v4(c.text);
+    col[ImGuiCol_TextDisabled] = v4(c.textDisabled);
+    col[ImGuiCol_WindowBg] = v4(c.panel);
+    col[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+    col[ImGuiCol_PopupBg] = v4(lighten(c.panel, 0.03f));
+    col[ImGuiCol_Border] = v4(c.outline);
+    col[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+    col[ImGuiCol_FrameBg] = v4(c.inset);
+    col[ImGuiCol_FrameBgHovered] = v4(lighten(c.inset, 0.05f));
+    col[ImGuiCol_FrameBgActive] = v4(lighten(c.inset, 0.08f));
+    col[ImGuiCol_TitleBg] = v4(c.raised);
+    col[ImGuiCol_TitleBgActive] = v4(c.raised);
+    col[ImGuiCol_TitleBgCollapsed] = v4(c.raised);
+    col[ImGuiCol_MenuBarBg] = v4(c.raised);
+    col[ImGuiCol_ScrollbarBg] = v4(withAlpha(c.inset, 0.55f));
+    col[ImGuiCol_ScrollbarGrab] = v4(c.raisedHover);
+    col[ImGuiCol_ScrollbarGrabHovered] = v4(lighten(c.raisedHover, 0.10f));
+    col[ImGuiCol_ScrollbarGrabActive] = v4(c.accentDim);
+    col[ImGuiCol_CheckMark] = v4(c.accent);
+    col[ImGuiCol_SliderGrab] = v4(c.textDim);
+    col[ImGuiCol_SliderGrabActive] = v4(c.accent);
+    col[ImGuiCol_Button] = v4(c.raised);
+    col[ImGuiCol_ButtonHovered] = v4(c.raisedHover);
+    col[ImGuiCol_ButtonActive] = v4(darken(c.raised, 0.12f));
+    col[ImGuiCol_Header] = v4(withAlpha(c.accent, 0.26f));
+    col[ImGuiCol_HeaderHovered] = v4(withAlpha(c.textBright, 0.08f));
+    col[ImGuiCol_HeaderActive] = v4(withAlpha(c.accent, 0.36f));
+    col[ImGuiCol_Separator] = v4(c.outline);
+    col[ImGuiCol_SeparatorHovered] = v4(c.accentDim);
+    col[ImGuiCol_SeparatorActive] = v4(c.accent);
+    col[ImGuiCol_ResizeGrip] = v4(withAlpha(c.textDim, 0.15f));
+    col[ImGuiCol_ResizeGripHovered] = v4(withAlpha(c.accent, 0.50f));
+    col[ImGuiCol_ResizeGripActive] = v4(withAlpha(c.accent, 0.80f));
+    col[ImGuiCol_InputTextCursor] = v4(c.textBright);
+    col[ImGuiCol_TabHovered] = v4(c.raisedHover);
+    col[ImGuiCol_Tab] = v4(darken(c.panel, 0.10f));
+    col[ImGuiCol_TabSelected] = v4(c.panel);
+    col[ImGuiCol_TabSelectedOverline] = v4(c.accent);
+    col[ImGuiCol_TabDimmed] = v4(darken(c.panel, 0.10f));
+    col[ImGuiCol_TabDimmedSelected] = v4(c.panel);
+    col[ImGuiCol_TabDimmedSelectedOverline] = v4(c.textDisabled);
+    col[ImGuiCol_DockingPreview] = v4(withAlpha(c.accent, 0.35f));
+    col[ImGuiCol_DockingEmptyBg] = v4(c.workspace);
+    col[ImGuiCol_PlotLines] = v4(c.textDim);
+    col[ImGuiCol_PlotLinesHovered] = v4(c.accent);
+    col[ImGuiCol_PlotHistogram] = v4(c.accent);
+    col[ImGuiCol_PlotHistogramHovered] = v4(lighten(c.accent, 0.2f));
+    col[ImGuiCol_TableHeaderBg] = v4(c.raised);
+    col[ImGuiCol_TableBorderStrong] = v4(c.outline);
+    col[ImGuiCol_TableBorderLight] = v4(withAlpha(c.outline, 0.55f));
+    col[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
+    col[ImGuiCol_TableRowBgAlt] = v4(withAlpha(c.textBright, 0.025f));
+    col[ImGuiCol_TextLink] = v4(c.info);
+    col[ImGuiCol_TextSelectedBg] = v4(withAlpha(c.accent, 0.40f));
+    col[ImGuiCol_DragDropTarget] = v4(c.accent);
+    col[ImGuiCol_NavCursor] = v4(withAlpha(c.accent, 0.85f));
+    col[ImGuiCol_NavWindowingHighlight] = v4(withAlpha(c.textBright, 0.70f));
+    col[ImGuiCol_NavWindowingDimBg] = v4(withAlpha(c.outline, 0.35f));
+    col[ImGuiCol_ModalWindowDimBg] = v4(withAlpha(c.outline, 0.55f));
+    ImGui::GetStyle() = s;
+
+    t.rowHeight = std::floor(t.f.uiSize * scale + 0.5f) + ImGui::GetStyle().FramePadding.y * 2.0f;
+    t.rounding = ImGui::GetStyle().FrameRounding;
+}
+
+}  // namespace edifon::ui

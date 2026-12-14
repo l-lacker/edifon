@@ -1,0 +1,78 @@
+// The look of Edifon: colours, metrics, fonts, and the Dear ImGui style built from them.
+//
+// The reference is a hardware-like music program of the early 2000s, cleaned up: slate panels with soft bevels,
+// inset displays, amber for what is on. Surfaces are shaded lightly from top to bottom and have an edge; nothing is
+// a flat fill and nothing is a vivid gradient. Every size is a number of pixels at 100 % multiplied by the scale.
+#pragma once
+#include "imgui.h"
+
+namespace edifon::ui {
+
+struct Palette {
+    // neutrals, dark to light
+    ImU32 outline;      // the dark line around raised things
+    ImU32 inset;        // displays, text fields, lists
+    ImU32 workspace;    // behind the windows
+    ImU32 lane;         // editor backgrounds: piano roll, playlist
+    ImU32 panel;        // window bodies
+    ImU32 raised;       // buttons, title bars
+    ImU32 raisedHover;
+    ImU32 edgeLight;    // the light line of an etched edge
+    ImU32 textDisabled;
+    ImU32 textDim;      // labels, secondary text
+    ImU32 text;
+    ImU32 textBright;
+    // meaning
+    ImU32 accent;       // on, selected, the main action
+    ImU32 accentDim;
+    ImU32 accentText;   // text on an accent fill
+    ImU32 good;         // lamp green
+    ImU32 bad;          // clipping, errors, recording
+    ImU32 warn;
+    ImU32 info;         // selection in editors
+    ImU32 motor;        // the vibration motor's colour
+    // displays
+    ImU32 lcdBack;
+    ImU32 lcdText;
+    ImU32 lcdDim;
+};
+
+struct Fonts {
+    ImFont* ui = nullptr;     // everything
+    ImFont* bold = nullptr;   // captions, emphasis
+    ImFont* mono = nullptr;   // hex, tables of numbers
+    ImFont* lcd = nullptr;    // numeric displays
+    float uiSize = 0;         // sizes at 100 %
+    float smallSize = 0;
+    float lcdSize = 0;
+};
+
+struct Theme {
+    Palette c;
+    Fonts f;
+    float scale = 1.0f;       // display scale times the user's interface scale
+    float rowHeight = 0;      // height of a standard control, in pixels at the current scale
+    float rounding = 0;       // corner radius of controls, in pixels at the current scale
+};
+
+Theme& theme();
+
+// Pixels at 100 % to pixels now, rounded to whole pixels (never less than 1 for a positive input).
+float px(float at100);
+
+// Creates the fonts once. Call before the first frame.
+void loadFonts();
+
+// Rebuilds the Dear ImGui style for a scale. Call at start and when the display or interface scale changes.
+void applyTheme(float scale);
+
+// Colour helpers.
+ImU32 mix(ImU32 a, ImU32 b, float t);      // a to b
+ImU32 withAlpha(ImU32 c, float alpha);     // alpha 0..1 replaces the colour's alpha
+ImU32 lighten(ImU32 c, float amount);      // towards white, 0..1
+ImU32 darken(ImU32 c, float amount);       // towards black, 0..1
+
+// One of sixteen channel colours, muted enough to sit on slate, distinct enough to tell apart.
+ImU32 channelColor(int index);
+
+}  // namespace edifon::ui

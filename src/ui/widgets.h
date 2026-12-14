@@ -1,0 +1,56 @@
+// Edifon's own controls. They behave like Dear ImGui items (IDs, keyboard focus, IsItemHovered work after them)
+// and draw with the material of ui/draw.h.
+#pragma once
+#include "imgui.h"
+#include "ui/icons.h"
+
+namespace edifon::ui {
+
+// --- the hint bar -------------------------------------------------------------------------------------------------
+// Every control explains itself in one line at the bottom of the main window while the mouse is over it.
+void hintsNewFrame();
+void hint(const char* text);          // call right after an item: shown while that item is hovered
+const char* currentHint();            // empty when nothing is hovered
+
+// --- buttons ------------------------------------------------------------------------------------------------------
+bool button(const char* label, ImVec2 size = ImVec2(0, 0));
+bool primaryButton(const char* label, ImVec2 size = ImVec2(0, 0));     // the one main action of a view
+bool toggleButton(const char* label, bool* on, ImVec2 size = ImVec2(0, 0));
+// A square tool button with a picture. "on" draws it latched in and lit.
+bool iconButton(const char* id, Icon icon, bool on = false, ImU32 onColor = 0, float sideAt100 = 0);
+bool iconTextButton(const char* label, Icon icon, ImVec2 size = ImVec2(0, 0));
+
+// --- lamps and displays -------------------------------------------------------------------------------------------
+void lamp(const char* id, ImU32 color, float level);
+bool lampToggle(const char* id, bool* on, ImU32 color);                // a lamp you can click (mute, lamp, motor)
+// A numeric display: dark glass, lit characters. Width in pixels at 100 %; 0 fits the text.
+void lcd(const char* id, const char* text, float widthAt100 = 0, const char* caption = nullptr);
+// A display whose number is changed by dragging up and down or typing after a double click.
+bool lcdDrag(const char* id, float* value, float vmin, float vmax, float perPixel, const char* format, float widthAt100, const char* caption = nullptr);
+
+// --- continuous controls ------------------------------------------------------------------------------------------
+struct KnobOptions {
+    float diameterAt100 = 28.0f;
+    ImU32 color = 0;          // 0 = the accent
+    bool bipolar = false;     // the arc grows from the middle (pan, detune)
+    const char* format = "%.0f";
+};
+// Drag up and down to turn, hold Shift for fine steps, double click to return to the default, wheel to step.
+bool knob(const char* id, float* value, float vmin, float vmax, float vdefault, const KnobOptions& opt = KnobOptions());
+bool fader(const char* id, float* value, float vmin, float vmax, float vdefault, ImVec2 sizeAt100, bool vertical);
+
+// A stereo level meter with segments and clip lamps. Levels are 0..1 of full scale.
+void meter(const char* id, float left, float right, bool clipLeft, bool clipRight, ImVec2 sizeAt100);
+
+// --- structure ----------------------------------------------------------------------------------------------------
+// A caption with an etched line to its right: starts a group of controls.
+void section(const char* caption);
+// A text label under or beside a control, in the dim colour.
+void label(const char* text);
+// Vertical etched divider inside a toolbar row.
+void toolbarDivider();
+
+// A step of the step sequencer: lit when on; every fourth beat group is shaded differently.
+bool stepButton(const char* id, bool* on, int index, ImVec2 sizeAt100, ImU32 color);
+
+}  // namespace edifon::ui

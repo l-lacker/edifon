@@ -1,0 +1,74 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "msvc-x86-debug",
+      "displayName": "MSVC x86 Debug (development; Windows 7 and newer)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/msvc-x86-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "msvc-x86-release",
+      "displayName": "MSVC x86 Release (Windows 7 and newer)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/msvc-x86-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "mingw-i686-release",
+      "displayName": "MinGW-w64 i686 Release (Windows XP and newer; the shipped build)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/mingw-i686-release",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-mingw-i686.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "msvc-x86-debug",
+      "configurePreset": "msvc-x86-debug"
+    },
+    {
+      "name": "msvc-x86-release",
+      "configurePreset": "msvc-x86-release"
+    },
+    {
+      "name": "mingw-i686-release",
+      "configurePreset": "mingw-i686-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "msvc-x86-debug",
+      "configurePreset": "msvc-x86-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "msvc-x86-release",
+      "configurePreset": "msvc-x86-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mingw-i686-release",
+      "configurePreset": "mingw-i686-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

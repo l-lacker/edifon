@@ -546,7 +546,8 @@ default set of 128 programs plus drums (voice-files.md).
 | MA-7 | message 23 in `Mtsu` | wave ID, 00 | not established | |
 
 Loop and end points belong to the WT voice (bytes 11..14), not to the wave; stream PCM plays the whole wave (assumed).
-The MA-3 middleware rejects a stream wave shorter than 10 ms (ADPCM) or 20 ms (8-bit) (read: `Stream3`).
+The MA-3 middleware skips a stream wave of 20 ms or less (read: `Stream3`: the data must be longer than Fs/100 bytes
+for ADPCM, two samples a byte, and Fs/50 bytes for 8-bit PCM; both are 20 ms).
 
 ## 5. Voice editor parameter tables
 

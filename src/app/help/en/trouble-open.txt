@@ -1,17 +1,17 @@
 @title = A file will not open
 @keywords = open, mmf, mid, damaged, format, error, drop, not a midi file
 
-Edifon opens MIDI files (.mid), its own projects (.edifon) and, in the Inspector, ringtones (.mmf). When it cannot open a file it tells you what happened, why, and what to do.
+Edifon opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its own projects (.edifon). When it cannot open a file it tells you what happened, why, and what to do.
 
 | The message | What to do |
 | --- | --- |
 | The file could not be read | check that the file is still where it was and that no other program holds it |
-| This is not a MIDI file | the file does not end in .mid or does not begin like a MIDI file. Ringtones and projects open with File > Open |
+| This is not a MIDI file | the file neither begins like a MIDI file nor ends in .mid. Ringtones and projects open with File > Open |
 | This MIDI file could not be read | the file may be damaged or cut short; try saving it again from the program that made it |
-| Ringtone files cannot be opened yet | opening an MMF as a tune is still being built; look inside it with the [[inspector]] |
 | This ringtone could not be read | the file may be damaged or cut short; the Inspector shows what the reader found odd |
+| This is a ringtone in the (name) format | the file is from another maker, such as .mld or .pmd. Edifon works with Yamaha's SMAF ringtones and MIDI files only |
 | This is a sound recording, not a tune | open or start a tune first, then drop the recording on its playlist, or make a ringtone from it as in [[walk-sound]] |
-| Edifon does not know this kind of file | only .mmf, .mid and .edifon files are tunes |
+| Edifon does not know this kind of file | only .mmf, .spf, .mid and .edifon files are tunes |
 | This project could not be read | the file may be damaged, or made by a newer Edifon |
 
 Click **Details** in the message to see the technical reason, for those who want it. Nothing is changed in the tune you were working on when a file fails to open.
@@ -19,3 +19,7 @@ Click **Details** in the message to see the technical reason, for those who want
 # Unsaved changes
 
 If you open another file, start a new tune or close the window while the tune has unsaved changes, Edifon asks whether to save them first. **Cancel** leaves everything as it was. If the program stopped before you could save, see [[recovery]].
+
+# A tune that cannot be saved
+
+When saving a ringtone or a sound effect fails, the message says "This tune cannot be written as a ringtone as it is" (or "as a sound effect") and the details name what stopped it. The tune is still open. The [[problems|Problems window]] lists what the chip cannot take and offers repairs; **File > Export...** shows the same in a note at the right. See [[make-file]]. A message "The file could not be saved" means the folder, the disk or another program holding the file; check those.

@@ -9,23 +9,25 @@ On the start page, before any tune is open, there are five choices and your rece
 
 | Choice | What it does |
 | --- | --- |
-| Open a ringtone | opens a file; ringtone files as tunes are still being built, MIDI files and projects open |
-| Turn a MIDI file into a ringtone | the guided import: see [[walk-midi]] |
+| Open a ringtone | listen to an MMF file, look inside it, change it: see [[walk-listen]] |
+| Turn a MIDI file into a ringtone | choose the phone's chip, pick the voices, save an MMF: see [[walk-midi]] |
 | Make a ringtone from a sound | a recording or a song as a file: see [[walk-sound]] |
-| Write a new tune | an empty tune with three channels: see [[walk-write]] |
-| Convert many files | see [[batch]] |
+| Write a new tune | an empty pattern with the chip's own voices: see [[walk-write]] |
+| Convert many files | MMF, MIDI and audio files, a folder at a time: see [[batch]] |
+
+Each road ends in the same place: the file for your phone, made as in [[make-file]].
 
 You can also drop a file anywhere on the window to open it.
 
 # The screen
 
-At the top is the title bar of the window, with the menus below it; then [[toolbar|the toolbar]], the workspace, and at the bottom the hint bar. The hint bar is the plain-words help of the program: point at anything, a button, a knob, a name, and it says in one sentence what that thing does. The same sentence appears beside the mouse after a moment.
+At the top is the title bar of the window, which holds the menus; then [[toolbar|the toolbar]], the workspace, and at the bottom the hint bar. The hint bar is the plain-words help of the program: point at anything, a button, a knob, a name, and it says in one sentence what that thing does. The same sentence appears beside the mouse after a moment.
 
 The workspace holds the windows. At first you see the [[browser]] at the left, the [[channels|Channels window]] and the [[pianoroll|Piano roll]]. Other windows are shown or hidden from the View menu, by the buttons at the right end of the toolbar, or with the function keys; see [[keys]]. Windows can be dragged by their tabs, docked beside each other or pulled out to float; see [[layout]].
 
 | Part | What it is |
 | --- | --- |
-| Title bar | the name of the tune, with an asterisk when it has unsaved changes |
+| Title bar | the name of the tune's file, with an asterisk when it has unsaved changes |
 | Menus | File, Edit, View, Tools and Help |
 | Toolbar | files, undo, playing and recording, the tempo, the chip, the problems light, the size, the level meter and the buttons that show the windows |
 | Workspace | the windows you work in |
@@ -35,4 +37,4 @@ The workspace holds the windows. At first you see the [[browser]] at the left, t
 
 # Where to go next
 
-Short task pages: [[walk-write]], [[walk-midi]], [[walk-sound]], [[playing]], [[keyboard]], [[drums]]. If a word is new to you, look in [[words-chips]] and the pages after it. If something does not work, see [[trouble-sound]], [[trouble-open]] and [[trouble-phone]]. How to use this help is on [[usinghelp]].
+Short task pages: [[make-file]], [[walk-write]], [[walk-midi]], [[walk-sound]], [[playing]], [[keyboard]], [[drums]]. If a word is new to you, look in [[words-chips]] and the pages after it. If something does not work, see [[trouble-sound]], [[trouble-open]] and [[trouble-phone]]. How to use this help is on [[usinghelp]].

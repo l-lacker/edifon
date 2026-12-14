@@ -1,7 +1,12 @@
 @title = Export
 @keywords = export, midi, wav, render, sound, ringtone, mmf, save, ctrl+e
 
-**File > Export** (or [Ctrl+E]) is the one dialog through which a tune leaves Edifon. It has the kinds of file at the left and their options at the right. The checks of the [[problems|Problems window]] are summed up at the foot: it says when they found nothing wrong for the chip, or how many problems there are, and **Show problems** opens the window.
+**File > Export...** (or [Ctrl+E]) is the one dialog through which a tune leaves Edifon. It has three kinds of file at the left, the one for the phone, a MIDI file and a sound, and their options at the right. The checks of the [[problems|Problems window]] are summed up at the foot: it says when they found nothing wrong for the chip, or how many problems there are, and **Show problems** opens the window.
+
+# Ringtone (MMF)
+
+The file a phone plays, written for the chip of the tune. This is the first row, and the dialog opens on it. It shows the size against what the chip takes, the length, the voices and recorded sounds that travel in the file, and the result of the checks, all before the button is pressed; the file is already made when you read them. **Hear the file** plays what was written. A tune made for a SMAF Phrase offers **Sound effect (SPF)** here. The whole page, with its options, is on [[make-file]].
+
 
 # MIDI file
 
@@ -17,10 +22,4 @@ A Standard MIDI File that other music programs and many phones can play. It keep
 
 Plays the tune through the chip's own emulator and saves what it sounds like, as a phone would play it: 16-bit stereo at 48 kHz. Choose to render the whole tune or only the pattern the piano roll shows, how many times it repeats (1 to 9), and whether the last notes die away after the end (up to three seconds, cut sooner when it falls silent). A progress bar shows the render; it runs faster than the sound, the window stays free, and **Cancel** throws it away without saving. It needs the engine for the chip; see [[trouble-engines]]. A render is cut after a number of minutes so that the program does not run out of memory, and the window says so.
 
-# Ringtone (MMF)
-
-; REVISE: saving ringtones is still being built. Write this section when it works.
-
-Saving ringtones is being built. The dialog shows the entry greyed, with a note. Until then the tune can be saved as a project with Save, or taken out of Edifon as a MIDI file or as sound. The size shown in the toolbar is blank or an estimate until the writer exists.
-
-> Where the files go: **Show in folder** opens the folder with the new file selected. A file that could not be saved says why: the folder, the disk or another program holding the file.
+> Where the files go: **Show in folder** or **Open the folder** opens the folder with the new file selected. When a file could not be saved, the dialog says what to check: the folder, the disk and any other program holding the file.

@@ -301,13 +301,19 @@ int enginesRun(const std::vector<std::string>& args) {
             std::printf("%s: not found (looked in %s)\n", chipName(chip), searched.c_str());
             continue;
         }
+        // with the user's own consent only: a build nobody agreed to is described from its files, never loaded (review 6)
         Client c;
         ClientOptions co;
         co.folder = folder;
-        co.acceptUnknown = true;  // to show what is there, also when it is not a known build
         std::string error;
         if (!c.start(chip, co, &error)) {
             std::printf("%s: %s\n  %s\n", chipName(chip), folder.c_str(), error.c_str());
+            std::string chipFile, middleware;
+            if (setup::engineFiles(chipName(chip), &chipFile, &middleware))
+                for (const std::string& name : {chipFile, middleware}) {
+                    const setup::EngineFile f = setup::examine(platform::join(folder, name), setup::knownBuilds());
+                    std::printf("  %-15s %-9s %s %s\n", name.c_str(), f.version.c_str(), f.sha256.c_str(), setup::qualityName(f.quality));
+                }
             continue;
         }
         found++;

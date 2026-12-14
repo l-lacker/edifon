@@ -24,15 +24,6 @@ std::string lowered(const std::string& s) {
     return out;
 }
 
-std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
-    std::size_t at = 0;
-    while ((at = s.find(from, at)) != std::string::npos) {
-        s.replace(at, from.size(), to);
-        at += to.size();
-    }
-    return s;
-}
-
 }  // namespace
 
 // --- the files -------------------------------------------------------------------------------------------------------

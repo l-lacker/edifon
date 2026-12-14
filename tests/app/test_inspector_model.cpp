@@ -303,7 +303,7 @@ TEST_CASE("inspector: SMAF Phrase files open with their parts, events and voices
         }
         checked++;
     }
-    MESSAGE("inspected " << checked << " phrase files: " << withEvents << " with events");
+    MESSAGE("inspected " << checked << " phrase files: " << withEvents << " with events, " << withVoices << " voices with fields");
     if (!all.empty()) CHECK(checked > 0);
 }
 

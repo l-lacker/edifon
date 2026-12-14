@@ -48,3 +48,22 @@ TEST_CASE("the open result is one path or a folder with names") {
     REQUIRE(list.size() == 1);
     CHECK(list[0] == "C:\\a\\x.m");
 }
+
+TEST_CASE("dialogs: a hidden run refuses every system dialog at once") {
+    refuseDialogs(true);
+    CHECK(dialogsRefused());
+    std::vector<std::string> paths = {"left over"};
+    OpenFileOptions open;
+    open.title = "Open";
+    CHECK_FALSE(openFileDialog(nullptr, open, &paths));
+    CHECK(paths.empty());
+    std::string path = "left over";
+    CHECK_FALSE(saveFileDialog(nullptr, SaveFileOptions(), &path));
+    CHECK(path.empty());
+    path = "left over";
+    CHECK_FALSE(chooseFolder(nullptr, "Folder", std::string(), &path));
+    CHECK(path.empty());
+    CHECK_FALSE(showMessage(nullptr, MessageKind::Question, "Question", "Yes or no?"));
+    refuseDialogs(false);
+    CHECK_FALSE(dialogsRefused());
+}

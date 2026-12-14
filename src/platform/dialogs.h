@@ -51,6 +51,12 @@ enum class MessageKind {
 // True for OK and for Yes, false for No (and for a box closed with the cross, which means No on a question).
 bool showMessage(void* owner, MessageKind kind, const std::string& title, const std::string& text);
 
+// A hidden run has nobody to answer a dialog, and a dialog of a hidden window is never seen: once refused, every
+// function above returns false at once (as if cancelled) and says so on standard error. Set by a --hidden start, so
+// that a script clicking where a menu item has moved to cannot leave the program waiting on an Open dialog.
+void refuseDialogs(bool refuse);
+bool dialogsRefused();
+
 namespace detail {
 // "name\0pattern\0...\0\0" as GetOpenFileName wants it; "All files (*.*)" when the list is empty.
 std::wstring buildFilterString(const std::vector<FileFilter>& filters);

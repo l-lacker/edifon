@@ -1,0 +1,29 @@
+@title = Find the patterns
+@keywords = patterns, split, section, repeat, playlist, clips, one pattern, drums apart, join, bars
+
+A ringtone or a MIDI file you open is one long pattern. A tune is easier to work on when it is cut into the patterns that repeat, a verse and a chorus, a drum beat, and put in order in the [[playlist]]. This dialog finds them. The tune sounds exactly as before: Edifon checks that the result plays the same notes and refuses it if it would not.
+
+# Opening it
+
+Choose **Tools > Find the patterns...**. With no notes in the tune it says so and offers **Open a ringtone...**.
+
+# How it cuts
+
+It cuts the tune at bar lines into sections and finds the sections that play the same. Two sections are the same when their notes, controllers and voice changes agree, they are equally long, and the same voices and controller values, such as volume and pan, are in force where they begin. It makes one pattern for each kind of section, and a clip in the playlist wherever the pattern plays. A note held across the end of a section stays whole in the pattern where it starts.
+
+| Setting | What it does |
+| --- | --- |
+| Section length | **Find it** tries 1, 2, 4 and 8 bars and takes the length that explains most of the tune with the fewest patterns. Or choose a number of bars |
+| Shortest section | when the length is found, shorter sections are not tried |
+| Drums in patterns of their own | compares the drums and the other channels apart, so a beat that repeats is one pattern even under a melody that does not. Not offered when there is no drum channel |
+| Join passages that play once | makes one pattern of the bars in a row that do not repeat, instead of one for each section |
+
+A strip under the settings shows the tune as it would be split: each colour is one pattern, and a colour that comes twice is a pattern that repeats. Point at a block to read what it is. Numbers below say how many patterns, repeats and clips there would be, and notes say what to know, for example that two sections have the same notes but start with another voice or volume, so they keep patterns of their own.
+
+The patterns get names by what they are: Part A, Part B, Drums A, Intro, Ending, Silence at the end, or Bars 10 to 13. You can rename them in the [[channels|Channels window]].
+
+# Split the tune
+
+Nothing changes until you press **Split the tune**. It makes the patterns and places their clips as one undo step, and turns on Song mode. The button is dim when the tune is already split this way, or when these settings would leave it one pattern. **Make it one pattern**, also in the Tools menu, joins the whole tune into one long pattern again, as one undo step.
+
+> Sections that differ by one velocity or by a little timing are different sections: the sound must stay exact. Many MIDI files are short and have few repeats, so few patterns may be found.

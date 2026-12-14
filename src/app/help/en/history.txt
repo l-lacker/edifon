@@ -1,0 +1,17 @@
+@title = History
+@keywords = history, undo, redo, steps, changes, list, go back
+
+**Edit > History...** lists the changes you made to the tune, the last 499 at most, each with its number and its name, for example "Move notes". It does the same as many presses of Undo and Redo, but you see where you are going.
+
+| Mark | What it means |
+| --- | --- |
+| The current step | where the tune is now |
+| Dim steps | steps you undid; they can still be redone |
+| The Save picture | the step that was last saved |
+| Before the first change in the list | the tune before the oldest change listed: as it was when it was opened or started, unless older changes have dropped off the list |
+
+Click a step to bring the tune back or forward to it. Steps after it stay in the list, dim, so you can go forward again with a click on a later one. The buttons **Undo** and **Redo** at the top do one step. A new change made while you are at an earlier step throws away the steps that came after.
+
+With nothing changed yet the window says "Nothing has changed yet".
+
+> A change you are making with the mouse, such as a drag, is one step that appears when you let go. See [[recovery]] for what happens to unsaved work if the program stops.

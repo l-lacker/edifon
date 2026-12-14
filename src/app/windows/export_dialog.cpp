@@ -513,7 +513,8 @@ void ringtonePage(App& app, bool* closeDialog) {
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     factRow(TR("Length"), ex::formatDuration(p.seconds), valueX, TR("How long the tune plays, in minutes and seconds"));
     if (!p.phrase) {
-        std::snprintf(text, sizeof text, p.voices == 0 ? TR("none, the chip's own are used") : TR("%d, taking %s"), p.voices, ex::formatSize(p.voiceBytes).c_str());
+        if (p.voices == 0 && p.voiceBytes > 0) std::snprintf(text, sizeof text, TR("the chip's standard set, taking %s"), ex::formatSize(p.voiceBytes).c_str());
+        else std::snprintf(text, sizeof text, p.voices == 0 ? TR("none, the chip's own are used") : TR("%d, taking %s"), p.voices, ex::formatSize(p.voiceBytes).c_str());
         factRow(TR("Voices of its own"), text, valueX, TR("Voices that belong to the tune and are carried in the file, and the room they take"));
         if (p.sounds == 0) std::snprintf(text, sizeof text, "%s", TR("none"));
         else std::snprintf(text, sizeof text, TR("%d, taking %s"), p.sounds, ex::formatSize(p.soundBytes).c_str());

@@ -1,5 +1,6 @@
 @title = Speech
 @keywords = hv, script, talk, sing, kana, romaji, pinyin, voice synthesis, marks
+; REVISE: remove the note about ringtones not carrying scripts when the writer carries them.
 
 A ringtone for the MA-5 or the MA-7 can talk or sing. You write what the voice says as a **script**, in Japanese kana, in romaji or in Chinese pinyin, and the tune starts it at the moment you choose. This is the HV voice synthesis; see [[words-voices]]. Open the Speech window from the View menu. On a chip without it (MA-1, MA-2, MA-3, or the MA-5 in ALL64 mode) the window says so and tells you to choose another chip with the chip button.
 
@@ -15,4 +16,6 @@ Under the editor, a strip shows the script as it will be spoken: each block is a
 
 The tune starts a script by a note on a speech channel. **Start it at the play position** makes the tune start the script where the play position is; a tune without a speech channel gets one, taking a free channel, and that channel then says scripts and plays no notes. The list **Where the tune says it** shows each place, as bar and beat, and lets you remove it.
 
-> The times of Chinese scripts are a rough guess; they were measured only for Japanese. **Speak** is meant to play the script once as the phone would, but the player for speech is not connected in the window yet: it says so. Each phrase takes at most 100 bytes, and notes that start a script must be at least 100 ms apart.
+> The scripts are kept in a project. Writing them into a ringtone file is not built yet, so a ringtone made from the tune does not carry them; the roadmap says where this stands.
+
+> The times of Chinese scripts are a rough guess; they were measured only for Japanese. **Speak** plays the script once as the phone would say it; it needs the engine for MA-5 or MA-7, and its hint names what is missing otherwise. Each phrase takes at most 100 bytes, and notes that start a script must be at least 100 ms apart.

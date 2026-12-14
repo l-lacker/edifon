@@ -198,3 +198,21 @@ TEST_CASE("document: reset forgets the history and the gesture") {
     d.endGesture();  // nothing to end
     CHECK_FALSE(d.canUndo());
 }
+
+TEST_CASE("document: each gesture has its own number while it lasts") {
+    Document doc;
+    doc.reset(makeEmptySong(Target()), std::string());
+    CHECK(doc.gestureId() == 0);
+    const std::uint64_t a = doc.beginGesture("Move notes");
+    CHECK(a != 0);
+    CHECK(doc.gestureId() == a);
+    doc.endGesture();
+    CHECK(doc.gestureId() == 0);
+    const std::uint64_t b = doc.beginGesture("Move notes");
+    CHECK(b != a);
+    const std::uint64_t c = doc.beginGesture("Record notes");  // ends b and begins another
+    CHECK(c != b);
+    CHECK(doc.gestureId() == c);
+    doc.cancelGesture();
+    CHECK(doc.gestureId() == 0);
+}

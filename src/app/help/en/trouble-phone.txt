@@ -11,11 +11,12 @@ Yamaha's own tools refused to save a file that broke the rules of its chip, with
 | volume, pan or expression change right before a note | the note loses its attack or is noisy | move the change a little earlier; the repair moves it 22 milliseconds before |
 | the tempo is outside what the chip can play | the tools treat it as 120 | bring the tempo into range |
 | the song averages too many bytes of events a second | the tools refuse to save above 500 bytes a second on average | thin out controller curves and very fast runs |
-| a stretch needs more than 1000 bytes a second | the chip may play it abnormally | the same; the window says where |
+| a stretch needs more than 1000 bytes a second | the tools refuse to save above this too | the same; the window says where |
 | the song is too short or too long | the tools refuse a tune shorter than 20 milliseconds or longer than 2000 seconds | make the tune longer, or cut it |
 | a voice changes while a note sounds | the MA-2, MA-3 and MA-5 tools refuse it | put the voice change where the channel is silent |
 | a channel drives the lamp or motor but plays no notes | nothing will ever light | choose a channel that plays, or switch it off |
 | times do not fall on the timebase grid | they will be rounded | nothing to do; the window says by how much at most |
+| the file is larger than the chip takes | many phones refuse it | take out voices or recorded sounds, or shorten the tune; the size bar of the Export dialog shows it, see [[make-file]] |
 
 # What the three kinds mean
 

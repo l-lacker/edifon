@@ -1,0 +1,151 @@
+# How tools/dev/ui-scripts.cmd runs each script of tests/ui-scripts (always hidden; the program then takes the null
+# sound device and writes failures to standard error). One line a script:
+#
+#   <folder>/<script>.txt : <options of edifon.exe> ; NAME=value ; NAME=value
+#
+# "<folder>/*" is every script of the folder that has no line of its own (a script is a .txt whose first command line
+# starts with a frame number). The first matching line wins, so the special cases come first. Placeholders:
+#   {corpus}   the demo ringtones (EDIFON_CORPUS_DIR, default D:\GitHub\mmf_web_player\Yamaha SMAF demo ringtones)
+#   {midi}     a MIDI file from the reference material (BluesyPosition.mid)
+#   {mididir}  a scratch folder holding a copy of it
+#   {wavs}     two WAV files from the reference material, separated by |
+#   {fixture}  the browser's folder tree (tests/ui-scripts/browser/make-fixture.cmd)
+#   {engines}  the engines folder beside the program; {tmp} a scratch folder of this run; {here} the script's folder
+#   {ringtone} a scratch copy of the corpus file GuitarMan.mmf (a script may save it)
+#   {threenotes} a scratch ringtone of three notes, whose tempo cannot be told
+# A placeholder may stand alone among the options: it is then one argument (a file to open), spaces and all.
+
+batch/empty.txt : --size 1400x860 --demo ; EDIFON_BATCH_FILES=-
+batch/* : --size 1400x860 --demo ; EDIFON_BATCH_FILES={mididir}
+
+browser/empty.txt : --size 1280x800 --demo ; EDIFON_BROWSER_FOLDERS=
+browser/all-files.txt : --size 1280x800 --demo ; EDIFON_BROWSER_FOLDERS={fixture}\Ringtones|{fixture}\MIDI|{fixture}\Missing|{fixture}\Empty
+browser/corpus.txt : --size 1280x800 --demo ; EDIFON_BROWSER_FOLDERS={corpus}
+browser/* : --size 1280x800 --demo ; EDIFON_BROWSER_FOLDERS={fixture}\Ringtones|{fixture}\MIDI
+
+channel-rack/look-silver.txt : --size 1280x800 --demo --theme silver
+channel-rack/look-150.txt : --size 1280x800 --scale 1.5 --demo
+channel-rack/steps-150.txt : --size 1400x1300 --scale 1.5 --demo
+channel-rack/narrow.txt : --size 760x900 --scale 1.5 --demo
+channel-rack/narrow-bar.txt : --size 640x800 --demo
+channel-rack/* : --size 1280x800 --demo
+
+drumgrid/scale150.txt : --size 1400x1400 --scale 1.5 --demo ; EDIFON_ENGINES_DIR={engines}
+drumgrid/newtune.txt : --size 1280x900 --demo ; EDIFON_ENGINES_DIR={engines}
+drumgrid/* : --size 1280x1400 --demo ; EDIFON_ENGINES_DIR={engines}
+
+events/* : --size 1280x800 --demo
+
+exportmmf/export.txt : --size 1280x800 --demo ; EDIFON_EXPORT_FOLDER={tmp}
+exportmmf/notice.txt : --size 1280x800 --demo ; EDIFON_NOTICE_DEMO=1
+exportmmf/* : --size 1280x800 --demo
+
+export/write-fails.txt : --size 1280x800 --demo ; EDIFON_EXPORT_FOLDER={tmp}\missing\folder
+export/look.txt : --size 1280x800 --demo --theme silver --scale 1.5 ; EDIFON_ENGINES_DIR={engines}
+export/* : --size 1280x800 --demo ; EDIFON_ENGINES_DIR={engines} ; EDIFON_EXPORT_FOLDER={tmp} ; EDIFON_EXPORT_SLOW_MS=30
+
+fit/import.txt : --size 1280x800 --demo ; EDIFON_IMPORT_DEMO={midi}
+fit/* : --size 1280x800 --demo
+
+help/* : --size 1280x800 --demo
+
+inspector/empty.txt : --size 1600x1000 --demo
+inspector/start.txt : --size 1600x1000
+inspector/tree.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\StreamStreeeo.mmf
+inspector/graphics.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\SCAS\AccidentCafe-Q-UTF8EN.mmf
+inspector/voices.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Dave Bristow\TheWholeEnchilada.mmf
+inspector/hv.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Dave Bristow\TheWholeEnchilada.mmf
+inspector/phrase.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\MA-3 middleware test audio\smaf_phrase\default\func\devoice.spf
+inspector/compare.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Software\VLF-MA2\Classic1.mmf ; EDIFON_INSPECT2={corpus}\Software\VLF-MA3\Classic_MA3.mmf
+
+live-input/* : --size 1280x800 --demo
+
+patterns/empty.txt : --size 1280x800 --new
+patterns/look15.txt : --size 1280x800 --scale 1.5 --theme silver --demo ; EDIFON_PATTERNIZE_DEMO=1
+patterns/ru.txt : --size 1280x800 --lang ru --demo ; EDIFON_PATTERNIZE_DEMO=1
+patterns/* : --size 1280x800 --demo ; EDIFON_PATTERNIZE_DEMO=1
+
+piano-roll/key_chords.txt : --size 1280x800 --demo --windows pianoroll
+piano-roll/tools_scale150.txt : --size 1280x800 --scale 1.5 --theme silver --demo
+piano-roll/look.txt : --size 1280x800 --scale 1.5 --theme silver --demo
+piano-roll/* : --size 1280x800 --demo
+
+pictures/new-track-and-undo.txt : --size 1280x800 --demo ; EDIFON_PICTURES_FILE={here}\sun.png
+pictures/add-picture-move-delete.txt : --size 1280x800 --demo ; EDIFON_PICTURES_FILE={here}\sun.png
+pictures/empty.txt : --size 1280x800 --demo
+pictures/look-silver.txt : --size 1280x800 --demo --theme silver ; EDIFON_PICTURES_DEMO={corpus}\SCAS\GermanInThePotato-QQ-UTF8EN.mmf
+pictures/look-scale15.txt : --size 1600x1000 --scale 1.5 --demo --theme silver ; EDIFON_PICTURES_DEMO={corpus}\SCAS\GermanInThePotato-QQ-UTF8EN.mmf
+pictures/* : --size 1280x800 --demo ; EDIFON_PICTURES_DEMO={corpus}\SCAS\GermanInThePotato-QQ-UTF8EN.mmf
+
+playlist/look.txt : --size 1280x800 --scale 1.5 --theme silver --demo
+playlist/* : --size 1280x800 --demo
+
+problems/empty.txt : --size 1280x800 --demo ; EDIFON_PROBLEMS_DEMO=clean
+problems/light.txt : --size 1280x800 --demo ; EDIFON_PROBLEMS_DEMO=warnings
+problems/* : --size 1280x800 --demo ; EDIFON_PROBLEMS_DEMO=errors
+
+rack2/long.txt : --size 1280x1400 ; EDIFON_IMPORT_DEMO={midi}
+rack2/s15.txt : --size 1400x1400 --scale 1.5 --demo
+rack2/first.txt : --size 1280x900 --demo ; EDIFON_ENGINES_DIR={engines}
+rack2/* : --size 1280x900 --demo
+
+rack3/history15.txt : --size 1280x800 --scale 1.5 --demo ; EDIFON_PATTERNIZE_DEMO=1 ; EDIFON_ENGINES_DIR={engines}
+rack3/* : --size 1280x800 --demo ; EDIFON_PATTERNIZE_DEMO=1 ; EDIFON_ENGINES_DIR={engines}
+
+recovery/* : --size 1400x860 ; EDIFON_RECOVERY_DEMO=1
+
+samples/empty.txt : --size 1280x1100 --demo
+samples/real.txt : --size 1280x1100 --demo ; EDIFON_SAMPLES_LOAD={wavs}
+samples/look.txt : --size 1280x1100 --demo --theme silver ; EDIFON_SAMPLES_DEMO=1
+samples/look-scale15.txt : --size 1280x1100 --demo --theme silver --scale 1.5 ; EDIFON_SAMPLES_DEMO=1
+samples/* : --size 1280x1100 --demo ; EDIFON_SAMPLES_DEMO=1
+
+settings/scale150.txt : --size 1280x800 --scale 1.5 --demo ; EDIFON_ENGINES_DIR={engines}
+settings/* : --size 1280x800 --demo ; EDIFON_ENGINES_DIR={engines}
+
+setup/engine-setup.txt : --size 1280x800 --demo --windows enginesetup
+setup/settings-engines.txt : --size 1280x800 --demo --windows settings ; EDIFON_ENGINES_DIR={engines}
+setup/problem-box.txt : --size 1280x800 --demo ; EDIFON_ENGINES_DIR={tmp}\no-engines
+setup/tempo.txt : --size 1280x800 --windows tempo {ringtone}
+setup/tempo-notice.txt : --size 1280x800 {threenotes}
+
+song/look-wide-scale15.txt : --size 1600x1000 --scale 1.5 --demo
+song/about-scale15.txt : --size 1280x800 --scale 1.5 --demo
+song/* : --size 1280x800 --demo
+
+soundtune/start.txt : --size 1280x800
+soundtune/menu.txt : --size 1280x800 --demo
+soundtune/huge.txt : --size 1280x800 --demo ; EDIFON_SOUNDTUNE_DEMO=test-huge
+soundtune/make.txt : --size 1280x800 --demo ; EDIFON_SOUNDTUNE_DEMO=test-long
+soundtune/* : --size 1280x800 --demo ; EDIFON_SOUNDTUNE_DEMO=test-stereo
+
+speech/empty.txt : --size 1280x800 --demo ; EDIFON_SPEECH_DEMO=empty
+speech/add-and-type.txt : --size 1280x800 --demo ; EDIFON_SPEECH_DEMO=empty
+speech/start-and-undo.txt : --size 1280x800 --demo ; EDIFON_SPEECH_DEMO=empty
+speech/no-chip.txt : --size 1280x800 --demo
+speech/look-silver.txt : --size 1280x800 --demo --theme silver ; EDIFON_SPEECH_DEMO=1
+speech/look-scale15.txt : --size 1600x1000 --scale 1.5 --demo ; EDIFON_SPEECH_DEMO=1
+speech/* : --size 1280x800 --demo ; EDIFON_SPEECH_DEMO=1
+
+tunetools/cutfade-change.txt : --size 1280x800 --demo ; EDIFON_TUNETOOLS_DEMO=1
+tunetools/look.txt : --size 1280x800 --demo --theme silver
+tunetools/look-scale15.txt : --size 1280x800 --demo --theme silver --scale 1.5
+tunetools/ru-cutfade.txt : --size 1280x800 --demo --lang ru
+tunetools/* : --size 1280x800 --demo
+
+voice/demo-kinds.txt : --size 1280x1400 --demo ; EDIFON_VOICE_DEMO=wave
+voice/chooser.txt : --size 1280x800 --demo
+voice/keys.txt : --size 1280x800 --demo
+voice/scale150.txt : --size 1280x1400 --scale 1.5 --demo
+voice/narrow.txt : --size 720x1000 --demo
+voice/look.txt : --size 1280x1400 --demo --theme silver
+voice/* : --size 1280x1400 --demo
+
+walks/start.txt : --size 1280x800
+walks/open-given.txt : --size 1280x800 {ringtone}
+walks/road1.txt : --size 1280x800 ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road2.txt : --size 1280x800 {ringtone}
+walks/road3.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road3b.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road4.txt : --size 1280x800 ; EDIFON_SOUNDTUNE_DEMO={corpus}\GuitarMan.mp3 ; EDIFON_EXPORT_FOLDER={tmp}
+walks/road5.txt : --size 1280x800 ; EDIFON_BATCH_FILES={mididir}

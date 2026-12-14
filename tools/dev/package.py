@@ -39,12 +39,15 @@ TOOLCHAIN_LICENCES = [  # code of these is linked statically into every program
 
 README = """Edifon {version}
 
-Edifon is a workstation for Yamaha SMAF ringtones (.mmf files): it opens, plays, edits and converts them.
+Edifon is a workshop for the ringtones of Yamaha's MA sound chips (MA-1 to MA-7). It opens ringtones (.mmf) as tunes,
+plays them, lets you write and change them, turns MIDI files and sound recordings into ringtones, checks a tune
+against what its chip can do, and writes the file a phone plays.
 
 Starting
   Run edifon.exe. Nothing needs to be installed: the folder can be anywhere, also on a USB stick or on a disk
   that cannot be written to. Settings are kept in %APPDATA%\\Edifon, or in edifon.ini beside edifon.exe when
   that file exists there.
+  Press F1 in any window for the help, which is built into the program, in English and Russian.
   edifon-cli.exe offers the same functions from the command line: edifon-cli help
   edifon-engine.exe is started by the other two; it is not for starting by hand.
 
@@ -53,18 +56,25 @@ Requirements
   A graphics card with Direct3D 9; for sound, any sound card that Windows knows.
 
 Sound: Yamaha's engine files are not included
-  Edifon makes its sound with Yamaha's own emulators of the MA chips. They are Yamaha's work and are not part of
-  this package. They came with Yamaha's SMAF tools, for example the SMAF Authoring Tool ATS-MA5-SMAF (1.3.3 or
-  1.4.0), ATS-MA3-L, the SMAF Phrase Authoring Tool ATS-SMAFPhraseL2, MCP-MA7 1.6.2, SCAS-MA7-SMAF 7.5x and the
-  Wave Sound Decorator 1.12.
-  When one of these tools is installed on the computer, Edifon finds the files by itself and offers to copy them
-  where it needs them. To add them by hand, copy these four files into a folder named engines beside edifon.exe:
+  Edifon makes its sound with Yamaha's own emulators of the MA chips, the engines. They are Yamaha's work and are
+  not part of this package. They came with Yamaha's SMAF tools, for example the SMAF Authoring Tool ATS-MA5-SMAF
+  (1.3.3 or 1.4.0), ATS-MA3-L, the SMAF Phrase Authoring Tool ATS-SMAFPhraseL2, MCP-MA7 1.6.2, SCAS-MA7-SMAF 7.5x
+  and the Wave Sound Decorator 1.12.
+  When one of these tools is installed on the computer, Edifon finds the files by itself: the dialog Tools, Set up
+  the sound engines shows what it found and copies the files where Edifon reads them. It opens on its own the first
+  time Edifon starts and no engine plays. To add the files by hand, copy these four files into a folder named
+  engines beside edifon.exe:
 {engines}
   The two files of ma5 ({ma5}) play MA-1, MA-2,
   MA-3 and MA-5 files; the two of ma7 ({ma7}) play MA-7 files.
   Edifon checks each file by its contents. Other builds from Yamaha's other tools work too; Edifon says which.
   From the command line: edifon-cli engines --find, and edifon-cli engines --install <folder>.
-  Without them Edifon still opens, edits and converts files, but cannot play them.
+  Without them Edifon still opens, edits, checks, converts and saves files, but cannot play them.
+
+Voice lists
+  MA-2 ringtones are written with Yamaha's lists of voices (for example fm_temp.vma), and the voice chooser offers
+  Yamaha's voice libraries. They come with the same tools and are not included either. The same dialog finds and
+  copies them, into a folder named voices beside edifon.exe.
 
 Licences
   The licences folder holds the licence texts of the libraries that are part of these programs.

@@ -84,6 +84,8 @@ void engineSetupDialog(App& app, bool* open);
 void openEngineSetup();
 // Files or folders dropped while it is open: it searches there. False when it is not open.
 bool engineSetupAcceptDrop(const std::vector<std::string>& paths);
+// Stops the dialog's searches and copying: once, before the program ends (shellShutdown).
+void engineSetupShutdown();
 
 // The "Tempo and bars of this tune" dialog (Tools menu): the tempo found at opening, the others it weighed, a typed or
 // tapped tempo, the meter and bar 1, with the notes against the bar lines; Apply is one undo step.

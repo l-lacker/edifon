@@ -1,0 +1,10 @@
+; F1 on patternize: the help opens on its page (a dialog covers it until it is closed; Escape closes the dialog)
+5 move 1 1
+20 move 148 14
+21 click
+30 move 184 178
+31 click
+50 press f1
+70 press escape
+80 shot out/f1-patternize.png
+90 quit

@@ -42,9 +42,16 @@ chips play on; there a Warning below is an Error.
 | check.density.average | Error | average event bytes per second above 500 | GL-L p.25, UM5 p.89, GL7 p.52 | none |
 | check.density.peak | Warning | event bytes in the busiest window above 1000 per second | as above | none |
 | check.memory.voices | Error | voice memory above the chip's (needs CheckOptions) | UM5 p.21, UM7 p.22 | none |
-| check.size.file | Error | file size above the chip's (needs CheckOptions) | UM5 p.89, GL3 p.31 | none |
+| check.size.file | Warning | file size above the chip's (needs CheckOptions). A Warning, not an Error: the emulators load and play files of 500 KB (measured, conversion.md 6); the limit is the handsets' | UM5 p.89, GL3 p.31 | none |
 | check.stream.bandwidth, check.stream.count | Error | overlapping stream waves above the bandwidth or the number at once (needs CheckOptions) | GL5 p.29, GL7 p.50 | none |
 | check.hv.spacing | Error | speech notes less than 100 ms apart | GL5 p.30, UM5 p.89, GL7 p.49 | none |
+| check.samples.kind | Warning | a stream sound on MA-1/MA-2 or an audio-track sound on MA-3 and later: not saved | smaf-audio.md 1 | make it the chip's kind |
+| check.samples.number | Warning | a sound without a wave number the chip knows (stream 1..32, audio track 1..62) or with one another sound has: not saved | smaf-audio.md 2.2, 3.1 | a free wave number |
+| check.samples.rate | Warning | a rate asked for that the chip does not play for the coding: saved at the nearest | smaf-audio.md 3.1, conversion.md 6 | let the rate be chosen |
+| check.samples.empty | Warning | a sound without samples: not saved | | none |
+| check.samples.missing | Warning | a note of the sound channel whose key starts no sound of the tune: left out | smaf-audio.md 3.2, sample.h keyForWave | remove those notes |
+| check.source.parts | Warning | the SMAF file the tune came from has speech (on a chip that does not speak) or a master track that a file for another chip cannot hold | conversion.md 3 | save for the chip it came from |
+| check.voices.undefined | Warning | MA-3, MA-5, MA-7: a channel plays a voice of the tune's own melody banks (7C) that the tune does not define (MA-3, MA-5: other than 7C/00, which the default set gives); the phone plays another sound | conversion.md 7 (BigBoy) | the built-in voice of the same number |
 | check.adpcm.first, .overlap, .gap | Error | MA-2 ADPCM: first sound one timebase unit after the start, one sound at a time, two units from note off to the next note on | Gl100_e p.12, um132_e p.64 | none |
 
 ## 2. How the numbers are counted

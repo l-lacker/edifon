@@ -657,15 +657,10 @@ void remapPart(Part* part, const Remap& remap) {
         n.start = start;
         n.length = std::max<Tick>(1, end - start);
     }
-    for (ControlLane& lane : part->lanes) {
-        std::vector<ControlPoint> points;
-        for (ControlPoint p : lane.points) {
-            p.tick = remap(p.tick);
-            if (!points.empty() && points.back().tick == p.tick) points.back() = p;  // the later one is the value that sounds
-            else points.push_back(p);
-        }
-        lane.points.swap(points);
-    }
+    // Every point stays, also two on one tick: they are two events of the file, and a song saved unchanged must
+    // write both (docs/spec/conversion.md 5.2: the engines count events that change nothing).
+    for (ControlLane& lane : part->lanes)
+        for (ControlPoint& p : lane.points) p.tick = remap(p.tick);
     for (VoiceChange& v : part->voiceChanges) v.tick = remap(v.tick);
     for (RawEvent& r : part->raw) r.tick = remap(r.tick);
     normalize(*part);

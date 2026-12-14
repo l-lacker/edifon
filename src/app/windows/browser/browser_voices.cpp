@@ -154,19 +154,26 @@ struct UserSource {
     std::unique_ptr<core::VoiceCatalogue> catalogue;
 };
 
-struct User {
-    std::vector<std::string> wanted;
-    std::vector<std::string> reading;                 // what the thread was started for
-    std::vector<UserSource> sources;                  // the main thread's
-    std::vector<UserSource> loading;                  // the thread's
+// One reading of the user's folders on a thread of its own. When the list of folders changes the job is told to stop
+// and set aside, never waited for on the interface thread: the scan looks at the flag for every folder and entry, and
+// a retired job is dropped once it is done.
+struct Job {
+    std::vector<std::string> folders;
+    std::vector<UserSource> result;
     platform::Thread thread;
     std::atomic<bool> stop{false};
     std::atomic<bool> done{false};
-    bool busy = false;
-    ~User() {
+    ~Job() {
         stop = true;
         thread.join();
     }
+};
+
+struct User {
+    std::vector<std::string> wanted;
+    std::unique_ptr<Job> current;
+    std::vector<std::unique_ptr<Job>> retired;
+    std::vector<UserSource> sources;  // the main thread's
 };
 
 User& user() {
@@ -174,51 +181,59 @@ User& user() {
     return u;
 }
 
+void dropFinished(User& u) {
+    for (std::size_t i = 0; i < u.retired.size();) {
+        if (u.retired[i]->done.load()) u.retired.erase(u.retired.begin() + (std::ptrdiff_t)i);  // joins at once: it is done
+        else i++;
+    }
+}
+
 }  // namespace
 
 void setUserFolders(const std::vector<std::string>& folders) {
     User& u = user();
+    dropFinished(u);
     if (folders == u.wanted) return;
     u.wanted = folders;
-    // stop what runs for the old list, then read the new one
-    u.stop = true;
-    u.thread.join();
-    u.stop = false;
-    u.done = false;
-    u.busy = false;
-    u.loading.clear();
+    if (u.current) {
+        u.current->stop = true;
+        u.retired.push_back(std::move(u.current));
+    }
     u.sources.clear();
     if (folders.empty()) return;
-    u.reading = folders;
-    User* pu = &u;
-    const std::vector<std::string> list = folders;
-    u.busy = u.thread.start(
-        [pu, list]() {
+    std::unique_ptr<Job> job(new Job);
+    job->folders = folders;
+    Job* pj = job.get();
+    const bool started = job->thread.start(
+        [pj]() {
             std::vector<UserSource> out;
-            for (const std::string& f : list) {
-                if (pu->stop.load()) break;
+            core::ScanLimits limits;
+            limits.cancelled = [pj]() { return pj->stop.load(); };
+            for (const std::string& f : pj->folders) {
+                if (pj->stop.load()) break;
                 UserSource s;
                 s.folder = f;
                 s.catalogue.reset(new core::VoiceCatalogue(platform::voiceLibraryFs()));
-                s.catalogue->scan(f);
+                s.catalogue->scan(f, nullptr, limits);
                 if (s.catalogue->files().empty()) continue;
-                while (!pu->stop.load() && s.catalogue->loadSome(1) > 0) {
+                while (!pj->stop.load() && s.catalogue->loadSome(1) > 0) {
                 }
                 out.push_back(std::move(s));
             }
-            if (!pu->stop.load()) pu->loading = std::move(out);
-            pu->done = true;
+            if (!pj->stop.load()) pj->result = std::move(out);
+            pj->done = true;
         },
         "voice folders");
+    if (started) u.current = std::move(job);
 }
 
 void pollUserFolders() {
     User& u = user();
-    if (!u.busy || !u.done.load()) return;
-    u.thread.join();
-    u.sources = std::move(u.loading);
-    u.loading.clear();
-    u.busy = false;
+    dropFinished(u);
+    if (!u.current || !u.current->done.load()) return;
+    u.current->thread.join();
+    u.sources = std::move(u.current->result);
+    u.current.reset();
 }
 
 std::vector<SourceView> voiceSources() {

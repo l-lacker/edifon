@@ -2,6 +2,8 @@
 // every colour through the theme, and lines sit on whole pixels.
 #include "app/windows/piano_roll/roll_view.h"
 
+#include "app/app.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -83,9 +85,7 @@ ImU32 fromArgb(std::uint32_t c) {
 }  // namespace
 
 ImU32 channelInk(const core::Song& song, int channel) {
-    if (channel >= 0 && channel < (int)song.channels.size() && song.channels[(std::size_t)channel].color != 0)
-        return fromArgb(song.channels[(std::size_t)channel].color);
-    return channelColor(channel);
+    return app::channelInk(song, channel);
 }
 
 // --- the corner and the ruler -------------------------------------------------------------------------------------

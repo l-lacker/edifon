@@ -20,6 +20,8 @@ using namespace edifon::ui;
 
 namespace {
 
+bool g_masterGesture = false;  // the master volume knob's drag has its own gesture open
+
 // One text field's working copy. While the field is being edited the song is not touched; "pending" says that the
 // copy holds typing that has not been put into the song yet.
 // Where the form puts things. In a narrow window (the Song window docks beside the browser) a caption goes above its
@@ -265,14 +267,19 @@ void songWindow(App& app, bool* open) {
                 const int v = static_cast<int>(volume + 0.5f);
                 const auto set = [&](core::Song& s) { s.masterVolume = static_cast<std::uint8_t>(v < 0 ? 0 : (v > 127 ? 127 : v)); };
                 if (ImGui::IsItemActive()) {
-                    if (!app.doc.inGesture()) app.doc.beginGesture("Change master volume");
+                    // a gesture of its own: one begun by another (a recording pass) is never written into
+                    if (!g_masterGesture || !app.doc.inGesture()) app.doc.beginGesture("Change master volume");
+                    g_masterGesture = true;
                     app.doc.gestureEdit(set);
                 } else {
                     // the wheel: a step of its own, since no release will end a gesture
                     app.doc.edit("Change master volume", set);
                 }
             }
-            if (ImGui::IsItemDeactivated() && app.doc.inGesture()) app.doc.endGesture();
+            if (ImGui::IsItemDeactivated() && g_masterGesture) {
+                if (app.doc.inGesture()) app.doc.endGesture();
+                g_masterGesture = false;
+            }
             hint(TR("Drag up or down to set how loud the whole tune is; double-click for 100"));
             ImGui::SetCursorPos(ImVec2(x0, y0 + (d - ImGui::GetTextLineHeight()) * 0.5f));
             label(TR("Master volume"));

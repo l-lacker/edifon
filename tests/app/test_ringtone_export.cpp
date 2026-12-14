@@ -5,6 +5,7 @@
 #include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/export/ringtone_export.h"
 #include "core/model/edit.h"
+#include "core/model/sample.h"
 
 using namespace edifon;
 using namespace edifon::app::exporting;
@@ -182,4 +183,22 @@ TEST_CASE("ringtone export: the same sentence is said once") {
         for (std::size_t j = i + 1; j < p.errors.size(); j++) CHECK(p.errors[i] != p.errors[j]);
     for (std::size_t i = 0; i < p.notes.size(); i++)
         for (std::size_t j = i + 1; j < p.notes.size(); j++) CHECK(p.notes[i] != p.notes[j]);
+}
+
+TEST_CASE("ringtone export: a recorded sound that did not reach the file is said, not silently dropped") {
+    Song s = tune();
+    Sample smp;
+    smp.name = "Kick";
+    smp.sound.rate = 8000;
+    smp.sound.channels = 1;
+    smp.sound.samples.assign(4000, 1000);
+    addSample(s, smp);
+    const RingtonePlan p = planRingtone(s, RingtoneOptions());
+    REQUIRE(p.ok);
+    CHECK(p.sounds == 1);
+    if (p.soundBytes == 0) {
+        bool said = false;
+        for (const std::string& n : p.notes) said = said || n.find("recorded sound") != std::string::npos;
+        CHECK(said);
+    }
 }

@@ -108,6 +108,10 @@ RingtonePlan planRingtone(const Song& song, const RingtoneOptions& options, Tran
         if (f.severity == core::Severity::Error) addOnce(&p.errors, findingSentence(f, tr));
         else if (f.severity == core::Severity::Warning || f.code == "convert.smaf.not_compressed" || f.code == "convert.smaf.copy_status") addOnce(&p.notes, findingSentence(f, tr));
     }
+    // A tune that holds recorded sounds whose bytes did not reach the file would be written silent, with no word of it from
+    // the writer (walks r4-04-export). Said here until the writer carries them; it stays quiet as soon as it does.
+    if (!p.phrase && !p.bytes.empty() && p.sounds > 0 && p.soundBytes == 0)
+        addOnce(&p.notes, tr("The recorded sound of this tune is not written into the file yet, so the ringtone would play without it."));
     if (p.bytes.empty() && p.errors.empty()) p.errors.push_back(tr("The tune cannot be written as a file of this kind."));
     p.ok = !p.bytes.empty() && p.errors.empty();
     if (p.ok && p.tooBig()) {

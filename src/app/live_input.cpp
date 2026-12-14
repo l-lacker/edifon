@@ -169,7 +169,7 @@ std::vector<int> endPass(App& app, Tick at) {
 bool recordingPlace(App& app, int* pattern, Tick* tick, Tick* clipStart, Tick* end) {
     State& s = st();
     const core::Song& song = app.doc.song();
-    const Tick pos = app.player.position();  // TODO(player): use positionNow() when the player has it
+    const Tick pos = app.player.positionNow();  // heard now, between frames, the device's latency taken off
     if (!app.view.songMode) {
         *pattern = app.view.pattern;
         *tick = pos;
@@ -313,7 +313,6 @@ void typingFrame(App& app) {
 
 void midiFrame(App& app) {
     State& s = st();
-    // TODO(player): Player::advance opens the same device and plays it; while it does, opening it here fails.
     const std::string& wanted = settings().midiInput;
     if (wanted != s.midiId) {
         s.midi.reset();
@@ -337,8 +336,8 @@ void midiFrame(App& app) {
         if (kind == 0x90 && e.data2 > 0) noteDown(app, e.data1, e.data2);
         else if (kind == 0x80 || kind == 0x90) noteUp(app, e.data1);
         else if (kind == 0xB0 && e.data1 == 64) pedal(app, e.data2 >= 64);
-        // TODO(player): pitch bend (0xE0) and modulation (controller 1) go to app.player.liveBend and liveControl
-        // once the player has them.
+        else if (kind == 0xB0 && e.data1 == 1) app.player.liveControl(app.view.channel, 1, e.data2);  // modulation
+        else if (kind == 0xE0) app.player.liveBend(app.view.channel, e.data2 << 7 | e.data1);
     }
 }
 
@@ -415,8 +414,8 @@ void pressRecord(App& app) {
         return;
     }
     s.armed = true;
-    // TODO(player): a bar of count-in with Player::setMetronome on, when the player has it; now it starts at once
-    if (!app.player.playing() && app.haveDocument) app.player.play();
+    // a bar of count-in, clicked by the player, before the tune and the recording start
+    if (!app.player.playing() && app.haveDocument) app.player.playCountIn(1);
 }
 
 const std::uint8_t* liveKeys() {

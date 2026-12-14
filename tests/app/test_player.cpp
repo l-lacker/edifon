@@ -2,6 +2,7 @@
 // with the engines present, a short run through real hosts on the null sound device (no sound reaches a speaker).
 #include "doctest.h"
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -35,9 +36,9 @@ int channelsWithNotes(const PlaybackProgram& p) {
 
 }  // namespace
 
-TEST_CASE("player compile: pattern or song, mute and solo") {
+TEST_CASE("player compile: pattern or song, mute and solo") {  // as MIDI, whose tracks are easy to count
     core::Song song = makeDemoSong();  // four channels play: 0, 1, 2 and the drums on 9
-    PlaybackProgram p = compileForPlayback(song, false, 0);
+    PlaybackProgram p = compileForPlayback(song, false, 0, 0, false);
     CHECK(p.kind == engine::FileKind::Midi);
     CHECK(p.length == core::patternLength(song, 0));
     CHECK(channelsWithNotes(p) == 4);
@@ -45,14 +46,14 @@ TEST_CASE("player compile: pattern or song, mute and solo") {
     CHECK_FALSE(p.ma7);
 
     song.channels[1].muted = true;
-    p = compileForPlayback(song, false, 0);
+    p = compileForPlayback(song, false, 0, 0, false);
     CHECK(channelsWithNotes(p) == 3);
 
     song.channels[2].solo = true;
-    p = compileForPlayback(song, false, 0);
+    p = compileForPlayback(song, false, 0, 0, false);
     CHECK(channelsWithNotes(p) == 1);
     song.channels[1].solo = true;  // muted and soloed: the mute wins
-    p = compileForPlayback(song, false, 0);
+    p = compileForPlayback(song, false, 0, 0, false);
     CHECK(channelsWithNotes(p) == 1);
 
     // song mode: the whole playlist; two clips of the pattern one after the other play twice as long
@@ -61,13 +62,13 @@ TEST_CASE("player compile: pattern or song, mute and solo") {
     core::Clip second = song.playlist[0];
     second.start = len;
     song.playlist.push_back(second);
-    p = compileForPlayback(song, true, 0);
+    p = compileForPlayback(song, true, 0, 0, false);
     CHECK(p.length == 2 * len);
-    const PlaybackProgram pattern = compileForPlayback(song, false, 0);
+    const PlaybackProgram pattern = compileForPlayback(song, false, 0, 0, false);
     CHECK(p.notes == 2 * pattern.notes);
 
     song.target.chip = core::Chip::MA7;
-    CHECK(compileForPlayback(song, true, 0).ma7);
+    CHECK(compileForPlayback(song, true, 0, 0, false).ma7);
 }
 
 TEST_CASE("player compile: a song cut at a tick starts there with the tempo in force") {
@@ -179,6 +180,97 @@ TEST_CASE("player meters: rise at once, fall back, hold a clip for a second") {
     CHECK_FALSE(m.clipped());
 }
 
+TEST_CASE("player metronome: a beat each quarter in 4/4, the bars accented; the meter map decides") {
+    core::Song song = makeDemoSong();
+    song.time.setTempoBpm(0, 120.0);
+    const core::Tick q = core::kTicksPerQuarter;
+    const std::vector<Beat> beats = beatsOf(song, 8 * q);
+    REQUIRE(beats.size() == 8);
+    CHECK(beats[0].accent);
+    CHECK_FALSE(beats[1].accent);
+    CHECK(beats[4].accent);
+    CHECK(beats[1].ms == doctest::Approx(500.0));
+    CHECK(beats[7].ms == doctest::Approx(3500.0));
+    song.time.setMeter(0, 3, 4);
+    const std::vector<Beat> waltz = beatsOf(song, 6 * q);
+    REQUIRE(waltz.size() == 6);
+    CHECK(waltz[3].accent);
+    CHECK_FALSE(waltz[4].accent);
+    song.time.setMeter(0, 6, 8);  // a beat is an eighth
+    CHECK(beatsOf(song, 3 * q).size() == 6);
+}
+
+TEST_CASE("player: a recorded sound is heard once, followed, and ends by itself") {
+    App& a = edifon::app::app();
+    Player& p = a.player;
+    p.setDeviceOverride("null:0");
+    core::audio::Sound tone;  // 0.4 s of 440 Hz, mono, at a rate the device does not have
+    tone.rate = 22050;
+    tone.channels = 1;
+    for (int i = 0; i < 8820; i++) tone.samples.push_back((std::int16_t)(8000.0 * std::sin(2.0 * 3.14159265 * 440.0 * i / 22050.0)));
+    p.resetStats();
+    p.previewSound(tone);
+    CHECK(p.soundPreviewPlaying());
+    CHECK(p.previewing());
+    std::size_t seen = 0;
+    bool moved = false;
+    const std::int64_t end = platform::monotonicMillis() + 10000;
+    while (p.soundPreviewPlaying() && platform::monotonicMillis() < end) {
+        p.advance(a.doc.song(), false, 0, 0.016);
+        if (!p.soundPreviewPlaying()) break;
+        const std::size_t now = p.soundPreviewFrames();
+        CHECK(now >= seen);  // never backwards
+        CHECK(now <= tone.frames());
+        moved = moved || (now > 0 && now < tone.frames());
+        seen = now;
+        platform::sleepMs(5);
+    }
+    CHECK_FALSE(p.soundPreviewPlaying());
+    CHECK(moved);
+    CHECK(p.stats().loudFrames > 10000);  // about 19000 frames at 48 kHz
+    // stopPreview ends it early
+    p.previewSound(tone);
+    p.stopPreview();
+    CHECK_FALSE(p.soundPreviewPlaying());
+    CHECK(p.soundPreviewFrames() == 0);
+    p.shutdown();
+}
+
+TEST_CASE("player compile: SMAF when the exporter is there, MIDI with a reason when it cannot be") {
+    const core::Song song = makeDemoSong();
+    if (!haveSmafExporter()) {
+        const PlaybackProgram p = compileForPlayback(song, false, 0);
+        CHECK(p.kind == engine::FileKind::Midi);
+        CHECK(p.fallback.empty());  // nothing was wanted that could not be
+        std::size_t bytes = 1;
+        std::string why;
+        CHECK_FALSE(savedSize(song, &bytes, &why));
+        CHECK_FALSE(why.empty());
+        MESSAGE("this build has no SMAF exporter: the player plays MIDI and the size shows a dash");
+        return;
+    }
+    const PlaybackProgram p = compileForPlayback(song, false, 0);
+    CHECK(p.kind == engine::FileKind::Smaf);
+    CHECK(engine::detectFileKind(core::ByteSpan(p.bytes)) == engine::FileKind::Smaf);
+    std::size_t bytes = 0;
+    std::string why;
+    CHECK(savedSize(song, &bytes, &why));
+    CHECK(bytes > 100);
+    // muted and soloed channels leave the file, as they leave the MIDI file
+    core::Song quiet = song;
+    for (core::Channel& c : quiet.channels) c.muted = true;
+    const PlaybackProgram q = compileForPlayback(quiet, false, 0);
+    CHECK(q.kind == engine::FileKind::Smaf);
+    CHECK(q.bytes.size() < p.bytes.size());
+    CHECK(q.length == p.length);
+    // a target the SMAF writer refuses (MA-1 is only ever saved unchanged): MIDI, and why
+    core::Song old = song;
+    old.target.chip = core::Chip::MA1;
+    const PlaybackProgram m = compileForPlayback(old, false, 0);
+    CHECK(m.kind == engine::FileKind::Midi);
+    CHECK_FALSE(m.fallback.empty());
+}
+
 TEST_CASE("player: without a sound device, play stops at once and says why") {
     App& a = edifon::app::app();
     Player& p = a.player;
@@ -262,38 +354,59 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     p.resetStats();
     p.play();
     CHECK(p.playing());
+    // conditions are waited for with generous deadlines, never checked after a fixed time: on a busy machine the
+    // device thread and the hosts may be late by hundreds of milliseconds
     REQUIRE(waitFor([&] { return p.position() > 0; }, 15000));
-    frames(300);
     const core::Tick early = p.position();
-    frames(700);
-    const core::Tick later = p.position();
+    CHECK(waitFor([&] { return p.position() != early; }, 10000));
+    CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
+    CHECK(waitFor([&] { return p.meters().voices > 0; }, 10000));
+    CHECK(p.meters().voicesMax > 0);
     const Player::Stats s1 = p.stats();
     // the longest stretch of near silence in the tune itself, to compare the edits with
     p.resetStats();
     frames(2000);
     const Player::Stats plain = p.stats();
-    CHECK(later > early);
-    CHECK(s1.loudFrames > 10000);
-    const Player::Meters m = p.meters();
-    CHECK(m.voices > 0);
-    CHECK(m.voicesMax > 0);
 
     // edits while playing: the sound changes without a stop
     p.resetStats();
     a.doc.edit("Change tempo", [](core::Song& s) { s.time.setTempoBpm(0, 140.0); });
-    waitFor([&] { return p.stats().recompiles >= 1 && p.stats().lastSwitchMs > 0.0; }, 10000);
+    CHECK(waitFor([&] { return p.stats().recompiles >= 1 && p.stats().lastSwitchMs > 0.0; }, 15000));
     frames(1000);
+    CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
     const Player::Stats s2 = p.stats();
-    CHECK(s2.recompiles >= 1);
     CHECK(p.playing());
-    CHECK(s2.loudFrames > 10000);
     p.resetStats();
     const double firstSwitch = p.stats().lastSwitchMs;
     a.doc.edit("Change tempo", [](core::Song& s) { s.time.setTempoBpm(0, 120.0); });
-    waitFor([&] { return p.stats().recompiles >= 2 && p.stats().lastSwitchMs != firstSwitch; }, 10000);
+    CHECK(waitFor([&] { return p.stats().recompiles >= 2 && p.stats().lastSwitchMs != firstSwitch; }, 15000));
     frames(1000);
     const Player::Stats s3 = p.stats();
-    CHECK(s3.recompiles >= 2);
+
+    // the position for recording: at least the frame's, moving on between frames
+    {
+        const core::Tick framePos = p.position();
+        CHECK(p.positionNow() >= framePos);
+        CHECK(p.positionAt(platform::monotonicMicros() - 1000000) <= p.positionNow());
+    }
+    // the metronome: clicks while the tune plays, the first beat of each bar accented
+    p.resetStats();
+    p.setMetronome(true);
+    CHECK(waitFor([&] { return p.stats().clicks >= 6 && p.stats().accents >= 1; }, 15000));
+    p.setMetronome(false);
+    frames(100);
+    p.resetStats();
+    frames(1200);
+    CHECK(p.stats().clicks == 0);
+
+    // the size of the file: a number only with the SMAF exporter, a dash without
+    if (haveSmafExporter()) {
+        CHECK(waitFor([&] { return p.fileSize().known && p.fileSize().current; }, 10000));
+        CHECK(p.fileSize().bytes > 100);
+    } else {
+        frames(700);
+        CHECK_FALSE(p.fileSize().known);
+    }
 
     // a seek while playing
     p.seek(core::kTicksPerQuarter * 4);
@@ -305,6 +418,23 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     CHECK(p.position() == core::kTicksPerQuarter * 4);  // back to where play was last started
     p.stop();
     CHECK(p.position() == 0);
+    // a bar of count-in before the tune: four clicks at 120 in 4/4, the position held at the start for 2 s
+    {
+        p.resetStats();
+        const std::int64_t countAt = platform::monotonicMillis();
+        p.playCountIn(1);
+        CHECK(p.playing());
+        CHECK(waitFor([&] { return p.position() > 0; }, 15000));
+        const std::int64_t countMs = platform::monotonicMillis() - countAt;
+        CHECK(countMs >= 1900);  // never sooner than the bar; later on a busy machine is fine
+        CHECK(p.stats().clicks >= 4);
+        CHECK(p.stats().accents >= 1);
+        p.stop();
+        p.stop();
+        char text[120];
+        std::snprintf(text, sizeof text, "count-in of one bar at 120: the tune moved after %d ms", (int)countMs);
+        MESSAGE(text);
+    }
     // play again, the hosts running: the delay of a press of Play
     frames(300);
     p.play();
@@ -329,14 +459,13 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
         p.play();
         REQUIRE(waitFor([&] { return p.position() > core::kTicksPerQuarter * 2; }, 15000));
         p.resetStats();
-        frames(1000);
+        CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
         CHECK(p.playing());
-        CHECK(p.stats().loudFrames > 10000);
         p.resetStats();
         a.doc.edit("Change tempo", [](core::Song& s) { s.time.setTempoBpm(0, 100.0); });
         frames(1500);
+        CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 10000));
         const Player::Stats s7 = p.stats();
-        CHECK(s7.loudFrames > 10000);
         char text7[200];
         std::snprintf(text7, sizeof text7, "MA-7: edit to new sound ready %.0f ms; longest near silence around it %u frames", s7.lastSwitchMs, s7.longestSilenceFrames);
         MESSAGE(text7);

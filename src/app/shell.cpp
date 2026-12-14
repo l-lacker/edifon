@@ -625,6 +625,10 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(4));
         toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
         hint(TR("Song mode: start again at the end instead of stopping"));
+        ImGui::SameLine(0, px(4));
+        if (iconButton("##metronome", Icon::Metronome, settings().metronome)) settings().metronome = !settings().metronome;
+        hint(TR("Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune."));
+        a.player.setMetronome(settings().metronome);
 
         ImGui::SameLine(0, compact ? px(5) : px(10));
         char pos[32];
@@ -671,8 +675,26 @@ void toolbar(App& a) {
         }
         if (level < 6) {
             ImGui::SameLine(0, px(4));
-            lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
-            hint(TR("Size of the finished file"));
+            // the size of the file as it would be saved: a dash until it is known, never a false number
+            const Player::FileSize fs = a.player.fileSize();
+            char size[24];
+            if (!fs.known) std::snprintf(size, sizeof size, "-");
+            else if (fs.bytes < 1024) std::snprintf(size, sizeof size, "%d B", (int)fs.bytes);
+            else if (fs.bytes < 1024 * 1024) std::snprintf(size, sizeof size, "%.1f KB", fs.bytes / 1024.0);
+            else std::snprintf(size, sizeof size, "%.2f MB", fs.bytes / (1024.0 * 1024.0));
+            const ImU32 color = !fs.known ? t.c.lcdDim : (fs.over ? t.c.bad : (fs.current ? 0 : t.c.lcdDim));
+            lcd("##size", size, 56, captions ? TR("SIZE") : nullptr, color);
+            char limit[32];
+            if (fs.limit >= 1024) std::snprintf(limit, sizeof limit, "%.1f KB", fs.limit / 1024.0);
+            else std::snprintf(limit, sizeof limit, "%d B", fs.limit);
+            char text[300];
+            if (!fs.known) std::snprintf(text, sizeof text, "%s", TR("Size of the finished file: not known yet"));
+            else if (fs.limit > 0 && fs.over)
+                std::snprintf(text, sizeof text, TR("Size of the finished file: larger than the %s takes (%s)"), core::chipName(a.doc.song().target.chip), limit);
+            else if (fs.limit > 0)
+                std::snprintf(text, sizeof text, TR("Size of the finished file. The %s takes files up to %s"), core::chipName(a.doc.song().target.chip), limit);
+            else std::snprintf(text, sizeof text, "%s", TR("Size of the finished file"));
+            hint(text);
         }
         if (level < 2) {
             ImGui::SameLine(0, px(8));

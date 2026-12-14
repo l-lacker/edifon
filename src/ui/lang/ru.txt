@@ -527,6 +527,21 @@ What is wrong with the tune for its chip comes here. = Здесь будет с�
 Nothing is wrong with the tune for its chip = С мелодией для её чипа всё в порядке
 
 # Player
+The sound device went away, so playing stopped. = Звуковое устройство пропало, поэтому воспроизведение остановлено.
+No sound came from the sound device, so playing stopped. = Звуковое устройство не принимало звук, поэтому воспроизведение остановлено.
+Edifon cannot play: the program edifon-engine.exe is missing. = Edifon не может играть: нет программы edifon-engine.exe.
+It belongs in the same folder as edifon.exe. Copy the whole folder of the program again. = Она должна лежать в той же папке, что и edifon.exe. Скопируйте папку программы целиком ещё раз.
+Edifon cannot play: the %s sound engine is missing. = Edifon не может играть: нет звукового движка %s.
+Edifon plays through Yamaha's own chip emulators, which do not come with it. Put M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines\\ma7, both beside edifon.exe. In a copy built from the source code, tools\\fetch-engines.cmd puts them there. = Edifon играет через эмуляторы чипов самой Yamaha, которые в него не входят. Положите M5_EmuHw.dll и M5_EmuSmw5.dll в папку engines\\ma5, а M7_EmuHw.dll и M7_EmuSmw7.dll в папку engines\\ma7, обе рядом с edifon.exe. В копии, собранной из исходного кода, их туда кладёт tools\\fetch-engines.cmd.
+Size of the finished file: not known yet = Размер готового файла: пока неизвестен
+Size of the finished file: larger than the %s takes (%s) = Размер готового файла: больше, чем принимает %s (%s)
+Size of the finished file. The %s takes files up to %s = Размер готового файла. %s принимает файлы до %s
+The tune plays as a MIDI file with the chip's preset voices: it could not be written as SMAF. = Мелодия играет как MIDI-файл со встроенными голосами чипа: её не удалось записать как SMAF.
+The %s has no voice: only MA-5 and MA-7 phones speak. = У %s нет голоса: говорят только телефоны с MA-5 и MA-7.
+The %s engine is missing: put its files into the folder engines\\%s beside edifon.exe. = Нет движка %s: положите его файлы в папку engines\\%s рядом с edifon.exe.
+The engine would not speak the script. = Движок не стал произносить скрипт.
+This is a fault of Edifon's playback, not of the script. Please report it with the details below. = Это ошибка воспроизведения в Edifon, а не скрипта. Сообщите о ней, приложив подробности ниже.
+Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune. = Метроном: щелчок на каждую долю, пока играет мелодия, выше на первой доле такта. В мелодию он не записывается.
 Loop = Повтор
 Song mode: start again at the end instead of stopping = Режим песни: в конце начинать сначала, а не останавливаться
 Edifon could not open a sound device. = Edifon не смог открыть звуковое устройство.

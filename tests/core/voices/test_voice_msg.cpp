@@ -209,11 +209,12 @@ TEST_CASE("MA-5 AL voices keep the AL block and decode the voice after it") {
     const Bytes m = voiceMessage(0x07, bytes({0x7C, 0x02, 0x10, 0x00, 0x02}), data);
     Voice v = decodeOk(m);
     CHECK(v.kind == VoiceKind::AlFm);
-    CHECK(v.al == al);
+    const Bytes encoded = encodeVoiceData(v);
+    CHECK(Bytes(encoded.begin(), encoded.begin() + 27) == al);
     CHECK(v.fm.alg == 1);
     CHECK(v.fm.op[0].tl == 16);
     CHECK(encodeVoiceMessage(v) == m);
-    CHECK(voiceParam(v, VoiceParam::AlResonance) == al[1]);
+    CHECK(voiceParam(v, VoiceParam::FilterResonance) == (al[1] & 0x1F));
 
     Bytes wave(16, 0);
     wave[0] = 0x0F;
@@ -357,18 +358,240 @@ TEST_CASE("MA-1 voice: bit-packed operators") {
     CHECK(f.has("voice.msg.not_voice"));
 }
 
-TEST_CASE("MA-7 voices are kept raw with their header") {
-    Bytes inner = {0x43, 0x79, 0x08, 0x7F, 0x21, 0x7C, 0x00, 0x05, 0xB5, 0x39, 0x03};
-    for (int i = 0; i < 33; i++) inner.push_back((std::uint8_t)(i * 7));
-    const Bytes m = mobile(inner);
+namespace {
+
+Bytes ma7Message(const Bytes& header6, const Bytes& data) {
+    Bytes inner = {0x43, 0x79, 0x08, 0x7F, 0x21};
+    inner.insert(inner.end(), header6.begin(), header6.end());
+    inner.insert(inner.end(), data.begin(), data.end());
+    return mobile(inner);
+}
+
+// An MA-7 voice message whose data is all zero except one byte; decoded, checked to encode back the same.
+Voice ma7With(int type, std::size_t size, std::size_t index, std::uint8_t value) {
+    Bytes data(size, 0);
+    data[index] = value;
+    const Bytes m = ma7Message(bytes({0x7C, 0x01, 0x05, 0x00, 0x7F, type}), data);
     const Voice v = decodeOk(m);
     CHECK(v.chip == Chip::MA7);
-    CHECK(v.kind == VoiceKind::Raw);
-    CHECK(v.place.key == 0xB5);
-    CHECK(v.zoneHigh == 0x39);
-    CHECK(v.rawType == 3);
-    CHECK(v.extra.size() == 33);
+    CHECK(v.kind != VoiceKind::Raw);
     CHECK(encodeVoiceMessage(v) == m);
+    return v;
+}
+
+}  // namespace
+
+TEST_CASE("MA-7 voices: header, zones and types") {
+    Bytes data(33, 0);
+    const Bytes m = ma7Message(bytes({0x7C, 0x00, 0x05, 0xB5, 0x39, 0x03}), data);
+    const Voice v = decodeOk(m);
+    CHECK(v.chip == Chip::MA7);
+    CHECK(v.kind == VoiceKind::Wave);
+    CHECK(v.hasFilter);
+    CHECK(!v.hasPitchEg);
+    CHECK(v.place.key == 0xB5);  // bit 7: a zone of a multi-bank voice, starting at key 0x35
+    CHECK(v.zoneHigh == 0x39);
+    CHECK(encodeVoiceMessage(v) == m);
+    // types and sizes no file has stay as bytes
+    for (int type : {4, 5, 6, 8}) {
+        Findings f;
+        Voice r;
+        const Bytes odd = ma7Message(bytes({0x7C, 0x00, 0x05, 0x00, 0x7F, type}), Bytes(26, 0x11));
+        REQUIRE(decodeVoiceMessage(ByteSpan(odd), &r, &f));
+        CHECK(r.kind == VoiceKind::Raw);
+        CHECK(r.rawType == type);
+        CHECK(f.has("voice.msg.layout_unknown"));
+        CHECK(encodeVoiceMessage(r) == odd);
+    }
+    Voice r;
+    REQUIRE(decodeVoiceMessage(ByteSpan(ma7Message(bytes({0x7C, 0x00, 0x05, 0x00, 0x7F, 0x00}), Bytes(30, 0))), &r));
+    CHECK(r.kind == VoiceKind::Raw);  // FM of 30 bytes: no operator count fits
+}
+
+TEST_CASE("MA-7 FM voice: every field at its bits") {
+    // common bytes
+    CHECK(ma7With(0, 23, 0, 0x30).fm.drumKey == 0x30);
+    Voice v = ma7With(0, 23, 1, 0x7A);
+    CHECK(v.fm.panpot == 15);
+    CHECK(v.fm.bo == 2);
+    v = ma7With(2, 39, 2, 0xBD);
+    CHECK(v.fm.lfo == 2);
+    CHECK(v.fm.pe);
+    CHECK(v.fm.panLaw);
+    CHECK(v.fm.filterOn);
+    CHECK(v.fm.alg == 5);
+    // operator 2 (index 1) starts at 3 + 10
+    const std::size_t o = 13;
+    v = ma7With(0, 23, o + 0, 0xAF);
+    CHECK(v.fm.op[1].sr == 20);  // high four bits 1010, low bit 0
+    CHECK(v.fm.op[1].xof);
+    CHECK(v.fm.op[1].fix.on);
+    CHECK(v.fm.op[1].sus);
+    CHECK(v.fm.op[1].ksr);
+    v = ma7With(0, 23, o + 1, 0x5C);
+    CHECK(v.fm.op[1].rr == 10);
+    CHECK(v.fm.op[1].dr == 24);
+    v = ma7With(0, 23, o + 2, 0xE3);
+    CHECK(v.fm.op[1].ar == 28);
+    CHECK(v.fm.op[1].sl == 3);
+    v = ma7With(0, 23, o + 3, 0xF6);
+    CHECK(v.fm.op[1].tl == 61);
+    CHECK(v.fm.op[1].ksl == 2);
+    v = ma7With(0, 23, o + 4, 0xFF);
+    CHECK(v.fm.op[1].dam == 3);
+    CHECK(v.fm.op[1].eam);
+    CHECK(v.fm.op[1].dvb == 3);
+    CHECK(v.fm.op[1].evb);
+    CHECK(v.fm.op[1].reserved[4] == 0x88);
+    // byte 5: the lowest bit of each rate
+    v = ma7With(0, 23, o + 5, 0x08);
+    CHECK(v.fm.op[1].ar == 1);
+    v = ma7With(0, 23, o + 5, 0x04);
+    CHECK(v.fm.op[1].dr == 1);
+    v = ma7With(0, 23, o + 5, 0x02);
+    CHECK(v.fm.op[1].sr == 1);
+    v = ma7With(0, 23, o + 5, 0x01);
+    CHECK(v.fm.op[1].rr == 1);
+    CHECK(ma7With(0, 23, o + 5, 0xF0).fm.op[1].reserved[5] == 0xF0);
+    v = ma7With(0, 23, o + 6, 0x9B);
+    CHECK(v.fm.op[1].ws == 19);
+    CHECK(v.fm.op[1].fb == 3);
+    // the fixed frequency: block in byte 7 bits 4-2, a 10-bit number over bytes 7 and 8
+    v = ma7With(0, 23, o + 7, 0x0E);
+    CHECK(v.fm.op[1].fix.block == 3);
+    CHECK(v.fm.op[1].fix.fnum == 0x200);
+    CHECK(ma7With(0, 23, o + 8, 0xCA).fm.op[1].fix.fnum == 0xCA);
+    CHECK(ma7With(0, 23, o + 7, 0xE0).fm.op[1].reserved[7] == 0xE0);
+    v = ma7With(0, 23, o + 9, 0x7D);
+    CHECK(v.fm.op[1].multi == 7);
+    CHECK(v.fm.op[1].dt == 13);
+    // four operators and the filter block after them
+    v = ma7With(2, 59, 43, 0x1F);
+    CHECK(v.fm.storedOperators == 4);
+    CHECK(v.hasFilter);
+    CHECK(v.filter.resonance == 31);
+}
+
+TEST_CASE("MA-7 filter block and pitch envelope: every field at its bits") {
+    // the filter block of a wave voice starts at data byte 16
+    Voice v = ma7With(3, 33, 16, 0xEA);
+    CHECK(v.filter.resonance == 10);
+    CHECK(v.filter.reserved[0] == 0xE0);
+    v = ma7With(3, 33, 17, 0xBD);
+    CHECK(v.filter.lfoDepth == 5);
+    CHECK(v.filter.lfoMode);
+    CHECK(v.filter.lfoReset);
+    CHECK(v.filter.lfoFreq == 5);
+    v = ma7With(3, 33, 18, 0x1F);
+    CHECK(v.filter.fc[0] == 0x1F00);
+    CHECK(ma7With(3, 33, 19, 0xF8).filter.fc[0] == 0xF8);
+    CHECK(ma7With(3, 33, 26, 0x12).filter.fc[4] == 0x1200);
+    CHECK(ma7With(3, 33, 26, 0xE0).filter.reserved[10] == 0xE0);
+    v = ma7With(3, 33, 28, 0x9E);
+    CHECK(v.filter.xof);
+    CHECK(v.filter.far == 30);
+    v = ma7With(3, 33, 29, 0x81);
+    CHECK(v.filter.sus);
+    CHECK(v.filter.fdr == 1);
+    v = ma7With(3, 33, 30, 0x85);
+    CHECK(v.filter.keyFollow);
+    CHECK(v.filter.fsr == 5);
+    v = ma7With(3, 33, 31, 0xE7);
+    CHECK(v.filter.keyFollow2);
+    CHECK(v.filter.frr == 7);
+    CHECK(v.filter.reserved[15] == 0x60);
+    // the pitch envelope of type 07 at byte 32, the wave byte last
+    v = ma7With(7, 42, 32, 0x8C);
+    CHECK(v.hasPitchEg);
+    CHECK(v.pitchEg.xof);
+    CHECK(v.pitchEg.par == 12);
+    v = ma7With(7, 42, 33, 0x92);
+    CHECK(v.pitchEg.sus);
+    CHECK(v.pitchEg.pdr == 18);
+    CHECK(ma7With(7, 42, 34, 0x14).pitchEg.psr == 20);
+    CHECK(ma7With(7, 42, 35, 0x0C).pitchEg.prr == 12);
+    CHECK(ma7With(7, 42, 36, 0xC4).pitchEg.level[0] == 0xC4);
+    CHECK(ma7With(7, 42, 40, 0x88).pitchEg.level[4] == 0x88);
+    v = ma7With(7, 42, 41, 0x95);
+    CHECK(v.wave.rom);
+    CHECK(v.wave.waveId == 0x15);
+}
+
+TEST_CASE("MA-7 wave voice: every field at its bits") {
+    Voice v = ma7With(1, 17, 0, 0x5D);
+    CHECK(v.wave.fs == 0x5D00);
+    v = ma7With(1, 17, 2, 0xF5);
+    CHECK(v.wave.panpot == 30);
+    CHECK(v.wave.reserved[2] == 0x05);
+    v = ma7With(1, 17, 3, 0x7F);
+    CHECK(v.wave.lfo == 1);
+    CHECK(v.wave.filterOn);
+    CHECK(v.wave.mode == 3);
+    CHECK(v.wave.reserved[3] == 0x34);
+    v = ma7With(1, 17, 4, 0x9F);
+    CHECK(v.wave.sr == 18);
+    CHECK(v.wave.xof);
+    CHECK(v.wave.pitchEgOn);
+    CHECK(v.wave.sus);
+    CHECK(v.wave.ksr);
+    CHECK(ma7With(1, 17, 7, 0x0E).wave.ksl == 2);
+    CHECK(ma7With(1, 17, 7, 0x0E).wave.tl == 3);
+    v = ma7With(1, 17, 9, 0xFF);
+    CHECK(v.wave.ar == 1);
+    CHECK(v.wave.dr == 1);
+    CHECK(v.wave.sr == 1);
+    CHECK(v.wave.rr == 1);
+    CHECK(v.wave.reserved[9] == 0xF0);
+    CHECK(ma7With(1, 17, 12, 0x0F).wave.loop == 0x0F00);
+    CHECK(ma7With(1, 17, 15, 0x33).wave.end == 0x33);
+    v = ma7With(1, 17, 16, 0x1C);
+    CHECK(!v.wave.rom);
+    CHECK(v.wave.waveId == 0x1C);
+}
+
+TEST_CASE("MA-5 AL block: every field at its bits") {
+    auto alWith = [](std::size_t index, std::uint8_t value) {
+        Bytes data(27 + 17, 0);
+        data[index] = value;
+        const Bytes m = voiceMessage(0x07, bytes({0x7C, 0x01, 0x05, 0x00, 0x02}), data);
+        const Voice v = decodeOk(m);
+        CHECK(v.kind == VoiceKind::AlFm);
+        CHECK(encodeVoiceMessage(v) == m);
+        return v;
+    };
+    Voice v = alWith(0, 0x1A);
+    CHECK(v.al.source == 3);
+    CHECK(v.al.noise);
+    CHECK(alWith(0, 0xE5).al.reserved[0] == 0xE5);
+    CHECK(alWith(1, 0xF4).al.filter.resonance == 20);
+    CHECK(alWith(2, 0x7F).al.filter.fc[0] == 0x3F << 7);  // 6 high bits, then 7 low ones
+    CHECK(alWith(3, 0xFF).al.filter.fc[0] == 0x7F);
+    CHECK(alWith(10, 0x02).al.filter.fc[4] == 0x100);
+    CHECK(alWith(12, 0xFF).al.filter.far == 31);
+    CHECK(alWith(15, 0x0C).al.filter.frr == 12);
+    v = alWith(16, 0x5D);
+    CHECK(v.al.filter.lfoDepth == 5);
+    CHECK(v.al.filter.lfoMode);
+    CHECK(v.al.filter.lfoFreq == 5);
+    v = alWith(19, 0x5D);  // operator 2's fixed frequency
+    CHECK(v.al.fix[1].on);
+    CHECK(v.al.fix[1].block == 3);
+    CHECK(v.al.fix[1].fnum == 5 << 7);
+    CHECK(alWith(20, 0x4A).al.fix[1].fnum == 0x4A);
+    CHECK(alWith(25, 0x40).al.filter.lfoReset);
+    CHECK(alWith(25, 0xBF).al.reserved[25] == 0xBF);
+    CHECK(alWith(26, 0x01).al.filter.keyFollow);
+    // the library's most frequent block
+    const Bytes lib = bytes({0x10, 0x14, 0x28, 0x5C, 0x3F, 0x78, 0x30, 0x6F, 0x39, 0x6A, 0x02, 0x38, 0x1F, 0x1D,
+                             0x1B, 0x1C, 0x50, 0x1D, 0x4A, 0x1D, 0x4A, 0x1D, 0x4A, 0x1D, 0x4A, 0x00, 0x00});
+    Bytes data = lib;
+    data.resize(27 + 17, 0);
+    const Voice l = decodeOk(voiceMessage(0x07, bytes({0x7C, 0x01, 0x05, 0x00, 0x02}), data));
+    const Voice fresh = makeVoice(Chip::MA5, VoiceKind::AlFm);
+    const Bytes encoded = encodeVoiceData(fresh);
+    CHECK(Bytes(encoded.begin(), encoded.begin() + 27) == lib);  // makeVoice's AL block is that block
+    CHECK(l.al.fix[0].fnum == 714);
+    CHECK(l.al.filter.fc[0] == 5212);
 }
 
 TEST_CASE("voices of unknown layout are kept as bytes") {
@@ -520,15 +743,17 @@ TEST_CASE("round trip: every legal voice encodes and decodes to itself") {
     };
     const Case cases[] = {{Chip::MA1, VoiceKind::Fm},   {Chip::MA2, VoiceKind::Fm},     {Chip::MA3, VoiceKind::Fm},
                           {Chip::MA3, VoiceKind::Wave}, {Chip::MA5, VoiceKind::Fm},     {Chip::MA5, VoiceKind::Wave},
-                          {Chip::MA5, VoiceKind::AlFm}, {Chip::MA5, VoiceKind::AlWave}, {Chip::MA7, VoiceKind::Raw}};
+                          {Chip::MA5, VoiceKind::AlFm}, {Chip::MA5, VoiceKind::AlWave}, {Chip::MA7, VoiceKind::Raw},
+                          {Chip::MA7, VoiceKind::Fm},   {Chip::MA7, VoiceKind::Wave}};
     for (const Case& c : cases) {
         for (int i = 0; i < 300; i++) {
             Voice v = makeVoice(c.chip, c.kind, (i & 1) ? 4 : 2);
             for (const VoiceParamInfo& p : voiceParams(c.chip, c.kind))
                 for (int k = 0; k < (p.group == ParamGroup::Operator ? 4 : 1); k++) setVoiceParam(&v, p.id, rng.range(p.minimum, p.maximum), k);
             if (c.kind == VoiceKind::Raw) {
-                v.extra.resize(rng.below(60));
+                v.extra.resize(1 + rng.below(60));
                 for (std::uint8_t& b : v.extra) b = (std::uint8_t)rng.next();
+                v.rawType = (std::uint8_t)(0x10 | rng.below(0xF0));  // a type with no known layout
             }
             REQUIRE(clampVoice(&v, c.chip));
             const Bytes m = encodeVoiceMessage(v);
@@ -537,8 +762,9 @@ TEST_CASE("round trip: every legal voice encodes and decodes to itself") {
             Findings f;
             REQUIRE(decodeVoiceMessage(ByteSpan(m), &back, &f));
             back.name = v.name;
-            CAPTURE(chipName(c.chip));
-            CAPTURE(voiceKindName(c.kind));
+            const int chipNumber = (int)c.chip, kindNumber = (int)c.kind;
+            CAPTURE(chipNumber);
+            CAPTURE(kindNumber);
             CHECK(back == v);
             CHECK(encodeVoiceMessage(back) == m);
         }
@@ -576,6 +802,20 @@ TEST_CASE("round trip: any bytes of a known layout decode and encode back the sa
             const Bytes packed = pack7(ByteSpan(random(l.size)));
             inner.insert(inner.end(), packed.begin(), packed.end());
             const Bytes m = mobile(inner);
+            Voice v;
+            REQUIRE(decodeVoiceMessage(ByteSpan(m), &v));
+            CHECK(v.kind != VoiceKind::Raw);
+            CHECK(encodeVoiceMessage(v) == m);
+        }
+        // MA-7: FM of 2 and 4 operators with and without the filter, waves of types 01, 03, 07
+        const struct {
+            std::uint8_t type;
+            std::size_t size;
+        } layouts7[] = {{0, 23}, {0, 43}, {2, 39}, {2, 59}, {1, 17}, {3, 33}, {7, 42}};
+        for (const auto& l : layouts7) {
+            Bytes header = random(5);
+            header.push_back(l.type);
+            const Bytes m = ma7Message(header, random(l.size));
             Voice v;
             REQUIRE(decodeVoiceMessage(ByteSpan(m), &v));
             CHECK(v.kind != VoiceKind::Raw);

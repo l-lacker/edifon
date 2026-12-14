@@ -149,7 +149,9 @@ std::string loadSettings(const std::string& path) {
 }
 
 bool saveSettings() {
-    if (g_path.empty()) g_path = settingsPath();
+    // nothing was loaded: an automated run (main.cpp loads only in a run of a person) or a test. Writing then would put
+    // its defaults and its recent files over the user's own file in %APPDATA%.
+    if (g_path.empty()) return false;
     if (g_unreadable) return false;
     fill(g_ini, g_settings);
     const std::string text = g_ini.serialise();

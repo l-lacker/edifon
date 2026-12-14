@@ -28,6 +28,10 @@ How each statement is known is marked:
 | libsmaf | third-party, Ghidra decompiles of MA-7 middleware and notes | `github.com/denjhang/libsmaf` |
 | owner's code | mmf_web_player setup voice analysis | `D:/GitHub/mmf_web_player/src/smaf/setup-voices.js` |
 | corpus | 988 MMF of the demo corpus plus 272 MMF/M3H shipped with the tools (1260 files with an `MMMD` header) | `D:/GitHub/mmf_web_player/Yamaha SMAF demo ringtones/`, `D:/GitHub/edifon-ref/yamaha/` |
+| M7 Android | Yamaha's MA-7 middleware and emulator for Android, ARM, with C++ symbols (`libM7_EmuSmw7.so`, MD5 553831671bb767013a23c289c2af2f8f, from libsmaf's `ma7-android-arm32`), decompiled with Ghidra 12.1.2. Functions cited by name and address: `MaMmfCnv_ReqVoice` @000b5f04 (voice messages), `MaSndDrv_SetVoice` @0007b2b0, `FMCONTROL_SetFMVoiceReg` @00041e58 and `WTCONTROL_SetWTVoiceReg` @000396a0 (the decoders of the voice image), `CFmSynth::SetVoice` @0004fb78, `CWtSynth::SetVoice` @0003e274, `CLpf::SetVoice` @00052d60, `CLpf::SetEgMode` @000530b8, `CLpf::SetFcOffset` @00052fa0, `CLpf::Generate` @00053158, the Mtsu parser `FUN_000ae9e0`, `MaDsp_SfxCtrl` | `D:/GitHub/edifon-ref/scratch/ma7voices/ma7msg/` (`gh/out/decomp.c`, `gh/out2/decomp.c`, `gh/scan_sfx.c`) |
+| M7 DLL | `engines/ma7-hw1.12.0.0-smw1.6.0.2/M7_EmuSmw7.dll` (Windows), read with capstone where cited by address | same folder, `dlld.py` |
+| M5 DLL | `engines/ma5-hw1.6.0.0-smw2.2.0.0/M5_EmuSmw5.dll`, Ghidra decompile and capstone | `D:/GitHub/edifon-ref/scratch/ma7voices/ma5al/` (`m5smw_decomp.c`, `dis.py`) |
+| AT-MA7 | ATS-MA7-SMAF 1.6.0.9 `AT-MA7.exe` (installed/ATS-MA7-SMAF-I160-e): the switches that read and write the fields of the project records | `D:/GitHub/edifon-ref/scratch/ma7voices/m7p/` (`switch_fields.txt`, `at-ma7_switches.txt`) |
 
 Throwaway scripts used for every count below are in `D:/GitHub/edifon-ref/scratch/spec-voices/py/`
 (`scan_mtsu.py` extracts all setup messages to `mtsu.json`; `an1.py`..`an6.py`, `al.py` analyse them;
@@ -53,6 +57,12 @@ Throwaway scripts used for every count below are in `D:/GitHub/edifon-ref/scratc
 
 The AL channel takes one note from each of FM and WT: FM16 15 FM + 15 WT + 1 AL, FM32 31 + 15 + 1; ALL64 has
 no AL and no stream PCM (read: MA-5 GL 3.3.2, 2.6).
+
+MA-7 in detail (read: M7 Android, section 3.3): FM operators have the MA-5 fields plus a fourth DT bit, a fifth bit
+for each of AR, DR, SR and RR ("improved operator EG resolution", UM 1), and a fixed frequency (octave block and a
+10-bit number) on every operator. With the voice's filter switched on, `CFmSynth::SetVoice` routes the operators by
+one of eight further cases (ALG + 8). Wave voices have 5-bit rates too, a filter and a pitch envelope, and play one of
+29 ROM waves (0..28; `MaSndDrv_SetVoice` rejects 1D and above) or a RAM wave of message 23.
 
 ### 2.1 FM operator model (MA-2, MA-3, MA-5) and the YMF825
 
@@ -233,10 +243,10 @@ not established" only the framing is known.
 | 21, 22, 23, 26, 27, 28 | 08 | | MA-7 messages, section 3.3 | 92, 8, 10, 8, 8, 5 | measured |
 
 Coverage: all 15 kinds have their framing explained; the data of 06/01, 07/01, 06/03, 07/03, 06/07, 07/07, 06/0C,
-07/0D is explained (AL bytes partly), MA-7 21 and 23 in part; 06/7F and MA-7 22, 26, 27, 28 are unexplained in
+07/0D and of MA-7 21, 22, 23 is explained, MA-7 26, 27 and 28 in their structure (3.3.6); 06/7F is unexplained in
 content, and the second byte of 03 is unknown.
 
-Unexplained: message 7F (no data), the second byte of message 03, and the MA-7 messages 22, 26, 27, 28.
+Unexplained: message 7F (no data), the second byte of message 03, and the parameters of the MA-7 effect records.
 
 #### 3.2.2 Voice definition (message 01)
 
@@ -335,30 +345,43 @@ names its fields.
 
 #### 3.2.5 AL block (MA-5 types 2 and 3), 27 bytes
 
-The editor shows these AL parameters (read: MA-5 UM 4.19.4 and the Japanese UM): Group (one AL setting for all
-programs of the AL channel), Enable AL, Source (FM, PCM or Noise), Resonance, the filter EG Fc0 (cutoff at key-on),
-FAR (attack rate), Fc1 (cutoff at end of attack), FDR, Fc2 (end of decay), FSR, Fc3 (cutoff at key-off), FRR,
-Fc4 (release cutoff), Key Follow, LFO Enable, LFO Reset, LFO Mode (one of them "S&H"), LFO Freq, LFO Depth, and per
-operator Freq.FIX Enable, Key and Fine. The UM gives no ranges.
+The editor shows these AL parameters (read: MA-5 UM 4.19.4 and the Japanese UM): Group, Enable AL, Source (FM, PCM or
+Noise), Resonance, the filter EG Fc0 (cutoff at key-on), FAR, Fc1, FDR, Fc2, FSR, Fc3 (cutoff at key-off), FRR, Fc4,
+Key Follow, LFO Enable, Reset, Mode (one of them "S&H"), Freq, Depth, and per operator Freq.FIX Enable, Key and Fine.
 
-The byte layout below is what the data shows (measured: value ranges over 6,451 AL entries of the VLA-MA5, VLP-MA5
-libraries and 110 corpus messages; emulator tests on HVALTelephone2_SMAFHV.mmf). Only the structure and the "changes
-the sound" findings are established; the field names are **assumed** from the UM order unless marked.
+The byte layout below is read from two places that agree: the MA-7 middleware converts an MA-5 AL voice into an
+MA-7 voice with a filter block (read: M7 Android `MaMmfCnv_ReqVoice`, about decompile lines 1560-1625 for FM and
+1775-1802 for PCM), and the MA-5 middleware keeps the 27 bytes per voice and sends bytes 0..24 to the chip as a
+register image, interpreting 25 and 26 itself (read: M5 DLL, the Mtsu voice parser near 0x10009e92 registers 0x1B
+bytes in a 16-slot table at `DAT_103820f8+0x2C24`; at note-on 0x100c9db7 tests byte 26 bit 0, 0x100c9e6d copies
+bytes 0..24 after the header bytes 19 84, 0x100c9e8b reads byte 1 & 1F). All 671 distinct AL blocks of the VLA-MA5
+and VLP-MA5 libraries and the 110 corpus messages fit it, with no bit set outside a field except byte 0 bit 1 in 2 AL
+voices over FM (measured: `xtab.py`). The specification's earlier reading (6-bit levels with a rate byte after each,
+LFO values in 12..15, flags in 16) was wrong.
 
-| Offset | Values seen | Field (assumed unless stated) | Measured on the emulator |
-| --- | --- | --- | --- |
-| 0 | 10, 12 (AL+FM), 18, 1A (AL+PCM) | bits 4-3: a 2-bit field, 2 in all 5,684 AL+FM and 3 in all 767 AL+PCM library entries: probably Source (FM / PCM; where Noise is coded is not known). Bit 1: set in 14 AL+FM and 331 AL+PCM entries, meaning unknown. Bits 7-5, 2, 0 always 0 | any value of bits 4-3 other than 2 changes the sound strongly (same result for 0, 1, 3); bits 0, 1, 2, 5 no change |
-| 1 | 0..31 | Resonance | 0 and 31 both change the sound |
-| 2, 4, 6, 8, 10 | 0..63 each | Fc0, Fc1, Fc2, Fc3, Fc4 (cutoff levels) | all five 0 = silent voice; 63 = small change; Fc0 and Fc1 alone change the sound, Fc2..Fc4 no change in a 6 s render |
-| 3, 5, 7, 9, 11 | 0..127 each | rates after each level: FAR, FDR, FSR, FRR and a fifth rate not shown by the editor; the default of an unused segment is 34 | bytes 3 and 5 change the sound, 7, 9, 11 not in a 6 s render |
-| 12..15 | 0..31 each | four LFO / key follow values | byte 13 changes the sound strongly, 12 and 15 slightly, 14 not |
-| 16 | 0..7F | 7 flags (bits 6..0 all used in the libraries); probably Key Follow, LFO Enable/Reset and Freq.FIX Enable ×4 | each bit changes the sound slightly |
-| 17..24 | pairs, default `1D 4A` | four 14-bit values (high 7 bits, low 7 bits), one per operator: probably the fixed frequency | changing them, with any one of the bits of byte 16 or bytes 25/26 set, changed nothing on a 2-op voice |
-| 25 | 00 or 40 | bit 6: probably Enable AL or Group | small change |
-| 26 | 00 or 01 | bit 0: probably Group or Enable AL | small change |
+| Byte | Bits | Field | Range seen | How known |
+| --- | --- | --- | --- | --- |
+| 0 | 4-3 | Source: 2 for AL over FM, 3 for AL over a wave | 2 / 3, as the type | measured: in every block; 0, 1 or 3 in place of 2 all render alike and differently from 2. The converter does not read it (read) |
+| 0 | 1 | Noise (name assumed after the editor's Noise source) | set in many AL+PCM voices, 2 AL+FM | read: copied to the MA-7 wave voice's byte 3 bit 2 for waves only; on an FM voice it changes nothing (measured) |
+| 0 | 7-5, 2, 0 | - | 0 | measured |
+| 1 | 4-0 | Resonance 0..31 | 0..31 | read: converter, M5 DLL; measured: 0, 16, 31 raise the spectral centroid of an isolated AL voice step by step (1570, 1798, 2122 Hz) |
+| 2-3, 4-5, 6-7, 8-9, 10-11 | | Fc0 .. Fc4, 13 bits: (high & 3F) << 7 \| (low & 7F); 8184 (1FF8) is fully open | 8..8184 | read: converter (split into the MA-7 block's 5 + 8 bits); measured: all five 52 or 500 = silent, 4000 to 8184 louder and brighter step by step; 1500..3000 does not change monotonically (not explained) |
+| 2, 4, 6, 8, 10 | 7-6 | - | 0 | measured |
+| 3, 5, 7, 9, 11 | 7 | - | 0 | measured |
+| 12, 13, 14, 15 | 4-0 | FAR, FDR, FSR, FRR 0..31 | 0..31 | read: converter; measured: Fc0 52, Fc1..3 open: FAR 0 keeps the voice silent, 10 quiet, 20 louder, 31 full, so larger is faster |
+| 12..15 | 7-5 | - | 0 | measured |
+| 16 | 6-4 | LFO depth 0..7 (name assumed; MA-7 UM: depth 0 = LFO off) | 0..7 | read: converter puts it in bits 7-5 of the MA-7 LFO byte (MA-7: depth) |
+| 16 | 3 | LFO mode (assumed: random / sample-and-hold) | 0/1 | read: converter, MA-7 LFO byte bit 4 (MA-7: mode) |
+| 16 | 2-0 | LFO frequency 0..7 (name assumed) | 0..7 | read: converter, MA-7 LFO byte bits 2-0 |
+| 17+2i, 18+2i (operator i+1) | | Freq.FIX of operator i+1: byte 17+2i bit 6 Enable, bits 5-3 octave block, bits 2-0 and byte 18+2i bits 6-0 a 10-bit frequency number | default 1D 4A: off, block 3, number 714 | read: converter sets the MA-7 operator's fix bits from them; measured: other values render bit-identical while Enable is off, and change the sound when it is on. How the editor's Key and Fine become block and number is not established |
+| 25 | 6 | LFO restart (name assumed) | 40 in 586 of 671 | read: converter, MA-7 LFO byte bit 3 (MA-7: reset); measured: small change |
+| 26 | 0 | Key Follow | 1 in 492 of 671 | read: M5 DLL 0x100c9db7 takes a cutoff offset from a key-indexed table when it is set; the converter sets bit 7 of the MA-7 FSR and FRR bytes; measured: small change |
+| 17..26 | other | - | 0 | measured |
 
-In 23 of the 44 AL+PCM corpus voices the WT part has Fs below 4000 Hz, which no plain PCM voice has; the PCM part
-of an AL voice may be used differently (e.g. by the Noise source). Open question.
+Group and Enable AL are not in the block (assumed: they belong to the AL channel of message 0D and the voice
+assignment). In 23 of the 44 AL+PCM corpus voices the wave part has Fs below 4000 Hz, which no plain PCM voice has, and the noise
+voices of VLA-MA5 (Seashore, RevCymbl, NoizGun ...) have Fs 0 (measured); they are voices with the Noise bit (assumed
+connection).
 
 #### 3.2.6 WT wave registration (message 03)
 
@@ -378,7 +401,7 @@ the total for MA-5 (not quantified here).
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 1 | WS number: 15, 23 or 31 (read: `BaseWave`) |
-| 1 | 2341 | 7-bit packed 2048 bytes: 1024 samples of 16-bit audio (read: UM item 32 "reads 1024 samples from a 16 bit monaural file"; measured: data length 2342 in all 19 messages). Byte order not established |
+| 1 | 2341 | 7-bit packed 2048 bytes (raw on MA-5): 1024 signed 16-bit samples, **big-endian** (read: UM item 32 "reads 1024 samples from a 16 bit monaural file"; M5 DLL: the Mtsu parser unpacks MA-3 data with `FUN_10003620` and writes the 0x800 bytes unchanged to chip RAM 4000..5FFF with `FUN_100c9380`, no byte swap; measured: in the 19 corpus messages (3 distinct waveforms) the mean step between neighbouring samples is 5 to 33 % of the mean amplitude read big-endian and over 130 % read little-endian, `q2_extwave.py`; data length 2342 in all 19) |
 
 The middleware stores the waveform in a 2048-byte RAM block and every FM voice using that WS number plays it (read:
 `BaseWave`, `MaSndDrv_SetFmExtWave`; UM: clearing it removes it from all voices).
@@ -406,33 +429,120 @@ Each line: file, voice, change, result (RMS left/right of a 6 s render, and RMS 
 ### 3.3 MA-7: messages of device 08
 
 MA-7 files (MTR format type 3, 32 channel status bytes) use the same framing with device `08` and raw data
-(measured: 8 corpus files). Message 21 defines a voice:
+(measured: 8 corpus files, 92 voice messages, 78 of them distinct). The layouts below are read from the MA-7
+middleware for Android (source "M7 Android"), whose decoder of message 21 the Windows emulator shares: the same
+header tests are at M7 DLL 0x100461ee-0x100462f3 (cmp 21, length at least 6, 7C with LSB below 0A, 7D with LSB 0 and
+kit below 0A, the type tests "test 1" for the wave path at 0x10045f10 and "test 4" to skip). Every one of the 78
+voices decodes into values inside the field widths and the UM's ranges, with every bit outside a field 0 (measured:
+`decode21.py`); Edifon decodes and encodes all 92 back to the same bytes (tests/core/voices/test_voice_corpus.cpp).
+Render experiments are on `Dave Bristow/TheWholeEnchilada.mmf` with render-ma7.exe, 8 s (RMS left 5227 before).
 
-| Offset | Size | Field | Meaning |
+#### 3.3.1 Message 21: voice
+
+| Offset | Field | How known |
+| --- | --- | --- |
+| 0 | bank MSB: 7C normal voice, 7D drum voice; any other value: the message is ignored | read: `MaMmfCnv_ReqVoice`, M7 DLL |
+| 1 | bank LSB: 7C: 0..9 (internal bank LSB + 1); 7D: must be 0 | read |
+| 2 | program; for 7D the drum kit 0..9 (internal bank 81 + kit) | read |
+| 3 | 7C: bit 7 = one zone of a multi-bank voice, bits 6-0 the lowest key of the zone; 7D: bits 6-0 the drum key (bit 7 masked) | read; measured: zones `80 34`, `B5 39`, `BA 4D`, `CE 5D`, `DE 7F` for one program |
+| 4 | bits 6-0: the highest key of the zone; 0 or 7F otherwise. `MaSndDrv_SetVoice` rejects low > high | read |
+| 5 | type: bit 0 wave (else FM), bit 1 the 16-byte filter block follows, bit 2 the 9-byte pitch envelope follows (waves only; an FM voice with bit 2 is skipped) | read; measured: types 00, 01, 02, 03, 07 seen; bit 1 equals the voice's own filter switch in all 78 |
+| 6.. | voice data, by type below | read; measured: every length fits |
+
+Up to 8 multi-bank voices with up to five zones each (read: MA-7 UM 1, "Multi-Bank"; measured: 3 programs with 3 to 5
+zones in the corpus).
+
+#### 3.3.2 FM voice (types 00 and 02): 3 + 10 × operators bytes, then the filter block for 02
+
+Sizes 23 (ALG 0, 1) or 43, plus 16 for type 02 (measured: all 27 FM voices). Byte 0 is the DrumKey and goes to
+`MaCmd_SetVoice`; the rest is the image the decoder reads (read: `FMCONTROL_SetFMVoiceReg`).
+
+| Byte | Bits | Field | Range seen | How known |
+| --- | --- | --- | --- | --- |
+| 0 | 7-0 | DrumKey | 0, 18, 24 | read |
+| 1 | 7-3 PANPOT, 2 -, 1-0 BO | as MA-5 | PAN 15, BO 1 | read; measured: voice pan acts without PE on MA-7 (pan 0: L 6659 R 2607) |
+| 2 | 7-6 LFO, 5 PE, 4 pan law, 3 **filter on**, 2-0 ALG | | LFO 0..2, ALG 0, 3, 5, 7 | read: the middleware clears bit 4 before sending (`& 0xEF`, M7 DLL 0x100462b7); bit 3 selects the routing case ALG + 8 in `CFmSynth::SetVoice`; measured: set in all 17 type 02 voices, clear in all 10 type 00; with all Fc closed, clearing it restores the level (887 to 4734) |
+| op+0 | 7-4 SR (upper 4 bits), 3 XOF, 2 **fixed frequency on**, 1 SUS, 0 KSR | | | read; measured: setting bit 2 on every operator changes the sound strongly (difference 5109) |
+| op+1 | 7-4 RR (upper 4), 3-0 DR (upper 4) | | | read |
+| op+2 | 7-4 AR (upper 4), 3-0 SL | | SL 0..15 | read |
+| op+3 | 7-2 TL, 1-0 KSL | | TL 0..58 | read; measured: TL 63 on every FM operator leaves only the wave voices (5227 to 2029) |
+| op+4 | 7 -, 6-5 DAM, 4 EAM, 3 -, 2-1 DVB, 0 EVB | as MA-5 | | read; measured: bits 7, 3 clear in 90 operators |
+| op+5 | 7-4 -, 3 AR bit 0, 2 DR bit 0, 1 SR bit 0, 0 RR bit 0 | AR, DR, SR, RR are 0..31 | AR 6..31, others 0..31 | read: AR = (op+2 >> 4) << 1 \| bit 3, and so on (the decoder takes the rate as 0 when the upper 4 bits are 0); measured: flipping the low nibble changes the sound (444) |
+| op+6 | 7-3 WS, 2-0 FB | | WS 0..5, 8, 30 | read |
+| op+7 | 7-5 -, 4-2 fixed-frequency octave block, 1-0 number bits 9-8 | | default 0E CA (block 3, 714) in 68 of 90 operators, 00 00 in 16 | read |
+| op+8 | fixed-frequency number bits 7-0 | | | read |
+| op+9 | 7-4 MULTI, 3-0 DT (4 bits) | DT 0..15 seen | | read: the decoder keeps 4 bits; measured: flipping bit 3 changes the sound (754). What DT 8..15 do is not established |
+| 3 + 10 × ops | 16 | filter block, 3.3.4 (type 02) | | read |
+
+#### 3.3.3 Wave voice (types 01, 03, 07): Fs, 14 bytes, the blocks, the wave byte
+
+Sizes 17 (type 01), 33 (03), 42 (07) (measured: all 51). Bytes 0-1 go to `MaCmd_SetVoice`, bytes 2..15 and the
+blocks are the image, the last byte names the wave (read: `MaMmfCnv_ReqVoice`, `WTCONTROL_SetWTVoiceReg`).
+
+| Byte | Bits | Field | How known |
 | --- | --- | --- | --- |
-| 0 | 1 | bank MSB | 7C normal, 7D drum (measured) |
-| 1 | 1 | bank LSB | |
-| 2 | 1 | program | |
-| 3 | 1 | note / zone low | drum: key; normal: 0; multi-bank zone: bit 7 set + lowest key of the zone (measured: `80 34`, `B5 39`, `BA 4D`, `CE 5D`, `DE 7F` for one program = zones 0-52, 53-57, 58-77, 78-93, 94-127; read: MA-7 GL 3.1.4.1 "up to five blocks") |
-| 4 | 1 | zone high | highest key of the zone; 0 or 7F otherwise |
-| 5 | 1 | type | 00, 01, 02, 03, 07 seen (measured, 92 messages in 8 files) |
-| 6 | n | voice data | sizes and layout below |
+| 0-1 | | Fs, Hz, big-endian | read; measured: 2618..34000 Hz; doubling it changes the sound (2183) |
+| 2 | 7-3 PANPOT, 2-0 a 3-bit field (MA-5: bit 0 = PE) | read; measured: values 0..2 only in multi-zone ROM voices; pan acted with no bit set (pan 0: L 5442 R 4684 with none, bit 0, or byte 3 bit 5), so where PCM's PE is, is not established |
+| 3 | 7-6 LFO, 5 -, 4 -, 3 **filter on**, 2 (Noise of a converted MA-5 AL voice), 1-0 MODE | read; measured: bit 3 equals type bit 1 in all 51; MODE 0 or 3 |
+| 4 | 7-4 SR (upper 4), 3 XOF, 2 **pitch envelope on**, 1 SUS, 0 KSR | read (KSR: AT-MA7.exe field switch 0x00547EFF); measured: bit 2 set in exactly the 2 type 07 voices; clearing it changes the sound (178) |
+| 5 | RR / DR (upper 4 each) | read |
+| 6 | AR (upper 4) / SL | read |
+| 7 | 7-2 TL, 1-0 KSL | read (KSL: AT-MA7.exe field switch 0x00547EFF); measured: TL 63 on every wave voice: difference 1765 |
+| 8 | 6-5 DAM, 4 EAM, 2-1 DVB, 0 EVB | read |
+| 9 | 7-4 -, 3..0 the lowest bit of AR, DR, SR, RR | read ("improved amplitude EG resolution") |
+| 10-11 | wave address, 0 in files; the driver writes it | read: `MaSndDrv_SetVoice`; measured: 0 in 51 |
+| 12-13, 14-15 | LP, EP: loop and end point, 15 bits | read (`& 0x7FFF`); measured: LP ≤ EP in all 51 |
+| 16.. | filter block (types 03, 07), then the pitch envelope (07) | read |
+| last | 7 ROM wave, 6-0 wave number: ROM 0..28, or the ID of a message 23 wave | read; measured: ROM IDs 0..28 (20 distinct), RAM 0..100 |
 
-| Type | Count | Data size | What the data looks like (measured; layout beyond this not established) |
+#### 3.3.4 Filter block, 16 bytes (MA-7 types 02, 03, 07)
+
+Read: the decoders above and `CLpf::SetVoice`, `SetEgMode`, `CalcEg_RELEASE`, `CalcEg_KEYON`, `Generate`,
+`SetFcOffset`; names from the MA-7 UM 7.4 B-2. Measured: 64 blocks in the corpus.
+
+| Byte | Bits | Field | How known |
 | --- | --- | --- | --- |
-| 00 | 10 | 23 (2-op), 43 (4-op) | FM: 3 common bytes as MA-5 (DrumKey, PANPOT/BO, LFO/PE/ALG), then 10 bytes per operator (period marked by `0E CA` or `41 00` at operator offset 8-9) |
-| 02 | 23 | 39 (2-op), 59 (4-op) | the same FM data followed by a 16-byte block ending in five `1F F8` pairs when unused (assumed: the filter, which MA-7 has on every voice). 15 of the 23 FM parts occur byte for byte inside ATS-MA7's `.m7p` files |
-| 01 | 4 | 17 | PCM: Fs (2 bytes), pan, LFO/mode, SR, RR/DR, AR/SL, TL, AM/VB as in the MA-5 WT voice, then 8 bytes; assumed a 3-byte address, LP (2), EP (2), wave ID (bit 7 = ROM) |
-| 03 | 53 | 33 | the same 17 bytes plus the 16-byte block |
-| 07 | 2 | 42 | the 17 bytes plus a 25-byte block (assumed: filter plus pitch EG, MA-7 GL 3.1.4.2) |
+| 0 | 4-0 | Resonance 0..31 (7-5 unused) | read: `CLpf` saturates resonance plus controller offset to 5 bits; measured: 31 raises the level (5227 to 6854) |
+| 1 | 7-5 LFO depth, 4 LFO mode (1 = random, sample and hold with slew), 3 LFO reset at key-on, 2-0 LFO frequency | read: behaviour of the code; the names are the UM's (medium confidence for the assignment); measured: depth 0..7, frequency 0..6, mode always 0, reset always 1 |
+| 2-3, 4-5, 6-7, 8-9, 10-11 | Fc0 (key-on), Fc1 (attack end), Fc2 (decay end), Fc3 (key-off), Fc4 (release end), 13 bits: (high & 1F) << 8 \| low; `CLpf` clamps to 0008..1FF8, 1FF8 = open | read; measured: all five 0008: 5227 to 887; only Fc0 0008: difference 2309 |
+| 12 | 7 XOF (the filter envelope ignores key-off), 4-0 FAR | read: `SetEgMode` |
+| 13 | 7 SUS (release held while the damper is down), 4-0 FDR | read: `CalcEg_RELEASE` |
+| 14 | 7 key follow (a cutoff offset from the key), 4-0 FSR | read: `SetFcOffset` applies the offset when bit 7 of byte 14 or 15 is set |
+| 15 | 7 a second key-follow bit (assumed: `SetFcOffset` tests it together with byte 14 bit 7, and the conversion of MA-5 voices sets both), 4-0 FRR | read for FRR and for the test of the bit; its own meaning assumed; measured: 0 in all 64 |
+| 12-15 | 6-5 | - | measured: 0 |
 
-The type values fit "bit 0 = PCM, bit 1 = filter block present, bit 2 = pitch EG block present" (assumed; no type 04,
-05 or 06 in the corpus).
+There is no separate "Filter EG Enable" bit: the voice's filter switch (FM byte 2 bit 3, wave byte 3 bit 3) and type bit
+1 are the switch (read, measured).
 
-Other MA-7 messages: 23 (wave data, 10 messages, raw, first byte the wave ID, second 00), 22 (1 byte: 00, 08, 18),
-26, 27, 28 (32 bytes each; 27 can hold several 32-byte records), 0B audio panpot, 10 user event, 29 3D movement,
-2A SFX setting change (read: MA-7 GL 7.6, 8.9 for the last four). Meanings of 22, 26, 27, 28 are not established
-(assumed: effect and 3D setup, the MA-7 features that have no other message).
+#### 3.3.5 Pitch envelope, 9 bytes (type 07)
+
+| Byte | Field |
+| --- | --- |
+| 0 | 7 XOF, 4-0 PAR |
+| 1 | 7 SUS, 4-0 PDR |
+| 2 | 4-0 PSR |
+| 3 | 4-0 PRR |
+| 4..8 | PEG0..PEG4, levels as 8-bit bytes; the editor treats each as a flag in bit 7 and a 7-bit value (read: AT-MA7.exe getter 0x5496C0); where the centre is was not established |
+
+Read: `WTCONTROL_SetWTVoiceReg`, `CWtSynth::SetVoice`; names from the MA-7 UM 7.4 B-9; XOF and SUS by analogy with the
+filter block (assumed). The corpus has two: `0C 12 14 14 C4 E2 C4 00 88` and `1C 91 12 00 D9 06 F1 21 61`.
+
+#### 3.3.6 Other MA-7 messages
+
+| No. | Data | Meaning | How known |
+| --- | --- | --- | --- |
+| 22 | 1 byte | master volume: a 7-bit attenuation, 00 loudest, 7F silent, bit 7 ignored; 4C when the message is absent | read: Mtsu parser `FUN_000ae9e0` (message of total length 9 to `malib_Convert40LogtoVol`); measured: 00 8354, 08 5227, 10 3423, 20 1465, 40 253, 7F 0 |
+| 23 | wave ID, 00, samples | wave data (as message 03) | read: `MaSndDrv_SetVoice` loads RAM waves by ID |
+| 26 | n × 32 bytes | the effect records of SFX1 (reverb system) | read: the Mtsu parser keeps a pointer and len / 32 (the length must be a multiple of 32); SFX change events 00..1F pick a record |
+| 27 | n × 32 bytes | the effect records of SFX2 (chorus and variation system) | read: as 26, events 40..5F |
+| 28 | 32 bytes | the output path of each of the 32 channels: 2..5 = 3D virtual sound source ID 0..3; 0 and 1 LR (wide stereo) and binaural (order assumed) | read: the Mtsu parser copies the 32 bytes into the channels; `MaMmfCnv_GetResInfo` maps 2..5 to the four 3D sources; measured: 0, 1 and 7F sound alike on an FM channel, 3 and 4 alike and different |
+
+An effect record (read: `MaDsp_SfxCtrl`): bytes 0-1 the effect type (MSB, LSB; looked up in a table of 39 types
+whose index groups them), 2..11 parameters 1..10, 12 return level (default 7F), 13 pan (default 40), 14 a third
+level (default 0; assumed a send to the other effect), 16..21 parameters 11..16; bytes 15, 22..31 are not read.
+Measured: return level 0 silences the effect (the same as removing the message), pan moves its balance. The corpus has
+type 02 00 in every message 26 and 41 00 .. 4E in 27, which match XG's reverb and chorus/variation numbers (assumed).
+What each parameter of each type is was not established.
 
 ### 3.4 How bank select and program change pick a voice (MA-3, MA-5, MA-7)
 
@@ -569,9 +679,15 @@ DVB/EVB; XOF, SUS; RM (ROM/RAM wave); Wave ID; Fs (pitch at key 60); LP and EP (
 format, set from the loaded file, not shown as a control). Loading a file: mono WAVE/AIFF up to 48 kHz, 8 or 16 bit;
 16 bit is converted to 4-bit ADPCM (UM 4.19.2).
 
-**AL voice** (MA-5 only, one channel set by message 0D): Group, Enable, Source (FM/PCM/Noise), Resonance, Fc0..Fc4,
-FAR, FDR, FSR, FRR, Key Follow, LFO Enable/Reset/Mode/Freq/Depth, Freq.FIX Enable/Key/Fine × 4; plus the FM or PCM
-voice. Byte positions: section 3.2.5 (partly assumed).
+**AL voice** (MA-5 only, one channel set by message 0D): Group, Enable, Source (FM/PCM/Noise), Resonance 0..31,
+Fc0..Fc4 (13 bit, 8184 open), FAR, FDR, FSR, FRR 0..31, Key Follow, LFO Depth/Mode/Freq 0..7/0..1/0..7 and Reset,
+Freq.FIX Enable, octave block 0..7 and number 0..1023 per operator (the editor shows Key and Fine); plus the FM or PCM
+voice. Byte positions: section 3.2.5.
+
+**MA-7 voice** (UM 7.4, ranges from the field widths of 3.3): FM as MA-5 with AR, DR, SR, RR 0..31, DT 0..15 and a
+fixed frequency on every operator; wave voices with 5-bit rates and ROM waves 0..28; on both a filter (Resonance 0..31,
+Fc0..Fc4, FAR..FRR 0..31, LFO Depth 0..7, Mode, Reset, Freq 0..7, XOF, SUS, Key Follow) and on wave voices a pitch
+envelope (PAR, PDR, PSR, PRR 0..31, PEG0..PEG4).
 
 **MA-2 voice**: ALG (6 kinds), LFO 0..3 (1.9 / 4.2 / 6.1 / 7.2 Hz), FB 0..7, BO; per operator MULTI 0..15, KSL 0..3,
 TL 0..63, AR, DR, SL, RR 0..15, WS 0..7, DVB 0..3, DAM 0..3, VIB, EGT, SUS, KSR, AM; drum voices have a Drum Key
@@ -585,18 +701,18 @@ volume enable (UM 4.19.5). Stored in `HVP`/`HVM5` structures, see voice-files.md
 
 ## 6. Open questions
 
-1. AL block: the meaning of each byte beyond "changes the sound" (3.2.5), the fifth rate, the Noise source, the
-   frequency-fix encoding, and why changing the fix values had no effect. Needs a longer render per parameter or the
-   ATS-MA5 editor code.
-2. MA-7 message 21: the 10-byte operator layout and the 16-byte filter/pitch block; types 01 and 07; messages 22,
-   26, 27, 28.
+1. AL block: why Fc between 1500 and 3000 does not change the level monotonically; how the editor's Freq.FIX Key and
+   Fine become octave block and number; whether byte 16 bit 3 and byte 25 bit 6 are LFO Mode and Reset as the MA-7
+   conversion suggests; Group and Enable AL.
+2. MA-7: what DT 8..15 do; the scale of PEG0..PEG4; the PE bit of wave voices (pan acts without one); the 3-bit field
+   of wave byte 2; the meaning of the 39 effect types and their parameters (messages 26, 27); the order of path 0 and
+   1 of message 28.
 3. Message 7F (no data, 713 MA-3 files) and the second byte of message 03 (00/03).
 4. ROM bank selection: does LSB 0 of bank 124 select ROM (GL, UM) or a RAM bank (middleware, MA-7 GL)? Measure by a
    file that registers a voice at 7C/00 and plays it.
-5. MA-5 drum kit program assignment (UM 5.1.5 column heads garbled in the text extraction); FM32 map for programs
-   64..127.
-6. Time scales of AR/DR/SR/RR and the TL step in dB; the exact DT values.
-7. MA-1: bytes 12..15 of the voice message, bits 7-2 of byte 3, and the `43 02 80 xx` message.
-8. Byte order of the 16-bit FM user waveform samples (message 0C).
-9. Whether the MA-3 chip (not the MA-5 emulator) treats the reserved bits the same way; all measurements here are
+5. Time scales of AR/DR/SR/RR and the TL step in dB; the exact DT values.
+6. MA-1: bytes 12..15 of the voice message, bits 7-2 of byte 3, and the `43 02 80 xx` message. The MA-5 middleware
+   has no converter of MA-1 voices (read: M5 DLL; the only 43 02 code detects HandyPhone messages), so another
+   source is needed: the MA-3 middleware does not read them either.
+7. Whether the MA-3 chip (not the MA-5 emulator) treats the reserved bits the same way; all measurements here are
    on the MA-5 emulator playing MA-3 files.

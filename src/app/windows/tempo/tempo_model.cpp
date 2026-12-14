@@ -106,20 +106,14 @@ Choice nudgeBar(const Choice& c, int beats, std::int64_t endMicros) {
     return out;
 }
 
-double onGridShare(const std::vector<core::TimedNote>& notes, const Choice& c, std::int64_t gridMicros) {
-    if (notes.empty()) return 0.0;
-    const double quarter = 60e6 / clampBpm(c.bpm);
-    const double tolerance = std::max(1000.0, 0.5 * (double)gridMicros);
-    auto near = [&](double pos, double unit) {
-        const double r = std::fmod(std::fmod(pos, unit) + unit, unit);
-        return r <= tolerance || unit - r <= tolerance;
-    };
-    std::size_t on = 0;
-    for (const core::TimedNote& n : notes) {
-        const double pos = (double)n.startMicros - (double)c.firstBarMicros;
-        if (near(pos, quarter / 4.0) || near(pos, quarter / 3.0)) on++;
-    }
-    return (double)on / (double)notes.size();
+void viewOf(const Choice& c, std::int64_t endMicros, std::int64_t* from, std::int64_t* to) {
+    const double bar = barMicros(c);
+    std::int64_t a = std::max<std::int64_t>(0, c.firstBarMicros - (std::int64_t)bar);
+    std::int64_t b = c.firstBarMicros + (std::int64_t)(bar * 8.0);
+    if (endMicros > 0) b = std::min<std::int64_t>(b, std::max<std::int64_t>(endMicros, a + 1000000));
+    if (b <= a) b = a + 1000000;
+    *from = a;
+    *to = b;
 }
 
 core::TempoGuess toGuess(const Choice& c, const Reading& r) {

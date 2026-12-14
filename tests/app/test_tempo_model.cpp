@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "app/windows/tempo/tempo_model.h"
@@ -73,16 +74,16 @@ TEST_CASE("tempo: applying never moves a note in real time") {
     }
 }
 
-TEST_CASE("tempo: the right tempo and bar 1 put the notes on the beats") {
+TEST_CASE("tempo: the right tempo and bar 1 put the notes on the bars") {
     core::Song s = tune(100.0, 32, 600);
     const Reading r = readSong(s);
     Choice c;
     c.bpm = 100.0;
     c.firstBarMicros = 600000;
-    CHECK(onGridShare(r.notes, c, r.gridMicros) > 0.95);
-    Choice wrong = c;
-    wrong.bpm = 93.0;
-    CHECK(onGridShare(r.notes, wrong, r.gridMicros) < 0.6);
+    std::int64_t from = 0, to = 0;
+    viewOf(c, r.endMicros, &from, &to);
+    CHECK(from == 0);
+    CHECK(to == std::min<std::int64_t>(600000 + 8 * 2400000, r.endMicros));  // eight bars, or the tune's end
     apply(s, c, r);
     // bar 1 is where the first note is, and every note is on a quarter after it
     const core::Tick bar1 = s.time.microsToTicks(600000);

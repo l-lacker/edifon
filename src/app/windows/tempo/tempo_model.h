@@ -1,6 +1,6 @@
 // The tempo and the bars of a tune that knows only milliseconds, as the "Tempo and bars of this tune" dialog chooses
 // them: what the detector guessed and how sure it is, the other tempos it weighed, the user's choice of tempo, meter
-// and where bar 1 begins, tapping along, how well the notes sit on a choice's beats, and applying a choice without
+// and where bar 1 begins, the stretch of the tune to show, tapping along, and applying a choice without
 // moving any event in real time (core::applyTempo). Nothing here knows Dear ImGui; the tests are in
 // tests/app/test_tempo_model.cpp.
 #pragma once
@@ -66,9 +66,8 @@ std::vector<GridLine> gridLines(const Choice& c, std::int64_t from, std::int64_t
 // Bar 1 moved by whole beats; it stays inside the tune (from 0 to the end of the last note).
 Choice nudgeBar(const Choice& c, int beats, std::int64_t endMicros);
 
-// The share of note starts (0 to 1) that sit on a sixteenth or an eighth-note triplet of the choice's quarter notes,
-// counted from bar 1, within half the file's time step: a right tempo and bar 1 put almost every note on it.
-double onGridShare(const std::vector<core::TimedNote>& notes, const Choice& c, std::int64_t gridMicros);
+// The stretch the dialog's strip shows for a choice: a bar before bar 1 to eight bars after it, inside the tune.
+void viewOf(const Choice& c, std::int64_t endMicros, std::int64_t* from, std::int64_t* to);
 
 // The guess that core::applyTempo takes for a choice. A choice that keeps the detector's tempo and bar 1 keeps its
 // changes of tempo too; any other choice is one tempo for the whole tune.

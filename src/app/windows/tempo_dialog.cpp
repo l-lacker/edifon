@@ -105,11 +105,8 @@ void strip(App& app, float height) {
     const float pad = px(3.0f), top = px(16.0f);
     const ImVec2 in0 = a + ImVec2(pad, top), in1 = b - ImVec2(pad, pad);
     // eight bars from bar 1, with a bar before it for a pickup; never past the end of the tune
-    const double bar = tempo::barMicros(c);
-    std::int64_t from = std::max<std::int64_t>(0, c.firstBarMicros - (std::int64_t)bar);
-    std::int64_t to = c.firstBarMicros + (std::int64_t)(bar * 8.0);
-    if (r.endMicros > 0) to = std::min<std::int64_t>(to, std::max<std::int64_t>(r.endMicros, from + 1000000));
-    if (to <= from) to = from + 1000000;
+    std::int64_t from = 0, to = 0;
+    tempo::viewOf(c, r.endMicros, &from, &to);
     const double span = (double)(to - from);
     auto xOf = [&](std::int64_t us) { return in0.x + (float)((double)(us - from) / span) * (in1.x - in0.x); };
     dl->PushClipRect(a, b, true);
@@ -224,7 +221,7 @@ void tempoDialog(App& app, bool* open) {
     ImGui::AlignTextToFramePadding();
     label(TR("beats per minute"));
     ImGui::SameLine(0, px(12.0f));
-    if (button(TR("Tap"), ImVec2(px(60.0f), bh))) {
+    if (button(TR("Tap"), ImVec2(0, bh))) {
         g.tapper.tap(ImGui::GetTime());
         if (g.tapper.taps() >= 3) {
             c.bpm = std::floor(g.tapper.bpm() * 10.0 + 0.5) / 10.0;
@@ -272,15 +269,6 @@ void tempoDialog(App& app, bool* open) {
 
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     strip(app, px(150.0f));
-    const double share = tempo::onGridShare(g.reading.notes, c, g.reading.gridMicros);
-    char fit[200];
-    if (g.reading.notes.empty()) std::snprintf(fit, sizeof fit, "%s", TR("The tune has no notes yet."));
-    else std::snprintf(fit, sizeof fit, TR("%d of %d notes start on the beats of this choice."), (int)std::floor(share * (double)g.reading.notes.size() + 0.5), (int)g.reading.notes.size());
-    ImGui::PushStyleColor(ImGuiCol_Text, share >= 0.8 ? t.c.good : (share >= 0.5 ? t.c.warn : t.c.textDim));
-    ImGui::TextUnformatted(fit);
-    ImGui::PopStyleColor();
-    hint(TR("With the right tempo and bar 1 almost every note starts on a beat or a part of one"));
-
     // the buttons
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     const ImVec2 p = ImGui::GetCursorScreenPos();

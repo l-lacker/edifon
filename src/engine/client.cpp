@@ -1,4 +1,5 @@
 #include "engine/client.h"
+#include "engine/setup.h"
 
 #include <cstring>
 
@@ -35,6 +36,7 @@ struct Client::Impl {
     Ring ring;
     std::uint32_t seq = 0;
     std::uint16_t lastFlush = 0;
+    ipc::Handle hostProcess = nullptr;  // our handle to the host: to hand it a file's memory, to put it in the job
     platform::Mutex requestLock;
 
     // watchdog
@@ -48,6 +50,11 @@ struct Client::Impl {
     // never released, nextBlock handed the same block out again and its start was heard twice.
     std::atomic<bool> dropBlock{false};
     std::uint32_t current = 0;
+    // the audio thread's: where the block being read began and ended in the sequence. Positions move on the
+    // engine's own grid (4 ms steps), so a block begins where the one before it ended, not 10 ms before its end.
+    double currentStartMs = 0.0, currentEndMs = 0.0;
+    bool haveLastEnd = false;
+    double lastEndMs = 0.0;
     std::uint32_t offset = 0;
 
     // what is being heard, published by the audio thread (a sequence lock: odd while it is being written)
@@ -66,6 +73,7 @@ struct Client::Impl {
         ipc::closeHandle(&wake);
         ipc::closeHandle(&data);
         ipc::closeHandle(&replyReady);
+        ipc::closeHandle(&hostProcess);
         process.close();
         started = false;
     }
@@ -101,6 +109,12 @@ int Client::Impl::request(Request& q, Reply* out, unsigned timeoutMs) {
     platform::LockGuard lock(requestLock);
     q.seq = ++seq;
     const std::vector<std::uint8_t> bytes = packRequest(q);
+    // A request always fits the pipe's buffer, and only one is ever on its way (a reply that does not come in time
+    // ends the host), so writing it never waits for the host to read.
+    if (bytes.size() > kMaxRequestBytes) {
+        lastError = "a request to the engine was too large";
+        return kBadArgument;
+    }
     if (!ipc::writeAll(commandWrite, bytes.data(), bytes.size())) {
         markDead("the engine host is gone");
         return kHostGone;
@@ -218,7 +232,8 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
                                          ipc::handleText(commandRead) + "," + ipc::handleText(replyWrite) + "," + ipc::handleText(m.memory) + "," +
                                              ipc::handleText(m.wake) + "," + ipc::handleText(m.data) + "," + ipc::handleText(m.replyReady) + "," +
                                              ipc::handleText(parent)};
-        if (options.acceptUnknown) args.push_back("--accept-unknown");
+        // a build that is not the reference plays when the user chose it on installing (engine/setup.h)
+        if (options.acceptUnknown || setup::userAccepted(folder, chipName(chip))) args.push_back("--accept-unknown");
         platform::ProcessOptions po;
         po.inheritHandles = true;
         const bool ok = m.process.start(exe, args, po, &why);
@@ -231,6 +246,8 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
         ipc::makeNotInheritable(m.data);
         ipc::makeNotInheritable(m.replyReady);
         if (!ok) return fail("the engine host could not be started: " + why);
+        m.hostProcess = ipc::openChild(m.process.id());
+        m.info.killedWithUs = ipc::killWithUs(m.hostProcess);
     }
     m.started = true;
     m.lastHeartbeat = 0;
@@ -314,8 +331,8 @@ LoadResult Client::load(core::ByteSpan data) {
     }
     // The file travels through a shared memory block of its own: the pipe stays small and never makes us wait.
     std::string why;
-    const std::string name = ipc::uniqueName("file");
-    ipc::Handle mapping = ipc::createMapping(data.size, false, name, &why);
+    // unnamed: the host gets its own handle to it, so no other process can find it by name
+    ipc::Handle mapping = ipc::createMapping(data.size, false, std::string(), &why);
     void* view = mapping != nullptr ? ipc::mapView(mapping, data.size) : nullptr;
     if (view == nullptr) {
         ipc::closeHandle(&mapping);
@@ -328,7 +345,21 @@ LoadResult Client::load(core::ByteSpan data) {
     Request q;
     q.command = Command::Load;
     q.a = (std::int32_t)data.size;
-    q.text = name;
+    const ipc::Handle remote = ipc::duplicateInto(m.hostProcess, mapping);
+    if (remote == nullptr) {
+        ipc::unmapView(view);
+        ipc::closeHandle(&mapping);
+        if (!m.started || m.dead || !m.process.isRunning()) {
+            m.markDead("the engine host is gone");
+            res.code = kHostGone;
+            res.message = m.lastError;
+        } else {
+            res.code = kBadArgument;
+            res.message = "the file could not be handed to the engine";
+        }
+        return res;
+    }
+    q.text = ipc::handleText(remote);  // a handle of the host's: it closes it
     Reply reply;
     const int r = m.request(q, &reply, m.options.loadTimeoutMs);
     ipc::unmapView(view);
@@ -391,20 +422,45 @@ int Client::midi(const std::uint8_t* bytes, std::size_t size) {
     return impl_->request(q, nullptr, impl_->options.commandTimeoutMs);
 }
 
-void Client::read(std::int16_t* out, std::uint32_t frames) {
+void Client::read(std::int16_t* out, std::uint32_t frames) { read(out, frames, nullptr, 0, nullptr); }
+
+void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsigned maxMarks, unsigned* markCount) {
     Impl& m = *impl_;
+    unsigned count = 0;
+    std::uint32_t done = 0;
+    auto mark = [&](double ms, bool valid, double perFrame = 0.0) {
+        if (marks == nullptr || count >= maxMarks) return;
+        marks[count].frame = done;
+        marks[count].ms = ms;
+        marks[count].msPerFrame = perFrame;
+        marks[count].valid = valid;
+        count++;
+    };
+    struct Finish {
+        unsigned* out;
+        const unsigned* count;
+        ~Finish() {
+            if (out != nullptr) *out = *count;
+        }
+    } finish = {markCount, &count};
     if (!m.started || m.view == nullptr) {
+        mark(0.0, false);
+        m.haveLastEnd = false;
         std::memset(out, 0, (std::size_t)frames * 4);
         return;
     }
-    if (m.dropBlock.exchange(false, std::memory_order_acquire) && m.haveBlock) {
-        m.ring.release(m.current);
+    // A load asked for the block in hand to be dropped. It is only forgotten, never released: the worker may have
+    // read far past it with readBlock since, and releasing it would move the reader back (review 4). Load and Start
+    // flush, so the next block is a new one.
+    if (m.dropBlock.exchange(false, std::memory_order_acquire)) {
         m.haveBlock = false;
+        m.haveLastEnd = false;
     }
     while (frames > 0) {
         if (!m.haveBlock) {
             std::uint32_t index = 0;
             if (!m.ring.nextBlock(&index)) {
+                mark(0.0, false);
                 std::memset(out, 0, (std::size_t)frames * 4);
                 if ((Mode)m.ring.header()->mode.load(std::memory_order_relaxed) == Mode::Play) m.underruns.fetch_add(1, std::memory_order_relaxed);
                 ipc::setEvent(m.wake);
@@ -414,13 +470,24 @@ void Client::read(std::int16_t* out, std::uint32_t frames) {
             m.offset = 0;
             m.haveBlock = true;
             m.publish(m.ring.block(index));
+            const double end = (double)m.ring.block(index)->positionMs;
+            const bool follows = m.haveLastEnd && end > m.lastEndMs && end - m.lastEndMs <= 20.0;
+            m.currentStartMs = follows ? m.lastEndMs : end - 10.0;
+            m.currentEndMs = end;
+            m.lastEndMs = end;
+            m.haveLastEnd = true;
         }
         const BlockRecord* b = m.ring.block(m.current);
         std::uint32_t n = kBlockFrames - m.offset;
         if (n > frames) n = frames;
+        {
+            const double perFrame = (m.currentEndMs - m.currentStartMs) / (double)kBlockFrames;
+            mark(m.currentStartMs + (double)m.offset * perFrame, true, perFrame);
+        }
         std::memcpy(out, b->pcm + m.offset * 2, (std::size_t)n * 4);
         out += n * 2;
         frames -= n;
+        done += n;
         m.offset += n;
         if (m.offset == kBlockFrames) {
             m.ring.release(m.current);
@@ -457,6 +524,11 @@ unsigned Client::bufferedBlocks() const {
 bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {
     Impl& m = *impl_;
     if (!m.started || m.view == nullptr) return false;
+    // the worker reads now (the device does not): the block the device last held is forgotten here as well
+    if (m.dropBlock.exchange(false, std::memory_order_acquire)) {
+        m.haveBlock = false;
+        m.haveLastEnd = false;
+    }
     const std::int64_t deadline = platform::monotonicMillis() + timeoutMs;
     for (;;) {
         std::uint32_t index = 0;

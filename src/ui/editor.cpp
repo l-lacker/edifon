@@ -18,6 +18,98 @@ void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
 
 }  // namespace
 
+// --- keyboards ---------------------------------------------------------------------------------------------------
+
+KeyInks keyInks() {
+    const Theme& t = theme();
+    KeyInks k;
+    k.ivory = lighten(t.c.raised, 0.78f);
+    k.ebony = darken(t.c.raised, 0.80f);
+    k.gap = darken(k.ivory, 0.38f);
+    k.hot = t.c.accent;
+    return k;
+}
+
+ImU32 keyFace(const KeyInks& k, bool black, bool lit, bool hovered) {
+    const ImU32 base = black ? k.ebony : k.ivory;
+    if (lit) return mix(base, k.hot, black ? 0.70f : 0.65f);
+    if (hovered) return mix(base, k.hot, black ? 0.38f : 0.28f);
+    return base;
+}
+
+namespace {
+
+const int kWhiteOf[7] = {0, 2, 4, 5, 7, 9, 11};
+
+bool blackKey(int key) {
+    const int n = ((key % 12) + 12) % 12;
+    return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
+}
+
+// The left edge of a black key, from the white keys before it.
+float blackLeft(ImVec2 a, float ww, float bw, int firstKey, int key) {
+    const int octave = (key - firstKey) / 12, n = (key - firstKey) % 12;
+    int whiteBefore = 0;
+    for (int i = 0; i < 7; i++)
+        if (kWhiteOf[i] < n) whiteBefore = i + 1;
+    return std::floor(a.x + (float)(octave * 7 + whiteBefore) * ww - bw * 0.5f);
+}
+
+}  // namespace
+
+void paintKeysAcross(ImDrawList* dl, ImVec2 a, float ww, float h, int firstKey, int whites, const bool* lit, int hoverKey) {
+    const Theme& t = theme();
+    const KeyInks k = keyInks();
+    const float bw = std::floor(ww * 0.62f), bh = std::floor(h * 0.6f);
+    const float right = a.x + ww * (float)whites;
+    rectFill(dl, a.x, a.y, right + 1.0f, a.y + h, k.gap);
+    auto on = [&](int key) { return lit != nullptr && key >= 0 && key < 128 && lit[key]; };
+    for (int i = 0; i < whites; i++) {
+        const int key = firstKey + (i / 7) * 12 + kWhiteOf[i % 7];
+        const float x0 = std::floor(a.x + (float)i * ww), x1 = std::floor(a.x + (float)(i + 1) * ww);
+        const ImU32 face = keyFace(k, false, on(key), key == hoverKey);
+        // a gap of one pixel between keys; the hinge at the top a little darker than the front
+        dl->AddRectFilledMultiColor(ImVec2(x0 + 1.0f, a.y), ImVec2(x1, a.y + h - 1.0f), darken(face, 0.10f), darken(face, 0.10f), face, face);
+        rectFill(dl, x0 + 1.0f, a.y, x0 + 2.0f, a.y + h - 1.0f, withAlpha(IM_COL32_WHITE, 0.45f));
+        if (key % 12 == 0 || key == hoverKey) {
+            char name[8];
+            static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            std::snprintf(name, sizeof name, "%s%d", names[((key % 12) + 12) % 12], key / 12);
+            ImGui::PushFont(key == hoverKey ? t.f.bold : nullptr, t.f.smallSize);
+            const float fh = ImGui::GetFontSize();
+            const float tw = ImGui::CalcTextSize(name).x;
+            if (tw <= x1 - x0 + px(6.0f))
+                dl->AddText(ImVec2(std::floor((x0 + x1 - tw) * 0.5f + 0.5f), std::floor(a.y + h - fh - px(3.0f))), darken(face, 0.62f), name);
+            ImGui::PopFont();
+        }
+    }
+    for (int key = firstKey; key < firstKey + (whites / 7) * 12 + 12; key++) {
+        if (!blackKey(key)) continue;
+        const float x0 = blackLeft(a, ww, bw, firstKey, key);
+        if (x0 + bw > right) break;
+        const ImU32 face = keyFace(k, true, on(key), key == hoverKey);
+        rectFill(dl, x0, a.y, x0 + bw + 1.0f, a.y + bh + 1.0f, darken(k.ebony, 0.5f));
+        dl->AddRectFilledMultiColor(ImVec2(x0, a.y), ImVec2(x0 + bw, a.y + bh), face, face, lighten(face, 0.16f), lighten(face, 0.16f));
+        if (bh > 8.0f) rectFill(dl, x0 + 1.0f, a.y + bh - px(5.0f), x0 + bw - 1.0f, a.y + bh - 1.0f, withAlpha(IM_COL32_WHITE, 0.10f));
+    }
+    rectFill(dl, a.x, a.y + h - 1.0f, right + 1.0f, a.y + h, t.c.outline);
+}
+
+int keyAcrossAt(ImVec2 a, float ww, float h, int firstKey, int whites, ImVec2 m) {
+    const float bw = std::floor(ww * 0.62f), bh = std::floor(h * 0.6f);
+    const float right = a.x + ww * (float)whites;
+    if (m.x < a.x || m.x >= right || m.y < a.y || m.y >= a.y + h) return -1;
+    if (m.y < a.y + bh)
+        for (int key = firstKey; key < firstKey + (whites / 7) * 12 + 12; key++) {
+            if (!blackKey(key)) continue;
+            const float x0 = blackLeft(a, ww, bw, firstKey, key);
+            if (x0 + bw > right) break;
+            if (m.x >= x0 && m.x < x0 + bw) return key;
+        }
+    const int wi = std::min(whites - 1, (int)((m.x - a.x) / ww));
+    return firstKey + (wi / 7) * 12 + kWhiteOf[wi % 7];
+}
+
 // --- tool rows ----------------------------------------------------------------------------------------------------
 
 void rowLabel(const char* text) {

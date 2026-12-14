@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/model/music_key.h"
 #include "core/model/time.h"
 
 namespace edifon::core {
@@ -199,6 +200,7 @@ struct Markers {
     Tick start = 0;   // where a handset starts playing
     Tick stop = -1;   // where it stops; -1 = at the end
     Tick loopStart = -1, loopEnd = -1;  // for listening while editing; not part of a file
+    MusicKey key;  // the key the tune is in, a help for drawing notes; not part of a ringtone
 };
 
 struct SourceFile;  // the file a song was imported from, kept for saving without loss (core/smaf)

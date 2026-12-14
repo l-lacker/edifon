@@ -1,9 +1,9 @@
-# At 150 percent (run with --scale 1.5 --size 1280x1400): make a 4-operator voice and look at it.
+# At 150 percent (--scale 1.5, EDIFON_VOICE_TUNE=ma7:0): the top and the operators.
 5 press f4
-10 move 337 776
-12 click
-18 shot s15-1.png
-20 move 700 800
-22 wheel -3
+7 press f6
+9 press f8
+16 shot s15-1.png
+18 move 700 800
+20 wheel -3
 26 shot s15-2.png
 28 quit

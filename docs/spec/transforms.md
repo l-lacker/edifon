@@ -26,6 +26,12 @@ master volumes, MA-7 replaces MaxGain and does not touch the master volume. A vo
   not known (**assumed**, and not compared with the converter's output).
 - Carrier: MA-1 and MA-2 the channel volumes, MA-3, MA-5 and MA-7 the master volume (Song::masterVolume). The song has no MaxGain, so on an MA-7 only the master
   volume changes (**gap**: MaxGain is not in the model; the converter's -12 dB first step is not done).
+  MaxGain was looked at in the cleaning round and left out because the specification is not firm enough to write it. Missing: (1) the MA-7 setup message that
+  carries it (smaf-sequence.md 2.2 lists MA-7 ids 20, 29, 2A, 0B, 2D and the corpus has no id 00 of generation 08; engine-dll-api.md names `43 79 06 7F 00 vv` as
+  the maximum gain of the MA-3 emulator, and the GL manual speaks of "MaxGain 76 (-9 dB)" after a GM reset), (2) the mapping between the stored value and dB (the
+  MVC log shows 0 to 24 for 0 to -12 dB in 0.5 steps, which is inferred, while "76 = -9 dB" does not fit it), (3) how the converter combines it with the master
+  volume. A measurement of an MA-7 file with a MaxGain, rendered at several values, would settle (1) and (2); then Song gets a maxGain field next to masterVolume,
+  the project file a "maxGain" key beside "masterVolume", and changeLoudness an MA-7 carrier.
 - The channel carrier changes the starting volume of every channel that plays at least one note and every point of its volume lane. A channel that plays nothing is left
   alone (the converter changes the volumes that exist in the file; an unused channel has none).
 - Absolute mode: masterValue sets the master volume (master-volume chips only); channelValue sets every playing channel, channelValues single ones, as the converter's
@@ -84,8 +90,11 @@ Each is listed with its count. Doing it twice changes nothing more (tested).
 
 ## The order in the batch runner
 
-read, fit, tidy, trim, silence, speed, transpose, loudness, fade out, write. Fit is first so that the transforms see the chip the file ends up for (the loudness carrier is a function of it);
-the cost is that transposing and a fade come after the fit and are not fitted; a recipe that needs a fitted result can be run twice.
+read, tidy, trim, silence, speed, transpose, loudness, fade out, fit, write. Fit is last so that what a transform added or moved (a transposed key, the volume steps of a fade) is
+fitted too; the loudness change takes its carrier from the chip the file is fitted to (a master volume for MA-3, MA-5 and MA-7, channel volumes for MA-1 and MA-2), not from the
+chip the file was read for. Trim and fade out join the patterns of a tune into one long pattern with one clip; they say so in a change of their own (trim.flattened, fade.flattened)
+and core::recipeFlattensPatterns tells a dialog before the run. Loudness, speed, transposing, tidying and silence keep the patterns, the clips and the names as they are
+(tested).
 
 ## The batch runner (core/batch.h)
 

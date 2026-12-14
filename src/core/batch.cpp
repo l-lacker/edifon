@@ -294,6 +294,8 @@ const char* kindExtension(FileKind kind) {
     }
 }
 
+bool recipeFlattensPatterns(const Recipe& recipe) { return recipe.trim || recipe.fade; }
+
 std::string resultText(const FileResult& result) {
     Change c;
     c.message = result.message;
@@ -419,12 +421,7 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
             return fail(r, "batch.fail.parse", "{0} is not a usable {1} file", {fileNameOf(path), "SMAF"});
     }
 
-    // fit, then the transforms
-    if (recipe.fit) {
-        FitResult f = fitSong(song, recipe.fitTarget, recipe.fitOptions);
-        song = f.song;
-        append(&r.changes, f.changes);
-    }
+    // the transforms, then the fit: what a transform adds or moves is fitted as well
     auto step = [&](TransformResult t) {
         song = t.song;
         append(&r.changes, t.changes);
@@ -434,8 +431,19 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
     if (recipe.silence) step(addSilence(song, recipe.silenceMilliseconds));
     if (recipe.speed) step(changeSpeed(song, recipe.speedPercent));
     if (recipe.transpose) step(transposeSong(song, recipe.semitones));
-    if (recipe.loudness) step(changeLoudness(song, recipe.loudnessOptions));
+    if (recipe.loudness) {
+        // the chip that carries the loudness is the one the file ends up for
+        LoudnessOptions loudness = recipe.loudnessOptions;
+        if (recipe.fit && loudness.carrier == LoudnessCarrier::Auto)
+            loudness.carrier = (recipe.fitTarget.chip == Chip::MA1 || recipe.fitTarget.chip == Chip::MA2) ? LoudnessCarrier::ChannelVolumes : LoudnessCarrier::MasterVolume;
+        step(changeLoudness(song, loudness));
+    }
     if (recipe.fade) step(fadeOut(song, recipe.fadeOptions));
+    if (recipe.fit) {
+        FitResult f = fitSong(song, recipe.fitTarget, recipe.fitOptions);
+        song = f.song;
+        append(&r.changes, f.changes);
+    }
 
     // write
     std::vector<std::uint8_t> bytes;

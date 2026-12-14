@@ -1,0 +1,35 @@
+@title = Samples
+@keywords = sounds, recordings, wave, trim, normalise, fade, resample, mono, stream, wavetable
+
+The Samples window holds the recordings of the tune: sounds the chip plays instead of making the sound itself, such as drum hits and voices. Open it from the View menu. It has no function key.
+
+# Adding sounds
+
+**Add a sound** chooses sound files (WAV, AIFF, FLAC or MP3), several at once. Dropping files on the window, or dragging them from the [[browser]], does the same. Edifon converts each for the chip. The list shows the name, the length, the rate and the size once encoded for the chip. Double-click a name to rename it; [F2] does too. [Delete] removes the chosen sound, and asks first if the tune still plays it. **Save as WAV** writes the sound as it is now.
+
+# Looking and choosing
+
+Under the list is the waveform with a ruler. Drag across it to select a part, wheel to zoom around the mouse, **Show it all** and **Zoom to the selection** change the view. **Play** plays the sound or the selection. A sentence says **What the chip will make of it**: the format, the rate and the size in the file after Edifon has fitted the sound.
+
+# Tools
+
+They work on the selection, or on the whole sound when nothing is selected. Each is one undo step.
+
+| Group | Tools |
+| --- | --- |
+| Edit | Trim to selection, Cut selection, Silence before, Silence after, Reverse |
+| Level and shape | Normalise (as loud as it can be without distorting), Fade in, Fade out, Remove offset (a constant push of the recording that wastes the chip's range and clicks at the ends), Gain in decibels |
+| Format | Make mono (halves the size), Resample to a rate in hertz |
+
+# Used as
+
+A sound can be used in two ways:
+
+| Use | What it means |
+| --- | --- |
+| A sound that a note plays | a note on a sound channel starts it, like a drum hit or a spoken word. The program picks the wave number and the key (keys 0 to 12 and 92 to 110 start waves 1 to 32) and shows them. **Add it to the tune** makes a sound channel if there is none and puts a note there at the play position. Not on every chip: the MA-1 cannot play recorded sounds, and on an MA-2 a recording belongs on the audio track, and placing it there is not built yet |
+| The wave of a voice | a wavetable voice plays the sound at the pitch of each key, like an instrument made from a recording. **Make a voice from it** makes the voice and gives it to the channel the [[voice]] window shows. Not on chips without wavetable voices |
+
+**Stop using it** keeps the sound in the tune without playing it anywhere. See [[words-sound]] for the words.
+
+> To make a whole ringtone from a recording, see [[walk-sound]]. The playhead of a sound moves about four times a second.

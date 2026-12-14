@@ -1,0 +1,18 @@
+@title = Pictures
+@keywords = graphics, screen, words, karaoke, picture, phone screen, track, scas
+
+A ringtone can show words and pictures on the phone's screen while it plays: a picture for each part of the tune, or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them. Open the Pictures window from the View menu.
+
+# What the window shows
+
+At the top is the phone's screen as the handset would draw it at the play position, on a bezel at a whole-number zoom. Beside it a time display and a slider: drag to move through the tune and watch the screen change (this moves the play position); double-click to go back to the start. Below is a table of what happens, in words: the time, what, for how long, the place and the layer, with the row at the play position marked. Click a row to select it and move the play position to it.
+
+# Adding
+
+**Add words** puts words on the screen at the play position: you choose the words (one line; a phone screen is narrow), where they go left to right and top to bottom, their colours, whether the space around the letters stays clear, and how long they stay. **Add a picture** takes a picture from a file (PNG, BMP, JPEG or GIF), reduces it to what a phone needs and shows you the result before it is added. A picture is made smaller to fit the screen and drawn in the phone's 256 colours; its clear parts stay clear. The preview says how many bytes it adds to the file. A track holds 256 pictures at most.
+
+# Changing
+
+Select an event and change its start (drag up or down, in steps of a tenth of a second), **Move to the play position**, or **Delete** it. A picture no other event shows leaves the file with it. Every change is one undo step.
+
+> A new track is always 120 by 130 pixels and its text is Shift-JIS; a character that Shift-JIS lacks becomes a question mark, with a notice. Text blocks other than words, karaoke editing, movement, blinking and fades cannot be made here yet, only looked at in the [[inspector]]. Nothing was checked on a real handset.

@@ -1,10 +1,14 @@
 // What the player hands an engine: the song as it should sound, compiled into a file the engine takes.
 //
-// For now the compiler writes a Standard MIDI File (core::exportSmf), which the engine's own SMF player plays with
-// the chip's voices. A SMAF compiler will take its place; everything that depends on the format is behind
+// The tune is compiled to SMAF with core::exportSmaf when this build has the SMAF exporter, so that it sounds with
+// its own voices, sample channels and speech, exactly as the saved file will; when the exporter reports an error
+// (or the engine refuses its file) it falls back to a Standard MIDI File (core::exportSmf), which the engine's own
+// SMF player plays with the chip's preset voices, and says why. Everything that depends on the format is behind
 // compileForPlayback.
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "core/model/song.h"
@@ -20,7 +24,15 @@ struct PlaybackProgram {
     core::Tick length = 0;      // ticks of what is played, from its start (not from fromTick)
     bool ma7 = false;           // the MA-7 engine plays it (an MA-7 target); the MA-5 engine otherwise
     int notes = 0;              // notes in the compiled file, for the log
+    std::string fallback;       // MIDI although SMAF was wanted: why (the exporter's first error); empty otherwise
 };
+
+// Whether this build has the SMAF exporter (core/convert/smaf_export.h, found with __has_include in
+// player_smaf.cpp). After the header first appears, an existing build tree must compile player_smaf.cpp again
+// (ninja does not know it depends on a header that did not exist): touch it, or build afresh.
+bool haveSmafExporter();
+// The played song (silenced channels are left out) as SMAF bytes; false with the exporter's first error.
+bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why);
 
 // The song as played: in pattern mode one pattern as a song of one clip, otherwise the whole song; channels that
 // are muted, or not soloed while another channel is, are muted.
@@ -35,10 +47,35 @@ core::Song songStartingAt(const core::Song& song, core::Tick tick);
 // the voice cannot be written that way (a drum voice, a wavetable or AL voice, a voice that does not fit MA-3).
 std::vector<std::uint8_t> liveVoiceDefinition(const core::Song& song, int channel, int midiChannel);
 
+// The beats of what is played, for the metronome: their times in milliseconds from the start, the first beat of
+// each bar accented (the meter map decides what a beat is), up to length (exclusive).
+struct Beat {
+    double ms = 0.0;
+    bool accent = false;
+};
+std::vector<Beat> beatsOf(const core::Song& played, core::Tick length);
+
+// The smallest SMAF file that speaks one script of the song, as its speech channel would (the channel's volume,
+// expression and pan; channel 15 when the song has no speech channel): CNTI, one score track (format 2 for an
+// MA-5 target, format 3 for an MA-7 one) whose sequence starts the script at once with a channel pressure event,
+// and the Mthv chunk with the channel, the voice block and the script. A Global (romaji) script is spoken as the
+// kana it stands for, since the engines take only HV#J. Empty bytes when the song has no such script.
+struct SpeechProgram {
+    std::vector<std::uint8_t> bytes;
+    bool ma7 = false;
+    int lengthMs = 0;  // the estimated time of the script, without the tail of silence the file adds
+};
+SpeechProgram speechFile(const core::Song& song, int scriptIndex);
+
 // The most notes the song's target plays at once, 0 when not known.
 int voicesAllowed(const core::Song& song);
 
 // Compiles what should sound. fromTick > 0 cuts the start off (for an engine that cannot seek in a file).
-PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0);
+// smaf false: MIDI whatever the build has (after the engine refused the SMAF file).
+PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0, bool smaf = true);
+
+// The song as it would be saved (all of it, mute and solo are not saved states), written as SMAF to learn its size:
+// true with the bytes, or false with the reason (no exporter in this build, or the exporter's first error).
+bool savedSize(const core::Song& song, std::size_t* bytes, std::string* why);
 
 }  // namespace edifon::app

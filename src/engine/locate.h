@@ -6,7 +6,8 @@
 
 namespace edifon::engine {
 
-// The folder that holds an engine's two DLLs: <exe dir>\engines\<name>, else %EDIFON_ENGINES_DIR%\<name>. Empty when
+// The folder that holds an engine's two DLLs: <exe dir>\engines\<name>, else %APPDATA%\Edifon\engines\<name>, else
+// %EDIFON_ENGINES_DIR%\<name>. Empty when
 // neither has both files; *searched (when given) lists the places that were looked at, for a message.
 std::string findEngineFolder(Chip chip, std::string* searched = nullptr);
 

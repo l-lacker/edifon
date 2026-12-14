@@ -85,7 +85,7 @@ bool drawRingtoneNotice(App& app) {
     ImGui::PopStyleColor();
     ImGui::SameLine(0, px(10.0f));
     if (button(TR("Save a project too"))) saveProjectToo(app);
-    hint(TR("Saves the whole tune as a project, which keeps what the ringtone file cannot"));
+    hint(TR("Save the whole tune as a project, which keeps what the ringtone file cannot"));
     return true;
 }
 

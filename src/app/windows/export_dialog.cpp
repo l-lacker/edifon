@@ -221,7 +221,7 @@ void refresh(App& app) {
         if (g.kind == KMidi) {
             const ex::MidiPlan p = ex::planMidi(song, g.midiFormat, g.midiMuted);
             g.summaryOk = p.ok;
-            std::snprintf(text, sizeof text, TR("%s, %s, %d tracks"), ex::formatSize(p.bytes).c_str(), ex::formatDuration(p.seconds).c_str(), p.tracks);
+            std::snprintf(text, sizeof text, TC("%s, %s, %d {#track|tracks}", {p.tracks}).c_str(), ex::formatSize(p.bytes).c_str(), ex::formatDuration(p.seconds).c_str(), p.tracks);
             g.summary = p.ok ? text : TR("The tune cannot be written as a MIDI file.");
         } else if (g.kind == KWav) {
             const ex::WavPlan p = ex::planWav(song, g.wavWhole, app.view.pattern, g.passes, g.keepTail);
@@ -497,7 +497,7 @@ void ringtonePage(App& app, bool* closeDialog) {
         app.view.openChipChooser = true;
         *closeDialog = true;
     }
-    hint(TR("Closes this dialog and opens the chip chooser, where the tune can be made for another chip"));
+    hint(TR("Close this dialog and open the chip chooser, where the tune can be made for another chip"));
     if (!g.planValid) return;
     const ex::RingtonePlan& p = g.plan;
 
@@ -554,7 +554,7 @@ void ringtonePage(App& app, bool* closeDialog) {
         ImGui::BeginDisabled(!canCompress);
         ImGui::Checkbox(TR("Make the file smaller (MA-3)"), &g.rt.compress);
         ImGui::EndDisabled();
-        hint(canCompress ? TR("Writes the tune's sequence compressed, which the MA-3 reads. The sound does not change") : TR("Only the MA-3 reads a compressed file"));
+        hint(canCompress ? TR("Write the tune's sequence compressed, which the MA-3 reads. The sound does not change") : TR("Only the MA-3 reads a compressed file"));
         ImGui::Checkbox(TR("Write channels that are silenced"), &g.rt.silencedChannels);
         hint(TR("Leave this off to write the tune as you hear it now, without the channels you muted"));
         // TODO(convert2): more choices of the writer (wt/convert2) go here, each with a hint, as fields of RingtoneOptions.
@@ -569,10 +569,10 @@ void midiPage() {
     wrapped(TR("A standard MIDI file, which other music programs and many phones can play. It keeps the notes, the controllers, the tempo and the voices of the chip. It cannot keep the lamp, the motor, loop markers or voices that belong to the tune alone."), true);
     section(TR("Format"));
     if (radio(TR("Format 1: a track for each channel"), g.midiFormat == 1, TR("The usual choice. Music programs show each channel on a row of its own, and channel names are kept."),
-              TR("Writes one track for each channel, as most programs expect")))
+              TR("Write one track for each channel, as most programs expect")))
         g.midiFormat = 1;
     if (radio(TR("Format 0: everything in one track"), g.midiFormat == 0, TR("For older phones and players that read only this. The names of the channels are lost."),
-              TR("Writes the whole tune in a single track, as some older phones and players need")))
+              TR("Write the whole tune in one track, as some older phones need")))
         g.midiFormat = 0;
     section(TR("Channels"));
     ImGui::Checkbox(TR("Include channels that are muted"), &g.midiMuted);
@@ -591,12 +591,12 @@ void wavPage(App& app) {
     }
     section(TR("What to render"));
     if (ImGui::RadioButton(TR("The whole tune"), g.wavWhole)) g.wavWhole = true;
-    hint(TR("Renders the tune from the start of the playlist to its end"));
+    hint(TR("Record the tune from the start of the playlist to its end"));
     const core::Pattern* pattern = app.doc.song().pattern(app.view.pattern);
     char text[160];
     std::snprintf(text, sizeof text, TR("Only the pattern being edited (%s)"), pattern != nullptr && !pattern->name.empty() ? pattern->name.c_str() : "?");
     if (ImGui::RadioButton(text, !g.wavWhole)) g.wavWhole = false;
-    hint(TR("Renders just the pattern that the piano roll shows, once, from its start"));
+    hint(TR("Record only the pattern the piano roll shows, once"));
     section(TR("Repeats"));
     ImGui::AlignTextToFramePadding();
     label(TR("Play it"));
@@ -607,7 +607,7 @@ void wavPage(App& app) {
     char passes[8];
     std::snprintf(passes, sizeof passes, "%d", g.passes);
     lcd("##passes", passes, 24.0f);
-    hint(TR("How many times the tune is played one after the other in the file, from 1 to 9"));
+    hint(TR("Choose how many times the tune plays in the file, from 1 to 9"));
     ImGui::SameLine(0, px(4.0f));
     if (iconButton("##more", Icon::Plus) && g.passes < ex::kMaxPasses) g.passes++;
     hint(TR("One time more"));
@@ -616,7 +616,7 @@ void wavPage(App& app) {
     label(g.passes == 1 ? TR("time") : TR("times in a row"));
     section(TR("The end"));
     ImGui::Checkbox(TR("Keep the sound dying away after the end"), &g.keepTail);
-    hint(TR("Adds the last notes' release after the tune has ended, up to three seconds, and cuts it sooner when it falls silent"));
+    hint(TR("Let the last notes ring out after the end, for up to three seconds"));
     ImGui::Indent(px(24.0f));
     wrapped(TR("Muted channels stay silent in the file."), true);
     ImGui::Unindent(px(24.0f));
@@ -674,7 +674,7 @@ void donePage() {
     char text[260];
     if (g.outRingtone) std::snprintf(text, sizeof text, "%s, %s", platform::baseName(g.outPath).c_str(), ex::formatSize(g.outBytes).c_str());
     else if (g.outWav) std::snprintf(text, sizeof text, TR("%s, %s, 48 kHz stereo"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str());
-    else std::snprintf(text, sizeof text, TR("%s, %s, %d tracks"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str(), g.outTracks);
+    else std::snprintf(text, sizeof text, TC("%s, %s, %d {#track|tracks}", {g.outTracks}).c_str(), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str(), g.outTracks);
     label(text);
     if (g.truncated) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
@@ -714,7 +714,7 @@ void checksLine(App& app, bool* closeDialog) {
     else {
         char buf[320];
         if (g.problemCount == 1) std::snprintf(buf, sizeof buf, TR("1 problem: %s"), g.firstProblem.c_str());
-        else std::snprintf(buf, sizeof buf, TR("%d problems: the first is %s"), g.problemCount, g.firstProblem.c_str());
+        else std::snprintf(buf, sizeof buf, TC("%d {#problem|problems}: the first is %s", {g.problemCount}).c_str(), g.problemCount, g.firstProblem.c_str());
         text = buf;
     }
     ImGui::SetCursorScreenPos(ImVec2(p.x + px(18.0f), p.y));
@@ -727,7 +727,7 @@ void checksLine(App& app, bool* closeDialog) {
             app.view.showProblems = true;
             *closeDialog = true;
         }
-        hint(TR("Closes this dialog and opens the Problems window, where each problem has its place and a way to fix it"));
+        hint(TR("Close this and open the Problems window, which shows where each problem is"));
     }
 }
 
@@ -760,7 +760,7 @@ void exportDialog(App& app, bool* open) {
     const float bodyH = ImGui::GetContentRegionAvail().y - footerH;
 
     // the kinds of output
-    ImGui::BeginChild("##kinds", ImVec2(navW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##kinds", ImVec2(navW, bodyH), kDialogChild, ImGuiWindowFlags_NoScrollbar);
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         drawSurface(ImGui::GetWindowDrawList(), p, p + ImVec2(navW, bodyH), Surface::Inset, mix(t.c.inset, t.c.panel, 0.5f), t.rounding);
@@ -768,9 +768,9 @@ void exportDialog(App& app, bool* open) {
         ImGui::BeginGroup();
         struct Item { const char* title; const char* text; Icon icon; bool enabled; const char* hintText; };
         const Item items[KCount] = {
-            {app.doc.song().target.phrase != 0 ? TR("Sound effect (SPF)") : TR("Ringtone (MMF)"), TR("The file for the phone, for the chip of this tune"), Icon::Note, true, TR("Saves the file a phone plays, written for the chip this tune is made for")},
-            {TR("MIDI file"), TR("For other music programs and many phones"), Icon::Keys, true, TR("Saves the tune as a standard MIDI file")},
-            {TR("Sound (WAV)"), TR("What the chip sounds like, as a recording"), Icon::Wave, true, TR("Records the tune through the chip's own emulator and saves it as a WAV file")},
+            {app.doc.song().target.phrase != 0 ? TR("Sound effect (SPF)") : TR("Ringtone (MMF)"), TR("The file for the phone, for the chip of this tune"), Icon::Note, true, TR("Save the file a phone plays, written for the chip this tune is made for")},
+            {TR("MIDI file"), TR("For other music programs and many phones"), Icon::Keys, true, TR("Save the tune as a standard MIDI file")},
+            {TR("Sound (WAV)"), TR("What the chip sounds like, as a recording"), Icon::Wave, true, TR("Record the tune through the chip's own emulator and save it as a WAV file")},
         };
         for (int i = 0; i < KCount; i++) {
             if (kindRow(items[i].title, items[i].icon, items[i].title, items[i].text, g.kind == i, items[i].enabled, navW - px(8.0f), busy)) {
@@ -787,7 +787,7 @@ void exportDialog(App& app, bool* open) {
     // the options of the chosen kind, or what is going on
     ImGui::SameLine(0, px(14.0f));
     bool closeFromPage = false;
-    ImGui::BeginChild("##page", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    ImGui::BeginChild("##page", ImVec2(0, bodyH), kDialogChild, ImGuiWindowFlags_None);
     switch (g.page) {
         case PRendering: renderingPage(); break;
         case PDone: donePage(); break;
@@ -834,42 +834,43 @@ void exportDialog(App& app, bool* open) {
             primary = primaryButton(TR("Export"), ImVec2(bw, bh)) && canExport;
             ImGui::EndDisabled();
             if (!canExport) ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), withAlpha(t.c.panel, 0.55f), t.rounding);
-            hint(canExport ? TR("Chooses a file name and saves the tune in this form") : TR("Not possible yet: see the note on the right"));
+            hint(canExport ? TR("Choose a file name and save the tune in this form") : TR("Not possible yet: see the note on the right"));
             ImGui::SameLine(0, gap);
             closeNow = button(TR("Close"), ImVec2(bw, bh));
-            hint(TR("Closes this dialog without exporting"));
+            hint(TR("Close this dialog without exporting"));
         } else if (g.page == PRendering) {
             cancel = button(TR("Cancel"), ImVec2(bw, bh));
-            hint(TR("Stops rendering and throws the recording away; nothing is saved"));
+            hint(TR("Stop rendering and throw the recording away"));
         } else if (g.page == PDone && g.outRingtone) {
             const bool hearing = app.player.previewing();
             hearFile = iconTextButton(hearing ? TR("Stop") : TR("Hear the file"), hearing ? Icon::Stop : Icon::Play, ImVec2(bw + px(30.0f), bh));
-            hint(hearing ? TR("Stops playing") : TR("Plays the file that was just written, through the chip's emulator: the proof that the file itself sounds right"));
+            hint(hearing ? TR("Stop playing") : TR("Play the file that was just written, through the chip's emulator: the proof that the file itself sounds right"));
             ImGui::SameLine(0, gap);
             show = button(TR("Open the folder"), ImVec2(bw + px(10.0f), bh));
-            hint(TR("Opens the folder with the new file selected"));
+            hint(TR("Open the folder with the new file selected"));
             ImGui::SameLine(0, gap);
             closeNow = button(TR("Close"), ImVec2(bw, bh));
-            hint(TR("Closes this dialog"));
+            hint(TR("Close this dialog"));
         } else if (g.page == PDone) {
             show = button(TR("Show in folder"), ImVec2(bw, bh));
-            hint(TR("Opens the folder with the new file selected"));
+            hint(TR("Open the folder with the new file selected"));
             ImGui::SameLine(0, gap);
             closeNow = button(TR("Close"), ImVec2(bw, bh));
-            hint(TR("Closes this dialog"));
+            hint(TR("Close this dialog"));
         } else {
             back = button(TR("Back"), ImVec2(bw, bh));
-            hint(TR("Returns to the options"));
+            hint(TR("Go back to the options"));
             ImGui::SameLine(0, gap);
             closeNow = button(TR("Close"), ImVec2(bw, bh));
-            hint(TR("Closes this dialog"));
+            hint(TR("Close this dialog"));
         }
 
-        // Enter exports, Escape closes
-        if (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            if (g.page == POptions && canExport && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) primary = true;
-            if (!busy && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closeNow = true;
-        }
+        // Enter exports (on the result pages it closes), Escape closes; while rendering Escape cancels the render
+        const bool enter = dialogEnter(), escape = dialogEscape();
+        if (enter && g.page == POptions && canExport) primary = true;
+        else if (enter && g.page != POptions && !busy) closeNow = true;
+        if (escape && !busy) closeNow = true;
+        else if (escape && g.page == PRendering) cancel = true;
         if (primary) {
             if (g.kind == KRingtone) exportRingtone(app);
             else if (g.kind == KMidi) exportMidi(app);

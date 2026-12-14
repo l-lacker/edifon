@@ -1,0 +1,7 @@
+10 key ctrl down
+11 press e
+12 key ctrl up
+26 press f1
+30 press escape
+40 shot out/f1-export.png
+42 quit

@@ -247,7 +247,7 @@ void emptyState(App& app, const problems::Result& res) {
     const int bar = app.doc.song().time.barBeatAt(res.polyphony.totalAt).bar;
     std::snprintf(text, sizeof text, TR("Most notes at once: %d, at bar %d."), res.polyphony.total, bar);
     dimWrapped(text);
-    std::snprintf(text, sizeof text, TR("Busiest moment: %d bytes of events a second."), (int)(res.density.peakBytesPerSecond + 0.5));
+    std::snprintf(text, sizeof text, TC("Busiest moment: %d {#byte|bytes} of events a second.", {(long long)(res.density.peakBytesPerSecond + 0.5)}).c_str(), (int)(res.density.peakBytesPerSecond + 0.5));
     dimWrapped(text);
 }
 
@@ -346,7 +346,7 @@ void problemsLight(App& app, bool allowWords) {
     char words[48] = "";
     const int count = res.errors + res.warnings + res.advice;
     // the toolbar says whether there is room for the words (it leaves them out when the window is narrow)
-    if (allowWords && (light == problems::Light::Amber || light == problems::Light::Red)) std::snprintf(words, sizeof words, count == 1 ? TR("%d problem") : TR("%d problems"), count);
+    if (allowWords && (light == problems::Light::Amber || light == problems::Light::Red)) std::snprintf(words, sizeof words, TC("%d {#problem|problems}", {count}).c_str(), count);
     const float textW = words[0] != 0 ? ImGui::CalcTextSize(words).x + px(4.0f) : 0.0f;
 
     ImGuiWindow* window = ImGui::GetCurrentWindow();

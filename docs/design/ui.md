@@ -68,8 +68,8 @@ The window frame and title bar are Windows' own, so it behaves like every other 
 | Help | F1 | the pages of the program's help, in the interface language: contents, a search with the line around each match, links, Back and Forward. F1 in a window opens that window's page. The pages are plain text under `src/app/help/<language>/`, built into the program; the markup is documented in `src/app/help/help_markup.h` |
 
 Windows dock into the workspace and can be torn off to float. The first layout shows Browser, Channels and Piano
-roll and nothing else. Where every window was is kept in `edifon-layout.ini` beside `edifon.ini` and comes back at
-the next start; View > "Reset the window layout" returns to the first one. A window opened for the first time goes
+roll and nothing else. Where every window was, and which ones were open (with the row of window buttons), is kept
+in `edifon-layout.ini` beside `edifon.ini` and comes back at the next start; View > "Reset the window layout" returns to the first one. A window opened for the first time goes
 to its home: Song with the Browser at the left, Playlist and Voice as tabs beside the Piano roll, Events and Problems
 in a strip under the editors, Inspector and Help floating. When its home is not on screen it floats in the middle.
 
@@ -88,10 +88,14 @@ in a strip under the editors, Inspector and Help floating. When its home is not 
 
 ### The toolbar when the window is narrow
 
-The toolbar never overlaps itself. When the window is too narrow, or the language makes the words wide, it gives way
-in this order: the window buttons lose their names; the displays lose their captions and the problem light its
-words; the level meter becomes short; the meter goes; last the window buttons go (the View menu and the function
-keys still open every window).
+The toolbar never overlaps itself, and the captions of its displays and the names of the window buttons are the last
+things to go: they tell a beginner what things are. When one row cannot hold everything with captions and names, the
+window buttons move to a row of their own under the toolbar, left aligned, with their names (View > Window buttons
+hides that row). Only then does the first row give way, in this order: the level meter becomes short; it goes; the
+problem light loses its words; the chip button shows the chip without its mode, the handset's lamps go and the gaps
+narrow; in a window narrower than about 1024 pixels at 100 % the displays lose their captions; and when even that
+is too wide (a small window at 150 %) the size display, then the voices display, then the problem light go (the
+Problems window still lists everything).
 
 ## Working
 
@@ -121,6 +125,11 @@ keys still open every window).
 | Play, stop | Space |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 | Pattern and song, windows | F5 to F8 as in the table above |
+| In a dialog | Enter presses the main button, Escape Cancel or Close, Tab goes from the top left to the buttons |
+
+Every dialog answers the same keys, through `ui::dialogEnter()` and `ui::dialogEscape()`: they leave the key to a
+text field being typed in, to a list or menu opened over the dialog, and Enter to the control that Tab has put the
+keyboard cursor on. A dialog's inner panels are opened with `ui::kDialogChild`, so that Tab goes through them.
 
 ## Look
 

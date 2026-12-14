@@ -1,5 +1,4 @@
-// Tests of the voice chooser's sources (src/app/windows/voice/voice_catalog.h). A file of its own: core/model/voice.h
-// and core/target.h both declare a core::VoiceKind, so the two cannot be included together.
+// Tests of the voice chooser's sources (src/app/windows/voice/voice_catalog.h).
 #include "doctest.h"
 
 #include "app/windows/voice/voice_catalog.h"

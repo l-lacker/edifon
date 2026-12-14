@@ -108,13 +108,13 @@ void changeDialog(App& app) {
     const float bw = px(140.0f), gap = px(6.0f);
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - gap - px(16.0f));
     bool close = false;
-    if (primaryButton(TR("Change the chip"), ImVec2(bw, 0))) {
+    if (primaryButton(TR("Change the chip"), ImVec2(bw, 0)) || dialogEnter()) {
         applyFitted(app, g_change.fitted, g_change.target);
         close = true;
     }
     hint(TR("Make these changes and write the tune for the new chip. Undo takes them back"));
     ImGui::SameLine(0, gap);
-    if (button(TR("Cancel"), ImVec2(bw, 0)) || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())) close = true;
+    if (button(TR("Cancel"), ImVec2(bw, 0)) || dialogEscape()) close = true;
     hint(TR("Keep the chip as it is"));
     if (close) {
         g_change.open = false;
@@ -193,13 +193,23 @@ void chipOptions(App& app, float indent) {
 
 }  // namespace
 
-void chipButton(App& app, float widthAt100) {
+namespace {
+bool g_openRequest = false;  // openChipChooser was called: open the chooser under the button
+}  // namespace
+
+void openChipChooser() {
+    g_openRequest = true;
+}
+
+void chipButton(App& app, float widthAt100, bool compact) {
     const Theme& t = theme();
     const core::Target target = app.haveDocument ? app.doc.song().target : core::Target();
-    const std::string text = chipLabel(target);
+    // compact: the chip alone ("MA-3"), when the toolbar is short of room; its mode is in the chooser and the hint
+    const std::string text = compact ? std::string(core::chipName(target.chip)) : chipLabel(target);
     const float needed = ImGui::CalcTextSize(text.c_str()).x + px(16.0f) + px(5.0f) + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
     const float width = std::max(px(widthAt100), std::floor(needed));
-    if (iconTextButton((text + "##chip").c_str(), Icon::Chip, ImVec2(width, t.rowHeight + px(2)))) {
+    if (iconTextButton((text + "##chip").c_str(), Icon::Chip, ImVec2(width, t.rowHeight + px(2))) || (g_openRequest && app.haveDocument)) {
+        g_openRequest = false;
         ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + px(2.0f)));
         ImGui::OpenPopup("##chipchooser");
         g_change.done.clear();

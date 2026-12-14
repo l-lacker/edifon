@@ -69,6 +69,21 @@ void drawIcon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 col) {
             line(6, 10.5f, 10.5f, 10.5f);
             break;
         }
+        case Icon::Copy: {
+            // two sheets, the front one over the back one
+            ImVec2 back[] = {P(2.5f, 9.5f), P(2.5f, 2.5f), P(9.5f, 2.5f)};
+            poly(back, 3, false);
+            rect(5.5f, 5.5f, 13.5f, 13.5f);
+            break;
+        }
+        case Icon::Paste: {
+            // a clipboard with its clip and a sheet on it
+            rect(3, 3.5f, 13, 14.5f);
+            fill(6, 2, 10, 5);
+            line(5.5f, 8, 10.5f, 8);
+            line(5.5f, 10.5f, 10.5f, 10.5f);
+            break;
+        }
         case Icon::Open:
         case Icon::Folder: {
             ImVec2 pts[] = {P(2, 4), P(6, 4), P(7.5f, 5.5f), P(13.5f, 5.5f), P(13.5f, 12.5f), P(2, 12.5f)};

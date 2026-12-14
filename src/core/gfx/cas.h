@@ -67,7 +67,8 @@ struct CasProject {
 };
 
 CasProject readCas(ByteSpan bytes, Findings* findings);
-std::vector<std::uint8_t> writeCas(const CasProject& project);
+// A record tag longer than 4 characters is cut and reported (cas.write.tag_cut).
+std::vector<std::uint8_t> writeCas(const CasProject& project, Findings* findings = nullptr);
 
 // Every record with this tag in the tree, depth first.
 void findCasRecords(const CasRecord& from, const char* tag, std::vector<const CasRecord*>* out);

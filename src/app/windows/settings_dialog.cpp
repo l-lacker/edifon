@@ -422,7 +422,7 @@ void foldersPage(float controlsX) {
     const float listW = ImGui::GetContentRegionAvail().x;
     drawSurface(ImGui::GetWindowDrawList(), listPos, listPos + ImVec2(listW, listH), Surface::Inset, t.c.inset, t.rounding);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
-    ImGui::BeginChild("##places", ImVec2(listW, listH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    ImGui::BeginChild("##places", ImVec2(listW, listH), kDialogChild, ImGuiWindowFlags_None);
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     if (g.places.empty()) {
         ImGui::Indent(px(8.0f));
@@ -498,13 +498,13 @@ void ringtonesPage(float controlsX) {
             g.assocError.clear();
             if (!platform::registerFileTypes(edifonExe(), &g.assocError) && g.assocError.empty()) g.assocError = TR("The file types could not be registered.");
         }
-        hint(TR("Makes Edifon the program that opens .mmf ringtones and .edifon projects, for you only. This takes effect at once"));
+        hint(TR("Make Edifon the program that opens .mmf ringtones and .edifon projects, for you only. This takes effect at once"));
     } else {
         if (iconTextButton(TR("Stop opening ringtones with Edifon"), Icon::Minus, ImVec2(0, h + px(2.0f)))) {
             g.assocError.clear();
             if (!platform::unregisterFileTypes(&g.assocError) && g.assocError.empty()) g.assocError = TR("The file types could not be changed back.");
         }
-        hint(TR("Gives .mmf and .edifon files back to the program that opened them before. This takes effect at once"));
+        hint(TR("Give .mmf and .edifon files back to the program that opened them before. This takes effect at once"));
     }
     if (!g.assocError.empty()) {
         ImGui::Dummy(ImVec2(0, px(4.0f)));
@@ -601,7 +601,7 @@ void settingsDialog(App& app, bool* open) {
     const float bodyH = ImGui::GetContentRegionAvail().y - footerH;
 
     // the sections
-    ImGui::BeginChild("##sections", ImVec2(navW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##sections", ImVec2(navW, bodyH), kDialogChild, ImGuiWindowFlags_NoScrollbar);
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         drawSurface(ImGui::GetWindowDrawList(), p, p + ImVec2(navW, bodyH), Surface::Inset, mix(t.c.inset, t.c.panel, 0.5f), t.rounding);
@@ -630,7 +630,7 @@ void settingsDialog(App& app, bool* open) {
 
     // the chosen section
     ImGui::SameLine(0, px(12.0f));
-    ImGui::BeginChild("##page", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    ImGui::BeginChild("##page", ImVec2(0, bodyH), kDialogChild, ImGuiWindowFlags_None);
     {
         const char* captions[] = {TR("Device"), TR("Buffer"), TR("Keyboard"), TR("Font"), TR("Size"), TR("Language"), TR("Save in"), TR("In use"), TR("New tunes are written for")};
         float controlsX = 0.0f;
@@ -669,10 +669,8 @@ void settingsDialog(App& app, bool* open) {
         hint(TR("Keep the changes and leave the dialog open"));
 
         // Escape cancels and Enter confirms, unless a field or a list has the keyboard
-        if (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) cancel = true;
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) ok = true;
-        }
+        if (dialogEscape()) cancel = true;
+        if (dialogEnter()) ok = true;
         if (ok) {
             apply();
             finish(open);

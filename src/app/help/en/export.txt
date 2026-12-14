@@ -1,0 +1,26 @@
+@title = Export
+@keywords = export, midi, wav, render, sound, ringtone, mmf, save, ctrl+e
+
+**File > Export** (or [Ctrl+E]) is the one dialog through which a tune leaves Edifon. It has the kinds of file at the left and their options at the right. The checks of the [[problems|Problems window]] are summed up at the foot: it says when they found nothing wrong for the chip, or how many problems there are, and **Show problems** opens the window.
+
+# MIDI file
+
+A Standard MIDI File that other music programs and many phones can play. It keeps the notes, the controllers, the tempo and the voices of the chip. It cannot keep the lamp, the motor, loop markers or voices that belong to the tune alone.
+
+| Option | What it does |
+| --- | --- |
+| Format 1 | one track for each channel; music programs show a row for each channel and the names are kept. The usual choice |
+| Format 0 | the whole tune in one track, for older phones and players. Channel names are lost |
+| Include channels that are muted | leave it off to write the tune as you hear it now |
+
+# Sound (WAV)
+
+Plays the tune through the chip's own emulator and saves what it sounds like, as a phone would play it: 16-bit stereo at 48 kHz. Choose to render the whole tune or only the pattern the piano roll shows, how many times it repeats (1 to 9), and whether the last notes die away after the end (up to three seconds, cut sooner when it falls silent). A progress bar shows the render; it runs faster than the sound, the window stays free, and **Cancel** throws it away without saving. It needs the engine for the chip; see [[trouble-engines]]. A render is cut after a number of minutes so that the program does not run out of memory, and the window says so.
+
+# Ringtone (MMF)
+
+; REVISE: saving ringtones is still being built. Write this section when it works.
+
+Saving ringtones is being built. The dialog shows the entry greyed, with a note. Until then the tune can be saved as a project with Save, or taken out of Edifon as a MIDI file or as sound. The size shown in the toolbar is blank or an estimate until the writer exists.
+
+> Where the files go: **Show in folder** opens the folder with the new file selected. A file that could not be saved says why: the folder, the disk or another program holding the file.

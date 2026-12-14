@@ -1,0 +1,16 @@
+@title = Make a ringtone from a sound
+@keywords = wav, mp3, flac, recording, song, ringtone from a sound, adpcm, size
+
+A ringtone can be a recording instead of notes: a part of a song, a voice, a sound effect. To make one:
+
+1. Choose **Make a ringtone from a sound** on the start page, or **Ringtone from a sound** in the File menu. Pick a WAV, AIFF, FLAC or MP3 file. Recordings longer than twenty minutes are refused.
+2. Under **Which part do you want?** drag the two handles on the waveform to keep the part you like. **Play the part** plays it; **Keep it all** keeps the whole recording; **Zoom to the part** lets you place the edges more exactly.
+3. Under **Polish it** switch on **Fade in** and **Fade out** so that the sound does not start or stop with a click, and **Make it loud** to make the part as loud as it can be without distorting, which is what a ringtone wants. **Stereo** keeps both channels where the chip has two (the MA-5 and the MA-7); it makes the file twice as big.
+4. Choose the chip of the phone. The chips that can hold a recording are the MA-2, MA-3, MA-5 and MA-7.
+5. Choose how good it should sound: **Smaller**, **Balanced** or **Best**. Each shows the rate, the channels, the bytes a second and the size the finished ringtone would have. All are stored as 4-bit ADPCM, the compressed form the chips play.
+6. Press **Hear it on the chip** to hear the part as the phone will play it at that quality, so that you can hear what is lost.
+7. Press **Make the ringtone**. A new, unsaved tune opens with the sound on a sound channel and one note that starts it. You can add notes on top.
+
+The window says first what the chip cannot hold: a file over the chip's size limit (about 250 KB on the MA-3 and the MA-5, and then the button is dim and the line is red), a sound longer than the chip plays (the MA-2 plays at most 66 seconds, so the end is cut), a silent part, or a part shorter than 20 ms.
+
+> The size shown is an estimate: the sound plus a few hundred bytes. The real size is known when the ringtone is written; see [[export]]. For the words used here see [[words-sound]].

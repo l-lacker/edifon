@@ -4,6 +4,7 @@
 #include "ui/draw.h"
 #include "ui/theme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -230,7 +231,7 @@ static float lcdCaptionWidth(const char* caption) {
     return w;
 }
 
-static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot, const char* caption = nullptr) {
+static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot, const char* caption = nullptr, ImU32 textColor = 0) {
     const Theme& t = theme();
     drawSurface(dl, bb.Min, bb.Max, Surface::Inset, hot ? lighten(t.c.lcdBack, 0.04f) : t.c.lcdBack, t.rounding);
     if (caption != nullptr && *caption != 0) {
@@ -240,7 +241,7 @@ static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool ho
         ImGui::PopFont();
     }
     ImGui::PushFont(t.f.lcd, t.f.lcdSize);
-    drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), t.c.lcdText, text, ImVec2(1.0f, 0.5f));
+    drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), textColor != 0 ? textColor : t.c.lcdText, text, ImVec2(1.0f, 0.5f));
     ImGui::PopFont();
 }
 
@@ -259,13 +260,13 @@ static ImVec2 lcdSize(const char* text, float widthAt100, const char* caption = 
     return ImVec2(w, lcdHeight());
 }
 
-void lcd(const char* strId, const char* text, float widthAt100, const char* caption) {
+void lcd(const char* strId, const char* text, float widthAt100, const char* caption, ImU32 textColor) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return;
     ImRect bb;
     if (!place(lcdSize(text, widthAt100, caption), window->GetID(strId), &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return;
     Fade fade(window->DrawList);
-    lcdFrame(window->DrawList, bb, text, false, caption);
+    lcdFrame(window->DrawList, bb, text, false, caption, textColor);
 }
 
 bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perPixel, const char* format, float widthAt100, const char* caption) {
@@ -601,6 +602,59 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
         dl->AddRectFilled(bb.Min + ImVec2(px(3.0f), px(3.0f)), ImVec2(bb.Max.x - px(3.0f), bb.Min.y + px(5.0f)), withAlpha(IM_COL32_BLACK, 0.25f), 1.0f);
     }
     return pressed;
+}
+
+// --- empty views --------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Lines of an empty view are kept to a readable width in a wide window.
+float emptyWrapX() {
+    return ImGui::GetCursorPosX() + std::min(ImGui::GetContentRegionAvail().x, px(560.0f));
+}
+
+}  // namespace
+
+void emptySay(const char* sentence) {
+    ImGui::PushFont(theme().f.bold, 0.0f);
+    ImGui::PushTextWrapPos(emptyWrapX());
+    ImGui::TextUnformatted(sentence);
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+}
+
+void emptyAbout(const char* text) {
+    ImGui::Dummy(ImVec2(0, px(6.0f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+    ImGui::PushTextWrapPos(emptyWrapX());
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+// --- dialogs ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool dialogHasKeys() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.ActiveId != 0 || g.ActiveIdPreviousFrame != 0) return false;
+    // a popup opened from the dialog (a chooser's list, a menu) is not part of it here: Escape closes that first
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
+}
+
+}  // namespace
+
+bool dialogEnter() {
+    if (!dialogHasKeys()) return false;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.NavCursorVisible && g.NavId != 0) return false;  // Dear ImGui presses the control under the keyboard cursor
+    return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+}
+
+bool dialogEscape() {
+    return dialogHasKeys() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 }
 
 }  // namespace edifon::ui

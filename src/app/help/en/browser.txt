@@ -17,4 +17,6 @@ Click a file to hear it, double-click to open it as the tune you work on. Openin
 
 The arrow keys move through the list, [Right] opens a folder and [Left] closes it, [Page Up], [Page Down], [Home] and [End] jump, and [Enter] opens a file or a folder.
 
-> Hearing a file by clicking it needs the sound, which is still being connected; see [[about-sound]].
+The browser works also on the start page, where it floats at the left. Drag a sound file from it to the [[samples]] window, or a file to [[batch]] or the [[inspector]], to use it there.
+
+> Hearing a file by clicking it needs the engine of its chip; see [[trouble-engines]].

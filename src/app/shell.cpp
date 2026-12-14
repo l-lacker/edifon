@@ -160,16 +160,18 @@ bool saveAs(App& a) {
     return false;
 }
 
-// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
-// back yet, is asked for a name.
+// Saves to the document's own file: a project, a MIDI file, a ringtone or a sound effect. A tune that has none yet, or
+// that came from another kind of file, is asked for a name.
 bool saveCurrent(App& a) {
     const std::string& path = a.doc.path();
-    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
-    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    const std::string ext = platform::extension(path);
+    const bool writable = ext == ".edifon" || saveKindOf(path) != SaveKind::Project;
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+    const SaveKind kind = saveKindOf(path);
+    if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);

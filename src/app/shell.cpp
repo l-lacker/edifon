@@ -9,6 +9,8 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
+#include "app/windows/channel_rack/drum_lines.h"
+#include "app/windows/first_steps_card.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
 #include "imgui.h"
@@ -129,6 +131,7 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.reset();
     a.haveDocument = true;
+    rack::clearAddedDrumLines();
 }
 
 void openPath(App& a, const std::string& path) {
@@ -403,6 +406,7 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("Help"))) {
         ImGui::MenuItem(TR("Contents"), "F1", &a.view.showHelp);
+        if (ImGui::MenuItem(TR("Show first steps"), nullptr, false, a.haveDocument)) showFirstSteps(a);
         if (ImGui::MenuItem(TR("About Edifon"))) a.view.showAbout = true;
         ImGui::EndMenu();
     }
@@ -889,6 +893,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
+    firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);
     revertBox(a);

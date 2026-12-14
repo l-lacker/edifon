@@ -8,6 +8,7 @@
 
 #include "app/tr.h"
 #include "app/windows/channel_rack/drum_grid.h"
+#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
@@ -93,10 +94,16 @@ DrumPaint g_drum;
 VelocityDrag g_velocity;
 Audition g_audition;
 std::map<int, bool> g_drumOpen;               // drum channels the user opened or closed; the others follow the selection
-std::map<int, std::vector<int>> g_drumExtra;  // sounds added with "Add a sound" that have no hits yet (not saved)
+// sounds added with "Add a sound" live in channel_rack/drum_lines.h, which the project file keeps with the tune
 Rename g_rename;
 int g_menuChannel = -1;     // the channel whose right-click menu is open
 float g_stepScroll = 0.0f;  // how far the steps are scrolled sideways when they do not fit
+// A pattern longer than kMaxSteps is seen through a window of whole bars, paged in the tool row.
+int g_windowSteps = 32;      // the Steps choice for such a pattern: how many steps the window holds
+int g_firstBar = 0;          // the first bar shown, from 0
+bool g_follow = true;        // keep the playing bar in view
+int g_windowPattern = -1;    // the pattern the window belongs to; another one starts at its first bar
+rack::StepWindow g_window;   // as worked out at the start of this frame
 
 // --- small helpers ----------------------------------------------------------------------------------------------
 
@@ -111,21 +118,6 @@ ImU32 rowColor(const core::Song& song, int channel) {
 }
 
 std::string rowLabel(const core::Song& song, int channel) {
-    const core::Channel& ch = song.channels[(std::size_t)channel];
-    if (ch.name.empty() && ch.role != core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
-        ch.voice.bankLsb == 0) {
-        // No bank chosen: the chip plays the General MIDI order of its preset bank, which core::voiceLabel does not
-        // name yet ("Bank 0/0, program 0"). The name of that preset is what a musician expects here.
-        const core::Chip chip = song.target.chip;
-        const char* name = chip == core::Chip::MA2 ? core::presetName(chip, 122, 0, ch.voice.program) : core::presetName(chip, 124, 0, ch.voice.program);
-        if (name[0] != 0) return name;
-    }
-    if (ch.name.empty() && ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
-        ch.voice.bankLsb == 0) {
-        // a drum channel without a bank plays the kit its program names (kit 0 when there is no such kit)
-        for (const core::PresetBank& k : core::drumKits(song.target.chip))
-            if (k.kit == rack::channelKit(song, channel) && k.role != core::BankRole::User) return k.name;
-    }
     return channelLabel(song, channel);
 }
 
@@ -205,7 +197,8 @@ bool arrowButton(const char* strId, bool left) {
 struct NameButtonResult {
     bool clicked = false;
     bool doubleClicked = false;
-    bool rightClicked = false;
+    bool rightClicked = false;  // a right click, or a click on the small arrow that shows while the mouse is over it
+    bool arrowHovered = false;
 };
 
 NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 color, bool selected, bool muted, ImVec2 size) {
@@ -221,6 +214,14 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     r.clicked = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     r.doubleClicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     r.rightClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+    // the small arrow at the right end opens the channel's menu, as a right click does
+    const float arrowW = std::floor(size.y);
+    const ImRect arrow(ImVec2(bb.Max.x - arrowW, bb.Min.y), bb.Max);
+    r.arrowHovered = hovered && arrow.Contains(ImGui::GetIO().MousePos);
+    if (r.clicked && r.arrowHovered) {
+        r.clicked = false;
+        r.rightClicked = true;
+    }
 
     ImDrawList* dl = window->DrawList;
     ImU32 face = t.c.raised;
@@ -243,7 +244,11 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     ImGui::RenderNavCursor(bb, id);
 
     const float pad = px(6.0f);
-    const ImVec2 ta(s1.x + 1.0f + pad, bb.Min.y), tb(bb.Max.x - pad, bb.Max.y);
+    const ImVec2 ta(s1.x + 1.0f + pad, bb.Min.y), tb(bb.Max.x - pad - (hovered ? arrowW - pad : 0.0f), bb.Max.y);
+    if (hovered) {
+        dl->AddRectFilled(ImVec2(arrow.Min.x, arrow.Min.y + px(4.0f)), ImVec2(arrow.Min.x + 1.0f, arrow.Max.y - px(4.0f)), withAlpha(t.c.outline, 0.5f));
+        drawIcon(dl, Icon::ChevronDown, arrow.GetCenter(), px(12.0f), r.arrowHovered ? t.c.textBright : t.c.textDim);
+    }
     const std::string shown = fitText(name, tb.x - ta.x);
     const ImVec2 nudge = held ? ImVec2(0, 1) : ImVec2(0, 0);
     drawTextIn(dl, ta + nudge + ImVec2(0, 1), tb + nudge + ImVec2(0, 1), t.c.textShade, shown.c_str(), ImVec2(0.0f, 0.5f));
@@ -292,8 +297,11 @@ struct Layout {
     float stepsX = 0, stepsW = 0;  // the visible part of the steps column
     float flagsX = 0;
     float lampCell = 0, motorCell = 0, playsCell = 0;  // the columns of the lamps at the right, as wide as their captions
-    int steps = 0;                 // steps of the pattern
-    bool grid = false;             // the pattern is short enough for steps (else every row is a picture)
+    int steps = 0;                 // steps shown: the whole pattern, or the window of a long one
+    int first = 0;                 // the first step shown (0 unless the pattern is paged)
+    int total = 0;                 // steps of the pattern
+    bool paged = false;            // the pattern is longer than the window and has a pager
+    bool grid = false;             // there are steps to show
     float stepW = 0, stepGap = 0, groupGap = 0;
     float contentW = 0;            // width of all the steps, which may be more than stepsW
 };
@@ -313,6 +321,7 @@ float tickX(const Layout& L, core::Tick tick) {
         const core::Tick length = (core::Tick)L.steps * rack::kStepTicks;
         return L.stepsX + (length > 0 ? (float)((double)tick / (double)length) * L.stepsW : 0.0f);
     }
+    tick -= (core::Tick)L.first * rack::kStepTicks;  // into the window
     if (tick <= 0) return stepX(L, 0);
     const core::Tick s = tick / rack::kStepTicks;
     if (s >= L.steps) return stepX(L, L.steps - 1) + L.stepW;
@@ -351,8 +360,13 @@ Layout computeLayout(const core::Song& song, int pattern) {
     L.flagsX = std::max(L.stepsX, L.x0 + L.width - flagsW);
     L.stepsW = std::max(0.0f, L.flagsX - px(8.0f) - L.stepsX);
 
-    L.steps = rack::patternSteps(song, pattern);
-    L.grid = L.steps > 0 && L.steps <= rack::kMaxSteps;
+    (void)song;
+    (void)pattern;
+    L.total = g_window.total;
+    L.steps = g_window.count;
+    L.first = g_window.first;
+    L.paged = g_window.paged;
+    L.grid = L.steps > 0;
     if (L.grid) {
         const int groups = (L.steps + 3) / 4;
         L.groupGap = px(5.0f);
@@ -581,6 +595,41 @@ void headerRow(App& app, int patternCount) {
     }
     hint(TR("Add an empty pattern and edit it"));
 
+    // a long pattern: which bars the steps show
+    if (g_window.paged) {
+        ImGui::SameLine(0, px(12.0f));
+        toolbarDivider();
+        ImGui::SameLine(0, px(4.0f));
+        const int windowBars = std::max(1, g_window.count / std::max(1, g_window.barSteps));
+        ImGui::BeginDisabled(g_window.firstBar <= 0);
+        if (arrowButton("##prevbar", true)) {
+            g_firstBar = std::max(0, g_window.firstBar - windowBars);
+            g_follow = false;
+        }
+        ImGui::EndDisabled();
+        hint(TR("Show the bars before these"));
+        ImGui::SameLine(0, gap);
+        char bars[64];
+        const int lastShown = std::min(g_window.bars, g_window.firstBar + windowBars);
+        if (lastShown > g_window.firstBar + 1) std::snprintf(bars, sizeof bars, "%d-%d", g_window.firstBar + 1, lastShown);
+        else std::snprintf(bars, sizeof bars, "%d", g_window.firstBar + 1);
+        char caption[48];
+        std::snprintf(caption, sizeof caption, TR("BARS OF %d"), g_window.bars);
+        lcd("##bars", bars, 72, caption);
+        hint(TR("The bars the steps show, of all the bars of the pattern"));
+        ImGui::SameLine(0, gap);
+        ImGui::BeginDisabled(g_window.firstBar + windowBars >= g_window.bars);
+        if (arrowButton("##nextbar", false)) {
+            g_firstBar = g_window.firstBar + windowBars;
+            g_follow = false;
+        }
+        ImGui::EndDisabled();
+        hint(TR("Show the bars after these"));
+        ImGui::SameLine(0, gap);
+        toggleButton(TR("Follow"), &g_follow, ImVec2(0, h));
+        hint(TR("Keep the playing bar in view while the tune plays"));
+    }
+
     // the length of the pattern in steps, at the right end
     const int stepsNow = rack::patternSteps(song, pattern);
     const core::Tick contentEnd = p != nullptr ? p->contentEnd() : 0;
@@ -612,6 +661,16 @@ void headerRow(App& app, int patternCount) {
             const int c = choices[i];
             char text[8];
             std::snprintf(text, sizeof text, "%d", c);
+            if (g_window.paged) {
+                // a long pattern keeps its length: the choice is how much of it the steps show at a time
+                bool on = g_windowSteps == c;
+                if (toggleButton(text, &on, ImVec2(0, h))) g_windowSteps = c;
+                char h2[96];
+                std::snprintf(h2, sizeof h2, TR("Show %d steps of the pattern at a time"), c);
+                hint(h2);
+                if (i < 2) ImGui::SameLine(0, 0);
+                continue;
+            }
             bool on = stepsNow == c;
             const core::Tick length = (core::Tick)c * rack::kStepTicks;
             ImGui::BeginDisabled(contentEnd > length);
@@ -666,20 +725,50 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
         ImGui::EndMenu();
     }
     hint(TR("The colour of the channel's strip and of its notes"));
+    if (ImGui::MenuItem(TR("Choose a voice..."))) {
+        app.view.channel = channel;
+        app.view.showVoice = true;
+        ImGui::SetWindowFocus("###voice");
+    }
+    hint(TR("Open the channel's voice, to choose another one or change it"));
+    if (ImGui::MenuItem(TR("Duplicate channel"), nullptr, false, !rack::unusedChannels(song).empty())) {
+        char copyName[160];
+        std::snprintf(copyName, sizeof copyName, TR("%s, copy"), rowLabel(song, channel).c_str());
+        const std::string n = copyName;
+        int to = -1;
+        app.doc.edit("Duplicate the channel", [channel, n, &to](core::Song& s) { to = rack::duplicateChannel(s, channel, n); });
+        if (to >= 0) app.view.channel = to;
+    }
+    hint(TR("Copy the channel with its notes into a free channel"));
     ImGui::Separator();
     const bool drums = ch.role == core::ChannelRole::Drums;
-    if (ImGui::MenuItem(TR("Melody"), nullptr, ch.role == core::ChannelRole::Melody) && ch.role != core::ChannelRole::Melody)
-        app.doc.edit("Make channel a melody", [channel](core::Song& s) {
-            s.channels[(std::size_t)channel].role = core::ChannelRole::Melody;
-            s.channels[(std::size_t)channel].followsKey = true;
-        });
-    hint(TR("The channel plays notes of a voice: each key is a pitch"));
-    if (ImGui::MenuItem(TR("Drums"), nullptr, drums) && !drums)
-        app.doc.edit("Make channel drums", [channel](core::Song& s) {
-            s.channels[(std::size_t)channel].role = core::ChannelRole::Drums;
-            s.channels[(std::size_t)channel].followsKey = false;
-        });
-    hint(TR("The channel plays a drum kit: each key is a drum"));
+    if (drums) {
+        if (ImGui::MenuItem(TR("Make it a melody channel")))
+            app.doc.edit("Make channel a melody", [channel](core::Song& s) {
+                s.channels[(std::size_t)channel].role = core::ChannelRole::Melody;
+                s.channels[(std::size_t)channel].followsKey = true;
+            });
+        hint(TR("Play the channel's notes with one voice, each key a pitch"));
+    } else {
+        if (ImGui::MenuItem(TR("Make it a drum channel")))
+            app.doc.edit("Make channel drums", [channel](core::Song& s) {
+                s.channels[(std::size_t)channel].role = core::ChannelRole::Drums;
+                s.channels[(std::size_t)channel].followsKey = false;
+            });
+        hint(TR("Play the channel's notes with a drum kit, each key a drum"));
+    }
+    {
+        // what the choice means, in one sentence under it
+        const float wrap = px(260.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+        ImGui::PushFont(nullptr, theme().f.smallSize);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+        ImGui::TextUnformatted(drums ? TR("Now each key plays a different drum of the kit, and the rack shows a line of steps for each.")
+                                     : TR("Now each key plays the voice at that pitch. A drum channel plays a kit instead, with a line of steps for each drum."));
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::PopStyleColor();
+    }
     ImGui::Separator();
     if (ImGui::MenuItem(TR("Lamp follows this channel"), nullptr, ch.lamp))
         app.doc.edit("Lamp follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].lamp = !s.channels[(std::size_t)channel].lamp; });
@@ -770,7 +859,7 @@ void miniature(App& app, const Layout& L, int channel, const core::Part* part, I
 void stepsRow(App& app, const Layout& L, int channel, const core::Part* part, ImU32 color, float top, int playStep) {
     const Theme& t = theme();
     const int pattern = app.view.pattern;
-    const std::vector<bool> on = rack::stepStates(part, L.steps);
+    const std::vector<bool> on = rack::stepStates(part, L.total);
     const float h = L.rowH - px(4.0f);
     const float y = top + std::floor((L.rowH - h) * 0.5f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -779,12 +868,12 @@ void stepsRow(App& app, const Layout& L, int channel, const core::Part* part, Im
         if (x + L.stepW < L.stepsX || x > L.stepsX + L.stepsW) continue;
         ImGui::PushID(s);
         at(x, y);
-        bool lit = on[(std::size_t)s];
+        bool lit = on[(std::size_t)(s + L.first)];
         // the size goes in as pixels at 100 %, so that it comes out as the whole pixels worked out here
-        if (stepButton("##step", &lit, s, ImVec2(L.stepW / t.scale, h / t.scale), color))
-            startPaint(app, channel, pattern, L.steps, ImGuiMouseButton_Left, lit, s);
+        if (stepButton("##step", &lit, s + L.first, ImVec2(L.stepW / t.scale, h / t.scale), color))
+            startPaint(app, channel, pattern, L.total, ImGuiMouseButton_Left, lit, s + L.first);
         else if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-            startPaint(app, channel, pattern, L.steps, ImGuiMouseButton_Right, false, s);
+            startPaint(app, channel, pattern, L.total, ImGuiMouseButton_Right, false, s + L.first);
         hint(TR("Click to put a note on this step. Drag to set several, right-drag to clear"));
         if (s == playStep) {
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -795,7 +884,7 @@ void stepsRow(App& app, const Layout& L, int channel, const core::Part* part, Im
     }
     // a drag across the row: every step between where the mouse was and where it is
     if (g_paint.active && g_paint.channel == channel && g_paint.pattern == pattern) {
-        const int now = stepAtX(L, ImGui::GetIO().MousePos.x);
+        const int now = stepAtX(L, ImGui::GetIO().MousePos.x) + L.first;
         if (now >= 0) {
             const int from = g_paint.last < 0 ? now : g_paint.last;
             const int dir = now >= from ? 1 : -1;
@@ -814,10 +903,14 @@ bool isDrumChannel(const core::Song& song, int channel) {
     return song.channels[(std::size_t)channel].role == core::ChannelRole::Drums;
 }
 
-// Open when the user opened it, and otherwise when it is the selected channel.
+// Open when the user opened it, and otherwise when it is the selected channel or has no notes in this pattern yet
+// (a new tune's kit is laid out at once, ready to be clicked).
 bool drumOpen(const App& app, int channel) {
     const auto it = g_drumOpen.find(channel);
-    return it != g_drumOpen.end() ? it->second : app.view.channel == channel;
+    if (it != g_drumOpen.end()) return it->second;
+    if (app.view.channel == channel) return true;
+    const core::Part* part = partOf(app.doc.song(), app.view.pattern, channel);
+    return part == nullptr || part->notes.empty();
 }
 
 // The small arrow at the left of a drum channel's row.
@@ -945,16 +1038,17 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
     soundButton(app, L, channel, key, name, color, top);
 
     const core::Part* part = partOf(app.doc.song(), pattern, channel);
-    const std::vector<int> velocities = rack::stepVelocities(part, key, L.steps);
-    const std::vector<core::Tick> offGrid = rack::offGridHits(part, key, L.steps);
+    const std::vector<int> velocities = rack::stepVelocities(part, key, L.total);
+    const std::vector<core::Tick> offGrid = rack::offGridHits(part, key, L.total);
     const float h = L.lineH - px(4.0f);
     const float y = top + std::floor((L.lineH - h) * 0.5f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::PushClipRect(ImVec2(L.stepsX, top), ImVec2(L.stepsX + L.stepsW, top + L.lineH), true);
     const ImGuiIO& io = ImGui::GetIO();
-    for (int st = 0; st < L.steps; st++) {
-        const float x = stepX(L, st);
+    for (int ws = 0; ws < L.steps; ws++) {
+        const float x = stepX(L, ws);
         if (x + L.stepW < L.stepsX || x > L.stepsX + L.stepsW) continue;
+        const int st = ws + L.first;  // the step in the pattern
         ImGui::PushID(st);
         at(x, y);
         const int vel = velocities[(std::size_t)st];
@@ -979,7 +1073,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
                 g_drum.channel = channel;
                 g_drum.pattern = pattern;
                 g_drum.key = key;
-                g_drum.steps = L.steps;
+                g_drum.steps = L.total;
                 g_drum.value = vel == 0;  // a click on an empty step sets hits, on a set one clears them
                 g_drum.last = st;
                 app.doc.beginGesture(g_drum.value ? "Set drum hits" : "Clear drum hits");
@@ -992,7 +1086,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
             g_drum.channel = channel;
             g_drum.pattern = pattern;
             g_drum.key = key;
-            g_drum.steps = L.steps;
+            g_drum.steps = L.total;
             g_drum.value = false;
             g_drum.last = st;
             app.doc.beginGesture("Clear drum hits");
@@ -1013,7 +1107,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
         } else {
             hint(TR("Click to put a hit on this step. Drag to set several, right-drag to clear"));
         }
-        if (st == playStep) {
+        if (ws == playStep) {
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             dl->AddRectFilled(a, b, withAlpha(t.c.textBright, 0.18f), px(2.0f));
             dl->AddRect(a, b, t.c.accent, px(2.0f), 1.0f);
@@ -1028,7 +1122,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
     ImGui::PopClipRect();
     // a drag along the line paints every step between where the mouse was and where it is
     if (g_drum.active && g_drum.channel == channel && g_drum.key == key && g_drum.pattern == pattern) {
-        const int now = stepAtX(L, io.MousePos.x);
+        const int now = stepAtX(L, io.MousePos.x) + L.first;
         if (now >= 0) {
             const int from = g_drum.last < 0 ? now : g_drum.last;
             const int dir = now >= from ? 1 : -1;
@@ -1055,7 +1149,7 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
     const Theme& t = theme();
     ImGui::PushID("drums");
     const float top = ImGui::GetCursorScreenPos().y;
-    std::vector<int>& extra = g_drumExtra[channel];
+    const std::vector<int>& extra = rack::addedDrumLines(channel);
     const std::vector<int> lines = rack::drumLines(app.doc.song(), channel, partOf(app.doc.song(), app.view.pattern, channel), extra);
     for (int key : lines) drumLineRow(app, L, channel, key, color, playStep);
     // Add a sound
@@ -1072,7 +1166,7 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
             if (name.empty()) std::snprintf(text, sizeof text, TR("Key %d"), key);
             else std::snprintf(text, sizeof text, "%s", name.c_str());
             ImGui::PushID(key);
-            if (ImGui::MenuItem(text)) extra.push_back(key);
+            if (ImGui::MenuItem(text)) rack::addDrumLine(channel, key);
             hint(TR("Add a line for this sound"));
             ImGui::PopID();
         }
@@ -1142,7 +1236,8 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
             g_menuChannel = channel;
             ImGui::OpenPopup(menuId);
         }
-        hint(TR("The channel and its voice. Click to select it, double-click to open its voice, right-click for more"));
+        if (r.arrowHovered) hint(TR("Open the channel's menu: rename, colour, voice, duplicate, remove"));
+        else hint(TR("The channel and its voice. Click to select it, double-click to open its voice, right-click for more"));
     }
 
     // the pattern's notes for this channel
@@ -1151,9 +1246,9 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         ImGui::PushClipRect(ImVec2(L.stepsX, top), ImVec2(L.stepsX + L.stepsW, top + L.rowH), true);
         // a drum channel shows its notes as a picture in its row; its steps are in the grid under it
         const bool drums = isDrumChannel(app.doc.song(), channel);
-        const bool showsSteps = !drums && L.grid && rack::fitsSteps(part, L.steps);
+        const bool showsSteps = !drums && L.grid && rack::fitsStepGrid(part, L.total);
         const bool patternPlaying = playing && !app.view.songMode;
-        if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(playTick / rack::kStepTicks) : -1);
+        if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(playTick / rack::kStepTicks) - L.first : -1);
         else miniature(app, L, channel, part, color, ch.muted, top, patternPlaying, playTick);
         ImGui::PopClipRect();
     }
@@ -1181,7 +1276,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     if (drumRow) drumArrow(app, L, channel, top);
     at(L.x0, top);
     ImGui::Dummy(ImVec2(L.width, L.rowH));
-    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, playing && !app.view.songMode ? (int)(playTick / rack::kStepTicks) : -1);
+    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, playing && !app.view.songMode ? (int)(playTick / rack::kStepTicks) - L.first : -1);
     ImGui::PopID();
 }
 
@@ -1248,6 +1343,22 @@ void channelRackWindow(App& app, bool* open) {
             if (app.view.pattern >= patternCount) app.view.pattern = patternCount - 1;
             if (app.view.pattern < 0) app.view.pattern = 0;
 
+            {
+                // the window of bars over a long pattern, and Follow while it plays
+                const core::Song& song0 = app.doc.song();
+                if (g_windowPattern != app.view.pattern) {
+                    g_windowPattern = app.view.pattern;
+                    g_firstBar = 0;
+                }
+                const core::Tick barTicks = std::max<core::Tick>(rack::kStepTicks, song0.time.ticksPerBarAt(0));
+                const int barSteps = (int)std::max<core::Tick>(1, barTicks / rack::kStepTicks);
+                g_window = rack::stepWindow(rack::patternSteps(song0, app.view.pattern), barSteps, g_windowSteps, g_firstBar);
+                if (g_window.paged && g_follow && app.player.playing() && !app.view.songMode) {
+                    g_firstBar = rack::followBar(g_window, (int)(app.player.position() / rack::kStepTicks));
+                    g_window = rack::stepWindow(g_window.total, barSteps, g_windowSteps, g_firstBar);
+                }
+                g_firstBar = g_window.firstBar;
+            }
             headerRow(app, patternCount);
             ImGui::Dummy(ImVec2(0, px(4.0f)));
 
@@ -1293,7 +1404,7 @@ void channelRackWindow(App& app, bool* open) {
 
             if (ImGui::BeginPopup("##channelmenu")) {
                 const core::Part* part = partOf(app.doc.song(), app.view.pattern, g_menuChannel);
-                const bool showsSteps = L.grid && rack::fitsSteps(part, L.steps);
+                const bool showsSteps = L.grid && !L.paged && rack::fitsSteps(part, L.steps);
                 channelMenu(app, g_menuChannel, showsSteps, L.steps);
                 ImGui::EndPopup();
             }

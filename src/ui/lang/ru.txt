@@ -675,3 +675,41 @@ The saved file is not there any more. = Сохранённого файла бо
 The tune stays as it is. = Мелодия остаётся как есть.
 This copy could not be read. = Эту копию не удалось прочитать.
 It may have been cut short when the program stopped. It was not opened. = Возможно, она оборвалась, когда программа остановилась. Копия не открыта.
+# The channel rack: a long pattern seen through a window of bars
+Show the bars before these = Показать такты перед этими
+BARS OF %d = ТАКТЫ ИЗ %d
+The bars the steps show, of all the bars of the pattern = Такты, которые показывают шаги, из всех тактов паттерна
+Show the bars after these = Показать такты после этих
+Follow = Следить
+Keep the playing bar in view while the tune plays = Держать звучащий такт на виду, пока играет мелодия
+Show %d steps of the pattern at a time = Показывать по %d шагов паттерна
+
+# The channel rack: the channel's menu
+Choose a voice... = Выбрать голос...
+Open the channel's voice, to choose another one or change it = Открыть голос канала, чтобы выбрать другой или изменить его
+Duplicate channel = Дублировать канал
+%s, copy = %s, копия
+Copy the channel with its notes into a free channel = Скопировать канал с его нотами в свободный канал
+Make it a melody channel = Сделать мелодическим каналом
+Play the channel's notes with one voice, each key a pitch = Играть ноты канала одним голосом, каждая клавиша своя высота
+Make it a drum channel = Сделать каналом ударных
+Play the channel's notes with a drum kit, each key a drum = Играть ноты канала набором ударных, каждая клавиша свой барабан
+Now each key plays a different drum of the kit, and the rack shows a line of steps for each. = Сейчас каждая клавиша играет свой барабан набора, и для каждого показана строка шагов.
+Now each key plays the voice at that pitch. A drum channel plays a kit instead, with a line of steps for each drum. = Сейчас каждая клавиша играет голос на своей высоте. Канал ударных вместо этого играет набор, со строкой шагов для каждого барабана.
+Open the channel's menu: rename, colour, voice, duplicate, remove = Открыть меню канала: имя, цвет, голос, дублирование, удаление
+Duplicate the channel = дублирование канала
+
+# First steps
+First steps = Первые шаги
+Click some steps or draw notes = Щёлкните по шагам или нарисуйте ноты
+Press Play (Space) = Нажмите «Играть» (пробел)
+Double-click a channel's name to choose its sound = Дважды щёлкните по имени канала, чтобы выбрать его звук
+File, Export: make the file for your phone = Файл, Экспорт: сделайте файл для телефона
+The steps are in the channel rack; the piano roll draws longer notes = Шаги находятся в окне «Каналы»; в пиано-ролле рисуются длинные ноты
+Play is the triangle in the toolbar; Space starts and stops it too = «Играть» это треугольник на панели; пробел тоже запускает и останавливает
+The Voice window shows the channel's sound and lets you choose another = Окно голоса показывает звук канала и даёт выбрать другой
+Export writes the ringtone file that the phone plays = Экспорт записывает файл мелодии, который играет телефон
+All done. Have fun with your tune. = Готово. Приятной работы с мелодией.
+Got it = Понятно
+Put the card away. Help, Show first steps brings it back = Убрать карточку. Справка, «Показать первые шаги» вернёт её
+Show first steps = Показать первые шаги

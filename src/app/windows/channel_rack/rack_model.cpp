@@ -54,6 +54,54 @@ bool fitsSteps(const Part* part, int steps) {
     return true;
 }
 
+bool fitsStepGrid(const Part* part, int steps) {
+    if (steps <= 0) return false;
+    if (part == nullptr || part->notes.empty()) return true;
+    const int key = part->notes.front().key;
+    Tick previous = -1;
+    for (const Note& n : part->notes) {
+        if (n.key != key || n.start < 0 || n.start % kStepTicks != 0 || n.start / kStepTicks >= steps) return false;
+        if (n.length <= 0 || n.length > kStepTicks || n.start == previous) return false;
+        previous = n.start;
+    }
+    return true;
+}
+
+StepWindow stepWindow(int totalSteps, int barSteps, int wantSteps, int firstBar) {
+    StepWindow w;
+    w.total = totalSteps > 0 ? totalSteps : 0;
+    w.barSteps = barSteps > 0 ? barSteps : 16;
+    w.bars = (w.total + w.barSteps - 1) / w.barSteps;
+    if (w.total <= kMaxSteps) {
+        w.count = w.total;
+        return w;
+    }
+    w.paged = true;
+    int count = wantSteps > 0 ? wantSteps : 16;
+    if (count > kMaxSteps) count = kMaxSteps;
+    // whole bars, at least one
+    int windowBars = count / w.barSteps;
+    if (windowBars < 1) windowBars = 1;
+    count = windowBars * w.barSteps;
+    if (count > kMaxSteps) {
+        windowBars = kMaxSteps / w.barSteps > 0 ? kMaxSteps / w.barSteps : 1;
+        count = windowBars * w.barSteps;
+    }
+    int lastFirst = w.bars - windowBars;
+    if (lastFirst < 0) lastFirst = 0;
+    w.firstBar = firstBar < 0 ? 0 : (firstBar > lastFirst ? lastFirst : firstBar);
+    w.first = w.firstBar * w.barSteps;
+    w.count = count;
+    if (w.first + w.count > w.total) w.count = w.total - w.first;
+    return w;
+}
+
+int followBar(const StepWindow& window, int playStep) {
+    if (!window.paged || playStep < 0) return window.firstBar;
+    if (playStep >= window.first && playStep < window.first + window.count) return window.firstBar;
+    return playStep / window.barSteps;
+}
+
 std::vector<bool> stepStates(const Part* part, int steps) {
     std::vector<bool> on(steps > 0 ? (std::size_t)steps : 0, false);
     if (part == nullptr) return on;
@@ -147,6 +195,27 @@ bool removeChannel(Song& song, int channel) {
     }
     song.channels[(std::size_t)channel] = core::Channel();
     return true;
+}
+
+int duplicateChannel(Song& song, int channel, const std::string& name) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return -1;
+    const bool drums = song.channels[(std::size_t)channel].role == core::ChannelRole::Drums;
+    int to = -1;
+    for (int i = 0; i < (int)song.channels.size() && to < 0; i++)
+        if (i != channel && !channelInUse(song, i) && (i != 9 || drums)) to = i;
+    if (to < 0) return -1;
+    core::Channel copy = song.channels[(std::size_t)channel];
+    copy.solo = false;
+    if (!name.empty()) copy.name = name;
+    song.channels[(std::size_t)to] = copy;
+    for (int p = 0; p < (int)song.patterns.size(); p++) {
+        const core::Part* part = song.patterns[(std::size_t)p]->part(channel);
+        if (part == nullptr) continue;
+        core::Pattern& pattern = core::editPattern(song, p);
+        if ((int)pattern.parts.size() <= to) pattern.parts.resize((std::size_t)to + 1);
+        pattern.parts[(std::size_t)to] = pattern.parts[(std::size_t)channel];  // parts are shared pieces: the copy shares it
+    }
+    return to;
 }
 
 void toggleMute(Song& song, int channel) {

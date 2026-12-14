@@ -92,6 +92,11 @@ render or an export.
 
 ## Recording
 
+playCountIn(bars) starts with bars of count-in: the play worker sets up the clicks of the meter in force at the start
+and hands the new host to the callback as pending; the callback clicks the count-in and switches to the host on the
+frame it ends (measured: the tune moved 2.1 s after the press for one bar at 120, of which 2.0 s is the bar). Live
+input uses it when Record is pressed while stopped.
+
 positionNow() is the position being heard at this moment, between frames, with the device's latency taken off;
 positionAt(micros) the same for a moment on the monotonic clock (MidiEvent::timeMicros), which may lie a little
 before the last report (then the answer may lie before the start point, never below 0; just after a loop's turn it is
@@ -104,8 +109,7 @@ lowers the peak from 3605 to 122.
 
 noteOn sends, through the live host, the channel's voice (bank select and program for a preset; a voice of the song
 as an MA-3 voice message into user bank 7C/09 at the channel's program; anything else as program 0, said once in the
-log), its volume and pan, then the note. The voice, volume and pan are sent only when they changed. A MIDI keyboard
-(Settings, MIDI input) plays the selected channel. allNotesOff sends all notes off and all sound off on every channel.
+log), its volume and pan, then the note. The voice, volume and pan are sent only when they changed. The MIDI keyboard (Settings, MIDI input) belongs to live input (src/app/live_input.cpp), which plays and records it through these calls. allNotesOff sends all notes off and all sound off on every channel.
 
 The live host is an MA-5 even for an MA-7 target: live MIDI on the MA-7 is not verified yet (engine-dll-api.md 4.6).
 

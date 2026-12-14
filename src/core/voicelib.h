@@ -113,12 +113,16 @@ public:
     // A whole voice of a loaded file (index into CatalogueFile::voices), named as the file names it. The last few
     // files read are kept decoded, so that browsing one file does not read it again for every voice.
     bool voice(int file, int index, Voice* out, Findings* findings = nullptr);
+    // The same voice with every key zone: an MA-7 voice of several zones gives one voice per zone (in key order, each
+    // with its zone's keys in place.key and zoneHigh, smaf-voices.md 3.3.1); any other voice gives itself.
+    bool voiceZones(int file, int index, std::vector<Voice>* out, Findings* findings = nullptr);
 
 private:
     struct Decoded {
         int file = -1;
         std::vector<Voice> voices;
         std::vector<std::string> caveats;  // per voice, "" when it is copied whole
+        std::vector<std::vector<Voice>> zones;  // per voice: every key zone of an MA-7 multi-zone voice, else empty
     };
     bool decode(int index, std::shared_ptr<const Decoded>* out, Findings* findings);
 
@@ -135,14 +139,20 @@ private:
 // at that place. Returns VoiceRef::song(index), or a VoiceRef of Source::None when the song's chip cannot play the
 // voice (then nothing is added).
 VoiceRef copyVoiceToSong(Song& song, const Voice& voice, Findings* findings = nullptr, const VoicePlace* place = nullptr);
+// The same for every zone of a multi-zone voice (VoiceCatalogue::voiceZones): each zone keeps its keys, and the
+// reference is to the first zone. Nothing is added when the chip cannot play them.
+VoiceRef copyVoicesToSong(Song& song, const std::vector<Voice>& zones, Findings* findings = nullptr);
 
 // The voices Yamaha's authoring tool gave a new tune, loaded from the catalogue when the file is there:
 //   MA-2: banks 0 and 1 of fm_temp.vma (ATS-MA2's General MIDI sets, 2-op and 4-op, 128 voices each) and its drum
 //     kits 0 and 1 (keys 24..84), as MA-2 voices with as many operators stored as their algorithm uses.
 //   MA-3, MA-5: bank 124/0 and the preset kits 0 and 1 of DefMA3_16.vm3 or DefMA3_32.vm3 (DefMA5_16.vm5,
 //     DefMA5_32.vm5), by the target's mode.
-//   MA-1, MA-7: none (MA-1 has no such set; default.m7p holds the MA-7 tool's voices, but which of its banks the tool
-//     gives a new tune is not established).
+//   MA-7: bank 7C/00 and drum kits 0 and 1 of default.m7p, every zone of a multi-zone voice as its own voice
+//     (melody banks 7C/00..05 hold the same General MIDI set, the one the tool gives a channel; voices.md of the
+//     spec, presets.md 2). Voices that play a wave of the tool's wave library (the RAM waves of Pizz.Str, Timpani,
+//     Orch.Hit, WoodBlok, Syn.Drum, Castanet, Wood Block) are left out: the wave is not copied with them.
+//   MA-1: none.
 // When the file is not in the catalogue the result is empty and a finding names the file.
 std::vector<Voice> defaultVoices(const Target& target, VoiceCatalogue& catalogue, Findings* findings = nullptr);
 // The file defaultVoices looks for ("" when there is none for the target).

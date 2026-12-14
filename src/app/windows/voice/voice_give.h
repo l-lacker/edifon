@@ -3,6 +3,7 @@
 // browser's voices.
 #pragma once
 #include <string>
+#include <vector>
 
 #include "app/app.h"
 #include "core/model/voice.h"
@@ -13,6 +14,9 @@ namespace edifon::app::voiceui {
 // label. Returns what needs saying: why it was refused (then nothing changes), or that it was adapted; "" when
 // nothing does.
 std::string giveVoice(App& app, int channel, const core::Voice& v, const char* label);
+// The same for every key zone of an MA-7 voice (core::copyVoicesToSong). On a drum channel with drumKey given (0..127),
+// the first zone becomes the kit's sound on that key instead, and the channel keeps its kit; the ROM kit refuses it.
+std::string giveVoices(App& app, int channel, const std::vector<core::Voice>& zones, const char* label, int drumKey = -1);
 
 // What the last drop of a voice said (why it was refused, that it was adapted), "" when it needed no word.
 const std::string& lastDropNote();

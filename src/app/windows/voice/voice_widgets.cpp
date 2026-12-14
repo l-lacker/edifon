@@ -10,6 +10,7 @@
 #include "app/windows/voice/voice_model.h"
 #include "core/model/edit.h"
 #include "core/model/sample.h"
+#include "core/presets.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
@@ -217,9 +218,21 @@ std::string changeLabel(const core::VoiceParamInfo& info) {
 
 void refreshVoice(VoiceCtx& c) {
     const core::Song& s = c.app->doc.song();
-    int vi = songVoiceOf(s, c.channel);
-    // a zone of a multi-zone voice that is not the one the channel names
-    if (c.target.voice >= 0 && c.target.voice < (int)s.voices.size() && s.voices[(std::size_t)c.target.voice] && !c.target.preset) vi = c.target.voice;
+    int vi = -1;
+    if (c.drumKit >= 0) {
+        vi = drumSoundOf(s, c.drumKit, c.drumKey);
+    } else if (c.target.preset && !c.target.preset->empty()) {
+        vi = songVoiceOf(s, c.channel);
+        if (vi >= 0 && c.target.preset->size() > 1) {
+            const std::vector<VoiceZone> zones = zonesOf(s, vi);
+            const int z = std::max(0, std::min(c.target.presetZone, (int)zones.size() - 1));
+            if (!zones.empty()) vi = zones[(std::size_t)z].voice;
+        }
+    } else if (c.target.voice >= 0 && c.target.voice < (int)s.voices.size() && s.voices[(std::size_t)c.target.voice]) {
+        vi = c.target.voice;  // a zone of a multi-zone voice that is not the one the channel names
+    } else {
+        vi = songVoiceOf(s, c.channel);
+    }
     if (vi < 0) return;
     c.voiceIndex = vi;
     c.voice = *s.voices[(std::size_t)vi];
@@ -237,7 +250,7 @@ CopyNote& copyNote() {
 void changeVoice(VoiceCtx& c, const char* label, const std::function<void(core::Voice&)>& change, bool gesture) {
     if (c.readOnly) return;
     const VoiceTarget t = c.target;
-    const bool fromPreset = t.preset && songVoiceOf(c.app->doc.song(), c.channel) < 0;
+    const bool fromPreset = t.preset && !t.drum && songVoiceOf(c.app->doc.song(), c.channel) < 0;
     auto edit = [t, change](core::Song& s) {
         core::Voice* v = targetVoice(s, t);
         if (v != nullptr) change(*v);
@@ -250,7 +263,7 @@ void changeVoice(VoiceCtx& c, const char* label, const std::function<void(core::
         CopyNote& n = copyNote();
         n.channel = c.channel;
         n.voice = now;
-        n.name = t.preset->name;
+        n.name = t.preset->empty() ? std::string() : (*t.preset)[0].name;
         n.preset = t.preset;
     }
 }
@@ -835,17 +848,23 @@ const core::Sample* voiceSample(const core::Song& song, int waveId) {
 }
 
 int romWaves(core::Chip chip) {
-    return chip == core::Chip::MA7 ? 29 : 7;  // docs/spec/smaf-voices.md 3.2.4, 3.3.3
+    return core::romWaveCount(chip);
+}
+
+// The wave's name with its number, or the number alone when the wave has no name.
+std::string romWaveText(core::Chip chip, int id) {
+    char text[96];
+    const char* name = core::romWaveName(chip, id);
+    if (name[0] != 0) std::snprintf(text, sizeof text, TR("%s (built-in wave %d)"), name, id);
+    else std::snprintf(text, sizeof text, TR("Built-in wave %d"), id);
+    return text;
 }
 
 // What the wave chooser shows for the voice's wave.
 std::string waveText(const VoiceCtx& c) {
     const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
     char text[160];
-    if (core::voiceParam(c.voice, VoiceParam::WaveRom) != 0) {
-        std::snprintf(text, sizeof text, TR("Built-in wave %d"), id);
-        return text;
-    }
+    if (core::voiceParam(c.voice, VoiceParam::WaveRom) != 0) return romWaveText(c.voice.chip, id);
     const core::Sample* s = voiceSample(c.app->doc.song(), id);
     if (s != nullptr && !s->name.empty()) std::snprintf(text, sizeof text, TR("%s (wave %d of the tune)"), s->name.c_str(), id);
     else if (s != nullptr) std::snprintf(text, sizeof text, TR("Wave %d of the tune"), id);
@@ -879,10 +898,9 @@ void waveChooser(VoiceCtx& c, float width) {
         ImGui::TextUnformatted(TR("Built into the chip"));
         ImGui::PopStyleColor();
         for (int i = 0; i < romWaves(c.voice.chip); i++) {
-            char item[64];
-            std::snprintf(item, sizeof item, TR("Built-in wave %d"), i);
+            const std::string item = romWaveText(c.voice.chip, i);
             ImGui::PushID(i);
-            if (ImGui::Selectable(item, rom && id == i, 0, ImVec2(px(220.0f), 0))) chooseWave(c, true, i);
+            if (ImGui::Selectable(item.c_str(), rom && id == i, 0, ImVec2(px(220.0f), 0))) chooseWave(c, true, i);
             ImGui::PopID();
         }
         ImGui::Separator();

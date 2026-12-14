@@ -11,10 +11,10 @@ that chip (app/windows/voice/voice_edit.h, voiceDemoTune) and shows the given ch
 
 | Chip | Channels |
 | --- | --- |
-| ma7 | 0 FM, four operators, filter, fixed frequency on operator 1; 1 FM, two operators; 2 wave built into the chip, filter; 3 the tune's wave with a loop, filter and pitch envelope; 4 a voice of three key zones; 5 a voice kept as raw bytes; 6 a preset (no settings known); last, drums |
-| ma5 | 0 FM four; 1 FM two; 2 built-in wave; 3 the tune's wave; 4 AL over FM; 5 AL over a wave with noise; 6 the preset SquareLd, settings known; last, drums |
-| ma3 | 0 FM four; 1 FM two; 2 built-in wave; 3 the tune's wave; 4 SquareLd; last, drums |
-| ma2, ma1 | FM voices, then SquareLd (MA-2) and drums |
+| ma7 | 0 FM, four operators, filter, fixed frequency on operator 1; 1 FM, two operators; 2 wave built into the chip, filter; 3 the tune's wave with a loop, filter and pitch envelope; 4 a voice of three key zones; 5 a voice kept as raw bytes; 6 the preset GrandPno, five key zones, settings from default.m7p; 9 drums (Standard kit) |
+| ma5 | 0 FM four; 1 FM two; 2 built-in wave; 3 the tune's wave; 4 AL over FM; 5 AL over a wave with noise; 6 the preset SquareLd, settings known; 9 drums (Standard kit) |
+| ma3 | 0 FM four; 1 FM two; 2 built-in wave; 3 the tune's wave; 4 SquareLd; 9 drums |
+| ma2, ma1 | FM voices, then SquareLd (MA-2); drums on channel 9 (MA-2) or the last channel (MA-1) |
 
 Every script presses F4 for the window and F6 and F8 to hide the Channels and the Browser, so that the Voice window
 fills the workspace. The presets' settings come from the voices folder of the build (`tools\fetch-voices.cmd`); without
@@ -37,4 +37,6 @@ buttons: copy writes the owner's clipboard and save and load open the system's d
 | keys.txt | the keyboard with the computer's keys and with the mouse | ma5:0 |
 | scale150.txt | at 150 percent | ma7:0, --scale 1.5 |
 | narrow.txt | a narrow window: the panels wrap and the editor scrolls | ma7:3, --size 720x1000 |
+| kits.txt | a drum channel: the kit's list scrolled to Bass Drum H, then Snare M chosen and its first change | ma5:9 (or ma7:9) |
+| preset7.txt | an MA-7 preset of five key zones: zone 3 chosen, its first change copies every zone | ma7:6 |
 | demo-kinds.txt | the wavetable, AL, raw and MA-2 editors, with EDIFON_VOICE_DEMO=wave, al, raw or ma2 instead | --size 1280x1400 |

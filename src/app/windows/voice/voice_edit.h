@@ -19,14 +19,43 @@ namespace edifon::app::voiceui {
 // first change then copies it into the tune and gives the copy to the channel, in the same step of the history.
 struct VoiceTarget {
     int channel = -1;
-    int voice = -1;                             // the tune's voice, or -1
-    std::shared_ptr<const core::Voice> preset;  // the preset's settings, when the channel plays a preset
+    int voice = -1;  // the tune's voice, or -1
+    // the preset's settings, when the channel plays a preset: one voice, or every key zone of an MA-7 voice
+    std::shared_ptr<const std::vector<core::Voice>> preset;
+    int presetZone = 0;  // the zone of the preset that the change is for
+    // a sound of a drum kit: the copy goes to the kit's place for its key, and the channel keeps playing the kit
+    bool drum = false;
 };
 
 // The voice to change in the song. With a preset: when the channel already plays one of the tune's voices (a copy
-// made earlier in the same drag, which starts again from the song before it), that voice; otherwise a new copy of
-// the preset given to the channel. Null when the target fits nothing in the song.
+// made earlier in the same drag, which starts again from the song before it), that voice, or its zone; otherwise a
+// new copy of the preset, every zone, given to the channel. A drum sound is found and copied by its place. Null when
+// the target fits nothing in the song.
 core::Voice* targetVoice(core::Song& song, const VoiceTarget& target);
+
+// --- drum kits ----------------------------------------------------------------------------------------------------
+//
+// A drum channel plays a kit (bank 125 and the kit as program; MA-2: bank 123), and a kit is a voice per key. The
+// sounds of a kit that a tune defines are its own voices at the kit's place: bank 7D, LSB 0, the kit as program and
+// the key in place.key (MA-2: bank 80 + kit, the key as program; smaf-voices.md 3.1, 3.4).
+
+// The kit a channel plays: the program of a drum bank, 0 for a drum channel without one; -1 for a melody voice.
+int channelKitOf(const core::Song& song, int channel);
+// The kit and key of a drum voice of a chip (-1 for a voice that is not a drum).
+int drumKitOf(core::Chip chip, const core::Voice& v);
+int drumKeyOf(core::Chip chip, const core::Voice& v);
+// The place of a kit's sound on a key.
+core::VoicePlace drumPlace(core::Chip chip, int kit, int key);
+// The tune's voice that is the kit's sound on the key, or -1.
+int drumSoundOf(const core::Song& song, int kit, int key);
+// The keys a kit editor lists: 24..84 (the keys Yamaha's kits name) and any other key the tune defines a sound for.
+std::vector<int> kitKeys(const core::Song& song, int kit);
+// Whether a tune may define the sounds of a kit: kits 0..9 (smaf-voices.md 3.4: 7D/0 with program 0..9 are kits
+// the file registers; MA-2: kits 0..9 of bank 123). Kit 10 is the chip's ROM kit.
+bool kitIsDefinable(core::Chip chip, int kit);
+
+// The tune's voice that is a zone of a voice (the same place and keys), searched from the voice "from" on, or -1.
+int zoneVoiceOf(const core::Song& song, const core::Voice& zone, int from);
 
 // The tune's voice a channel plays, or -1.
 int songVoiceOf(const core::Song& song, int channel);

@@ -1,0 +1,14 @@
+# A drum channel (EDIFON_VOICE_TUNE=ma5:9): the kit's sounds, Snare M chosen (it plays: without the engines a message
+# says so and is closed), and its first change.
+5 press f4
+7 press f6
+9 press f8
+18 shot kits-1.png
+20 move 100 402
+22 click
+26 press escape
+30 shot kits-2-chosen.png
+32 move 86 707
+34 wheel 1
+38 shot kits-3-copied.png
+40 quit

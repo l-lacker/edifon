@@ -273,7 +273,28 @@ A zone is used when its 70A byte 9 bit 7 is set or 708 is not 0000; zones are us
 test_voice_files.cpp; both are "Noise" voices of the MA-7 voice map, UM 9.1), have no used zone; their message form is
 not known. Unused zone blocks keep non-zero defaults, so only used zones may be converted.
 
-## 11. Open questions
+## 11. Not read: OPL voice files (SBI, IBK)
+
+The FM of MA-3 and MA-5 is a relative of the OPL2 and OPL3 of PC sound cards, and thousands of OPL voices exist as
+files: SBI (one 2-operator voice), IBK (a bank of 128) and 4-operator forms. Edifon does not read them yet, because the
+mapping could not be stated exactly and checked. What a reader needs:
+
+1. The register layout of the OPL chips from a source to trust (the YMF262 data sheet): per operator AM, VIB, EGT, KSR,
+   MULT; KSL, TL; AR, DR; SL, RR; WS; per channel FB and the connection bits (2 for a 4-operator pair on OPL3). The
+   SBI and IBK layouts are only remembered here (SBI: a signature, a 32-byte name, 16 register bytes; IBK: a
+   signature, 128 records of 16 bytes, 128 names of 9 bytes) and must be checked against a published description.
+2. A field-by-field mapping onto smaf-voices.md 2.1. Same width and meaning on both sides (assumed until checked):
+   MULT, TL, AR, DR, SL, RR, KSL, KSR, FB, AM and VIB as EAM and EVB. Not the same: EGT (OPL holds the level while the
+   key is down or lets it fall at RR; MA-3 and MA-5 have SR and SUS instead; SR = RR is a guess to measure), the depth
+   switches of the OPL's tremolo and vibrato (chip-wide on OPL, DAM and DVB per operator here), the OPL3 waveforms 0..7
+   against the 32 WS of smaf-voices.md 2.1 (sine, half sine, absolute sine, quarter pulses and double-speed sines look
+   alike by name; the squares are to be checked), and the OPL3 4-operator connections against ALG 4..7.
+3. A reference to compare with: a renderer of OPL voices that one can trust (an OPL3 emulator built from source) and
+   the MA-5 engine through edifon-cli render. For a few voices of each kind (a sustained organ, a struck piano, a
+   bass with feedback, a 4-operator voice) a note rendered both ways should agree in envelope times, level and
+   spectrum before the reader is written. Neither an OPL renderer nor OPL voice files are on this machine.
+
+## 12. Open questions
 
 1. `.vma` FM records: byte 0 (non-zero in drum banks) and byte 25 (drum key?); ADPCM record byte 18.
 2. The 17-byte wave header in `WVM3` and the flags byte in `WVM5` / message 03 (00 or 03 in MMF files).

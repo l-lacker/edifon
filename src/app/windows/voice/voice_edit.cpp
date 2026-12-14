@@ -19,18 +19,116 @@ int songVoiceOf(const core::Song& song, int channel) {
     return ref.voice;
 }
 
+namespace {
+
+// The tune's voice at a place (and zone), searched from a voice on; -1 when there is none.
+int voiceAtPlace(const core::Song& song, const core::Voice& like, int from) {
+    for (int i = std::max(0, from); i < (int)song.voices.size(); i++) {
+        const std::shared_ptr<const core::Voice>& p = song.voices[(std::size_t)i];
+        if (p && p->place == like.place && p->isDrum() == like.isDrum() && p->zoneHigh == like.zoneHigh) return i;
+    }
+    return -1;
+}
+
+}  // namespace
+
+int zoneVoiceOf(const core::Song& song, const core::Voice& zone, int from) {
+    return voiceAtPlace(song, zone, from);
+}
+
 core::Voice* targetVoice(core::Song& song, const VoiceTarget& target) {
-    if (target.preset) {
+    if (target.preset && !target.preset->empty()) {
+        const std::vector<core::Voice>& zones = *target.preset;
+        const int zone = std::max(0, std::min(target.presetZone, (int)zones.size() - 1));
+        if (target.drum) {
+            int idx = voiceAtPlace(song, zones[0], 0);
+            if (idx < 0) {
+                const core::VoiceRef ref = core::copyVoiceToSong(song, zones[0], nullptr, &zones[0].place);
+                if (ref.source != core::VoiceRef::Source::Song) return nullptr;
+                idx = ref.voice;
+            }
+            return &core::editVoice(song, idx);
+        }
         if (target.channel < 0 || target.channel >= (int)song.channels.size()) return nullptr;
-        const int own = songVoiceOf(song, target.channel);
-        if (own >= 0) return &core::editVoice(song, own);
-        core::VoiceRef ref = core::copyVoiceToSong(song, *target.preset, nullptr);
-        if (ref.source != core::VoiceRef::Source::Song) return nullptr;
-        song.channels[(std::size_t)target.channel].voice = ref;
-        return &core::editVoice(song, ref.voice);
+        int own = songVoiceOf(song, target.channel);
+        if (own < 0) {
+            const core::VoiceRef ref = core::copyVoicesToSong(song, zones, nullptr);
+            if (ref.source != core::VoiceRef::Source::Song) return nullptr;
+            song.channels[(std::size_t)target.channel].voice = ref;
+            own = ref.voice;
+        }
+        if (zones.size() > 1) {
+            // the copy may have gone to another bank: the zones are the voices from own on, in order
+            const std::vector<VoiceZone> copied = zonesOf(song, own);
+            if (zone < (int)copied.size()) return &core::editVoice(song, copied[(std::size_t)zone].voice);
+        }
+        return &core::editVoice(song, own);
     }
     if (target.voice < 0 || target.voice >= (int)song.voices.size() || !song.voices[(std::size_t)target.voice]) return nullptr;
     return &core::editVoice(song, target.voice);
+}
+
+int channelKitOf(const core::Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return -1;
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    const core::VoiceRef& v = ch.voice;
+    const bool ma2 = song.target.chip == core::Chip::MA2;
+    if (v.source == core::VoiceRef::Source::Preset && (v.bankMsb == 125 || (ma2 && v.bankMsb == 123))) return v.program;
+    if (ch.role == core::ChannelRole::Drums && v.source != core::VoiceRef::Source::Song) return 0;  // no drum bank: the first kit (assumed, as the rack)
+    return -1;
+}
+
+int drumKitOf(core::Chip chip, const core::Voice& v) {
+    if (!v.isDrum()) return -1;
+    if (chip == core::Chip::MA1 || chip == core::Chip::MA2) return v.place.bankMsb & 0x7F;
+    return v.place.program;
+}
+
+int drumKeyOf(core::Chip chip, const core::Voice& v) {
+    if (!v.isDrum()) return -1;
+    if (chip == core::Chip::MA1 || chip == core::Chip::MA2) return v.place.program & 0x7F;
+    return v.place.key & 0x7F;
+}
+
+core::VoicePlace drumPlace(core::Chip chip, int kit, int key) {
+    core::VoicePlace p;
+    if (chip == core::Chip::MA1 || chip == core::Chip::MA2) {
+        p.bankMsb = (std::uint8_t)(0x80 | (kit & 0x7F));
+        p.bankLsb = 0;
+        p.program = (std::uint8_t)(key & 0x7F);
+        p.key = 0;
+    } else {
+        p.bankMsb = 0x7D;
+        p.bankLsb = 0;
+        p.program = (std::uint8_t)kit;
+        p.key = (std::uint8_t)(key & 0x7F);
+    }
+    return p;
+}
+
+int drumSoundOf(const core::Song& song, int kit, int key) {
+    for (int i = 0; i < (int)song.voices.size(); i++) {
+        const std::shared_ptr<const core::Voice>& p = song.voices[(std::size_t)i];
+        if (p && drumKitOf(song.target.chip, *p) == kit && drumKeyOf(song.target.chip, *p) == key) return i;
+    }
+    return -1;
+}
+
+std::vector<int> kitKeys(const core::Song& song, int kit) {
+    std::vector<int> keys;
+    for (int k = 24; k <= 84; k++) keys.push_back(k);
+    for (const std::shared_ptr<const core::Voice>& p : song.voices)
+        if (p && drumKitOf(song.target.chip, *p) == kit) {
+            const int k = drumKeyOf(song.target.chip, *p);
+            if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+        }
+    std::sort(keys.begin(), keys.end());
+    return keys;
+}
+
+bool kitIsDefinable(core::Chip chip, int kit) {
+    if (chip == core::Chip::MA1) return false;
+    return kit >= 0 && kit <= 9;
 }
 
 std::vector<VoiceZone> zonesOf(const core::Song& song, int voice) {
@@ -241,11 +339,12 @@ core::Song voiceDemoTune(core::Chip chip) {
         raw.extra = {1, 2, 3, 4, 5, 6};
         named(s, ch++, raw, "Kept as stored");
     }
-    // a preset: SquareLd, program 80 of the General MIDI order
+    // a preset: SquareLd, program 80 of the General MIDI order; on MA-7 GrandPno, a voice of five key zones
     if (ch < (int)s.channels.size())
-        s.channels[(std::size_t)ch++].voice = chip == core::Chip::MA2 ? core::VoiceRef::preset(122, 0, 80) : core::VoiceRef::preset(124, 0, 80);
-    // drums on the last channel
-    core::Channel& drums = s.channels.back();
+        s.channels[(std::size_t)ch++].voice = chip == core::Chip::MA2 ? core::VoiceRef::preset(122, 0, 80)
+                                              : core::VoiceRef::preset(124, 0, chip == core::Chip::MA7 ? 0 : 80);
+    // drums on channel 10 (index 9) as General MIDI has them, or on the last channel of a smaller chip
+    core::Channel& drums = s.channels.size() > 9 ? s.channels[9] : s.channels.back();
     drums.role = core::ChannelRole::Drums;
     drums.voice = chip == core::Chip::MA2 ? core::VoiceRef::preset(0x80, 0, 0) : core::VoiceRef::preset(125, 0, 0);
     return s;

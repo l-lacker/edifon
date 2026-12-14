@@ -60,11 +60,17 @@ struct State {
     char renameText[96] = {0};
     int velocity = 100;
     // the settings of the preset the channel plays, from the default voices; kept as they are while a drag goes on
-    std::shared_ptr<const core::Voice> preset;
+    // (every key zone of an MA-7 voice), and of the drum on the key chosen in a kit
+    std::shared_ptr<const std::vector<core::Voice>> preset;
+    std::shared_ptr<const std::vector<core::Voice>> drumPreset;
     bool showingPreset = false;  // the editor showed the preset when the drag in progress began
     int presetChannel = -1;      // the channel they are for
-    // the zone of a multi-zone voice that the editor shows (a voice of the tune), or -1
-    int zone = -1;
+    // the zone of a multi-zone voice that the editor shows: its index in the voice's zones, lowest first
+    int zone = 0;
+    int zoneChannel = -1;
+    // the key of the drum shown, on a drum channel, and whether the kit's list still has to show it
+    int drumKey = 36;
+    bool scrollKit = true;
     // what the last action of the tool row has to say, for the channel it was done on
     std::string toolMessage;
     int toolMessageChannel = -1;
@@ -179,13 +185,13 @@ void developmentVoice(App& app) {
 // (giveVoice, which copies a voice into the tune for a channel, is in voice/voice_give.h: the browser uses it too)
 
 void chooseLibraryVoice(App& app, int channel, int file, int index) {
-    core::Voice v;
+    std::vector<core::Voice> zones;
     core::Findings findings;
-    if (!libraryVoice(file, index, &v, &findings)) {
+    if (!libraryVoiceZones(file, index, &zones, &findings) || zones.empty()) {
         g.chooserMessage = TR("This voice could not be read from its file.");
         return;
     }
-    g.chooserMessage = giveVoice(app, channel, v, "Copy a library voice into the tune");
+    g.chooserMessage = giveVoices(app, channel, zones, "Copy a library voice into the tune", g.drumKey);
 }
 
 void chooser(App& app, int channel) {
@@ -455,7 +461,7 @@ void pasteVoice(App& app, int channel) {
         say(channel, TR("The clipboard holds no voice. Copy one with the button beside this one first."));
         return;
     }
-    say(channel, giveVoice(app, channel, v, "Paste voice"));
+    say(channel, giveVoices(app, channel, {v}, "Paste voice", g.drumKey));
 }
 
 std::string fileLeaf(const std::string& path) {
@@ -506,7 +512,7 @@ void loadVoiceFile(App& app, int channel) {
         std::snprintf(text, sizeof text, TR("No voice could be read from %s."), fileLeaf(paths[0]).c_str());
         say(channel, text);
     } else if (voices.size() == 1) {
-        say(channel, giveVoice(app, channel, voices[0], "Load a voice from a file"));
+        say(channel, giveVoices(app, channel, {voices[0]}, "Load a voice from a file", g.drumKey));
     } else {
         g.fileVoices = voices;
         g.fileName = fileLeaf(paths[0]);
@@ -530,7 +536,7 @@ void fileVoicesPopup(App& app, int channel) {
         std::snprintf(item, sizeof item, "%3d  %s", (int)i + 1, fv.name.empty() ? TR("Unnamed") : fv.name.c_str());
         ImGui::PushID((int)i);
         if (ImGui::Selectable(item)) {
-            say(channel, giveVoice(app, channel, fv, "Load a voice from a file"));
+            say(channel, giveVoices(app, channel, {fv}, "Load a voice from a file", g.drumKey));
             ImGui::CloseCurrentPopup();
         }
         ImGui::PopID();
@@ -711,9 +717,10 @@ void footer(App& app, int channel, bool own) {
             takeSnapshot(app.doc.song(), channel);
             // the zone shown, when it is not the one the channel names
             const core::Song& s = app.doc.song();
-            if (g.zone >= 0 && g.zone < (int)s.voices.size() && s.voices[(std::size_t)g.zone] && g.zone != g.snapshotVoice) {
-                g.snapshot = *s.voices[(std::size_t)g.zone];
-                g.snapshotVoice = g.zone;
+            const std::vector<VoiceZone> zones = zonesOf(s, g.snapshotVoice);
+            if (!zones.empty() && g.zone >= 0 && g.zone < (int)zones.size()) {
+                g.snapshotVoice = zones[(std::size_t)g.zone].voice;
+                g.snapshot = *s.voices[(std::size_t)g.snapshotVoice];
             }
         }
         hint(TR("Remember the voice as it is now, for Compare"));
@@ -722,11 +729,207 @@ void footer(App& app, int channel, bool own) {
     ImGui::EndGroup();
 }
 
+
+// The editor of one voice: what the voice is, Compare's note, the zones of a multi-zone voice, then the panels of its
+// kind.
+void voiceEditor(VoiceCtx& c, const std::vector<VoiceZone>& zones) {
+    const Theme& t = theme();
+    char line[160];
+    if (c.voice.kind == core::VoiceKind::Raw) std::snprintf(line, sizeof line, TR("A voice kept as the file stores it, for %s."), core::chipName(c.voice.chip));
+    else std::snprintf(line, sizeof line, TR("%s voice for %s."), kindText(c.voice).c_str(), core::chipName(c.voice.chip));
+    label(line);
+    if (c.readOnly) {
+        ImGui::SameLine(0, px(10.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::TextUnformatted(TR("Showing the voice as it was. Release Compare to edit."));
+        ImGui::PopStyleColor();
+    }
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+    if (!zones.empty()) {
+        beginRow();
+        zoneMap(c, zones, &g.zone, std::min(ImGui::GetContentRegionAvail().x, px(520.0f)));
+        endRow(px(8.0f));
+    }
+    ImGui::BeginDisabled(c.readOnly);
+    switch (c.voice.kind) {
+        case core::VoiceKind::Fm:
+            fmEditor(c);
+            beginRow();
+            extraPanels(c);
+            break;
+        case core::VoiceKind::Wave:
+            waveEditor(c);
+            extraPanels(c);
+            break;
+        case core::VoiceKind::AlFm:
+            fmEditor(c);
+            beginRow();
+            alEditor(c);
+            break;
+        case core::VoiceKind::AlWave:
+            waveEditor(c);
+            alEditor(c);
+            break;
+        default:
+            knownList(c, core::ParamGroup::Place, TR("This voice is kept as the file stores it, byte for byte. Its sound cannot be edited."));
+            break;
+    }
+    ImGui::EndDisabled();
+}
+
+// --- drum kits ------------------------------------------------------------------------------------------------------
+
+// What a kit's sound on a key is: the tune's own voice, the preset kit's from the default voice list, or nothing.
+struct KitSound {
+    int voice = -1;           // the tune's voice
+    bool preset = false;      // the default voice list has it
+    core::Voice definition;   // the preset's settings
+};
+
+KitSound kitSound(const core::Song& song, int kit, int key) {
+    KitSound k;
+    k.voice = drumSoundOf(song, kit, key);
+    if (k.voice < 0) k.preset = kitSoundDefinition(song, kit, key, defaultVoicesFor(song.target), &k.definition);
+    return k;
+}
+
+std::string drumLabel(const core::Song& song, int kit, int key, const KitSound& k) {
+    if (k.voice >= 0 && !song.voices[(std::size_t)k.voice]->name.empty()) return song.voices[(std::size_t)k.voice]->name;
+    if (k.preset && !k.definition.name.empty()) return k.definition.name;
+    return core::drumName(song.target.chip, kit, key);
+}
+
+// The kit's sounds as a list: key, name, what kind of voice and where it comes from. A click chooses one.
+void kitList(App& app, int channel, int kit, float height) {
+    const Theme& t = theme();
+    const core::Song& song = app.doc.song();
+    const bool rom = !kitIsDefinable(song.target.chip, kit);
+    ImGui::BeginChild("##kit", ImVec2(std::min(ImGui::GetContentRegionAvail().x, px(560.0f)), height), ImGuiChildFlags_Borders);
+    const float keyW = px(54.0f), nameW = px(170.0f), kindW = px(130.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+    ImGui::TextUnformatted(TR("Note"));
+    ImGui::SameLine(keyW);
+    ImGui::TextUnformatted(TR("Drum"));
+    ImGui::SameLine(keyW + nameW);
+    ImGui::TextUnformatted(TR("Kind"));
+    ImGui::SameLine(keyW + nameW + kindW);
+    ImGui::TextUnformatted(TR("Source"));
+    ImGui::PopStyleColor();
+    for (int key : kitKeys(song, kit)) {
+        const KitSound k = kitSound(song, kit, key);
+        const std::string name = drumLabel(song, kit, key, k);
+        if (rom && name.empty()) continue;
+        ImGui::PushID(key);
+        const ImVec2 row = ImGui::GetCursorPos();
+        if (g.scrollKit && g.drumKey == key) {
+            ImGui::SetScrollHereY(0.3f);
+            g.scrollKit = false;
+        }
+        if (ImGui::Selectable("##row", g.drumKey == key, ImGuiSelectableFlags_SpanAllColumns)) {
+            g.drumKey = key;
+            app.player.noteOn(channel, key, g.velocity);
+            app.player.noteOff(channel, key);
+        }
+        hint(TR("Choose this drum to see and edit its sound; it plays once"));
+        ImGui::SetCursorPos(row);
+        static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        char keyText[16];
+        std::snprintf(keyText, sizeof keyText, "%s%d", names[key % 12], key / 12);
+        ImGui::TextUnformatted(keyText);
+        ImGui::SameLine(keyW);
+        ImGui::TextUnformatted(name.empty() ? "" : name.c_str());
+        ImGui::SameLine(keyW + nameW);
+        std::string kind, from;
+        if (k.voice >= 0) {
+            kind = kindText(*song.voices[(std::size_t)k.voice]);
+            from = TR("this tune");
+        } else if (k.preset) {
+            kind = kindText(k.definition);
+            from = TR("preset kit");
+        } else if (rom) {
+            kind = core::presetKindName(core::drumKind(song.target, kit, key));
+            from = TR("built in");
+        } else {
+            from = TR("not defined");
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, k.voice >= 0 ? t.c.text : t.c.textDim);
+        ImGui::TextUnformatted(kind.c_str());
+        ImGui::SameLine(keyW + nameW + kindW);
+        ImGui::TextUnformatted(from.c_str());
+        ImGui::PopStyleColor();
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+}
+
+// A drum channel: the kit's sounds, and the editor of the one chosen.
+void kitBody(App& app, int channel, int kit, bool dragging) {
+    const Theme& t = theme();
+    const core::Song& song = app.doc.song();
+    const core::Chip chip = song.target.chip;
+    const bool rom = !kitIsDefinable(chip, kit);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(px(640.0f), ImGui::GetContentRegionAvail().x));
+    if (rom) label(TR("The ROM kit is built into the chip: its sounds can be heard and listed, not shown or changed. To edit drums, choose a preset kit or a kit of the tune."));
+    else label(TR("A kit is a sound for each key. Choose a drum in the list to see its sound below; changing it gives the tune its own copy of that drum."));
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    kitList(app, channel, kit, px(190.0f));
+    ImGui::Dummy(ImVec2(0, px(6.0f)));
+    if (rom) return;
+
+    const int key = g.drumKey;
+    const KitSound k = kitSound(song, kit, key);
+    if (!dragging) {
+        g.drumPreset.reset();
+        if (k.voice < 0 && k.preset) g.drumPreset = std::make_shared<const std::vector<core::Voice>>(1, k.definition);
+    }
+    const std::string name = drumLabel(song, kit, key, k);
+    char title[160];
+    std::snprintf(title, sizeof title, TR("%s, key %d"), name.empty() ? TR("Drum") : name.c_str(), key);
+    section(title);
+    VoiceCtx c;
+    c.app = &app;
+    c.channel = channel;
+    c.drumKit = kit;
+    c.drumKey = key;
+    c.target.channel = channel;
+    c.target.drum = true;
+    if (k.voice >= 0 && !(dragging && g.drumPreset)) {
+        c.voiceIndex = k.voice;
+        c.target.voice = k.voice;
+        c.voice = *song.voices[(std::size_t)k.voice];
+    } else if (g.drumPreset) {
+        c.target.preset = g.drumPreset;
+        c.voice = (*g.drumPreset)[0];
+        if (k.voice >= 0) c.voice = *song.voices[(std::size_t)k.voice];  // the copy a drag has made
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.info);
+        label(TR("These are the preset kit's settings for this drum. Your first change makes a copy that belongs to the tune."));
+        ImGui::PopStyleColor();
+    } else {
+        label(TR("The tune does not define this drum yet. Make one of your own to give the kit a sound on this key."));
+        const float bh = t.rowHeight + px(2.0f);
+        for (int ops = 2; ops <= 4; ops += 2) {
+            if (ops == 4) ImGui::SameLine(0, px(6.0f));
+            char text[64];
+            std::snprintf(text, sizeof text, "%s", ops == 2 ? TR("Make it my own (2 operators)") : TR("Make it my own (4 operators)"));
+            if (iconTextButton(text, Icon::Pencil, ImVec2(0, bh))) {
+                core::Voice nv = core::makeDrumVoice(chip, core::VoiceKind::Fm, key, ops);
+                nv.place = drumPlace(chip, kit, key);
+                nv.name = name.empty() ? std::string(TR("Drum")) : name;
+                app.doc.edit("Make the drum the tune's own", [nv](core::Song& s) { core::copyVoiceToSong(s, nv, nullptr, &nv.place); });
+            }
+            hint(ops == 2 ? TR("Give this key a plain drum sound of two operators, to edit it") : TR("Give this key a plain drum sound of four operators: richer, but fewer notes at once"));
+        }
+        return;
+    }
+    c.params = core::voiceParams(c.voice.chip, c.voice.kind);
+    voiceEditor(c, std::vector<VoiceZone>());
+}
+
 }  // namespace
 
 void voiceWindow(App& app, bool* open) {
     if (beginWindow(WindowTitle("Voice", "voice"), open)) {
-        const Theme& t = theme();
         developmentVoice(app);
         pollLibraries();
         const core::Song& song = app.doc.song();
@@ -738,16 +941,23 @@ void voiceWindow(App& app, bool* open) {
         const int channel = std::max(0, std::min(app.view.channel, (int)song.channels.size() - 1));
         const core::VoiceRef ref0 = song.channels[(std::size_t)channel].voice;
         const core::Voice* own0 = songVoice(song, ref0);
+        const int kit = isDrumChannel(song, channel) || own0 == nullptr ? channelKitOf(song, channel) : -1;
+        if (g.zoneChannel != channel) {
+            g.zone = 0;
+            g.zoneChannel = channel;
+            g.scrollKit = true;
+        }
 
         // the preset's settings, read from the default voices as Make it my own did; kept while a drag of the editor
         // goes on, since every step of the drag starts again from the song in which the channel still plays the preset
         const bool dragging = editorDragging() && g.presetChannel == channel;
         if (!dragging) {
             g.preset.reset();
-            core::Voice def;
-            if (own0 == nullptr && !isDrumChannel(song, channel) && presetDefinition(song, ref0, defaultVoicesFor(song.target), &def)) {
-                if (def.name.empty()) def.name = core::voiceLabel(song, ref0);
-                g.preset = std::make_shared<const core::Voice>(def);
+            std::vector<core::Voice> def;
+            if (own0 == nullptr && kit < 0 && presetDefinition(song, ref0, defaultVoicesFor(song.target), &def)) {
+                for (core::Voice& z : def)
+                    if (z.name.empty()) z.name = core::voiceLabel(song, ref0);
+                g.preset = std::make_shared<const std::vector<core::Voice>>(def);
             }
             g.showingPreset = own0 == nullptr && g.preset != nullptr;
             g.presetChannel = channel;
@@ -762,15 +972,24 @@ void voiceWindow(App& app, bool* open) {
             if (g.toolMessageChannel != channel) g.toolMessage.clear();
             // a copy just made of the preset compares with the preset
             const CopyNote& n = copyNote();
-            if (own0 != nullptr && n.channel == channel && n.voice == ref0.voice && n.preset) {
-                g.snapshot = *n.preset;
+            if (own0 != nullptr && n.channel == channel && n.voice == ref0.voice && n.preset && !n.preset->empty()) {
+                const int z = std::max(0, std::min(g.zone, (int)n.preset->size() - 1));
+                g.snapshot = (*n.preset)[(std::size_t)z];
                 g.haveSnapshot = true;
-                g.snapshotVoice = ref0.voice;
+                // the voice of the zone shown, so that the editor below keeps this snapshot
+                const std::vector<VoiceZone> zones = zonesOf(song, ref0.voice);
+                g.snapshotVoice = z < (int)zones.size() ? zones[(std::size_t)z].voice : ref0.voice;
             }
         }
 
-        // what the editor shows: the tune's voice (or a zone of it), or the preset's settings
-        const core::Voice* shown = own0 != nullptr ? own0 : (g.showingPreset ? g.preset.get() : nullptr);
+        // what the editor shows: the tune's voice (or a zone of it), the preset's settings, or a drum of the kit
+        const core::Voice* shown = own0;
+        if (shown == nullptr && g.showingPreset && !g.preset->empty()) shown = &(*g.preset)[(std::size_t)std::max(0, std::min(g.zone, (int)g.preset->size() - 1))];
+        KitSound drum;
+        if (kit >= 0) {
+            drum = kitSound(song, kit, g.drumKey);
+            shown = drum.voice >= 0 ? song.voices[(std::size_t)drum.voice].get() : (drum.preset ? &drum.definition : nullptr);
+        }
         toolRow(app, channel, shown);
         ImGui::Dummy(ImVec2(0, px(2.0f)));
         header(app, channel);
@@ -786,7 +1005,9 @@ void voiceWindow(App& app, bool* open) {
         const core::Voice* own = songVoice(now, ref);
         ImGui::BeginChild("##editor", ImVec2(0, std::max(px(80.0f), ImGui::GetContentRegionAvail().y - footerH)), ImGuiChildFlags_None);
         const bool presetMode = dragging ? g.showingPreset : (own == nullptr && g.preset != nullptr);
-        if (own == nullptr && !presetMode) {
+        if (kit >= 0) {
+            kitBody(app, channel, kit, editorDragging());
+        } else if (own == nullptr && !presetMode) {
             presetBody(app, channel);
         } else {
             VoiceCtx c;
@@ -794,19 +1015,17 @@ void voiceWindow(App& app, bool* open) {
             c.channel = channel;
             c.target.channel = channel;
             std::vector<VoiceZone> zones;
-            if (presetMode && g.preset) c.target.preset = g.preset;
             if (own != nullptr) {
-                c.voiceIndex = ref.voice;
-                c.voice = *own;
                 zones = zonesOf(now, ref.voice);
-                bool inZones = false;
-                for (const VoiceZone& z : zones) inZones = inZones || z.voice == g.zone;
-                if (!inZones) g.zone = zones.empty() ? -1 : ref.voice;
-                if (g.zone >= 0 && g.zone != ref.voice && !c.target.preset) {
-                    c.voiceIndex = g.zone;
-                    c.voice = *now.voices[(std::size_t)g.zone];
+                g.zone = zones.empty() ? 0 : std::max(0, std::min(g.zone, (int)zones.size() - 1));
+                c.voiceIndex = zones.empty() ? ref.voice : zones[(std::size_t)g.zone].voice;
+                c.voice = *now.voices[(std::size_t)c.voiceIndex];
+                if (presetMode && g.preset) {
+                    c.target.preset = g.preset;
+                    c.target.presetZone = g.zone;
+                } else {
+                    c.target.voice = c.voiceIndex;
                 }
-                c.target.voice = c.voiceIndex;
                 // Compare and Keep work on the zone shown
                 if (g.haveSnapshot && g.snapshotVoice != c.voiceIndex) {
                     g.snapshot = c.voice;
@@ -814,52 +1033,23 @@ void voiceWindow(App& app, bool* open) {
                     g.comparing = false;
                 }
             } else {
-                c.voice = *g.preset;
+                const std::vector<core::Voice>& pz = *g.preset;
+                g.zone = std::max(0, std::min(g.zone, (int)pz.size() - 1));
+                if (pz.size() > 1)
+                    for (const core::Voice& z : pz) {
+                        VoiceZone vz;
+                        vz.low = z.place.key & 0x7F;
+                        vz.high = std::max(vz.low, (int)(z.zoneHigh & 0x7F));
+                        zones.push_back(vz);
+                    }
+                c.voice = pz[(std::size_t)g.zone];
+                c.target.preset = g.preset;
+                c.target.presetZone = g.zone;
             }
             c.readOnly = g.comparing && g.haveSnapshot;
             if (c.readOnly) c.voice = g.snapshot;
             c.params = core::voiceParams(c.voice.chip, c.voice.kind);
-            char line[160];
-            if (c.voice.kind == core::VoiceKind::Raw) std::snprintf(line, sizeof line, TR("A voice kept as the file stores it, for %s."), core::chipName(c.voice.chip));
-            else std::snprintf(line, sizeof line, TR("%s voice for %s."), kindText(c.voice).c_str(), core::chipName(c.voice.chip));
-            label(line);
-            if (c.readOnly) {
-                ImGui::SameLine(0, px(10.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
-                ImGui::TextUnformatted(TR("Showing the voice as it was. Release Compare to edit."));
-                ImGui::PopStyleColor();
-            }
-            ImGui::Dummy(ImVec2(0, px(2.0f)));
-            if (!zones.empty()) {
-                beginRow();
-                zoneMap(c, zones, &g.zone, std::min(ImGui::GetContentRegionAvail().x, px(520.0f)));
-                endRow(px(8.0f));
-            }
-            ImGui::BeginDisabled(c.readOnly);
-            switch (c.voice.kind) {
-                case core::VoiceKind::Fm:
-                    fmEditor(c);
-                    beginRow();
-                    extraPanels(c);
-                    break;
-                case core::VoiceKind::Wave:
-                    waveEditor(c);
-                    extraPanels(c);
-                    break;
-                case core::VoiceKind::AlFm:
-                    fmEditor(c);
-                    beginRow();
-                    alEditor(c);
-                    break;
-                case core::VoiceKind::AlWave:
-                    waveEditor(c);
-                    alEditor(c);
-                    break;
-                default:
-                    knownList(c, core::ParamGroup::Place, TR("This voice is kept as the file stores it, byte for byte. Its sound cannot be edited."));
-                    break;
-            }
-            ImGui::EndDisabled();
+            voiceEditor(c, zones);
         }
         ImGui::EndChild();
         ImGui::Dummy(ImVec2(0, px(4.0f)));

@@ -231,6 +231,8 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
             const voicefile::M7pFile m7p = voicefile::readM7p(data, &local);
             for (const voicefile::M7pVoice& v : voicefile::m7pVoices(m7p)) {
                 decoded->voices.push_back(v.voice);
+                decoded->zones.push_back(v.zones.size() > 1 ? v.zones : std::vector<Voice>());
+                for (Voice& z : decoded->zones.back()) z.name = v.voice.name;
                 std::string caveat;
                 if (v.zones.size() > 1)
                     caveat = "\"" + v.voice.name + "\" has " + std::to_string(v.zones.size()) + " key zones; only the first is copied";
@@ -311,6 +313,32 @@ bool VoiceCatalogue::voice(int file, int index, Voice* out, Findings* findings) 
     }
     if ((std::size_t)index < d->caveats.size() && !d->caveats[(std::size_t)index].empty() && findings != nullptr)
         findings->warn("voicelib.partial", d->caveats[(std::size_t)index]);
+    return true;
+}
+
+bool VoiceCatalogue::voiceZones(int file, int index, std::vector<Voice>* out, Findings* findings) {
+    Voice first;
+    Findings local;
+    if (!voice(file, index, &first, &local)) {
+        if (findings != nullptr) findings->append(local);
+        return false;
+    }
+    std::shared_ptr<const Decoded> d;
+    if (!decode(file, &d, findings)) return false;
+    out->clear();
+    if ((std::size_t)index < d->zones.size() && !d->zones[(std::size_t)index].empty()) {
+        *out = d->zones[(std::size_t)index];
+        // what voice() said about the first zone only does not hold for all of them
+        if (findings != nullptr)
+            for (const Finding& f : local.all())
+                if (f.code != "voicelib.partial") findings->add(f.severity, f.code, f.detail);
+        for (const Voice& z : *out)
+            if (z.kind == VoiceKind::Wave && !z.wave.rom && findings != nullptr)
+                findings->warn("voicelib.partial", "\"" + first.name + "\" plays a wave of the project, which is not copied with it");
+        return true;
+    }
+    if (findings != nullptr) findings->append(local);
+    out->push_back(first);
     return true;
 }
 
@@ -427,6 +455,39 @@ VoiceRef copyVoiceToSong(Song& song, const Voice& voice, Findings* findings, con
     return VoiceRef::song(index);
 }
 
+VoiceRef copyVoicesToSong(Song& song, const std::vector<Voice>& zones, Findings* findings) {
+    VoiceRef none;
+    none.source = VoiceRef::Source::None;
+    if (zones.empty()) return none;
+    Song probe = song;
+    for (const Voice& z : zones)
+        if (copyVoiceToSong(probe, z, nullptr).source != VoiceRef::Source::Song) return copyVoiceToSong(probe, z, findings);
+    // A multi-zone voice whose place the song already uses goes to the first user bank where its program is free:
+    // two voices at one place could not both be heard, and their zones would mix (smaf-voices.md 3.3.1).
+    std::vector<Voice> copies = zones;
+    const Chip chip = song.target.chip;
+    const bool layered = chip == Chip::MA3 || chip == Chip::MA5 || chip == Chip::MA7;
+    if (layered && zones.size() > 1 && !zones[0].isDrum()) {
+        auto taken = [&](int lsb) {
+            for (const std::shared_ptr<const Voice>& v : song.voices)
+                if (v && !v->isDrum() && v->place.bankMsb == 0x7C && v->place.bankLsb == lsb && v->place.program == zones[0].place.program) return true;
+            return false;
+        };
+        int lsb = zones[0].place.bankLsb;
+        for (int tryLsb = lsb; taken(lsb) && tryLsb <= 9; tryLsb++) lsb = tryLsb;
+        if (lsb != zones[0].place.bankLsb && !taken(lsb)) {
+            for (Voice& z : copies) z.place.bankLsb = (std::uint8_t)lsb;
+            if (findings != nullptr) findings->note("voicelib.place", "\"" + zones[0].name + "\" goes to bank 124/" + std::to_string(lsb) + ", as its own place is taken");
+        }
+    }
+    VoiceRef first = none;
+    for (std::size_t i = 0; i < copies.size(); i++) {
+        const VoiceRef r = copyVoiceToSong(song, copies[i], i == 0 ? findings : nullptr, &copies[i].place);
+        if (i == 0) first = r;
+    }
+    return first;
+}
+
 // --- default voices -----------------------------------------------------------------------------------------------
 
 const char* defaultVoiceFile(const Target& target) {
@@ -434,6 +495,7 @@ const char* defaultVoiceFile(const Target& target) {
         case Chip::MA2: return "fm_temp.vma";
         case Chip::MA3: return target.fmMode == 0 ? "DefMA3_16.vm3" : "DefMA3_32.vm3";
         case Chip::MA5: return target.fmMode == 0 ? "DefMA5_16.vm5" : "DefMA5_32.vm5";
+        case Chip::MA7: return "default.m7p";
         default: return "";
     }
 }
@@ -462,6 +524,17 @@ std::vector<Voice> defaultVoices(const Target& target, VoiceCatalogue& catalogue
         if (target.chip == Chip::MA2) take = p.bankMsb <= 1 || ((p.bankMsb == 0x80 || p.bankMsb == 0x81) && p.program >= 24 && p.program <= 84);
         else take = (p.bankMsb == 0x7C && p.bankLsb == 0) || (p.bankMsb == 0x7D && p.bankLsb == 0 && p.program <= 1);
         if (!take) continue;
+        if (target.chip == Chip::MA7) {
+            // every zone; a voice that plays a wave of the tool's wave library is left out, as the wave is not copied
+            std::vector<Voice> zones;
+            Findings quiet;
+            if (!catalogue.voiceZones(file, (int)i, &zones, &quiet)) continue;
+            bool ram = false;
+            for (const Voice& z : zones) ram = ram || ((z.kind == VoiceKind::Wave || z.kind == VoiceKind::AlWave) && !z.wave.rom);
+            if (ram) continue;
+            out.insert(out.end(), zones.begin(), zones.end());
+            continue;
+        }
         Voice v;
         if (!catalogue.voice(file, (int)i, &v, findings)) continue;
         if (v.chip != target.chip && !clampVoice(&v, target.chip)) continue;

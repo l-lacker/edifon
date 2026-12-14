@@ -1,5 +1,7 @@
 #include "app/windows/voice/voice_catalog.h"
 
+#include "app/windows/voice/voice_edit.h"
+
 #include <cstdio>
 
 #include "core/presets.h"
@@ -118,7 +120,8 @@ void findCurrent(const std::vector<ChooserGroup>& groups, const core::VoiceRef& 
         }
 }
 
-bool presetDefinition(const core::Song& song, const core::VoiceRef& preset, const std::vector<core::Voice>& defaults, core::Voice* out) {
+bool presetDefinition(const core::Song& song, const core::VoiceRef& preset, const std::vector<core::Voice>& defaults, std::vector<core::Voice>* out) {
+    out->clear();
     if (preset.source != core::VoiceRef::Source::Preset) return false;
     const core::Chip chip = song.target.chip;
     int wantMsb = -1, wantLsb = 0;
@@ -129,7 +132,7 @@ bool presetDefinition(const core::Song& song, const core::VoiceRef& preset, cons
         else return false;
         for (const core::Voice& v : defaults)
             if (!v.isDrum() && v.place.bankMsb == wantMsb && v.place.program == preset.program) {
-                *out = v;
+                out->push_back(v);
                 return true;
             }
         return false;
@@ -138,8 +141,18 @@ bool presetDefinition(const core::Song& song, const core::VoiceRef& preset, cons
     // the preset bank 124/0; a channel without a bank select plays the same General MIDI order
     if (!((preset.bankMsb == 124 && preset.bankLsb == 0) || (preset.bankMsb == 0 && preset.bankLsb == 0))) return false;
     wantMsb = 0x7C;
+    // an MA-7 voice of several key zones is one default voice per zone, one after the other
+    for (const core::Voice& v : defaults) {
+        const bool match = !v.isDrum() && v.place.bankMsb == wantMsb && v.place.bankLsb == wantLsb && v.place.program == preset.program;
+        if (match) out->push_back(v);
+        else if (!out->empty()) break;
+    }
+    return !out->empty();
+}
+
+bool kitSoundDefinition(const core::Song& song, int kit, int key, const std::vector<core::Voice>& defaults, core::Voice* out) {
     for (const core::Voice& v : defaults)
-        if (!v.isDrum() && v.place.bankMsb == wantMsb && v.place.bankLsb == wantLsb && v.place.program == preset.program) {
+        if (v.isDrum() && drumKitOf(song.target.chip, v) == kit && drumKeyOf(song.target.chip, v) == key) {
             *out = v;
             return true;
         }

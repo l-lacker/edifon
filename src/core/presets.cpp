@@ -181,7 +181,9 @@ bool namedKit(Chip chip, int kit) {
     // 10 and 11 of fm_temp.vma, and the corpus's drum messages: bank 80 2-op, 81 4-op)
     if (chip == Chip::MA2) return kit == 0 || kit == 1;
     if (ma35(chip)) return kit == 0 || kit == 1 || kit == 10;
-    if (chip == Chip::MA7) return kit == 0 || kit == 10;
+    // MA-7: kits 0 and 1 are the same Standard kit on keys 24..84 in default.m7p (measured), and kit 1 is what the
+    // tool gives a drum channel without a bank select (read: MA-7 GL table 4, "125/0/1")
+    if (chip == Chip::MA7) return kit == 0 || kit == 1 || kit == 10;
     return false;
 }
 
@@ -298,6 +300,29 @@ const char* drumName(Chip chip, int kit, int key) {
     return chip == Chip::MA2 ? ma2DrumName(key) : kDrums[key - kFirstDrum].name;
 }
 
+// MA-7 (read: ATS-MA7-SMAF UM 1.60 e, "MA-7 ROM Wave Map", page 93; the same 29 names in the same order are a string
+// resource of MA7VoiceEdit.DLL at file offset 0x10B18C). MA-3 and MA-5 (measured: the wavetable drums of the preset
+// kits of DefMA3_16.vm3 and DefMA5_16.vm5 use wave 0 for the bass drums, 1 the snares, 2 the toms, 3 the closed and
+// pedal hi-hats, 4 the open hi-hat, 5 the ride cymbals, 6 the crash, Chinese and splash cymbals; no manual names
+// them). The first seven of the MA-7 map are the same seven drums, so they share its names.
+const char* const kMa7RomWaves[29] = {
+    "Kick", "Snare", "TOM", "Hi-Hat Closed", "Hi-Hat Open", "Ride", "Crash", "Open Rim Shot", "Closed Rim Shot",
+    "Snare Roll", "Hand Clap", "Tambourine", "Cowbell", "Vibraslap", "Bongo", "Conga Mute", "Conga Open", "Timbale",
+    "Guiro", "Cuica Mute", "Cuica Open", "Shaker", "Piano C2", "Piano E3", "Piano G4", "Piano E5", "Strings G2",
+    "Strings G4", "Strings C5",
+};
+
+int romWaveCount(Chip chip) {
+    if (chip == Chip::MA7) return 29;
+    if (chip == Chip::MA3 || chip == Chip::MA5) return 7;
+    return 0;
+}
+
+const char* romWaveName(Chip chip, int wave) {
+    if (wave < 0 || wave >= romWaveCount(chip)) return "";
+    return kMa7RomWaves[wave];
+}
+
 bool drumKeyInfo(Chip chip, int kit, int key, bool* reactsToKeyOff, int* exclusiveGroup) {
     // the MA-2 documents mark neither key-off drums nor exclusive groups
     if (chip == Chip::MA2 || !namedKit(chip, kit) || key < kFirstDrum || key > kLastDrum) return false;
@@ -320,7 +345,7 @@ PresetKind presetKind(const Target& target, int bankMsb, int bankLsb, int progra
 
 PresetKind drumKind(const Target& target, int kit, int key) {
     if (!namedKit(target.chip, kit) || key < kFirstDrum || key > kLastDrum) return PresetKind::Unknown;
-    if (target.chip == Chip::MA7) return kit == 0 ? kMa7DrumNormal[key - kFirstDrum] : kMa7DrumRom[key - kFirstDrum];
+    if (target.chip == Chip::MA7) return kit != 10 ? kMa7DrumNormal[key - kFirstDrum] : kMa7DrumRom[key - kFirstDrum];
     // MA-2 (measured: fm_temp.vma drum bank 10 is 2-op throughout, bank 11 4-op on keys 24..84)
     if (target.chip == Chip::MA2) return kit == 0 ? PresetKind::Fm2Op : PresetKind::Fm4Op;
     if (kit != 1 && ma35PcmDrum(key)) return PresetKind::Pcm;
@@ -380,6 +405,12 @@ std::string voiceLabel(const Song& song, const VoiceRef& voice) {
     }
     const char* name = presetName(chip, voice.bankMsb, voice.bankLsb, voice.program);
     if (name[0] != 0) return name;
+    // a user bank the song defines no voice for: the chip plays its ROM voice of the program (read: MA-3 middleware
+    // Bank_Program3, smaf-voices.md 3.4; MA-5 and MA-7 assumed alike, the MA-7 GL maps unknown banks the same way)
+    if (layered(chip) && voice.bankMsb == 124 && voice.bankLsb >= 1) {
+        name = presetName(chip, 124, 10, voice.program);
+        if (name[0] != 0) return name;
+    }
     if (voice.bankMsb == 0 && voice.bankLsb == 0) {
         // no bank chosen (a MIDI file, a new channel): the chip plays the General MIDI order of its preset bank
         name = chip == Chip::MA2 ? presetName(chip, 122, 0, voice.program) : presetName(chip, 124, 0, voice.program);

@@ -70,7 +70,7 @@ TEST_CASE("presets: which chips have built-in voices and which banks") {
             CHECK(kits[i].kit == (int)i);
         }
         CHECK(kits[0].role == BankRole::Preset);
-        CHECK(kits[1].role == (chip == Chip::MA7 ? BankRole::User : BankRole::Preset));
+        CHECK(kits[1].role == BankRole::Preset);
         CHECK(kits[2].role == BankRole::User);
         CHECK(kits[10].role == BankRole::Rom);
         for (const PresetBank& b : banks) CHECK(std::strlen(b.meaning) > 0);
@@ -126,7 +126,8 @@ TEST_CASE("presets: drum kits") {
     CHECK(std::string(drumName(Chip::MA3, 0, 23)).empty());   // the lists call 13..23 "Default": no instrument
     CHECK(std::string(drumName(Chip::MA3, 0, 85)).empty());
     CHECK(std::string(drumName(Chip::MA3, 2, 36)).empty());   // a user kit
-    CHECK(std::string(drumName(Chip::MA7, 1, 36)).empty());
+    CHECK(std::string(drumName(Chip::MA7, 1, 36)) == "Bass Drum H");  // the same Standard kit as kit 0
+    CHECK(std::string(drumName(Chip::MA7, 2, 36)).empty());
     CHECK(std::string(drumName(Chip::MA2, 0, 36)) == "Bass Drum H");
     CHECK(std::string(drumName(Chip::MA2, 1, 24)) == "SeqClick H");
     CHECK(std::string(drumName(Chip::MA2, 1, 28)) == "Brush Swirl H");
@@ -241,7 +242,8 @@ TEST_CASE("presets: the label of a channel's voice") {
     Song song = makeEmptySong(target(Chip::MA3));
     CHECK(voiceLabel(song, VoiceRef::preset(124, 0, 0)) == "GrandPno");
     CHECK(voiceLabel(song, VoiceRef::preset(124, 10, 127)) == "Gunshot");
-    CHECK(voiceLabel(song, VoiceRef::preset(124, 3, 5)) == "Bank 124/3, program 5");
+    CHECK(voiceLabel(song, VoiceRef::preset(124, 3, 5)) == "E.Piano2");  // no voice defined there: the ROM voice
+    CHECK(voiceLabel(song, VoiceRef::preset(124, 1, 0)) == "GrandPno");
     CHECK(voiceLabel(song, VoiceRef::preset(125, 0, 0)) == "Standard kit");
     CHECK(voiceLabel(song, VoiceRef::preset(125, 0, 10)) == "ROM kit");
     CHECK(voiceLabel(song, VoiceRef::preset(125, 0, 3)) == "Kit 3");
@@ -339,4 +341,17 @@ TEST_CASE("presets: the names and kinds agree with the authoring tools' default 
         checked++;
     }
     if (checked == 0) MESSAGE("no default voice lists found; test skipped");
+}
+
+TEST_CASE("presets: the built-in waves have names") {
+    CHECK(romWaveCount(Chip::MA3) == 7);
+    CHECK(romWaveCount(Chip::MA5) == 7);
+    CHECK(romWaveCount(Chip::MA7) == 29);
+    CHECK(romWaveCount(Chip::MA2) == 0);
+    CHECK(std::string(romWaveName(Chip::MA5, 0)) == "Kick");
+    CHECK(std::string(romWaveName(Chip::MA3, 6)) == "Crash");
+    CHECK(std::string(romWaveName(Chip::MA3, 7)).empty());
+    CHECK(std::string(romWaveName(Chip::MA7, 28)) == "Strings C5");
+    CHECK(std::string(romWaveName(Chip::MA7, 29)).empty());
+    CHECK(std::string(romWaveName(Chip::MA7, -1)).empty());
 }

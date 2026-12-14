@@ -40,11 +40,47 @@ TEST_CASE("voice chooser: the chip's banks and kits, the tune's voices, and pres
     d.place.bankLsb = 0;
     d.place.program = 5;
     d.name = "E.Piano2";
-    core::Voice out;
+    std::vector<core::Voice> out;
     CHECK(voiceui::presetDefinition(song, core::VoiceRef::preset(124, 0, 5), {d}, &out));
-    CHECK(out.name == "E.Piano2");
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].name == "E.Piano2");
     CHECK(voiceui::presetDefinition(song, core::VoiceRef::preset(0, 0, 5), {d}, &out));
     CHECK_FALSE(voiceui::presetDefinition(song, core::VoiceRef::preset(124, 10, 5), {d}, &out));  // ROM: not in the set
     CHECK_FALSE(voiceui::presetDefinition(song, core::VoiceRef::preset(124, 0, 6), {d}, &out));
     CHECK_FALSE(voiceui::presetDefinition(song, core::VoiceRef::song(0), {d}, &out));
+}
+
+TEST_CASE("voice catalog: an MA-7 preset of several zones is every zone, and a kit's sound is found by key") {
+    core::Target t;
+    t.chip = core::Chip::MA7;
+    core::Song song = core::makeEmptySong(t);
+    std::vector<core::Voice> defaults;
+    for (int z = 0; z < 3; z++) {
+        core::Voice v = core::makeVoice(core::Chip::MA7, core::VoiceKind::Wave);
+        v.place.bankMsb = 0x7C;
+        v.place.bankLsb = 0;
+        v.place.program = 48;
+        v.place.key = (std::uint8_t)(0x80 | (z * 40));
+        v.zoneHigh = (std::uint8_t)(z * 40 + 39);
+        v.name = "Strings1";
+        defaults.push_back(v);
+    }
+    core::Voice other = core::makeVoice(core::Chip::MA7, core::VoiceKind::Fm);
+    other.place.bankLsb = 0;
+    other.place.program = 49;
+    defaults.push_back(other);
+    core::Voice drum = core::makeDrumVoice(core::Chip::MA7, core::VoiceKind::Fm, 36);
+    drum.place.program = 1;
+    drum.name = "Bass Drum H";
+    defaults.push_back(drum);
+    std::vector<core::Voice> out;
+    REQUIRE(voiceui::presetDefinition(song, core::VoiceRef::preset(124, 0, 48), defaults, &out));
+    CHECK(out.size() == 3);
+    REQUIRE(voiceui::presetDefinition(song, core::VoiceRef::preset(124, 0, 49), defaults, &out));
+    CHECK(out.size() == 1);
+    core::Voice found;
+    REQUIRE(voiceui::kitSoundDefinition(song, 1, 36, defaults, &found));
+    CHECK(found.name == "Bass Drum H");
+    CHECK_FALSE(voiceui::kitSoundDefinition(song, 0, 36, defaults, &found));
+    CHECK_FALSE(voiceui::kitSoundDefinition(song, 1, 38, defaults, &found));
 }

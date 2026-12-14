@@ -5,6 +5,10 @@
 #include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
 #include "core/convert/tempo_detect.h"
+#include "core/voicelib.h"
+#include "core/voicelib_names.h"
+#include "platform/voice_library_fs.h"
+#include "platform/voices_folder.h"
 
 namespace edifon::app {
 
@@ -34,6 +38,15 @@ bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core
         if (tempoTold != nullptr) *tempoTold = told;
     };
     *song = core::importSmaf(data, options, &f);
+    // Names for the voices the file carries without them (core/voicelib_names.h): from the chip's default voice list
+    // when the voices folder has it, else drums by their key and General MIDI guesses only. A catalogue of its own,
+    // as this also runs on the worker thread of Convert many files; names are not in the file, so saving is the same.
+    core::VoiceCatalogue catalogue(platform::voiceLibraryFs());
+    const std::string folder = platform::voicesFolder();
+    if (!folder.empty()) catalogue.scan(folder);
+    core::NameVoicesOptions naming;
+    naming.readLibraries = false;
+    core::nameVoices(*song, catalogue, naming);
     return !f.hasErrors();
 }
 

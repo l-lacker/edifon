@@ -6,7 +6,10 @@
 #include "app/windows.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,6 +24,7 @@
 #include "platform/dialogs.h"
 #include "platform/file.h"
 #include "platform/path.h"
+#include "platform/thread.h"
 #include "platform/time.h"
 #include "platform/voices_folder.h"
 #include "ui/draw.h"
@@ -35,7 +39,7 @@ namespace vs = voicesetup;
 
 namespace {
 
-enum class Phase { Searching, Results, Done };
+enum class Phase { Searching, Results, Installing, Done };
 
 // One engine as the dialog shows it: what plays now, and the best build found that would be an improvement.
 struct EngineRow {
@@ -58,7 +62,32 @@ struct State {
     bool doneOk = true;
     bool searchedElsewhere = false;
     std::vector<std::string> pendingPlaces;  // dropped or chosen while a search ran
+    // a search that could not start because the last one was still stopping: started from the frame when it has
+    bool retrySearch = false;
+    std::vector<std::string> retryFolders;
+    bool retryStandard = false;
 };
+
+// The copying runs on a worker (review 6): hashing and copying up to thousands of files, maybe on a share, must not
+// stop the window. It waits first until the player has ended its engine hosts, which hold the engine files open.
+struct Installer {
+    platform::Thread thread;
+    std::atomic<bool> running{false};
+    std::atomic<bool> stopping{false};
+    // in
+    std::vector<es::EnginePair> pairs;
+    bool allowUnknown = false;
+    bool voices = false;
+    std::vector<vs::VoiceFile> voiceFiles;
+    std::string voiceRoot;
+    std::shared_ptr<const std::atomic<bool>> enginesReleased;
+    // out
+    es::InstallResult engineResult;
+    bool engineDone = false;
+    vs::InstallResult voiceResult;
+    bool voiceDone = false;
+};
+Installer g_installer;
 
 State g;
 // the searches run on workers and outlive an opening of the dialog by the moment they need to stop
@@ -78,8 +107,13 @@ void startSearch(const std::vector<std::string>& folders, bool standard) {
         eo.places.push_back(p);
         vo.folders.push_back(f);
     }
-    g_engines.start(eo);
-    g_voices.start(vo);
+    // a finder still stopping from before refuses to start: tried again from the frame (review 6)
+    const bool started = g_engines.start(eo) && g_voices.start(vo);
+    g.retrySearch = !started;
+    if (!started) {
+        g.retryFolders = folders;
+        g.retryStandard = standard;
+    }
     g.phase = Phase::Searching;
 }
 
@@ -117,16 +151,26 @@ void evaluate() {
 void begin() {
     g = State();
     g.opened = true;
-    // a search of the last opening that is still stopping
+    // a search of the last opening that is still stopping: no waiting here; the new one starts when it has
     g_engines.cancel();
     g_voices.cancel();
-    for (int i = 0; i < 400 && (g_engines.running() || g_voices.running()); i++) platform::sleepMs(5);
     evaluate();  // what plays now, shown while the search runs
     startSearch(std::vector<std::string>(), true);
 }
 
+void finishInstall();
+
 void collect() {
+    if (g.phase == Phase::Installing) {
+        if (!g_installer.running.load()) finishInstall();
+        return;
+    }
     if (g.phase != Phase::Searching || g_engines.running() || g_voices.running()) return;
+    if (g.retrySearch) {
+        const std::vector<std::string> folders = g.retryFolders;
+        startSearch(folders, g.retryStandard);
+        return;
+    }
     const es::FindResult r = g_engines.result();
     for (const es::EnginePair& p : r.pairs) {
         bool known = false;
@@ -137,11 +181,11 @@ void collect() {
     g.found.cancelled = g.found.cancelled || r.cancelled;
     g.found.limited = g.found.limited || r.limited;
     const vs::FindResult v = g_voices.result();
-    for (const vs::VoiceFile& f : v.files) {
-        bool known = false;
-        for (const vs::VoiceFile& h : g.voiceFiles) known = known || platform::placeKey(h.path) == platform::placeKey(f.path);
-        if (!known) g.voiceFiles.push_back(f);
-    }
+    // each key once: placeKey asks the file system about every part of a path (review 6: pairs of thousands froze it)
+    std::set<std::string> have;
+    for (const vs::VoiceFile& h : g.voiceFiles) have.insert(platform::placeKey(h.path));
+    for (const vs::VoiceFile& f : v.files)
+        if (have.insert(platform::placeKey(f.path)).second) g.voiceFiles.push_back(f);
     g.phase = Phase::Results;
     evaluate();
     if (!g.pendingPlaces.empty()) {
@@ -173,34 +217,69 @@ bool canUse() {
 }
 
 void useThem() {
+    if (g_installer.running.load()) return;
+    g_installer.thread.join();
     g.doneLines.clear();
     g.doneOk = true;
-    std::vector<es::EnginePair> pairs;
-    bool allowUnknown = false;
+    Installer& in = g_installer;
+    in.pairs.clear();
+    in.allowUnknown = false;
     for (const EngineRow& r : g.rows) {
         if (!r.offer || (enginewords::needsTick(r.pair.quality()) && !r.ticked)) continue;
-        pairs.push_back(r.pair);
-        allowUnknown = allowUnknown || r.pair.quality() == es::Quality::Unknown;
+        in.pairs.push_back(r.pair);
+        in.allowUnknown = in.allowUnknown || r.pair.quality() == es::Quality::Unknown;
     }
-    if (!pairs.empty()) {
-        es::InstallOptions o;
-        o.allowUnknown = allowUnknown;
-        const es::InstallResult res = es::install(pairs, o);
-        g.doneOk = g.doneOk && res.ok;
-        for (const es::Step& s : res.steps) {
+    in.voices = vs::addsSomething(g.voicesFound, g.voicesNow);
+    in.voiceFiles = g.voiceFiles;
+    in.voiceRoot = in.voices ? vs::installRoot() : std::string();
+    in.engineDone = in.voiceDone = false;
+    in.stopping = false;
+    // the player's hosts hold the engine files open: they end first, and start again at the next sound (review 6)
+    in.enginesReleased = !in.pairs.empty() ? app().player.releaseEngines() : std::shared_ptr<const std::atomic<bool>>();
+    in.running = true;
+    g.phase = Phase::Installing;
+    if (!in.thread.start(
+            [] {
+                Installer& w = g_installer;
+                if (w.enginesReleased)
+                    for (int i = 0; i < 1500 && !w.enginesReleased->load() && !w.stopping.load(); i++) platform::sleepMs(10);
+                if (!w.pairs.empty() && !w.stopping.load()) {
+                    es::InstallOptions o;
+                    o.allowUnknown = w.allowUnknown;
+                    w.engineResult = es::install(w.pairs, o);
+                    w.engineDone = true;
+                }
+                if (w.voices && !w.stopping.load()) {
+                    w.voiceResult = vs::install(w.voiceFiles, w.voiceRoot);
+                    w.voiceDone = true;
+                }
+                w.running = false;
+            },
+            "engine setup")) {
+        in.running = false;  // finishInstall says that nothing was done
+    }
+}
+
+// On the main thread, once the worker has ended: its results in words (translations belong here).
+void finishInstall() {
+    Installer& in = g_installer;
+    in.thread.join();
+    if (in.engineDone) {
+        g.doneOk = g.doneOk && in.engineResult.ok;
+        for (const es::Step& s : in.engineResult.steps) {
             // the English sentence is the key of its translation; the arguments go in afterwards
             es::Step t = s;
             t.message = TR(s.message.c_str());
             g.doneLines.push_back(es::stepText(t));
         }
     }
-    if (vs::addsSomething(g.voicesFound, g.voicesNow)) {
-        const vs::InstallResult v = vs::install(g.voiceFiles, vs::installRoot());
+    if (in.voiceDone) {
+        const vs::InstallResult& v = in.voiceResult;
         g.doneOk = g.doneOk && v.ok;
         char text[600];
         std::snprintf(text, sizeof text, TR("%d voice files were copied to %s; %d were there already."), v.copied, v.root.c_str(), v.skipped);
         g.doneLines.push_back(text);
-        for (const std::string& e : v.errors) g.doneLines.push_back(e);
+        for (const std::string& line : v.errors) g.doneLines.push_back(line);
         // the Voice window and the MA-2 export read the new lists at once
         voiceui::restartLibraries();
     }
@@ -291,6 +370,15 @@ void voiceRows() {
 
 }  // namespace
 
+void engineSetupShutdown() {
+    // before the program's statics go: the workers read tables that end with them (review 6)
+    g_installer.stopping = true;
+    g_engines.stop();
+    g_voices.cancel();
+    for (int i = 0; i < 300 && g_voices.running(); i++) platform::sleepMs(10);
+    g_installer.thread.join();
+}
+
 void openEngineSetup() {
     app().view.showEngineSetup = true;
 }
@@ -356,6 +444,12 @@ void engineSetupDialog(App&, bool* open) {
     section(TR("Voice lists"));
     voiceRows();
 
+    if (g.phase == Phase::Installing) {
+        ImGui::Dummy(ImVec2(0, px(6.0f)));
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::TextUnformatted(TR("Copying the files..."));
+        ImGui::PopFont();
+    }
     if (g.phase == Phase::Done) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
         section(TR("What was done"));
@@ -380,6 +474,7 @@ void engineSetupDialog(App&, bool* open) {
     const float bw = px(110.0f), gap = px(6.0f);
     ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - bw * 2.0f - gap);
     const bool searching = g.phase == Phase::Searching;
+    const bool installing = g.phase == Phase::Installing;
     const bool usable = canUse();
     bool use = false;
     if (g.phase == Phase::Done) {
@@ -400,11 +495,13 @@ void engineSetupDialog(App&, bool* open) {
         }
         hint(TR("Stop searching and show what was found so far"));
     } else {
+        ImGui::BeginDisabled(installing);
         close = button(TR("Close"), ImVec2(bw, bh));
-        hint(TR("Close this dialog"));
+        ImGui::EndDisabled();
+        hint(installing ? TR("Wait until the files are copied") : TR("Close this dialog"));
     }
     if (dialogEnter() && usable) use = true;
-    if (dialogEscape()) {
+    if (dialogEscape() && !installing) {
         g_engines.cancel();
         g_voices.cancel();
         close = true;

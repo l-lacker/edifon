@@ -47,6 +47,7 @@ public:
     bool setDouble(std::string_view section, std::string_view key, double value);
     bool setBool(std::string_view section, std::string_view key, bool value);
 
+    // Both remove every copy of a key or section that is written more than once. False if there was none.
     bool erase(std::string_view section, std::string_view key);
     bool eraseSection(std::string_view section);
 

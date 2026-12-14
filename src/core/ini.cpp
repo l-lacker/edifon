@@ -335,23 +335,32 @@ bool Ini::setDouble(std::string_view section, std::string_view key, double value
 bool Ini::setBool(std::string_view section, std::string_view key, bool value) { return set(section, key, value ? "true" : "false"); }
 
 bool Ini::erase(std::string_view section, std::string_view key) {
-    const long i = find(section, key);
-    if (i < 0) return false;
-    lines_.erase(lines_.begin() + i);
-    return true;
+    // Every copy goes: with only the first one removed, a second line of the same key would take its place.
+    bool any = false;
+    for (long i = find(section, key); i >= 0; i = find(section, key)) {
+        lines_.erase(lines_.begin() + i);
+        any = true;
+    }
+    return any;
 }
 
 bool Ini::eraseSection(std::string_view section) {
     if (section.empty()) return false;
-    for (std::size_t i = 0; i < lines_.size(); i++) {
-        if (lines_[i].kind != Kind::Section || !sameName(lines_[i].name, section)) continue;
+    // A section may be written more than once; its keys are found in every part, so every part goes.
+    bool any = false;
+    std::size_t i = 0;
+    while (i < lines_.size()) {
+        if (lines_[i].kind != Kind::Section || !sameName(lines_[i].name, section)) {
+            i++;
+            continue;
+        }
         std::size_t end = i + 1;
         while (end < lines_.size() && lines_[end].kind != Kind::Section) end++;
         // a blank line that separated this section from the next one goes with it
         lines_.erase(lines_.begin() + (long)i, lines_.begin() + (long)end);
-        return true;
+        any = true;
     }
-    return false;
+    return any;
 }
 
 std::vector<std::string> Ini::sections() const {

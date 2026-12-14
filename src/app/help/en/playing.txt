@@ -1,7 +1,7 @@
 @title = Play, loop and listen
 @keywords = play, stop, pattern, song, loop, position, level meter, sound, engine
 
-**To play the tune**, press [Space] or the Play button in the toolbar. Press again to pause. The sound is made by Yamaha's emulator of the tune's chip; see [[about-sound]]. If there are no engine files the program says so in a box and the transport stays off; see [[trouble-engines]].
+**To play the tune**, press [Space] or the Play button in the toolbar. Press again to pause. The sound is made by Yamaha's emulator of the tune's chip; see [[about-sound]]. If there are no engine files the program says so in a box and nothing is heard; see [[trouble-engines]].
 
 **Pattern or Song.** The Pattern button plays the pattern you edit, again and again. The Song button plays the whole tune as arranged in the [[playlist]], once. Beside it, **Loop** makes song mode start again at the end instead of stopping.
 
@@ -9,12 +9,16 @@
 
 **The position.** TIME shows minutes, seconds and thousandths. Click or drag in the ruler of the piano roll or the playlist to move it.
 
-**While it plays you can edit.** A change is heard about half a second after you stop moving things; the tune keeps playing and switches to the new version without a gap.
+**While it plays you can edit.** A change is heard about a quarter of a second after your last change, or as soon as you let go of what you drag; the tune keeps playing and switches to the new version without a gap.
 
 **Muting and listening alone.** The green lamp of a channel mutes it; Ctrl and a click leaves only that channel sounding.
+
+**Metronome.** The Metronome button in the toolbar adds a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune and not written into any file.
 
 **Meters.** The level meter shows how loud the chip plays, and its red lamps light when it clips. VOICES shows the notes sounding now and the most the chip plays at once. The two small lamps show when the handset's lamp and motor would work; see [[words-lamp]].
 
 **Trying a sound.** Clicking a key of the piano in the piano roll or the voice window, or a file in the browser, plays it at once.
 
-> The level meter follows the tune only: clicks, recorded sounds and keys you play while the tune runs do not move it. On an MA-7 the keys you play use MA-5 voices, and starting in the middle of a tune can drop notes that began earlier.
+> The level meter shows what goes to the sound device: the tune, the keys you play, recorded sounds and the metronome. On an MA-7 the keys you play use MA-5 voices, and starting in the middle of a tune can drop notes that began earlier.
+
+> A file in the [[browser]] has a player of its own, with a bar to seek in it, a loop, a volume, a key and a speed.

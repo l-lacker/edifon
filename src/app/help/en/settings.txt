@@ -1,7 +1,7 @@
 @title = Settings
 @keywords = sound device, buffer, midi keyboard, theme, font, size, language, folders, engines
 
-Settings is in the Tools menu. It has four pages, chosen at the left; **Apply** keeps the changes and leaves the window open, **OK** keeps them and closes it, and **Cancel** puts everything back as it was. The look and the language change at once so that you can judge them, and Cancel returns them too.
+Settings is in the Tools menu. It has five pages, chosen at the left; **Apply** keeps the changes and leaves the window open, **OK** keeps them and closes it, and **Cancel** puts everything back as it was. The look and the language change at once so that you can judge them, and Cancel returns them too.
 
 # Sound
 
@@ -17,6 +17,10 @@ The same choices are in the View menu.
 
 **Save in** is where a new project is saved unless you choose another folder; the usual place is the Documents folder. **Places in the browser** is the list of folders the [[browser]] shows; add and remove them here or in the browser.
 
+# Ringtones
+
+**New tunes are written for** is the chip a tune you start with New is made for. The tune you have open keeps its chip, and any tune can change it later with the chip button; see [[chipchooser]]. Under **Opening files**, **Open ringtones with Edifon** makes a double-click on an .mmf ringtone or an .edifon project in Windows open it in Edifon. It is for you only, takes effect at once, and **Stop opening ringtones with Edifon** gives the files back to the program that opened them before.
+
 # Engines
 
-The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so that what you hear is what a phone plays. They are Yamaha's files and are not part of Edifon. This page says, for MA-1 to MA-5 and for MA-7, whether the engine plays, which build it is and from which folder it is taken. **Find engines...** opens the dialog that looks for the engines and Yamaha's voice lists on your computer and copies them where Edifon reads them; **Look again** reads the files again after you copied them by hand. See [[trouble-engines]] and [[about-sound]].
+The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so that what you hear is what a phone plays. They are Yamaha's files and are not part of Edifon. This page says, for MA-1 to MA-5 and for MA-7, whether the engine plays, which build it is and from which folder it is taken. **Find engines...** opens the dialog [[enginesetup|Set up the sound engines]], which looks for the engines and Yamaha's voice lists on your computer and copies them where Edifon reads them; **Look again** reads the files again after you copied them by hand. See [[trouble-engines]] and [[about-sound]].

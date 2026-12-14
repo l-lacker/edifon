@@ -3,15 +3,16 @@
 
 | Kind | Extension | What Edifon does with it |
 | --- | --- | --- |
-| Ringtone | .mmf | listen, look inside it in the [[inspector]]; opening as a tune is still being built, and so is saving |
-| MIDI file | .mid, .midi, .rmi, .kar | opens as a tune through the guided import of [[walk-midi]]; export from [[export]] |
+| Ringtone | .mmf | opens as a tune, see [[walk-listen]]; Save writes it back, Export writes the file for a phone, see [[make-file]]; the [[inspector]] shows how it is built |
+| MIDI file | .mid, .midi, .rmi, .kar | opens as a tune; **File > Import MIDI...** fits it to the phone's chip through the guided import of [[walk-midi]]; export from [[export]] |
 | Edifon project | .edifon | opens and saves a tune with everything in it: patterns, the playlist, voices, sounds, scripts, pictures |
 | Sound | .wav, .aif, .flac, .mp3 | added in the [[samples]] window, or made into a ringtone as in [[walk-sound]]; WAV is also written by Export |
-| Sound effect | .spf | read in the Inspector |
+| Sound effect | .spf | a SMAF Phrase: opens as a tune, plays, and is saved again as a sound effect; the [[inspector]] reads it too |
+| Other ringtones | .mld, .pmd, .dxm and the like | listed in the browser, greyed, with the name of the format; Edifon does not open them |
 | Recipe | .ini | the steps of [[batch]] |
 
 **Opening files.** A file opens with [Ctrl+O], by dragging it onto the window, by double-clicking it in the [[browser]], or from Explorer. Only one Edifon runs at a time: a file opened while it is running goes to the first window, which comes to the front. Start the program again with the option --new-instance to get a second copy.
 
-**From Explorer.** Edifon opens a file named on its command line, so Open with in Explorer works. Making a double-click open .mmf and .edifon files is not in Settings yet.
+**From Explorer.** Edifon opens a file named on its command line, so Open with in Explorer works. To make a double-click open .mmf and .edifon files in Edifon, press **Open ringtones with Edifon** on the Ringtones page of [[settings]]; it acts at once and can be taken back there.
 
-> A MIDI file opened as a tune is not changed on disk. Save writes a project; to write a MIDI file use Save as and the MIDI kind, or Export.
+> A MIDI file brought in with **File > Import MIDI...** is not changed on disk. Save asks for a name and a kind: an Edifon project, a ringtone (.mmf) or a MIDI file. Export has more choices; see [[export]].

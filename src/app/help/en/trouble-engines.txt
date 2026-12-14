@@ -1,16 +1,16 @@
 @title = The engines are missing
 @keywords = engine, dll, emulator, yamaha, not found, reference build, find engines, set up, voice lists, engines folder, ma5, ma7
 
-The engines are the files that make the sound: Yamaha's own emulators of the MA chips. Edifon cannot carry them, because they are Yamaha's work; they come with Yamaha's authoring tools. When one is missing, pressing Play or a key shows a box for the chip with the button **Find them...**.
+The engines are the files that make the sound: Yamaha's own emulators of the MA chips. Edifon cannot carry them, because they are Yamaha's work; they come with Yamaha's authoring tools. When one is missing, pressing Play or a key shows a box that says which engine is missing and that Settings, Engines can set it up.
 
-**Find them...**, Tools > **Set up the sound engines...** and **Find engines...** in Settings all open the same dialog. It looks at once in the folders of Yamaha's tools installed on this computer and under Program Files, and says what it found in plain words, for example "Found in the folder of Yamaha's ATS-MA5-SMAF: the MA-5 engine, version 1.5.5.0, the best one known". **Use these** copies the files beside Edifon (or into Edifon's folder in your profile when the program's folder cannot be written), and Edifon plays with them at once. **Look in another folder...** searches a folder you choose; dropping the DLL files or a folder on the dialog does the same.
+Tools > **Set up the sound engines...** and **Find engines...** in Settings both open the same dialog, described on [[enginesetup]]. It also opens by itself the first time you start the program with no engine. It looks at once in the folders of Yamaha's tools installed on this computer and under Program Files, and says what it found in plain words, for example "Found in the folder of Yamaha's ATS-MA5-SMAF: the MA-5 engine, version 1.5.5.0, the best one known". **Use these** copies the files beside Edifon (or into Edifon's folder in your profile when the program's folder cannot be written), and Edifon plays with them at once. **Look in another folder...** searches a folder you choose; dropping the DLL files or a folder on the dialog does the same.
 
 | Engine | Files | Comes with, for example |
 | --- | --- | --- |
 | MA-1 to MA-5 | M5_EmuHw.dll and M5_EmuSmw5.dll | ATS-MA5-SMAF, ATS-MA3-L, SMAF Phrase Authoring Tool |
 | MA-7 | M7_EmuHw.dll and M7_EmuSmw7.dll | MCP-MA7, SCAS-MA7-SMAF, Wave Sound Decorator |
 
-Yamaha shipped several builds of each file. Edifon is measured against one of them, the best one known; another build that plays the same or nearly the same is offered with a word on what that means, and is used only after you tick **Use this build**. A build that plays differently every time is never used.
+Yamaha shipped several builds of each file. Edifon is measured against one of them, the best one known; another build is offered with a word on how it plays, and is used only after you tick **Use this build**. A build that plays differently every time is never used.
 
 The same dialog finds Yamaha's voice lists, which the voice chooser and MA-2 ringtones need: with them the 128 preset voices of MA-2 can be edited and are written into MA-2 ringtones.
 

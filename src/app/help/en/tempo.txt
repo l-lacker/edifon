@@ -1,0 +1,25 @@
+@title = Tempo and bars of an opened ringtone
+@keywords = tempo, bars, meter, tap along, bar 1, beat, ringtone, milliseconds, pickup, guess
+
+A ringtone file keeps time in thousandths of a second. It has no tempo and no bars, only notes at moments. When Edifon opens one, it works out the tempo from the notes and lays bars over them, so that the piano roll, the playlist and the rack show a tune as you know it. This is a guess, and this page is about checking it and putting it right. Nothing moves in time when you change it: only the lines that show bars and beats move.
+
+# Opening the dialog
+
+Choose **Tools > Tempo and bars of this tune...**. When Edifon could not tell the tempo at all, the status bar says "The tempo of this tune could not be told: bars are in milliseconds" and offers a button **Tempo and bars...** that opens it.
+
+# What the dialog shows
+
+At the top Edifon says what it thinks, in words: sure, fairly sure, unsure, or that it could not tell. Below it a strip draws the notes of the tune against bar lines made from the tempo, meter and bar 1 you have chosen. With the right values the notes fall on the lines.
+
+| Part | What it does |
+| --- | --- |
+| Tempo | the beats per minute. Click one of the runners-up Edifon weighed to use it, or type a tempo from 40 to 400 and press [Enter] |
+| Tap along | while the tune plays, click it in time with the beat; three clicks or more set the tempo |
+| Meter | how many beats a bar has: 2/4, 3/4, 4/4 or 6/8 |
+| Bar 1 | where the first bar begins. **A beat earlier** and **A beat later** move it; the notes before it are a pickup. The place is written beside them |
+| Play, Stop | play the tune to check the beat or to tap along |
+| Back to the guess | puts back what Edifon found |
+
+**Apply** gives the tune this tempo and these bars as one undo step named "Change tempo and bars". **Cancel** leaves the tune as it was.
+
+> If the tune is a performance played freely, with no steady beat, no tempo will make the notes fall on lines. Choose the one that looks best, or leave the guess.

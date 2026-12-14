@@ -121,3 +121,27 @@ TEST_CASE("help sources: every shortcut of the program is on the keys page") {
         CHECK(all.find(k) != std::string::npos);
     }
 }
+
+// A numbered step must start its own line: "...the toolbar.3. Press" swallowed a step once.
+TEST_CASE("help sources: a numbered step does not start in the middle of a line") {
+    const std::string app = appFolder();
+    if (app.empty()) return;
+    const std::string en = edifon::platform::join(edifon::platform::join(app, "help"), "en");
+    const std::string ru = edifon::platform::join(edifon::platform::join(app, "help"), "ru");
+    for (const std::string& folder : {en, ru}) {
+        std::vector<edifon::platform::DirEntry> entries;
+        if (!edifon::platform::listDir(folder, &entries)) continue;
+        for (const edifon::platform::DirEntry& e : entries) {
+            if (e.isDir) continue;
+            const std::string text = textOf(edifon::platform::join(folder, e.name));
+            for (size_t i = 1; i + 4 < text.size(); i++) {
+                if (text[i] != '.' || text[i - 1] == ' ' || text[i - 1] == '\n' || (text[i - 1] >= '0' && text[i - 1] <= '9')) continue;
+                size_t j = i + 1;
+                while (j < text.size() && j < i + 3 && text[j] >= '0' && text[j] <= '9') j++;
+                const bool glued = j > i + 1 && j + 1 < text.size() && text[j] == '.' && text[j + 1] == ' ';
+                INFO(folder << "/" << e.name << " near: " << text.substr(i > 20 ? i - 20 : 0, 40));
+                CHECK_FALSE(glued);
+            }
+        }
+    }
+}

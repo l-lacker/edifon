@@ -19,7 +19,7 @@ The notes sound on the selected channel with its voice. While the typing keyboar
 
 # Record
 
-Press **Record** in the toolbar; it turns red. Pressed while stopped it arms and starts playing. While it plays, what you play is written into the pattern you edit. Each pass is one undo step, and the starts of the notes are pulled to the snap of the piano roll. When a pattern loops, the next pass is added to what is there. In song mode it writes into the one clip of the channel under the play position; if several clips play there, the piano roll says to record in Pattern mode.
+Press **Record** in the toolbar; it turns red. Pressed while stopped it arms, plays one bar of clicks as a count-in, and then starts the tune. While it plays, what you play is written into the pattern you edit. Each pass is one undo step, and the starts of the notes are pulled to the snap of the piano roll. When a pattern loops, the next pass is added to what is there. In song mode it writes into the one clip of the channel under the play position; if several clips play there, the piano roll says to record in Pattern mode.
 
 Notes keep the length you played them; only their starts move to the grid. The typing keyboard plays at a fixed velocity of 100.
 
@@ -29,6 +29,6 @@ Press Record, then Stop. Now each key you press adds a note as long as the snap 
 
 # A MIDI keyboard
 
-Choose it in Settings, on the Sound page. Its notes sound on the selected channel, and the sustain pedal works.
+Choose it in Settings, on the Sound page. Its notes sound on the selected channel, and the sustain pedal works. Record writes what you play on it into the pattern, as it does for the typing keyboard, with the velocity you played. The pitch bend and modulation wheels move the sound while you play, but they are not written into the pattern.
 
-> Writing what you play on a MIDI keyboard into the pattern does not work reliably yet: the keyboard sounds, but the notes may not be recorded. Use the typing keyboard to record. Pitch bend and modulation from a keyboard are not passed on yet, and Record starts at once, without a count-in. If your keyboard is not seen at all, see [[trouble-keyboard]].
+> If your keyboard is not seen at all, see [[trouble-keyboard]].

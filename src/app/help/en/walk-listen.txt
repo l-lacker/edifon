@@ -1,13 +1,22 @@
 @title = Listen to a ringtone and look inside it
-@keywords = open, mmf, play, ringtone, inspect
-; REVISE: opening ringtone (MMF) files as tunes is still being built. Rewrite the steps as they are when it works.
+@keywords = open, mmf, spf, play, ringtone, inspect, change, save, tempo
 
-Opening a ringtone file as a tune is being built into the program. Until then Edifon cannot open an MMF file as a tune and says so when you try. What works today is looking at the file without opening it as a tune:
+A ringtone file opens as a tune, like any other. You can hear it, look at its notes in the piano roll, change them and save it again.
 
-1. Press [F12] or choose **Inspector** in the View menu. The [[inspector]] opens, also when no tune is open.
-2. Drag an MMF file onto it, or press **Open a file to inspect** in its window, and read how the file is built: its chunks, its notes, its voices, its pictures and its checksum.
-3. To compare two files, press **Compare with another file**.
+1. Choose **Open a ringtone...** on the start page, or press [Ctrl+O], and pick an .mmf file. A sound effect (.spf, a SMAF Phrase) opens the same way. You can also drag the file onto the window or double-click it in the [[browser]]. If a tune with unsaved changes is open, Edifon asks first.
+2. The tune opens with a channel for each channel that plays. Its chip is the chip the file was made for, shown in the toolbar.
+3. Press [Space] to play. The sound is made by the chip's emulator, so you hear what a phone plays. If a box says the engine is missing, see [[enginesetup]].
+4. A ringtone has no tempo and no bars in it. Edifon works out the tempo from the notes, and the bar lines follow from it. If the bars look wrong in the piano roll, open **Tools > Tempo and bars of this tune...** and put them right; see [[tempo]].
+5. A ringtone is one long pattern. To cut it into the patterns that repeat, use **Tools > Find the patterns...**; see [[patternize]].
+6. Change what you like. Every change can be undone, and **Edit > History...** lists them; see [[history]].
+7. Press [Ctrl+S] to write the ringtone back where it came from. To make a copy for a phone, see [[make-file]].
 
-You can also hear any file listed in the [[browser]] by clicking it, and a MIDI file opens as a tune with [Ctrl+O].
+# Looking inside the file
 
-When opening works, a ringtone opens as one pattern, with a channel for each channel that plays, and [Space] plays it.
+To see how the file is built, open the [[inspector]] with [F12] or **Inspector** in the View menu. Drag a file onto it, or press **Open a file to inspect...**, and read its chunks, notes, voices, pictures and checksum. **Compare with another file...** shows where two files differ. The Inspector works also when no tune is open.
+
+# Other kinds of ringtone
+
+Ringtones of other makers, such as .mld, .pmd and .dxm, are listed in the browser but are not opened: Edifon works with Yamaha's SMAF and with MIDI. Opening one says what format it is.
+
+> You can also hear any file listed in the browser by clicking it; see [[browser]].

@@ -416,11 +416,14 @@ void toolsMenu(State& st, const Ctx& c) {
     hint(TR("Let the notes of each chord start one after another, as on a guitar"));
     if (ImGui::MenuItem(TR("Arpeggio..."))) openTool(st, c, PanelArpeggio);
     hint(TR("Turn each chord into a run of its notes"));
-    if (ImGui::MenuItem(TR("Chop to the snap step"))) {
+    {
         const Tick step = toolStep(c);
-        if (any && st.drag.kind == DragKind::None) commit(st, c, "Chop notes", roll::chop(roll::withFlags(*c.notes, st.sel), step));
+        const bool tooMany = roll::chopCount(roll::withFlags(*c.notes, st.sel), step) > roll::kMaxToolNotes;
+        if (ImGui::MenuItem(TR("Chop to the snap step"), nullptr, false, !tooMany)) {
+            if (any && st.drag.kind == DragKind::None) commit(st, c, "Chop notes", roll::chop(roll::withFlags(*c.notes, st.sel), step));
+        }
+        hint(tooMany ? TR("Too many pieces: choose a longer snap step or select fewer notes") : TR("Cut every note into pieces one snap step long"));
     }
-    hint(TR("Cut every note into pieces one snap step long"));
     if (ImGui::BeginMenu(TR("Flip"))) {
         if (ImGui::MenuItem(TR("In time"))) runTool(st, c, "Flip in time", roll::flipTime);
         hint(TR("Play the notes backwards: the first becomes the last"));
@@ -559,6 +562,11 @@ void toolPanel(State& st, const Ctx& c) {
                 ImGui::PushID(10 + i);
                 if (choice(TR(modes[i]), (int)v[0] == i, TR("The order the notes of the chord are played in"))) v[0] = (float)i;
                 ImGui::PopID();
+            }
+            if (roll::arpeggioCount(pn.base, arpStep(c, pn.choice)) > roll::kMaxToolNotes) {
+                ImGui::PushStyleColor(ImGuiCol_Text, theme().c.bad);
+                ImGui::TextUnformatted(TR("Too many notes: choose a longer step or select fewer chords."));
+                ImGui::PopStyleColor();
             }
             break;
         }

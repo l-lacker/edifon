@@ -1776,3 +1776,5 @@ Add the files or a folder to convert, or drop them on this window = Добавь
 Add a WAV or AIFF file to use a recorded sound in the tune = Добавьте файл WAV или AIFF, чтобы использовать записанный звук в мелодии
 Type the tune's title to begin; every detail here is optional = Начните с названия мелодии; все сведения здесь необязательны
 A phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file. = Телефон может показывать название и исполнителя во время звучания мелодии, а права говорят, кто может копировать или менять файл.
+Too many pieces: choose a longer snap step or select fewer notes = Слишком много кусков: выберите шаг привязки длиннее или выделите меньше нот
+Too many notes: choose a longer step or select fewer chords. = Слишком много нот: выберите шаг длиннее или выделите меньше аккордов.

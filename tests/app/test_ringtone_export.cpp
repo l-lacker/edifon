@@ -2,9 +2,9 @@
 // cannot keep of a tune is found.
 #include "doctest.h"
 
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/export/ringtone_export.h"
 #include "core/model/edit.h"
+#include "core/model/sample.h"
 
 using namespace edifon;
 using namespace edifon::app::exporting;
@@ -150,11 +150,9 @@ TEST_CASE("ringtone export: what a ringtone cannot keep of a tune") {
     s.playlist.push_back(c);
     t = projectOnlyThings(s);
     CHECK(t.size() == 2);
-    app::rack::clearAddedDrumLines();
-    CHECK(app::rack::addDrumLine(9, 40));
+    s.channels[9].drumLines = {40};
     t = projectOnlyThings(s);
     CHECK(t.size() == 3);
-    app::rack::clearAddedDrumLines();
 }
 
 TEST_CASE("ringtone export: the text codes") {
@@ -163,4 +161,41 @@ TEST_CASE("ringtone export: the text codes") {
     CHECK(codeTypeOf(TextCode::ShiftJis) == 0);
     CHECK(codeTypeOf(TextCode::Utf8) == 0x23);
     for (int i = 0; i < kTextCodeCount; i++) CHECK(std::string(textCodeName((TextCode)i)).size() > 3);
+}
+
+TEST_CASE("ringtone export: the same sentence is said once") {
+    Song s = tune(Chip::MA2);
+    // three channels on a voice that MA-2 cannot write without a definition give the same error three times
+    for (int ch = 1; ch < 4; ch++) {
+        Note n;
+        n.start = 0;
+        n.length = kTicksPerQuarter;
+        n.key = 60;
+        n.velocity = 100;
+        addNote(editPart(s, 0, ch), n);
+        s.channels[(std::size_t)ch].voice = VoiceRef::preset(124, 0, 59);
+    }
+    const RingtonePlan p = planRingtone(s, RingtoneOptions());
+    for (std::size_t i = 0; i < p.errors.size(); i++)
+        for (std::size_t j = i + 1; j < p.errors.size(); j++) CHECK(p.errors[i] != p.errors[j]);
+    for (std::size_t i = 0; i < p.notes.size(); i++)
+        for (std::size_t j = i + 1; j < p.notes.size(); j++) CHECK(p.notes[i] != p.notes[j]);
+}
+
+TEST_CASE("ringtone export: a recorded sound that did not reach the file is said, not silently dropped") {
+    Song s = tune();
+    Sample smp;
+    smp.name = "Kick";
+    smp.sound.rate = 8000;
+    smp.sound.channels = 1;
+    smp.sound.samples.assign(4000, 1000);
+    addSample(s, smp);
+    const RingtonePlan p = planRingtone(s, RingtoneOptions());
+    REQUIRE(p.ok);
+    CHECK(p.sounds == 1);
+    if (p.soundBytes == 0) {
+        bool said = false;
+        for (const std::string& n : p.notes) said = said || n.find("recorded sound") != std::string::npos;
+        CHECK(said);
+    }
 }

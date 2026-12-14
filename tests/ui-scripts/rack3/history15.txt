@@ -1,0 +1,7 @@
+# At 150 percent (run with scale 1.5): Edit, History... on a tune with no changes yet: the empty list says what it is for.
+10 move 112 21
+11 click
+14 move 165 145
+15 click
+30 shot build/ui-shots/rack3/history15.png
+32 quit

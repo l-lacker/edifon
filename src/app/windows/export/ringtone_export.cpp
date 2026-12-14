@@ -2,7 +2,6 @@
 
 #include <cstdio>
 
-#include "app/windows/channel_rack/drum_lines.h"
 #include "core/convert/phrase_export.h"
 #include "core/convert/smaf_export.h"
 
@@ -98,10 +97,20 @@ RingtonePlan planRingtone(const Song& song, const RingtoneOptions& options, Tran
     p.voices = (int)song.voices.size();
     p.sounds = (int)song.samples.size();
     p.sizeLimit = chipFileLimit(song.target);
+    // One sentence once: a finding comes for each channel or part, and the same words three times say nothing more.
+    const auto addOnce = [](std::vector<std::string>* list, const std::string& sentence) {
+        for (const std::string& s : *list)
+            if (s == sentence) return;
+        list->push_back(sentence);
+    };
     for (const core::Finding& f : findings.all()) {
-        if (f.severity == core::Severity::Error) p.errors.push_back(findingSentence(f, tr));
-        else if (f.severity == core::Severity::Warning || f.code == "convert.smaf.not_compressed" || f.code == "convert.smaf.copy_status") p.notes.push_back(findingSentence(f, tr));
+        if (f.severity == core::Severity::Error) addOnce(&p.errors, findingSentence(f, tr));
+        else if (f.severity == core::Severity::Warning || f.code == "convert.smaf.not_compressed" || f.code == "convert.smaf.copy_status") addOnce(&p.notes, findingSentence(f, tr));
     }
+    // A tune that holds recorded sounds whose bytes did not reach the file would be written silent, with no word of it from
+    // the writer (walks r4-04-export). Said here until the writer carries them; it stays quiet as soon as it does.
+    if (!p.phrase && !p.bytes.empty() && p.sounds > 0 && p.soundBytes == 0)
+        addOnce(&p.notes, tr("The recorded sound of this tune is not written into the file yet, so the ringtone would play without it."));
     if (p.bytes.empty() && p.errors.empty()) p.errors.push_back(tr("The tune cannot be written as a file of this kind."));
     p.ok = !p.bytes.empty() && p.errors.empty();
     if (p.ok && p.tooBig()) {
@@ -119,7 +128,7 @@ std::vector<const char*> projectOnlyThings(const Song& song) {
     for (const core::Channel& c : song.channels) names = names || !c.name.empty() || c.color != 0;
     if (names) out.push_back("channel names and colours");
     bool lines = false;
-    for (int ch = 0; ch < (int)song.channels.size(); ch++) lines = lines || !rack::addedDrumLines(ch).empty();
+    for (const core::Channel& c : song.channels) lines = lines || !c.drumLines.empty();
     if (lines) out.push_back("the drum lines you added");
     return out;
 }

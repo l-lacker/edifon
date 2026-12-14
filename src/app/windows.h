@@ -61,6 +61,9 @@ void tuneToolsDialog(App& app, bool* open);
 // "Find the patterns" (Tools menu): splits a tune into the patterns it repeats. joinIntoOnePattern is the reverse,
 // "Make it one pattern", as one undo step; false when it could not keep the sound (the tune is left as it is).
 void patternizeDialog(App& app, bool* open);
+
+// The History window (Edit, History...): the undo history as a list; a click goes back or forward to a step.
+void historyWindow(App& app, bool* open);
 bool joinIntoOnePattern(App& app);
 
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.

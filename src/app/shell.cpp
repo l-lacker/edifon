@@ -11,7 +11,6 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
 #include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
@@ -136,7 +135,6 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.reset();
     a.haveDocument = true;
-    rack::clearAddedDrumLines();
 }
 
 void openPath(App& a, const std::string& path) {
@@ -161,16 +159,18 @@ bool saveAs(App& a) {
     return false;
 }
 
-// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
-// back yet, is asked for a name.
+// Saves to the document's own file: a project, a MIDI file, a ringtone or a sound effect. A tune that has none yet, or
+// that came from another kind of file, is asked for a name.
 bool saveCurrent(App& a) {
     const std::string& path = a.doc.path();
-    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
-    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    const std::string ext = platform::extension(path);
+    const bool writable = ext == ".edifon" || saveKindOf(path) != SaveKind::Project;
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+    const SaveKind kind = saveKindOf(path);
+    if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -350,6 +350,9 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(text, "Ctrl+Z", false, a.haveDocument && a.doc.canUndo())) a.doc.undo();
         std::snprintf(text, sizeof text, "%s %s", TR("Redo"), TR(a.doc.redoLabel()));
         if (ImGui::MenuItem(text, "Ctrl+Y", false, a.haveDocument && a.doc.canRedo())) a.doc.redo();
+        ImGui::Separator();
+        ImGui::MenuItem(TR("History..."), nullptr, &a.view.showHistory, a.haveDocument);
+        hint(TR("Show every change as a list, and go back or forward to any of them with a click"));
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("View"))) {
@@ -999,10 +1002,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1084,6 +1087,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
+        else if (choice == StartChoice::Batch) a.view.showBatch = true;
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
         // the tools that need no tune float over the start page
         const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1117,6 +1121,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
     if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
+    if (a.view.showHistory && a.haveDocument) historyWindow(a, &a.view.showHistory);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

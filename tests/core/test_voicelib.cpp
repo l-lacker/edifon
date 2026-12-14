@@ -236,9 +236,8 @@ TEST_CASE("voicelib: loading lists the voices, and voices are read when asked") 
     CHECK(cat.load(m7p));
     CHECK(cat.file(m7p)->count == 1);
     CHECK(cat.file(m7p)->voices[0].name == "Pno");
-    CHECK(!cat.file(m7p)->usable);
     Findings mf;
-    CHECK(!cat.voice(m7p, 0, &v, &mf));
+    CHECK(!cat.voice(m7p, 0, &v, &mf));  // this made-up voice has no records to read a voice from
     CHECK(mf.has("voicelib.layout_unknown"));
 
     // loadSome works through what is left

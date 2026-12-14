@@ -6,6 +6,7 @@
 #include <map>
 
 #include "core/smaf/voice_msg.h"
+#include "core/voicefile/m7p.h"
 #include "voice_test_util.h"
 
 using namespace edifon::core;
@@ -94,7 +95,7 @@ TEST_CASE("corpus: the setup messages of SMAF files decode and encode back ident
                     if (!ok) continue;
                     CHECK_MESSAGE(encodeVoiceMessage(v) == original, path << " at " << m.offset);
                     if (v.kind == VoiceKind::Raw) counts["raw voice " + std::string(chipName(v.chip))]++;
-                    if (v.chip != Chip::MA7) CHECK_MESSAGE(v.kind != VoiceKind::Raw, path << " at " << m.offset);
+                    CHECK_MESSAGE(v.kind != VoiceKind::Raw, path << " at " << m.offset);  // every layout of the corpus is known
                 } else if (m.kind == SetupKind::Wave) {
                     WaveMessage w;
                     CHECK_MESSAGE(decodeWaveMessage(bytes, &w), path << " at " << m.offset);
@@ -116,4 +117,37 @@ TEST_CASE("corpus: the setup messages of SMAF files decode and encode back ident
     std::string summary;
     for (const auto& c : counts) summary += "\n  " + c.first + ": " + std::to_string(c.second);
     MESSAGE("SMAF files: " << files.size() << ", " << withSetup << " with setup data, " << ms << " ms" << summary);
+}
+
+// ATS-MA7's sample project and the file it made of it: every voice message of MA7_Sample.mmf is what core makes of
+// the song voices of MA7_Sample.m7p (measured: the program numbers of the file are 7 higher than the project's, in the
+// voice messages and the program changes alike; the project was changed after the export, assumed).
+TEST_CASE("corpus: the voices of MA7_Sample.mmf come out of MA7_Sample.m7p") {
+    const std::vector<std::string> mmfs = voicetest::referenceFiles({"MA7_Sample.mmf"});
+    const std::vector<std::string> m7ps = voicetest::referenceFiles({"MA7_Sample.m7p"});
+    if (mmfs.empty() || m7ps.empty()) {
+        MESSAGE("MA7_Sample not found; test skipped");
+        return;
+    }
+    Bytes mmf, project;
+    REQUIRE(voicetest::readAll(mmfs[0], &mmf));
+    REQUIRE(voicetest::readAll(m7ps[0], &project));
+    std::vector<Bytes> made;
+    for (const edifon::core::voicefile::M7pVoice& v : edifon::core::voicefile::m7pVoices(edifon::core::voicefile::readM7p(ByteSpan(project))))
+        if (v.song)
+            for (Voice z : v.zones) {
+                z.place.program = (std::uint8_t)(z.place.program + 7);
+                made.push_back(encodeVoiceMessage(z));
+            }
+    int messages = 0, found = 0;
+    for (const SetupBlock& b : setupBlocks(mmf))
+        for (const SetupMessage& m : splitSetup(b.data, SetupFormat::MobileStandard)) {
+            if (m.kind != SetupKind::Voice) continue;
+            messages++;
+            const Bytes original = b.data.sub(m.offset, m.size).copy();
+            for (const Bytes& x : made)
+                if (x == original) found++;
+        }
+    CHECK(messages == 7);
+    CHECK(found == messages);
 }

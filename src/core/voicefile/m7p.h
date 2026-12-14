@@ -33,18 +33,21 @@ struct M7pFile {
 M7pFile readM7p(ByteSpan data, Findings* findings = nullptr);
 std::vector<std::uint8_t> writeM7p(const M7pFile& file);
 
-// A voice of the set: every record with tag 898 and what its children hold.
+// A voice of the set or of the song: every record with tag 898 (a library voice) or A8C (a voice of the song) and
+// what its children hold.
 struct M7pVoice {
-    Voice voice;            // chip MA-7, kind Raw. name from record C8; the place from record 4B0: bytes 3, 4, 5, 6
-                            // are bank MSB, bank LSB, program and drum key (measured on default.m7p: 20 banks 7C/00..09
-                            // and 7D/00 kits 0..9 count through them; bytes 0-1 are a number, assumed the voice's index in a table of
-                            // the tool); extra = the FM
-                            // block of record 578 when there is one, which has the layout of message 21 type 02 data
-                            // (rawType is then 2)
-    std::string category;   // the text after the name in record C8 ("Tune", "FEG")
+    // The voice as message 21 would carry it (chip MA-7): an FM voice, or the first zone of a wave voice. A voice
+    // whose records do not have the expected sizes stays a Raw voice of chip MA-7 with no data. Name from record C8,
+    // place from record 4B0 (bytes 3, 4, 5, 6: bank MSB, bank LSB, program, drum key).
+    Voice voice;
+    // Every message-21 voice the project voice becomes: one for FM, one per used zone of a wave voice (a multi-bank
+    // voice has up to five, with the zone's keys in place.key and zoneHigh).
+    std::vector<Voice> zones;
+    bool song = false;      // a voice of the song (258/2BC) rather than of the library
+    std::string category;   // the bytes after the name in record C8 ("Tune", "FEG"): stale editor text, not a field
     std::vector<std::uint8_t> header;     // record 4B0, 24 bytes
-    std::vector<std::uint8_t> fmBlock;    // record 578, 59 bytes
-    std::vector<std::uint8_t> pcmBlock;   // record 640, 174 bytes (zones and wave parameters, layout not known)
+    std::vector<std::uint8_t> fmBlock;    // record 578, 59 bytes: the FM data with the filter block at 43
+    std::vector<std::uint8_t> pcmBlock;   // record 640, 174 bytes: zone keys and five zone blocks
 };
 std::vector<M7pVoice> m7pVoices(const M7pFile& file);
 

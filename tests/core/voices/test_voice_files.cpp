@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 
 #include "core/smaf/voice_msg.h"
 #include "core/voicefile/m7p.h"
@@ -337,7 +338,8 @@ TEST_CASE("m7p: the record tree by hand") {
     CHECK(voices[0].voice.place.program == 5);
     CHECK(voices[0].voice.place.bankLsb == 2);
     CHECK(voices[0].fmBlock.size() == 59);
-    CHECK(voices[0].voice.rawType == 2);
+    CHECK(voices[0].voice.kind == VoiceKind::Fm);  // record 578 with ALG 1 and no filter: a 2-operator voice
+    CHECK(voices[0].zones.size() == 1);
 }
 
 // The reference set has about 1400 voice files (32 MB, 330,000 voices); reading all of them takes most of a minute in
@@ -418,6 +420,85 @@ TEST_CASE("m7p: the default voice sets list their voices") {
     CHECK(voices[128 * 12 + 36].voice.place.key == 36);
 }
 
+// Every AL voice of Yamaha's AL library decodes into values inside the parameter table's ranges.
+TEST_CASE("vm5: the AL voices of VLA-MA5 lie inside the parameter ranges") {
+    std::size_t al = 0, outside = 0;
+    for (const std::string& path : voicetest::referenceFiles({".vm5"})) {
+        if (path.find("VLA-MA5") == std::string::npos) continue;
+        Bytes data;
+        REQUIRE(voicetest::readAll(path, &data));
+        for (const ListVoice& lv : readVoiceList(ByteSpan(data)).voices) {
+            const Voice& v = lv.voice;
+            if (v.kind != VoiceKind::AlFm && v.kind != VoiceKind::AlWave) continue;
+            al++;
+            for (const VoiceParamInfo& p : voiceParams(Chip::MA5, v.kind)) {
+                const int ops = p.group == ParamGroup::Operator ? operatorCount(v) : 1;
+                for (int k = 0; k < ops; k++) {
+                    const int value = voiceParam(v, p.id, k);
+                    if (value < p.minimum || value > p.maximum) {
+                        outside++;
+                        if (outside < 10) MESSAGE(path << ": " << v.name << ": " << std::string(p.key) << " = " << value);
+                    }
+                }
+            }
+        }
+    }
+    if (al == 0) MESSAGE("no VLA-MA5 files found; test skipped");
+    else MESSAGE("VLA-MA5: " << al << " AL voices");
+    CHECK(outside == 0);
+}
+
+// Every voice of every .m7p turns into message-21 voices whose values lie in the ranges of the parameter table, and
+// that encode and decode to themselves.
+TEST_CASE("m7p: every project voice becomes MA-7 voices inside the parameter ranges") {
+    const std::vector<std::string> files = voicetest::referenceFiles({".m7p"});
+    if (files.empty()) {
+        MESSAGE("no .m7p found; test skipped");
+        return;
+    }
+    std::size_t voiceCount = 0, zoneCount = 0, outside = 0;
+    std::set<std::string> noZones;
+    for (std::size_t fi = 0; fi < files.size() && fi < 4; fi++) {  // the files repeat the same default set
+        Bytes data;
+        REQUIRE(voicetest::readAll(files[fi], &data));
+        for (const M7pVoice& mv : m7pVoices(readM7p(ByteSpan(data)))) {
+            voiceCount++;
+            // a wave voice with no used zone (no ROM wave and no wave number: the "Noise" presets Seashore,
+            // Helicptr, Applause of the MA-7 voice map) has no message-21 form that the files show
+            if (mv.zones.empty()) {
+                CHECK_MESSAGE((mv.header.size() > 7 && mv.header[7] == 1), files[fi] << ": " << mv.voice.name);
+                noZones.insert(mv.voice.name);
+                continue;
+            }
+            for (const Voice& z : mv.zones) {
+                zoneCount++;
+                REQUIRE(z.kind != VoiceKind::Raw);
+                for (const VoiceParamInfo& p : voiceParams(Chip::MA7, z.kind)) {
+                    if ((p.group == ParamGroup::Filter && !z.hasFilter) || (p.group == ParamGroup::PitchEg && !z.hasPitchEg)) continue;
+                    const int ops = p.group == ParamGroup::Operator ? operatorCount(z) : 1;
+                    for (int k = 0; k < ops; k++) {
+                        const int value = voiceParam(z, p.id, k);
+                        if (value < p.minimum || value > p.maximum) {
+                            outside++;
+                            MESSAGE(files[fi] << ": " << mv.voice.name << ": " << std::string(p.key) << " = " << value);
+                        }
+                    }
+                }
+                const Bytes m = smaf::encodeVoiceMessage(z);
+                Voice back;
+                REQUIRE(smaf::decodeVoiceMessage(ByteSpan(m), &back));
+                back.name = z.name;
+                CHECK(back == z);
+            }
+        }
+    }
+    CHECK(outside == 0);
+    std::string names;
+    for (const std::string& n : noZones) names += " " + n;
+    MESSAGE(".m7p: " << voiceCount << " voices, " << zoneCount << " message-21 voices; wave voices without a zone:" << names);
+    CHECK(noZones.size() <= 3);
+}
+
 TEST_CASE("damage: voice files that are cut, flipped and shuffled never crash") {
     std::vector<Bytes> bases;
     // hand-made ones
@@ -467,6 +548,9 @@ TEST_CASE("damage: voice files that are cut, flipped and shuffled never crash") 
             Bytes once;
             readAndWrite(data, t, &f, &once);
             REQUIRE(f.all().size() < 100000);
+            if (t == FileType::M7p)
+                for (const M7pVoice& mv : m7pVoices(readM7p(ByteSpan(data))))
+                    for (const Voice& z : mv.zones) CHECK(!smaf::encodeVoiceMessage(z).empty());
             // what was read is writable, and reading that gives the same again
             if (detectFileType(ByteSpan(data)) == t || (t == FileType::Vm3 && detectFileType(ByteSpan(data)) == FileType::Vm5) ||
                 (t == FileType::Sm3 && detectFileType(ByteSpan(data)) == FileType::Sm5)) {

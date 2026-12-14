@@ -218,7 +218,7 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Import MIDI..."))) openWithDialog(a, true);
-        ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, false);
+        if (ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, a.haveDocument)) a.view.showExport = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) attempt(a, After::Quit);
         ImGui::EndMenu();
@@ -524,6 +524,7 @@ void shortcuts(App& a) {
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) openWithDialog(a, false);
     if (!a.haveDocument) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) togglePlay(a);
+    if (ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_E, false)) a.view.showExport = true;
     if (ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) saveCurrent(a);
     if (ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) saveAs(a);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, true)) a.doc.undo();
@@ -626,6 +627,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     unsavedBox(a);
     problemBox();
     if (!frameIsMaximized()) {

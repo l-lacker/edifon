@@ -24,6 +24,9 @@ void voiceWindow(App& app, bool* open);
 // when the file would not play. A click opens the Problems window.
 void problemsLight(App& app);
 
+// The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
+void exportDialog(App& app, bool* open);
+
 // The About box, a modal dialog opened from the Help menu.
 void aboutBox(bool* open);
 

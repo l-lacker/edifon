@@ -1,0 +1,11 @@
+10 key ctrl down
+11 press e
+12 key ctrl up
+20 shot out/export-midi.png
+22 move 385 345
+23 click
+28 shot out/export-wav.png
+30 move 385 195
+31 click
+36 shot out/export-ringtone.png
+40 quit

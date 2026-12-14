@@ -1,0 +1,7 @@
+10 key ctrl down
+11 press e
+12 key ctrl up
+16 move 855 626
+17 click
+30 shot out/export-midi-done.png
+32 quit

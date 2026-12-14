@@ -21,6 +21,11 @@ struct Settings {
     std::vector<std::string> recentFiles;  // newest first
     std::string lastFolder;                // where the last file was opened or saved
     std::vector<std::string> browserFolders;  // the folders the browser lists, in the user's order
+    std::string projectFolder;             // where a new project is saved first; empty = the Documents folder
+    // sound
+    std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
+    int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
+    std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
     // which windows were open
     bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false, showSong = false;
 };

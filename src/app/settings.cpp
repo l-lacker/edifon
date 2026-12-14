@@ -60,6 +60,10 @@ void fill(core::Ini& ini, const Settings& s) {
         ini.set("browser", key, s.browserFolders[i]);
     }
     ini.set("files", "folder", s.lastFolder);
+    ini.set("files", "projects", s.projectFolder);
+    ini.set("sound", "device", s.audioDevice);
+    ini.setInt("sound", "buffer", s.audioBufferMs);
+    ini.set("midi", "input", s.midiInput);
     ini.eraseSection("recent");
     for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
         char key[16];
@@ -105,6 +109,12 @@ std::string loadSettings() {
             if (!folder.empty()) s.browserFolders.push_back(folder);
         }
         s.lastFolder = g_ini.getString("files", "folder");
+        s.projectFolder = g_ini.getString("files", "projects");
+        s.audioDevice = g_ini.getString("sound", "device");
+        s.audioBufferMs = g_ini.getInt("sound", "buffer", 40);
+        if (s.audioBufferMs < 10) s.audioBufferMs = 10;
+        if (s.audioBufferMs > 500) s.audioBufferMs = 500;
+        s.midiInput = g_ini.getString("midi", "input");
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];
             std::snprintf(key, sizeof key, "file%d", i);

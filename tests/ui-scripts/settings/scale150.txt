@@ -1,0 +1,11 @@
+# At 150 percent (run with --scale 1.5): the chip chooser, then the Settings dialog's Look and Engines sections.
+5 move 900 75
+8 click
+14 shot s150-chooser.png
+16 press escape
+20 move 215 22
+22 click
+26 move 240 108
+28 click
+34 shot s150-dialog-sound.png
+36 quit

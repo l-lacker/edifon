@@ -1,24 +1,625 @@
-// The Settings dialog and the chip chooser. Placeholders; see docs/design/ui.md.
+// The Settings dialog: sound, look, folders and engines, each a section chosen at the left. What it edits lives in
+// app/settings.h and takes effect on Apply or OK; a change of the look is shown at once and put back on Cancel.
+// See docs/design/ui.md.
 #include "app/windows.h"
 
+#include "app/settings.h"
+#include "app/shell.h"
 #include "app/tr.h"
-#include "core/model/song.h"
+#include "app/windows/settings/engine_scan.h"
+#include "app/windows/settings/test_tone.h"
+#include "audio/midi_in.h"
+#include "audio/output.h"
 #include "imgui.h"
+#include "imgui_internal.h"
+#include "platform/dialogs.h"
+#include "platform/path.h"
+#include "ui/draw.h"
+#include "ui/i18n.h"
+#include "ui/icons.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
 
 namespace edifon::app {
 
 using namespace edifon::ui;
 
-void settingsDialog(App&, bool* open) {
-    if (open != nullptr) *open = false;
+namespace {
+
+enum Section { SectionSound, SectionLook, SectionFolders, SectionEngines, SectionCount };
+
+// The dialog's working copy. Nothing reaches settings() before Apply or OK.
+struct DialogState {
+    bool opened = false;
+    int section = SectionSound;
+    // sound and folders, as they will be applied
+    std::string audioDevice;
+    int audioBufferMs = 40;
+    std::string midiInput;
+    std::string projectFolder;
+    std::vector<std::string> places;
+    int selectedPlace = -1;
+    // the look as previewed, and as it was when the dialog opened (or at the last Apply)
+    Look look;
+    Look appliedLook;
+    std::string language;
+    std::string appliedLanguage;
+    // what the computer has, asked once when the dialog opens
+    std::vector<audio::DeviceInfo> devices;
+    std::vector<audio::MidiDevice> midiDevices;
+    settings_page::EngineScan engines;
+    std::string toneError;
+};
+
+DialogState g;
+settings_page::TestTone g_tone;
+
+const int kBufferChoices[] = {10, 20, 30, 40, 60, 80, 100, 150, 200, 300};
+const int kSizeChoices[] = {80, 90, 100, 110, 125, 150, 175, 200};
+
+bool sameLook(const Look& a, const Look& b) {
+    return a.theme == b.theme && a.font == b.font && std::fabs(a.userScale - b.userScale) < 0.001f;
 }
 
-void chipButton(App& app, float widthAt100) {
+void begin(App&) {
+    g = DialogState();
+    g.opened = true;
+    const Settings& s = settings();
+    g.audioDevice = s.audioDevice;
+    g.audioBufferMs = s.audioBufferMs;
+    g.midiInput = s.midiInput;
+    g.projectFolder = s.projectFolder;
+    g.places = s.browserFolders;
+    g.look = g.appliedLook = look();
+    g.language = g.appliedLanguage = ui::language();
+    g.devices = audio::playbackDevices();
+    g.midiDevices = audio::midiInputDevices();
+}
+
+bool changed() {
+    const Settings& s = settings();
+    return g.audioDevice != s.audioDevice || g.audioBufferMs != s.audioBufferMs || g.midiInput != s.midiInput ||
+           g.projectFolder != s.projectFolder || g.places != s.browserFolders || !sameLook(g.look, g.appliedLook) ||
+           g.language != g.appliedLanguage;
+}
+
+void apply() {
+    Settings& s = settings();
+    s.audioDevice = g.audioDevice;
+    s.audioBufferMs = g.audioBufferMs;
+    s.midiInput = g.midiInput;
+    s.projectFolder = g.projectFolder;
+    s.browserFolders = g.places;
+    s.look = g.look;
+    s.language = g.language;
+    g.appliedLook = g.look;
+    g.appliedLanguage = g.language;
+}
+
+void finish(bool* open) {
+    g_tone.stop();
+    // whatever was only previewed goes back to what was applied
+    if (!sameLook(look(), g.appliedLook)) requestLook(g.appliedLook);
+    if (g.appliedLanguage != ui::language()) setLanguage(g.appliedLanguage.c_str());
+    g.opened = false;
+    *open = false;
+    ImGui::CloseCurrentPopup();
+}
+
+void wrappedDim(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+// A caption at the left of a row of controls, so that the controls of a page start at one x.
+void rowCaption(const char* text, float controlsX) {
+    ImGui::AlignTextToFramePadding();
+    label(text);
+    ImGui::SameLine(controlsX);
+}
+
+// --- the sections at the left -----------------------------------------------------------------------------------
+
+bool navItem(const char* text, Icon icon, bool selected, float width) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
     const Theme& t = theme();
-    iconTextButton(app.haveDocument ? core::chipName(app.doc.song().target.chip) : "MA-3", Icon::Chip, ImVec2(px(widthAt100), t.rowHeight + px(2)));
-    hint(TR("The sound chip this tune is written for. Click to choose another"));
+    const ImGuiID id = window->GetID(text);
+    const ImVec2 size(width, t.rowHeight + px(10.0f));
+    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
+    ImGui::ItemSize(size);
+    if (!ImGui::ItemAdd(bb, id)) return false;
+    bool hovered = false, held = false;
+    const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
+    ImDrawList* dl = window->DrawList;
+    if (selected) drawSurface(dl, bb.Min, bb.Max, Surface::Pressed, mix(t.c.raised, t.c.accent, 0.55f), t.rounding);
+    else if (hovered) drawSurface(dl, bb.Min, bb.Max, held ? Surface::Pressed : Surface::Raised, t.c.raisedHover, t.rounding);
+    ImGui::RenderNavCursor(bb, id);
+    const ImU32 ink = selected ? t.c.textBright : (hovered ? t.c.textBright : t.c.text);
+    const float iconSide = px(16.0f);
+    const ImVec2 ic(bb.Min.x + px(10.0f) + iconSide * 0.5f, bb.GetCenter().y);
+    drawIcon(dl, icon, ic + ImVec2(0, 1), iconSide, t.c.textShade);
+    drawIcon(dl, icon, ic, iconSide, selected ? t.c.textBright : t.c.textDim);
+    const ImVec2 ta(bb.Min.x + px(10.0f) + iconSide + px(8.0f), bb.Min.y), tb(bb.Max.x - px(6.0f), bb.Max.y);
+    drawTextIn(dl, ta + ImVec2(0, 1), tb + ImVec2(0, 1), t.c.textShade, text, ImVec2(0.0f, 0.5f));
+    drawTextIn(dl, ta, tb, ink, text, ImVec2(0.0f, 0.5f));
+    return pressed;
+}
+
+// --- Sound --------------------------------------------------------------------------------------------------------
+
+std::string deviceName(const std::string& id) {
+    if (id.empty()) return TR("System default");
+    for (const audio::DeviceInfo& d : g.devices)
+        if (d.id == id) return d.name;
+    return std::string(TR("Not connected: ")) + id;
+}
+
+std::string midiName(const std::string& id) {
+    if (id.empty()) return TR("None");
+    for (const audio::MidiDevice& d : g.midiDevices)
+        if (d.id == id) return d.name;
+    return std::string(TR("Not connected: ")) + id;
+}
+
+void soundPage(float controlsX) {
+    const Theme& t = theme();
+    const float comboW = std::max(px(160.0f), ImGui::GetContentRegionAvail().x - controlsX);
+    section(TR("Sound output"));
+    rowCaption(TR("Device"), controlsX);
+    ImGui::SetNextItemWidth(comboW);
+    if (ImGui::BeginCombo("##device", deviceName(g.audioDevice).c_str())) {
+        if (ImGui::Selectable(TR("System default"), g.audioDevice.empty())) g.audioDevice.clear();
+        hint(TR("Play through the device Windows uses for sound"));
+        for (const audio::DeviceInfo& d : g.devices) {
+            ImGui::PushID(d.id.c_str());
+            if (ImGui::Selectable(d.name.c_str(), d.id == g.audioDevice)) g.audioDevice = d.id;
+            hint(TR("Play through this device"));
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    hint(TR("The sound card or headphones Edifon plays through"));
+    if (g.devices.empty()) wrappedDim(TR("No sound device was found. Edifon plays nothing until one is connected."));
+
+    rowCaption(TR("Buffer"), controlsX);
+    char current[32];
+    std::snprintf(current, sizeof current, TR("%d ms"), g.audioBufferMs);
+    ImGui::SetNextItemWidth(px(110.0f));
+    if (ImGui::BeginCombo("##buffer", current)) {
+        for (int ms : kBufferChoices) {
+            char text[32];
+            std::snprintf(text, sizeof text, TR("%d ms"), ms);
+            if (ImGui::Selectable(text, ms == g.audioBufferMs)) g.audioBufferMs = ms;
+        }
+        ImGui::EndCombo();
+    }
+    hint(TR("How much sound is prepared ahead of time"));
+    ImGui::SetCursorPosX(controlsX);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+    ImGui::TextUnformatted(TR("A short buffer answers the keys sooner. A long one keeps the sound clean on a busy computer. 40 ms suits most."));
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+    ImGui::SetCursorPosX(controlsX);
+    ImGui::BeginDisabled(g_tone.playing());
+    if (iconTextButton(TR("Play a test tone"), Icon::Speaker, ImVec2(0, t.rowHeight + px(2.0f)))) {
+        g.toneError.clear();
+        if (!g_tone.start(g.audioDevice, g.audioBufferMs, &g.toneError) && g.toneError.empty()) g.toneError = TR("The device could not be opened.");
+    }
+    ImGui::EndDisabled();
+    hint(TR("Plays a quiet tone for one second through the device chosen above"));
+    ImGui::SameLine(0, px(8.0f));
+    ImGui::AlignTextToFramePadding();
+    if (g_tone.playing()) label(TR("You should hear a soft beep now."));
+    else if (!g.toneError.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.bad);
+        ImGui::TextUnformatted(g.toneError.c_str());
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::Dummy(ImVec2(0, px(10.0f)));
+    section(TR("MIDI keyboard"));
+    rowCaption(TR("Keyboard"), controlsX);
+    ImGui::SetNextItemWidth(comboW);
+    if (ImGui::BeginCombo("##midi", midiName(g.midiInput).c_str())) {
+        if (ImGui::Selectable(TR("None"), g.midiInput.empty())) g.midiInput.clear();
+        hint(TR("Listen to no MIDI keyboard"));
+        for (const audio::MidiDevice& d : g.midiDevices) {
+            ImGui::PushID(d.id.c_str());
+            if (ImGui::Selectable(d.name.c_str(), d.id == g.midiInput)) g.midiInput = d.id;
+            hint(TR("Listen to this keyboard"));
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    hint(TR("A keyboard connected to the computer. Its notes sound on the selected channel"));
+    ImGui::SetCursorPosX(controlsX);
+    if (g.midiDevices.empty()) wrappedDim(TR("No MIDI keyboard is connected. Connect one and open Settings again."));
+    else wrappedDim(TR("Notes you play on it sound on the selected channel."));
+}
+
+// --- Look ---------------------------------------------------------------------------------------------------------
+
+// A few colours of each theme for its swatch. ui/theme.h shares only the current theme's palette, so these mirror
+// the panel, raised, inset and accent colours of src/ui/theme.cpp; if a theme changes there, change it here too.
+struct ThemeSwatch {
+    unsigned panel, raised, inset, accent;
+};
+const ThemeSwatch kSwatches[kThemeCount] = {
+    {0x3B434A, 0x48525A, 0x1F2427, 0xE9A23B},  // Slate
+    {0x19191B, 0x242426, 0x09090A, 0xE9A23B},  // Carbon
+    {0x37373A, 0x454548, 0x1C1C1E, 0xEE8C2B},  // Graphite
+    {0x404B43, 0x4E5A51, 0x1F2520, 0xE6B03C},  // Olive
+    {0xC6CBD0, 0xD8DCE0, 0xF1F3F4, 0xE08F26},  // Silver
+};
+
+ImU32 rgb(unsigned hex) {
+    return IM_COL32((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF, 0xFF);
+}
+
+// A theme to choose: a little picture of its panel with a raised button, a display and the accent, and its name.
+bool themeChoice(ThemeId id, bool selected, float width) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const Theme& t = theme();
+    const ImGuiID wid = window->GetID(themeName(id));
+    const ImVec2 size(width, px(54.0f));
+    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
+    ImGui::ItemSize(size);
+    if (!ImGui::ItemAdd(bb, wid)) return false;
+    bool hovered = false, held = false;
+    const bool pressed = ImGui::ButtonBehavior(bb, wid, &hovered, &held);
+    ImDrawList* dl = window->DrawList;
+    drawSurface(dl, bb.Min, bb.Max, selected ? Surface::Pressed : Surface::Raised,
+                selected ? mix(t.c.raised, t.c.accent, 0.55f) : (hovered ? t.c.raisedHover : t.c.raised), t.rounding);
+    ImGui::RenderNavCursor(bb, wid);
+    const ThemeSwatch& sw = kSwatches[(int)id];
+    const float pad = px(5.0f);
+    const ImVec2 a(bb.Min.x + pad, bb.Min.y + pad), b(bb.Max.x - pad, bb.Min.y + px(32.0f));
+    drawSurface(dl, a, b, Surface::Inset, rgb(sw.panel), px(2.0f));
+    const float u = (b.y - a.y);
+    drawSurface(dl, ImVec2(a.x + px(4.0f), a.y + px(4.0f)), ImVec2(a.x + px(4.0f) + u * 1.2f, b.y - px(4.0f)), Surface::Raised, rgb(sw.raised), px(2.0f));
+    drawSurface(dl, ImVec2(a.x + px(8.0f) + u * 1.2f, a.y + px(4.0f)), ImVec2(b.x - px(16.0f), b.y - px(4.0f)), Surface::Inset, rgb(sw.inset), px(2.0f));
+    drawLamp(dl, ImVec2(b.x - px(9.0f), (a.y + b.y) * 0.5f), px(3.5f), rgb(sw.accent), 1.0f);
+    const ImU32 ink = selected || hovered ? t.c.textBright : t.c.text;
+    drawTextIn(dl, ImVec2(bb.Min.x, b.y), ImVec2(bb.Max.x, bb.Max.y), ink, TR(themeName(id)), ImVec2(0.5f, 0.5f));
+    return pressed;
+}
+
+void lookPage(float controlsX) {
+    const Theme& t = theme();
+    section(TR("Theme"));
+    const float gap = px(6.0f);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float w = std::floor((avail - gap * (kThemeCount - 1)) / kThemeCount);
+    for (int i = 0; i < kThemeCount; i++) {
+        if (i > 0) ImGui::SameLine(0, gap);
+        if (themeChoice((ThemeId)i, g.look.theme == (ThemeId)i, w) && g.look.theme != (ThemeId)i) {
+            g.look.theme = (ThemeId)i;
+            requestLook(g.look);
+        }
+        hint((ThemeId)i == ThemeId::Silver ? TR("Light panels with dark displays") : TR("Dark panels; the look changes at once"));
+    }
+    wrappedDim(TR("The look changes at once. Cancel puts the old one back."));
+
+    ImGui::Dummy(ImVec2(0, px(6.0f)));
+    section(TR("Text"));
+    rowCaption(TR("Font"), controlsX);
+    const float h = t.rowHeight;
+    bool segoe = g.look.font == FontId::Segoe;
+    if (toggleButton("Segoe UI", &segoe, ImVec2(0, h)) && g.look.font != FontId::Segoe) {
+        g.look.font = FontId::Segoe;
+        requestLook(g.look);
+    }
+    hint(TR("The font of Windows Vista and later"));
+    ImGui::SameLine(0, 0);
+    bool tahoma = g.look.font == FontId::Tahoma;
+    if (toggleButton("Tahoma", &tahoma, ImVec2(0, h)) && g.look.font != FontId::Tahoma) {
+        g.look.font = FontId::Tahoma;
+        requestLook(g.look);
+    }
+    hint(TR("The font of Windows XP, a little smaller"));
+
+    rowCaption(TR("Size"), controlsX);
+    const int percentNow = (int)(g.look.userScale * 100.0f + 0.5f);
+    for (int i = 0; i < (int)(sizeof kSizeChoices / sizeof kSizeChoices[0]); i++) {
+        const int p = kSizeChoices[i];
+        char text[16];
+        std::snprintf(text, sizeof text, "%d %%", p);
+        bool on = p == percentNow;
+        if (i > 0) ImGui::SameLine(0, 0);
+        if (toggleButton(text, &on, ImVec2(0, h)) && p != percentNow) {
+            g.look.userScale = (float)p / 100.0f;
+            requestLook(g.look);
+        }
+        hint(TR("Makes everything larger or smaller, on top of the size Windows sets"));
+    }
+
+    rowCaption(TR("Language"), controlsX);
+    const std::vector<LanguageInfo> langs = languages();
+    for (std::size_t i = 0; i < langs.size(); i++) {
+        bool on = langs[i].code == g.language;
+        if (i > 0) ImGui::SameLine(0, 0);
+        if (toggleButton(langs[i].nativeName.c_str(), &on, ImVec2(0, h)) && langs[i].code != g.language) {
+            g.language = langs[i].code;
+            setLanguage(g.language.c_str());
+        }
+        hint(TR("The language of the menus, buttons and hints"));
+    }
+}
+
+// --- Folders ------------------------------------------------------------------------------------------------------
+
+// A path in an inset field, cut at the start with "..." when it is too long, so that the folder's own name shows.
+void pathField(const char* id, const std::string& path, const char* placeholder, float width) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const Theme& t = theme();
+    const ImVec2 size(width, t.rowHeight);
+    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
+    ImGui::ItemSize(size, ImGui::GetStyle().FramePadding.y);
+    if (!ImGui::ItemAdd(bb, window->GetID(id))) return;
+    drawSurface(window->DrawList, bb.Min, bb.Max, Surface::Inset, t.c.inset, t.rounding);
+    const float room = width - px(14.0f);
+    std::string shown = path.empty() ? placeholder : path;
+    if (ImGui::CalcTextSize(shown.c_str()).x > room) {
+        std::size_t cut = 0;
+        while (cut < shown.size() && ImGui::CalcTextSize(("..." + shown.substr(cut)).c_str()).x > room) {
+            cut++;
+            while (cut < shown.size() && ((unsigned char)shown[cut] & 0xC0) == 0x80) cut++;
+        }
+        shown = "..." + shown.substr(cut);
+    }
+    drawTextIn(window->DrawList, bb.Min + ImVec2(px(7.0f), 0), bb.Max - ImVec2(px(7.0f), 0), path.empty() ? t.c.textDim : t.c.text, shown.c_str(),
+               ImVec2(0.0f, 0.5f));
+}
+
+void foldersPage(float controlsX) {
+    const Theme& t = theme();
+    const float h = t.rowHeight;
+    section(TR("Projects"));
+    rowCaption(TR("Save in"), controlsX);
+    const char* chooseText = TR("Choose...");
+    const float chooseW = ImGui::CalcTextSize(chooseText).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
+    const float fieldW = std::max(px(120.0f), ImGui::GetContentRegionAvail().x - chooseW - px(6.0f));
+    std::string documents = std::string(TR("Documents")) + " (" + platform::documentsDir() + ")";
+    pathField("##projects", g.projectFolder, documents.c_str(), fieldW);
+    hint(TR("Where a new project is saved unless you choose another folder"));
+    ImGui::SameLine(0, px(6.0f));
+    if (button(chooseText, ImVec2(chooseW, h))) {
+        std::string path;
+        if (platform::chooseFolder(frameNativeWindow(), TR("Where should projects be saved?"), g.projectFolder.empty() ? platform::documentsDir() : g.projectFolder, &path))
+            g.projectFolder = path;
+    }
+    hint(TR("Choose the folder for new projects"));
+    if (!g.projectFolder.empty()) {
+        ImGui::SetCursorPosX(controlsX);
+        if (button(TR("Use Documents"), ImVec2(0, h))) g.projectFolder.clear();
+        hint(TR("Save new projects in the Documents folder again"));
+    }
+
+    ImGui::Dummy(ImVec2(0, px(8.0f)));
+    section(TR("Places in the browser"));
+    wrappedDim(TR("The browser lists these folders, so that your ringtones and MIDI files are one click away."));
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float listH = std::floor(std::max(px(60.0f), ImGui::GetContentRegionAvail().y - (h + px(2.0f)) - px(4.0f) - st.ItemSpacing.y * 3.0f - 1.0f));
+    const ImVec2 listPos = ImGui::GetCursorScreenPos();
+    const float listW = ImGui::GetContentRegionAvail().x;
+    drawSurface(ImGui::GetWindowDrawList(), listPos, listPos + ImVec2(listW, listH), Surface::Inset, t.c.inset, t.rounding);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
+    ImGui::BeginChild("##places", ImVec2(listW, listH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+    if (g.places.empty()) {
+        ImGui::Indent(px(8.0f));
+        label(TR("No places yet. Add a folder to see its files in the browser."));
+        ImGui::Unindent(px(8.0f));
+    }
+    for (int i = 0; i < (int)g.places.size(); i++) {
+        ImGui::PushID(i);
+        ImGui::Indent(px(4.0f));
+        if (ImGui::Selectable(g.places[(std::size_t)i].c_str(), g.selectedPlace == i)) g.selectedPlace = i;
+        hint(TR("A folder the browser lists. Select it to remove it"));
+        ImGui::Unindent(px(4.0f));
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    if (iconTextButton(TR("Add a folder..."), Icon::Folder, ImVec2(0, h + px(2.0f)))) {
+        std::string path;
+        if (platform::chooseFolder(frameNativeWindow(), TR("Which folder should the browser list?"), platform::documentsDir(), &path) &&
+            std::find(g.places.begin(), g.places.end(), path) == g.places.end()) {
+            g.places.push_back(path);
+            g.selectedPlace = (int)g.places.size() - 1;
+        }
+    }
+    hint(TR("Choose a folder for the browser to list"));
+    ImGui::SameLine(0, px(6.0f));
+    const bool canRemove = g.selectedPlace >= 0 && g.selectedPlace < (int)g.places.size();
+    ImGui::BeginDisabled(!canRemove);
+    if (iconTextButton(TR("Remove"), Icon::Minus, ImVec2(0, h + px(2.0f))) && canRemove) {
+        g.places.erase(g.places.begin() + g.selectedPlace);
+        g.selectedPlace = -1;
+    }
+    ImGui::EndDisabled();
+    if (!canRemove) ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), withAlpha(t.c.panel, 0.55f), t.rounding);
+    hint(TR("Take the selected folder off the list. The folder itself stays where it is"));
+}
+
+// --- Engines ------------------------------------------------------------------------------------------------------
+
+void enginesPage(float controlsX) {
+    const Theme& t = theme();
+    if (!g.engines.done) g.engines = settings_page::scanEngines();
+    wrappedDim(TR("The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so "
+                  "what you hear is what a phone plays. They are Yamaha's files, not part of Edifon, and live in a folder of "
+                  "their own."));
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    section(TR("Folder"));
+    rowCaption(TR("In use"), controlsX);
+    const char* again = TR("Look again");
+    const float againW = ImGui::CalcTextSize(again).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
+    pathField("##enginesfolder", g.engines.folder, TR("None found"), std::max(px(120.0f), ImGui::GetContentRegionAvail().x - againW - px(6.0f)));
+    hint(TR("The folder Edifon takes the engines from"));
+    ImGui::SameLine(0, px(6.0f));
+    if (button(again, ImVec2(againW, t.rowHeight))) g.engines = settings_page::scanEngines();
+    hint(TR("Look for the engine files again, after copying them"));
+    ImGui::SetCursorPosX(controlsX);
+    char where[1200];
+    if (g.engines.folder.empty())
+        std::snprintf(where, sizeof where, TR("Edifon looks in %s and in the folder that EDIFON_ENGINES_DIR names."), g.engines.exeCandidate.c_str());
+    else if (g.engines.fromEnvironment)
+        std::snprintf(where, sizeof where, "%s", TR("Named by EDIFON_ENGINES_DIR."));
+    else
+        std::snprintf(where, sizeof where, "%s", TR("The engines folder beside Edifon."));
+    wrappedDim(where);
+
+    for (const settings_page::EngineState& e : g.engines.engines) {
+        ImGui::Dummy(ImVec2(0, px(6.0f)));
+        section(e.name == "ma5" ? TR("Engine for MA-1 to MA-5") : TR("Engine for MA-7"));
+        for (const settings_page::EngineFile& f : e.files) {
+            ImGui::PushID(f.name.c_str());
+            const ImU32 color = !f.found ? t.c.bad : (f.reference ? t.c.good : t.c.warn);
+            lamp("##state", color, 1.0f);
+            hint(!f.found ? TR("This file is missing") : (f.reference ? TR("The reference build: the sound is the reference") : TR("Found, but not the reference build")));
+            ImGui::SameLine(0, px(4.0f));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(f.name.c_str());
+            ImGui::SameLine(controlsX + px(110.0f));
+            char status[200];
+            if (!f.found) std::snprintf(status, sizeof status, "%s", TR("Not found"));
+            else if (!f.error.empty()) std::snprintf(status, sizeof status, TR("Found, but it could not be read: %s"), f.error.c_str());
+            else if (f.reference)
+                std::snprintf(status, sizeof status, TR("Version %s, the reference build"), f.version.empty() ? "?" : f.version.c_str());
+            else
+                std::snprintf(status, sizeof status, TR("Version %s, not the reference build"), f.version.empty() ? "?" : f.version.c_str());
+            label(status);
+            ImGui::PopID();
+        }
+    }
+    bool missing = false;
+    for (const settings_page::EngineState& e : g.engines.engines) missing = missing || !e.complete();
+    if (missing) {
+        ImGui::Dummy(ImVec2(0, px(6.0f)));
+        wrappedDim(TR("Without its engine a chip cannot be heard. tools/fetch-engines copies the files from Yamaha's authoring tools."));
+    }
+}
+
+}  // namespace
+
+void settingsDialog(App& app, bool* open) {
+    if (open == nullptr) return;
+    const Theme& t = theme();
+    const char* title = WindowTitle("Settings", "settings");
+    if (!g.opened) {
+        begin(app);
+        ImGui::OpenPopup(title);
+    }
+    g_tone.update();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImVec2 size(std::min(px(700.0f), vp->WorkSize.x - px(20.0f)), std::min(px(480.0f), vp->WorkSize.y - px(20.0f)));
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)) {
+        // closed by something else than the dialog's own buttons
+        g_tone.stop();
+        g.opened = false;
+        *open = false;
+        return;
+    }
+
+    const float footerH = t.rowHeight + px(2.0f) + px(16.0f);
+    const float navW = px(150.0f);
+    const float bodyH = ImGui::GetContentRegionAvail().y - footerH;
+
+    // the sections
+    ImGui::BeginChild("##sections", ImVec2(navW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        drawSurface(ImGui::GetWindowDrawList(), p, p + ImVec2(navW, bodyH), Surface::Inset, mix(t.c.inset, t.c.panel, 0.5f), t.rounding);
+        ImGui::SetCursorScreenPos(p + ImVec2(px(4.0f), px(4.0f)));
+        ImGui::BeginGroup();
+        struct Item {
+            const char* text;
+            Icon icon;
+            const char* hintText;
+        };
+        const Item items[SectionCount] = {
+            {TR("Sound"), Icon::Speaker, TR("The sound device, the buffer and the MIDI keyboard")},
+            {TR("Look"), Icon::Sliders, TR("Theme, font, size and language")},
+            {TR("Folders"), Icon::Folder, TR("Where projects go and which folders the browser lists")},
+            {TR("Engines"), Icon::Chip, TR("Yamaha's emulators that make the sound")},
+        };
+        for (int i = 0; i < SectionCount; i++) {
+            if (navItem(items[i].text, items[i].icon, g.section == i, navW - px(8.0f))) g.section = i;
+            hint(items[i].hintText);
+            ImGui::Dummy(ImVec2(0, px(1.0f)));
+        }
+        ImGui::EndGroup();
+    }
+    ImGui::EndChild();
+
+    // the chosen section
+    ImGui::SameLine(0, px(12.0f));
+    ImGui::BeginChild("##page", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    {
+        const char* captions[] = {TR("Device"), TR("Buffer"), TR("Keyboard"), TR("Font"), TR("Size"), TR("Language"), TR("Save in"), TR("In use")};
+        float controlsX = 0.0f;
+        for (const char* c : captions) controlsX = std::max(controlsX, ImGui::CalcTextSize(c).x);
+        controlsX = std::floor(controlsX + px(14.0f));
+        switch (g.section) {
+            case SectionSound: soundPage(controlsX); break;
+            case SectionLook: lookPage(controlsX); break;
+            case SectionFolders: foldersPage(controlsX); break;
+            default: enginesPage(controlsX); break;
+        }
+    }
+    ImGui::EndChild();
+
+    // OK, Cancel, Apply at the bottom right
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + ImGui::GetContentRegionAvail().x, std::floor(p.y + px(6.0f)));
+        ImGui::Dummy(ImVec2(0, px(12.0f)));
+        const float bh = t.rowHeight + px(2.0f);
+        const float bw = px(84.0f);
+        const float gap = px(6.0f);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - bw * 3.0f - gap * 2.0f);
+        bool ok = primaryButton(TR("OK"), ImVec2(bw, bh));
+        hint(TR("Keep the changes and close"));
+        ImGui::SameLine(0, gap);
+        bool cancel = button(TR("Cancel"), ImVec2(bw, bh));
+        hint(TR("Close and put everything back as it was"));
+        ImGui::SameLine(0, gap);
+        const bool dirty = changed();
+        ImGui::BeginDisabled(!dirty);
+        if (button(TR("Apply"), ImVec2(bw, bh)) && dirty) apply();
+        ImGui::EndDisabled();
+        if (!dirty) ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), withAlpha(t.c.panel, 0.55f), t.rounding);
+        hint(TR("Keep the changes and leave the dialog open"));
+
+        // Escape cancels and Enter confirms, unless a field or a list has the keyboard
+        if (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) cancel = true;
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) ok = true;
+        }
+        if (ok) {
+            apply();
+            finish(open);
+        } else if (cancel) {
+            finish(open);
+        }
+    }
+    ImGui::EndPopup();
 }
 
 }  // namespace edifon::app

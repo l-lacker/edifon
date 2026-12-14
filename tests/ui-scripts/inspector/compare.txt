@@ -1,0 +1,2 @@
+4 shot build/ui-shots/inspector/compare-1.png
+5 quit

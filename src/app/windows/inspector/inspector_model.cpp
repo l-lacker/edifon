@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "app/tr.h"
+#include "core/phrase/phrase.h"
 #include "core/smaf/text.h"
 #include "core/smaf/voice_msg.h"
 #include "core/audio/smafwave.h"
@@ -213,7 +214,15 @@ void collectFindings(Inspected* in, const Findings& read, const Findings& sequen
         }
         Finding g = f;
         if (colon != std::string::npos && node != 0) g.detail = f.detail.substr(colon + 2);
-        attach(in, g, node, false, 0);
+        // the reader counts in the sequence data: a file offset when the data is stored as it is
+        bool where = false;
+        std::size_t base = 0;
+        if (node != 0 && f.hasOffset) {
+            const int track = in->nodes[(std::size_t)node].parent;
+            where = track > 0 && scoreFormatOf(*in, track) != kFormatCompressed;
+            base = in->nodes[(std::size_t)node].dataBegin;
+        }
+        attach(in, g, node, where, base);
     }
     // what each view and each message block has to say
     for (std::size_t i = 1; i < in->nodes.size(); i++) {
@@ -270,9 +279,9 @@ std::string chunkName(ChunkId cid) {
     if (chunkPrefix(cid) == id::kAudioWave) { std::snprintf(buf, sizeof buf, TR("Audio wave %d"), n); return buf; }
     if (chunkPrefix(cid) == id::kProfile) return TR("Play range");
     if (chunkPrefix(cid) == id::kDataChannel) {
+        if (n == 0xFF) return TR("Data channel (binary)");
         const char* c = codeTypeName((std::uint8_t)n);
         if (c != nullptr) { std::snprintf(buf, sizeof buf, TR("Data channel (%s)"), c); return buf; }
-        if (n == 0xFF) return TR("Data channel (binary)");
         return TR("Data channel");
     }
     if (cid == chunkId('M', 'h', 'v', 's')) return TR("HV setup");
@@ -358,6 +367,12 @@ bool inspect(const std::vector<std::uint8_t>& raw, const std::string& name, Insp
     Findings sequences;
     out->scores = readScoreTracks(f, &sequences);
     out->pass = passLength(f, out->scores, out->generation.generation);
+    out->lengthMs = out->pass.ms();
+    if (out->generation.generation == Generation::Phrase) {
+        Findings ignore;
+        const phrase::PhraseFile pf = phrase::readPhrase(ByteSpan(out->bytes), &ignore);
+        if (pf.decoded) out->lengthMs = (std::uint64_t)pf.lengthTicks * pf.timebase;
+    }
 
     const std::size_t total = out->bytes.size();
     Node root;
@@ -399,12 +414,11 @@ bool inspect(const std::vector<std::uint8_t>& raw, const std::string& name, Insp
     if (!f.trailing.empty()) {
         Node t;
         t.kind = NodeKind::Trailing;
-        t.parent = 0;
-        t.depth = 1;
+        t.parent = -1;  // outside the file chunk: a root of its own
+        t.depth = 0;
         t.name = TR("Bytes after the file chunk");
         t.begin = t.dataBegin = root.end;
         t.end = clampTo((std::uint64_t)root.end + f.trailing.size(), total);
-        out->nodes[0].children.push_back((int)out->nodes.size());
         out->nodes.push_back(t);
     }
     collectFindings(out, read, sequences);

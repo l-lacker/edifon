@@ -19,6 +19,7 @@
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/browser/browser_system.h"
+#include "app/windows/inspector/inspector_compare.h"
 #include "app/windows/inspector/inspector_model.h"
 #include "app/windows/inspector/inspector_system.h"
 #include "imgui.h"
@@ -27,6 +28,7 @@
 #include "platform/file.h"
 #include "platform/path.h"
 #include "ui/draw.h"
+#include "ui/image.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -74,10 +76,24 @@ struct State {
     int drawnFrame = -1;
     ImVec2 winPos, winSize;
 
+    // the second file of a comparison
+    std::unique_ptr<ins::Inspected> other;
+    std::string otherSource;
+    ins::Comparison cmp;
+    int cmpRow = 0;
+    bool cmpScroll = false;
+    float cmpScrollA = 0.0f, cmpScrollB = 0.0f, cmpTreeY = 0.0f;
+    Range cmpHover;
+    std::vector<ins::FieldPair> cmpFields;
+    std::vector<std::unique_ptr<ui::Image>> images;   // the pictures of the table
+    std::vector<ins::Field> voiceFields;              // the parameters of the voice chosen in the setup data
+    int voiceFieldsFor = -1;
     std::vector<float> peakLow, peakHigh;
     int peakColumns = -1;
     const void* peakOf = nullptr;
 };
+
+void stopCompare(State& s);
 
 State& st() {
     static State s;
@@ -85,7 +101,8 @@ State& st() {
 }
 
 bool endsWithMmf(const std::string& path) {
-    return platform::extension(path) == ".mmf";
+    const std::string e = platform::extension(path);
+    return e == ".mmf" || e == ".spf";
 }
 
 void rebuildRows(State& s) {
@@ -94,7 +111,8 @@ void rebuildRows(State& s) {
     if (!s.file) return;
     // an explicit stack keeps the order of a walk from the top without recursion
     std::vector<int> stack;
-    stack.push_back(0);
+    for (std::size_t r = s.file->nodes.size(); r-- > 0;)
+        if (s.file->nodes[r].parent < 0) stack.push_back((int)r);  // the file chunk first, then what lies after it
     while (!stack.empty()) {
         const int n = stack.back();
         stack.pop_back();
@@ -112,6 +130,9 @@ void select(State& s, int node, bool reveal) {
     s.selField = Range();
     s.selEvent = -1;
     s.selMessage = -1;
+    s.images.clear();
+    s.voiceFields.clear();
+    s.voiceFieldsFor = -1;
     if (reveal) {
         for (int p = s.file->nodes[(std::size_t)node].parent; p >= 0; p = s.file->nodes[(std::size_t)p].parent) s.open[(std::size_t)p] = 1;
     }
@@ -137,6 +158,7 @@ void load(State& s, const std::string& path, bool fromDocument) {
         return;
     }
     s.error.clear();
+    stopCompare(s);
     s.file = std::move(in);
     s.open.assign(s.file->nodes.size(), 0);
     for (std::size_t i = 0; i < s.file->nodes.size(); i++) s.open[i] = s.file->nodes[i].depth < 2 ? 1 : 0;
@@ -148,8 +170,8 @@ void chooseAndLoad(State& s) {
     platform::OpenFileOptions o;
     o.title = TR("Open a file to inspect");
     platform::FileFilter mmf;
-    mmf.name = TR("Ringtones (*.mmf)");
-    mmf.pattern = "*.mmf";
+    mmf.name = TR("Ringtones and phrases (*.mmf, *.spf)");
+    mmf.pattern = "*.mmf;*.spf";
     o.filters.push_back(mmf);
     platform::FileFilter any;
     any.name = TR("All files");
@@ -204,6 +226,69 @@ void copyHex(const State& s, std::size_t offset, std::size_t size) {
     ImGui::SetClipboardText(text.c_str());
 }
 
+// --- comparing two files ----------------------------------------------------------------------------------------------------
+
+void selectRow(State& s, int row) {
+    if (row < 0 || row >= (int)s.cmp.rows.size()) return;
+    s.cmpRow = row;
+    const ins::CompareRow& r = s.cmp.rows[(std::size_t)row];
+    const ins::Detail da = r.a >= 0 ? ins::describe(*s.file, r.a) : ins::Detail();
+    const ins::Detail db = r.b >= 0 ? ins::describe(*s.other, r.b) : ins::Detail();
+    s.cmpFields = ins::compareFields(da, db);
+    s.cmpScroll = true;
+}
+
+void stopCompare(State& s) {
+    s.other.reset();
+    s.otherSource.clear();
+    s.cmp = ins::Comparison();
+    s.cmpFields.clear();
+}
+
+void loadOther(State& s, const std::string& path) {
+    std::vector<std::uint8_t> raw;
+    std::string error;
+    if (!platform::readFile(path, &raw, &error, 64ull * 1024 * 1024)) {
+        s.error = std::string(TR("The file could not be read.")) + " " + error;
+        return;
+    }
+    std::unique_ptr<ins::Inspected> in(new ins::Inspected());
+    if (!ins::inspect(raw, platform::baseName(path), in.get(), &error)) {
+        s.error = error;
+        return;
+    }
+    s.error.clear();
+    s.other = std::move(in);
+    s.otherSource = path;
+    s.cmp = ins::compare(*s.file, *s.other);
+    // begin at the first chunk that differs, else at the top
+    int first = 0;
+    for (std::size_t i = 0; i < s.cmp.rows.size(); i++) {
+        const ins::CompareRow& r = s.cmp.rows[i];
+        const bool innermost = i + 1 >= s.cmp.rows.size() || s.cmp.rows[i + 1].depth <= r.depth;
+        if (r.depth > 0 && (r.status == ins::Same::OnlyA || r.status == ins::Same::OnlyB || (r.status == ins::Same::Different && innermost))) {
+            first = (int)i;
+            break;
+        }
+    }
+    selectRow(s, first);
+}
+
+void chooseOther(State& s) {
+    platform::OpenFileOptions o;
+    o.title = TR("Open the second file");
+    platform::FileFilter mmf;
+    mmf.name = TR("Ringtones and phrases (*.mmf, *.spf)");
+    mmf.pattern = "*.mmf;*.spf";
+    o.filters.push_back(mmf);
+    platform::FileFilter any;
+    any.name = TR("All files");
+    any.pattern = "*.*";
+    o.filters.push_back(any);
+    std::vector<std::string> paths;
+    if (platform::openFileDialog(frameNativeWindow(), o, &paths) && !paths.empty()) loadOther(s, paths[0]);
+}
+
 // --- the strip at the top ------------------------------------------------------------------------------------------------
 
 void drawStrip(State& s, App& app) {
@@ -226,7 +311,9 @@ void drawStrip(State& s, App& app) {
     const bool haveOwn = app.haveDocument && endsWithMmf(app.doc.path()) && !(s.fromDocument && s.source == app.doc.path());
     const float bw1 = ImGui::CalcTextSize(open).x + px(36.0f);
     const float bw2 = ImGui::CalcTextSize(own).x + px(36.0f);
-    float need = bw1 + (haveOwn ? bw2 + px(6.0f) : 0.0f);
+    const char* cmpText = TR("Compare with another file...");
+    const float bw3 = ImGui::CalcTextSize(cmpText).x + px(36.0f);
+    float need = bw1 + (haveOwn ? bw2 + px(6.0f) : 0.0f) + (s.file ? bw3 + px(6.0f) : 0.0f);
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + px(12.0f), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - need));
     if (haveOwn) {
         if (iconTextButton(own, Icon::File, ImVec2(bw2, 0))) {
@@ -236,11 +323,34 @@ void drawStrip(State& s, App& app) {
         hint(TR("Show the file the tune was opened from, read again from the disk"));
         ImGui::SameLine(0, px(6.0f));
     }
+    if (s.file) {
+        if (iconTextButton(cmpText, Icon::Playlist, ImVec2(bw3, 0))) chooseOther(s);
+        hint(TR("Choose a second file to put beside this one: the chunks that differ and the bytes that differ are marked in both"));
+        ImGui::SameLine(0, px(6.0f));
+    }
     if (iconTextButton(open, Icon::Open, ImVec2(bw1, 0))) chooseAndLoad(s);
     hint(TR("Choose a ringtone file to look inside. You can also drop one on this window."));
     if (!s.file) return;
 
     const ins::Inspected& in = *s.file;
+    if (s.other) {
+        ImGui::AlignTextToFramePadding();
+        char line[400];
+        std::snprintf(line, sizeof line, TR("Compared with %s, %s"), s.other->name.c_str(), ins::sizeText(s.other->inputSize).c_str());
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::TextUnformatted(line);
+        ImGui::PopFont();
+        ImGui::SameLine(0, px(10.0f));
+        if (button(TR("Stop comparing"))) stopCompare(s);
+        hint(TR("Go back to looking at the first file alone"));
+        if (s.other) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.textBright);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(s.cmp.summary.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+        }
+    }
     // the second line: CRC, chip generation, length, findings
     {
         const bool hasCrc = in.file.hasCrc;
@@ -263,7 +373,7 @@ void drawStrip(State& s, App& app) {
         ImGui::SameLine(0, px(16.0f));
         ImGui::AlignTextToFramePadding();
         char len[64];
-        std::snprintf(len, sizeof len, TR("Plays for %s"), ins::lengthText(in.pass.ms()).c_str());
+        std::snprintf(len, sizeof len, TR("Plays for %s"), ins::lengthText(in.lengthMs).c_str());
         ImGui::TextUnformatted(len);
         hint(TR("How long one pass of the tune lasts, as Yamaha's loaders count it, in minutes and seconds"));
         ImGui::SameLine(0, px(16.0f));
@@ -514,6 +624,9 @@ void eventsTable(State& s, float height) {
     char title[64];
     std::snprintf(title, sizeof title, TR("Events (%u)"), (unsigned)table.count());
     section(title);
+    if (s.detail.packed) {
+        label(TR("These events are read from the unpacked data. Hover one to light the packed bytes of the whole sequence."));
+    }
     if (!ImGui::BeginTable("##events", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(px(60.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(8.0f))))) return;
     ImGui::TableSetupColumn(TR("Time (s)"), ImGuiTableColumnFlags_WidthFixed, px(70.0f));
     ImGui::TableSetupColumn(TR("Ch"), ImGuiTableColumnFlags_WidthFixed, px(30.0f));
@@ -537,6 +650,7 @@ void eventsTable(State& s, float height) {
                 }
             }
             if (ImGui::IsItemHovered() && r.inFile && r.size > 0) s.hover = Range{r.offset, r.offset + r.size, true};
+            else if (ImGui::IsItemHovered() && !r.inFile && s.detail.packed) s.hover = Range{s.detail.packedBegin, s.detail.packedEnd, true};
             char tip[160];
             std::snprintf(tip, sizeof tip, TR("Tick %s. Hover to see its bytes lit below. Right click to copy."), r.tick.c_str());
             hint(tip);
@@ -566,13 +680,55 @@ void eventsTable(State& s, float height) {
     ImGui::EndTable();
 }
 
+void picturesStrip(State& s, float width, float height) {
+    const Theme& t = theme();
+    const ins::Detail& d = s.detail;
+    if (s.images.size() != d.pictures.size()) {
+        s.images.clear();
+        for (const ins::PictureInfo& p : d.pictures) {
+            std::unique_ptr<ui::Image> img(new ui::Image());
+            if (p.rgba && p.width > 0 && p.height > 0 && p.rgba->size() >= (std::size_t)p.width * (std::size_t)p.height * 4) img->set(p.width, p.height, p.rgba->data());
+            s.images.push_back(std::move(img));
+        }
+    }
+    ImGui::BeginChild("##pictures", ImVec2(width, height), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (std::size_t i = 0; i < d.pictures.size(); i++) {
+        const ins::PictureInfo& p = d.pictures[i];
+        if (p.width <= 0 || p.height <= 0) continue;
+        const float room = std::max(px(40.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(24.0f));
+        // whole steps of zoom while they fit the height, else smaller than life
+        const float fit = room / ((float)p.height * px(1.0f));
+        float zoom = 1.0f;
+        if (fit < 1.0f) zoom = std::max(0.25f, fit);
+        else while (zoom + 1.0f <= fit && zoom < 4.0f) zoom += 1.0f;
+        const ImVec2 size(std::floor((float)p.width * px(1.0f) * zoom), std::floor((float)p.height * px(1.0f) * zoom));
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        ImGui::PushID((int)i);
+        ImGui::Dummy(ImVec2(std::max(size.x, ImGui::CalcTextSize(p.label.c_str()).x), size.y + ImGui::GetTextLineHeightWithSpacing()));
+        ImGui::PopID();
+        hint(p.label.c_str());
+        if (s.images[i]->ready()) s.images[i]->draw(dl, a, a + size);
+        else if (p.rgba && p.width * p.height <= 40000) drawImageFallback(dl, a, p.width, p.height, p.rgba->data(), px(1.0f) * zoom);
+        dl->AddRect(a - ImVec2(1, 1), a + size + ImVec2(1, 1), t.c.outline);
+        dl->AddText(ImVec2(a.x, a.y + size.y + px(2.0f)), t.c.textDim, p.label.c_str());
+        ImGui::SameLine(0, px(12.0f));
+    }
+    ImGui::EndChild();
+}
+
 void messagesTable(State& s, float height) {
     const Theme& t = theme();
     section(TR("Messages"));
-    if (!ImGui::BeginTable("##messages", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(px(60.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(8.0f))))) return;
-    ImGui::TableSetupColumn(TR("Kind"), ImGuiTableColumnFlags_WidthFixed, px(120.0f));
+    const bool haveRow = s.selMessage >= 0 && s.selMessage < (int)s.detail.messages.size();
+    const ins::MessageRow* picked = haveRow ? &s.detail.messages[(std::size_t)s.selMessage] : nullptr;
+    const bool side = picked != nullptr && (picked->isVoice || picked->wave);
+    const float full = ImGui::GetContentRegionAvail().x;
+    const float tableH = std::max(px(60.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(8.0f));
+    if (!ImGui::BeginTable("##messages", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(side ? std::floor(full * 0.55f) : 0.0f, tableH))) return;
+    ImGui::TableSetupColumn(TR("Kind"), ImGuiTableColumnFlags_WidthFixed, px(110.0f));
     ImGui::TableSetupColumn(TR("What it holds"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn(TR("Bytes"), ImGuiTableColumnFlags_WidthFixed, px(80.0f));
+    ImGui::TableSetupColumn(TR("Bytes"), ImGuiTableColumnFlags_WidthFixed, px(56.0f));
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableHeadersRow();
     for (std::size_t i = 0; i < s.detail.messages.size(); i++) {
@@ -584,9 +740,12 @@ void messagesTable(State& s, float height) {
             s.selMessage = (int)i;
             s.selField = Range{m.offset, m.offset + m.size, true};
             s.scrollHex = true;
+            s.voiceFieldsFor = -1;
         }
         if (ImGui::IsItemHovered() && m.size > 0) s.hover = Range{m.offset, m.offset + m.size, true};
-        hint(TR("Hover to see this message lit in the hex view below. Right click to copy its bytes."));
+        hint(m.isVoice ? TR("Hover to see this message lit in the hex view below. Click to list the voice's parameters. Right click to copy its bytes.")
+                       : (m.wave ? TR("Hover to see this message lit in the hex view below. Click to see the wave drawn. Right click to copy its bytes.")
+                                 : TR("Hover to see this message lit in the hex view below. Right click to copy its bytes.")));
         if (ImGui::BeginPopupContextItem("##messagemenu")) {
             if (ImGui::MenuItem(TR("Copy bytes as hex"))) copyHex(s, m.offset, m.size);
             hint(TR("Copy the bytes of this message as hexadecimal numbers"));
@@ -601,19 +760,49 @@ void messagesTable(State& s, float height) {
         ImGui::PopID();
     }
     ImGui::EndTable();
+    if (!side) return;
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    if (picked->isVoice) {
+        if (s.voiceFieldsFor != s.selMessage) {
+            s.voiceFields = ins::messageFields(*s.file, s.sel, (std::size_t)s.selMessage);
+            s.voiceFieldsFor = s.selMessage;
+        }
+        if (ImGui::BeginTable("##voicefields", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV, ImVec2(0, tableH))) {
+            ImGui::TableSetupColumn(TR("Parameter"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(TR("Value"), ImGuiTableColumnFlags_WidthFixed, px(60.0f));
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableHeadersRow();
+            for (const ins::Field& f : s.voiceFields) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextUnformatted(f.name.c_str());
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextUnformatted(f.value.c_str());
+            }
+            ImGui::EndTable();
+        }
+    } else {
+        ins::WaveInfo wi;
+        wi.present = true;
+        wi.sound = picked->wave;
+        label(picked->summary.c_str());
+        waveformPicture(s, wi, std::max(px(60.0f), ImGui::GetContentRegionAvail().x - px(4.0f)), std::min(px(120.0f), std::max(px(40.0f), tableH - px(30.0f))));
+    }
+    ImGui::EndGroup();
 }
 
 void drawDetail(State& s, float width, float height) {
     const Theme& t = theme();
     const ins::Detail& d = s.detail;
     ImGui::BeginGroup();
-    ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(d.title.c_str());
-    ImGui::PopFont();
     const char* copy = TR("Copy as text");
     const float bw = ImGui::CalcTextSize(copy).x + px(20.0f);
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + px(10.0f), ImGui::GetCursorPosX() + width - bw - ImGui::GetStyle().WindowPadding.x - ImGui::CalcTextSize(d.title.c_str()).x - px(4.0f)));
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(fitText(d.title, std::max(px(60.0f), width - bw - px(24.0f))).c_str());
+    ImGui::PopFont();
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + px(10.0f), ImGui::GetCursorStartPos().x + width - bw - px(4.0f)));
     if (button(copy, ImVec2(bw, 0))) ImGui::SetClipboardText(ins::nodeAsText(d).c_str());
     hint(TR("Copy this chunk's table to the clipboard as text"));
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
@@ -624,7 +813,7 @@ void drawDetail(State& s, float width, float height) {
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const float used = ImGui::GetCursorScreenPos().y - (ImGui::GetWindowPos().y + ImGui::GetCursorStartPos().y - ImGui::GetScrollY());
     (void)used;
-    const bool lower = d.events.count() > 0 || !d.messages.empty() || d.wave.present;
+    const bool lower = d.events.count() > 0 || !d.messages.empty() || d.wave.present || !d.pictures.empty() || !d.text.empty();
     float remaining = height - (ImGui::GetCursorPosY() - ImGui::GetCursorStartPos().y);
     if (remaining < px(60.0f)) remaining = px(60.0f);
     const float rowH = ImGui::GetTextLineHeightWithSpacing();
@@ -636,7 +825,24 @@ void drawDetail(State& s, float width, float height) {
         const float rest = remaining - fieldsH - px(6.0f);
         if (d.events.count() > 0) eventsTable(s, rest);
         else if (!d.messages.empty()) messagesTable(s, rest);
-        else if (d.wave.present) {
+        else if (!d.pictures.empty()) {
+            section(TR("Pictures"));
+            picturesStrip(s, width - px(8.0f), std::max(px(60.0f), rest - px(30.0f)));
+        } else if (!d.text.empty()) {
+            section(d.textTitle.c_str());
+            ImGui::BeginChild("##script", ImVec2(width - px(8.0f), std::max(px(40.0f), rest - px(30.0f))), ImGuiChildFlags_Borders);
+            ImGui::PushFont(t.f.mono, 0.0f);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(d.text.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopFont();
+            ImGui::EndChild();
+            if (ImGui::BeginPopupContextItem("##scriptmenu")) {
+                if (ImGui::MenuItem(TR("Copy the script"))) ImGui::SetClipboardText(d.text.c_str());
+                hint(TR("Copy the words of the script to the clipboard"));
+                ImGui::EndPopup();
+            }
+        } else if (d.wave.present) {
             section(TR("Wave"));
             if (!d.wave.summary.empty()) label(d.wave.summary.c_str());
             waveformPicture(s, d.wave, std::max(px(60.0f), width - px(8.0f)), std::min(px(90.0f), std::max(px(40.0f), rest - px(40.0f))));
@@ -647,7 +853,10 @@ void drawDetail(State& s, float width, float height) {
 
 // --- the bytes ---------------------------------------------------------------------------------------------------------------
 
-void drawHex(State& s, float width, float height) {
+// One hex view of a file: the node lit softly, a field or hover strongly, the bytes that differ from another file in red. Returns
+// the node under a click, or -1.
+int hexView(const char* childId, const ins::Inspected& file, int selNode, Range selField, Range* hover, const std::vector<bool>* diff, float* scrollY, bool* scrollTo,
+            float width, float height) {
     const Theme& t = theme();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     drawSurface(ImGui::GetWindowDrawList(), origin, origin + ImVec2(width, height), Surface::Inset, t.c.inset, t.rounding);
@@ -655,25 +864,25 @@ void drawHex(State& s, float width, float height) {
     ImGui::PushFont(t.f.mono, 0.0f);
     const float charW = ImGui::CalcTextSize("0").x;
     const float rowH = std::floor(ImGui::GetFontSize() + px(3.0f));
-    const std::vector<std::uint8_t>& bytes = s.file->bytes;
+    const std::vector<std::uint8_t>& bytes = file.bytes;
     const std::size_t rows = (bytes.size() + 15) / 16;
     const float pad = px(6.0f);
     const float contentW = pad * 2.0f + charW * 78.0f;
-    const ins::Node& node = s.file->nodes[(std::size_t)s.sel];
-    if (s.scrollHex) {
-        const std::size_t target = s.selField.valid ? s.selField.begin : node.begin;
+    const ins::Node& node = file.nodes[(std::size_t)selNode];
+    if (*scrollTo) {
+        const std::size_t target = selField.valid ? selField.begin : node.begin;
         const float top = (float)(target / 16) * rowH;
         const float visible = height - px(8.0f);
         // keep the chosen row in view, a little below the top
-        if (top < s.hexScrollY || top > s.hexScrollY + visible - rowH * 2.0f) ImGui::SetNextWindowScroll(ImVec2(-1.0f, std::max(0.0f, top - rowH)));
-        s.scrollHex = false;
+        if (top < *scrollY || top > *scrollY + visible - rowH * 2.0f) ImGui::SetNextWindowScroll(ImVec2(-1.0f, std::max(0.0f, top - rowH)));
+        *scrollTo = false;
     }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, px(2.0f)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     int clicked = -1;
-    if (ImGui::BeginChild("##hex", ImVec2(width - 2.0f, height - 2.0f), ImGuiChildFlags_None,
+    if (ImGui::BeginChild(childId, ImVec2(width - 2.0f, height - 2.0f), ImGuiChildFlags_None,
                           ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_HorizontalScrollbar)) {
-        s.hexScrollY = ImGui::GetScrollY();
+        *scrollY = ImGui::GetScrollY();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImGuiListClipper clipper;
         clipper.Begin((int)rows, rowH);
@@ -710,11 +919,17 @@ void drawHex(State& s, float width, float height) {
                     const float ax = x0 + charW * (10.0f + 49.0f + 2.0f + (float)i);
                     // the whole file is not a selection worth lighting: every byte would be
                     const bool inNode = node.kind != ins::NodeKind::File && at >= node.begin && at < node.end;
-                    const bool inHover = s.hover.contains(at);
-                    const bool inField = s.selField.contains(at);
+                    const bool inHover = hover != nullptr && hover->contains(at);
+                    const bool inField = selField.contains(at);
+                    const bool differs = diff != nullptr && at < diff->size() && (*diff)[at];
                     if (inNode) {
                         dl->AddRectFilled(ImVec2(std::floor(hx - charW * 0.5f), y0), ImVec2(std::floor(hx + charW * 2.5f), y0 + rowH), withAlpha(t.c.info, 0.20f));
                         dl->AddRectFilled(ImVec2(ax, y0), ImVec2(ax + charW, y0 + rowH), withAlpha(t.c.info, 0.20f));
+                    }
+                    if (differs) {
+                        const ImU32 c = withAlpha(t.c.bad, 0.42f);
+                        dl->AddRectFilled(ImVec2(std::floor(hx - charW * 0.5f), y0), ImVec2(std::floor(hx + charW * 2.5f), y0 + rowH), c);
+                        dl->AddRectFilled(ImVec2(ax, y0), ImVec2(ax + charW, y0 + rowH), c);
                     }
                     if (inField || inHover) {
                         const ImU32 c = withAlpha(t.c.accent, inHover ? 0.60f : 0.40f);
@@ -727,17 +942,17 @@ void drawHex(State& s, float width, float height) {
                     }
                     const std::uint8_t b = bytes[at];
                     std::snprintf(buf, sizeof buf, "%02X", b);
-                    const bool lit = inNode || inField || inHover;
+                    const bool lit = inNode || inField || inHover || differs;
                     dl->AddText(ImVec2(hx, textY), lit ? t.c.textBright : (b == 0 ? t.c.textDisabled : t.c.text), buf);
                     char ch[2] = {(char)((b >= 32 && b < 127) ? b : '.'), 0};
                     dl->AddText(ImVec2(ax, textY), lit ? t.c.textBright : (b >= 32 && b < 127 ? t.c.textDim : t.c.textDisabled), ch);
                 }
                 if (mouseByte >= 0) {
-                    s.hover = Range{start + (std::size_t)mouseByte, start + (std::size_t)mouseByte + 1, true};
+                    if (hover != nullptr) *hover = Range{start + (std::size_t)mouseByte, start + (std::size_t)mouseByte + 1, true};
                     char tip[160];
-                    const int inner = ins::nodeAt(*s.file, start + (std::size_t)mouseByte);
+                    const int inner = ins::nodeAt(file, start + (std::size_t)mouseByte);
                     std::snprintf(tip, sizeof tip, TR("Byte %u (0x%X) is in %s. Click to select that chunk."), (unsigned)(start + (std::size_t)mouseByte),
-                                  (unsigned)(start + (std::size_t)mouseByte), inner >= 0 ? s.file->nodes[(std::size_t)inner].name.c_str() : "?");
+                                  (unsigned)(start + (std::size_t)mouseByte), inner >= 0 ? file.nodes[(std::size_t)inner].name.c_str() : "?");
                     hint(tip);
                     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) clicked = inner;
                 }
@@ -749,10 +964,173 @@ void drawHex(State& s, float width, float height) {
     ImGui::PopFont();
     ImGui::SetCursorScreenPos(origin + ImVec2(0.0f, height));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    return clicked;
+}
+
+void drawHex(State& s, float width, float height) {
+    const int clicked = hexView("##hex", *s.file, s.sel, s.selField, &s.hover, nullptr, &s.hexScrollY, &s.scrollHex, width, height);
     if (clicked >= 0) {
         select(s, clicked, true);
         s.scrollHex = false;
     }
+}
+
+void drawCompareBody(State& s, float width, float height) {
+    const Theme& t = theme();
+    const float bar = px(6.0f);
+    float hexH = s.hexHeight > 0.0f ? s.hexHeight : std::floor(height * 0.36f);
+    hexH = std::max(px(90.0f), std::min(hexH, height - px(140.0f)));
+    const float midH = std::max(px(80.0f), height - hexH - bar);
+    float treeW = s.treeWidth > 0.0f ? s.treeWidth : std::floor(width * 0.42f);
+    treeW = std::max(px(220.0f), std::min(treeW, width - px(260.0f)));
+    const ImVec2 top = ImGui::GetCursorScreenPos();
+    int choose = -1;
+    // the aligned tree
+    {
+        drawSurface(ImGui::GetWindowDrawList(), top, top + ImVec2(treeW, midH), Surface::Inset, t.c.inset, t.rounding);
+        ImGui::SetCursorScreenPos(top + ImVec2(1.0f, 1.0f));
+        const float rowH = px(20.0f);
+        if (s.cmpScroll) {
+            const float y0 = (float)s.cmpRow * rowH;
+            if (y0 < s.cmpTreeY || y0 + rowH > s.cmpTreeY + midH - px(6.0f)) ImGui::SetNextWindowScroll(ImVec2(-1.0f, std::max(0.0f, y0 - midH * 0.3f)));
+        }
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(2.0f), px(2.0f)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+        if (ImGui::BeginChild("##cmptree", ImVec2(treeW - 2.0f, midH - 2.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoBackground)) {
+            s.cmpTreeY = ImGui::GetScrollY();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            ImGuiListClipper clipper;
+            clipper.Begin((int)s.cmp.rows.size(), rowH);
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                    const ins::CompareRow& r = s.cmp.rows[(std::size_t)i];
+                    const ImVec2 p = ImGui::GetCursorScreenPos();
+                    const float w = ImGui::GetContentRegionAvail().x;
+                    ImGui::PushID(i);
+                    ImGui::InvisibleButton("##row", ImVec2(w, rowH));
+                    ImGui::PopID();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) choose = i;
+                    const bool selected = i == s.cmpRow;
+                    const bool hovered = ImGui::IsItemHovered();
+                    ImU32 bg = 0;
+                    if (r.status == ins::Same::Different) bg = withAlpha(t.c.warn, 0.14f);
+                    else if (r.status != ins::Same::Equal) bg = withAlpha(t.c.bad, 0.16f);
+                    if (bg != 0) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + rowH), bg);
+                    if (selected) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + rowH), withAlpha(t.c.accent, 0.34f));
+                    else if (hovered) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + rowH), withAlpha(t.c.textBright, 0.07f));
+                    const float cy = std::floor(p.y + rowH * 0.5f);
+                    float x = p.x + px(6.0f) + (float)r.depth * px(13.0f);
+                    // the mark at the right
+                    float right = p.x + w - px(6.0f);
+                    if (r.status == ins::Same::Different) {
+                        drawIcon(dl, Icon::Warning, ImVec2(std::floor(right - px(6.0f)), cy), px(12.0f), t.c.warn);
+                        right -= px(18.0f);
+                    } else if (r.status != ins::Same::Equal) {
+                        const char* word = r.status == ins::Same::OnlyA ? TR("only in the first") : TR("only in the second");
+                        const float ww = ImGui::CalcTextSize(word).x;
+                        dl->AddText(ImVec2(std::floor(right - ww), std::floor(cy - ImGui::GetFontSize() * 0.5f)), t.c.bad, word);
+                        right -= ww + px(8.0f);
+                    }
+                    if (!r.idText.empty()) {
+                        ImGui::PushFont(t.f.mono, 0.0f);
+                        dl->AddText(ImVec2(x, std::floor(cy - ImGui::GetFontSize() * 0.5f)), selected ? t.c.textBright : t.c.text, r.idText.c_str());
+                        x += ImGui::CalcTextSize("MTR\\x05").x + px(8.0f);
+                        ImGui::PopFont();
+                    }
+                    dl->AddText(ImVec2(x, std::floor(cy - ImGui::GetFontSize() * 0.5f)), selected ? t.c.textBright : t.c.textDim, fitText(r.name, right - x).c_str());
+                    if (hovered) {
+                        const char* tip = r.status == ins::Same::Equal ? TR("The same in both files. Click to see its table and its bytes.")
+                                          : r.status == ins::Same::Different ? TR("Differs between the files. Click to see the fields side by side and the bytes that differ.")
+                                                                           : TR("This chunk is in one of the files only. Click to see its bytes.");
+                        hint(tip);
+                    }
+                }
+            }
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
+                if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) && s.cmpRow + 1 < (int)s.cmp.rows.size()) choose = s.cmpRow + 1;
+                else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) && s.cmpRow > 0) choose = s.cmpRow - 1;
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar(2);
+    }
+    // the fields of the chosen chunk, side by side
+    ImGui::SetCursorScreenPos(ImVec2(top.x + treeW + bar, top.y));
+    Range hoverA, hoverB;
+    {
+        const float w = std::max(px(100.0f), width - treeW - bar);
+        ImGui::BeginChild("##cmpfields", ImVec2(w, midH), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
+        const ins::CompareRow& r = s.cmp.rows[(std::size_t)s.cmpRow];
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::TextUnformatted(r.idText.empty() ? r.name.c_str() : (r.idText + "  " + r.name).c_str());
+        ImGui::PopFont();
+        const char* status = r.status == ins::Same::Equal ? TR("The same in both files.")
+                             : r.status == ins::Same::Different ? TR("Differs between the files.")
+                             : (r.status == ins::Same::OnlyA ? TR("Only in the first file.") : TR("Only in the second file."));
+        ImGui::PushStyleColor(ImGuiCol_Text, r.status == ins::Same::Equal ? t.c.textDim : (r.status == ins::Same::Different ? t.c.warn : t.c.bad));
+        ImGui::TextUnformatted(status);
+        ImGui::PopStyleColor();
+        if (ImGui::BeginTable("##cmptable", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, 0))) {
+            ImGui::TableSetupColumn(TR("Field"), ImGuiTableColumnFlags_WidthFixed, px(140.0f));
+            ImGui::TableSetupColumn(s.file->name.c_str(), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(s.other->name.c_str(), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableHeadersRow();
+            for (std::size_t i = 0; i < s.cmpFields.size(); i++) {
+                const ins::FieldPair& f = s.cmpFields[i];
+                ImGui::TableNextRow();
+                if (!f.same) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, withAlpha(t.c.warn, 0.18f));
+                ImGui::TableSetColumnIndex(0);
+                ImGui::PushID((int)i);
+                ImGui::Selectable(f.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
+                if (ImGui::IsItemHovered()) {
+                    if (f.sizeA > 0) hoverA = Range{f.offsetA, f.offsetA + f.sizeA, true};
+                    if (f.sizeB > 0) hoverB = Range{f.offsetB, f.offsetB + f.sizeB, true};
+                }
+                hint(f.same ? TR("The same in both files. Hover to see its bytes lit below.") : TR("Differs between the files. Hover to see its bytes lit below."));
+                ImGui::PopID();
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextUnformatted(f.hasA ? f.a.c_str() : "");
+                ImGui::TableSetColumnIndex(2);
+                ImGui::TextUnformatted(f.hasB ? f.b.c_str() : "");
+            }
+            ImGui::EndTable();
+        }
+        ImGui::EndChild();
+    }
+    // the bytes of both, the ones that differ in red
+    ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + midH));
+    const float dy = splitter("##hexsplit", false, width);
+    if (dy != 0.0f) s.hexHeight = hexH - dy;
+    hint(TR("Drag to change the height of the hex views"));
+    const ins::CompareRow& row = s.cmp.rows[(std::size_t)s.cmpRow];
+    const float half = std::floor((width - bar) * 0.5f);
+    static bool scrollA = false, scrollB = false;
+    if (s.cmpScroll) {
+        scrollA = scrollB = true;
+        s.cmpScroll = false;
+    }
+    const ImVec2 hexTop = ImGui::GetCursorScreenPos();
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::TextUnformatted(fitText(s.file->name, half).c_str());
+    ImGui::PopFont();
+    ImGui::SetCursorScreenPos(ImVec2(hexTop.x + half + bar, hexTop.y));
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::TextUnformatted(fitText(s.other->name, half).c_str());
+    ImGui::PopFont();
+    const float labelH = ImGui::GetTextLineHeightWithSpacing();
+    ImGui::SetCursorScreenPos(ImVec2(hexTop.x, hexTop.y + labelH));
+    Range none;
+    const int ca = hexView("##hexA", *s.file, row.a >= 0 ? row.a : 0, none, &hoverA, &s.cmp.diffA, &s.cmpScrollA, &scrollA, half, hexH - labelH);
+    ImGui::SetCursorScreenPos(ImVec2(hexTop.x + half + bar, hexTop.y + labelH));
+    const int cb = hexView("##hexB", *s.other, row.b >= 0 ? row.b : 0, none, &hoverB, &s.cmp.diffB, &s.cmpScrollB, &scrollB, half, hexH - labelH);
+    if (ca >= 0)
+        for (std::size_t i = 0; i < s.cmp.rows.size(); i++)
+            if (s.cmp.rows[i].a == ca) choose = (int)i;
+    if (cb >= 0)
+        for (std::size_t i = 0; i < s.cmp.rows.size(); i++)
+            if (s.cmp.rows[i].b == cb) choose = (int)i;
+    if (choose >= 0 && choose != s.cmpRow) selectRow(s, choose);
 }
 
 // --- an empty window --------------------------------------------------------------------------------------------------------
@@ -788,7 +1166,7 @@ void drawEmpty(State& s, App& app) {
     }
     ImGui::Dummy(ImVec2(0, px(8.0f)));
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextUnformatted(TR("You can also drop an .mmf file onto this window."));
+    ImGui::TextUnformatted(TR("You can also drop an .mmf or .spf file onto this window."));
     ImGui::PopStyleColor();
 }
 
@@ -821,11 +1199,16 @@ void inspectorWindow(App& app, bool* open) {
         if (inspectorDevelopmentPath()[0] != 0) {
             s.userChose = true;
             load(s, inspectorDevelopmentPath(), false);
+            // for development: EDIFON_INSPECT2 is the second file of a comparison
+            const std::string second = browser::environmentValue("EDIFON_INSPECT2");
+            if (!second.empty() && s.file) loadOther(s, second);
         }
     }
     // the document's own file, until the user picks another
     if (!s.userChose && app.haveDocument && endsWithMmf(app.doc.path()) && !(s.fromDocument && s.source == app.doc.path())) load(s, app.doc.path(), true);
 
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(1080.0f), vp->WorkSize.x - px(40.0f)), std::min(px(780.0f), vp->WorkSize.y - px(40.0f))), ImGuiCond_FirstUseEver);
     if (beginWindow(WindowTitle("Inspector", "inspector"), open, ImGuiWindowFlags_NoNavInputs)) {
         s.drawnFrame = ImGui::GetFrameCount();
         s.winPos = ImGui::GetWindowPos();
@@ -838,6 +1221,11 @@ void inspectorWindow(App& app, bool* open) {
             ImGui::Dummy(ImVec2(0, px(2.0f)));
             const ImVec2 avail = ImGui::GetContentRegionAvail();
             const float bar = px(6.0f);
+            if (s.other && !s.cmp.rows.empty()) {
+                drawCompareBody(s, avail.x, avail.y);
+                ImGui::End();
+                return;
+            }
             float hexH = s.hexHeight > 0.0f ? s.hexHeight : std::floor(avail.y * 0.32f);
             hexH = std::max(px(70.0f), std::min(hexH, avail.y - px(140.0f)));
             const float midH = std::max(px(80.0f), avail.y - hexH - bar);

@@ -531,3 +531,69 @@ TEST_CASE("project: damaged files never crash") {
         (void)again;
     }
 }
+
+namespace {
+
+// A project file around JSON written by hand, with no pieces.
+Bytes projectOf(const std::string& json) {
+    Bytes b;
+    const char* magic = "EDIFON";
+    b.insert(b.end(), magic, magic + 6);
+    b.push_back(1); b.push_back(0); b.push_back(0); b.push_back(0);
+    for (int i = 0; i < 4; i++) b.push_back((std::uint8_t)(json.size() >> (8 * i)));
+    for (int i = 0; i < 4; i++) b.push_back(0);
+    b.insert(b.end(), json.begin(), json.end());
+    b.resize(b.size() + 4);
+    fixChecksum(b);
+    return b;
+}
+
+}  // namespace
+
+TEST_CASE("project: tempos written backwards load sorted, the later of one tick winning") {
+    // they are now sorted before they go into the time map; inserted in file order, a backwards list made the load
+    // quadratic (the time is not asserted, which would depend on the machine)
+    std::string json = "{\"time\": {\"tempos\": [";
+    const int n = 5000;
+    for (int i = n; i >= 1; i--) json += "[" + std::to_string(i) + ", " + std::to_string(400000 + i) + "],";
+    json += "[7, 1], [7, 2]], \"meters\": [[960, 3, 4], [0, 4, 4]]}}";
+    Findings f;
+    const Song s = loadProject(ByteSpan(projectOf(json)), &f);
+    CHECK(s.time.tempos().size() == (std::size_t)n + 1);  // tick 0 and ticks 1 to n
+    CHECK(s.time.microsPerQuarterAt(7) == 2);
+    CHECK(s.time.microsPerQuarterAt(n) == (std::uint32_t)(400000 + n));
+    CHECK(s.time.meters().size() == 2);
+}
+
+TEST_CASE("project: parts are counted over all patterns") {
+    std::string json = "{\"channels\": [], \"patterns\": [";
+    for (int i = 0; i < 40; i++) json += "{\"parts\": 4096},";
+    json += "{\"parts\": 4096}]}";
+    Findings f;
+    const Song s = loadProject(ByteSpan(projectOf(json)), &f);
+    std::size_t parts = 0;
+    for (const auto& p : s.patterns) parts += p->parts.size();
+    CHECK(parts <= 65536);
+    CHECK(f.has("project.too_many"));
+    REQUIRE(s.patterns.size() == 41);
+    CHECK(s.patterns[0]->parts.size() == 4096);
+    CHECK(s.patterns.back()->parts.empty());
+}
+
+TEST_CASE("project: unknown keys of many clips are written back") {
+    Song s = makeEmptySong(Target());
+    s.playlist.clear();
+    ProjectExtras extras;
+    for (int i = 0; i < 500; i++) {
+        Clip c;
+        c.start = i * 1920;
+        s.playlist.push_back(c);
+        json::Value u = json::Value::object();
+        u.set("future", json::Value::integer(i));
+        extras.unknownKeys.push_back({"playlist/" + std::to_string(i), u});
+    }
+    const Bytes b = saveProject(s, &extras);
+    ProjectExtras back;
+    loadProject(ByteSpan(b), nullptr, &back);
+    CHECK(back.unknownKeys.size() == 500);
+}

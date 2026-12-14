@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -16,6 +17,7 @@ namespace {
 
 const std::size_t kHeaderBytes = 18;
 const std::size_t kMaxChannels = 1024;
+const std::size_t kMaxTotalParts = 65536;  // over all patterns: 64 channels for each of 1024 patterns
 
 // ---- CRC-32 (the one of zip and PNG) ----
 
@@ -41,13 +43,30 @@ using json::Value;
 
 Value I(std::int64_t v) { return Value::integer(v); }
 
+// The unknown keys of a project by their place. Writing looks each place up here instead of scanning the whole list
+// for every object it writes: a file with many clips that each carried an unknown key took quadratic time to save.
+class ExtrasIndex {
+public:
+    explicit ExtrasIndex(const ProjectExtras* extras) {
+        if (extras == nullptr) return;
+        for (const std::pair<std::string, Value>& u : extras->unknownKeys) byPath_[u.first].push_back(&u.second);
+    }
+    const std::vector<const Value*>* at(const std::string& path) const {
+        const auto it = byPath_.find(path);
+        return it == byPath_.end() ? nullptr : &it->second;
+    }
+
+private:
+    std::map<std::string, std::vector<const Value*>> byPath_;
+};
+
 // Adds the unknown keys of a place to the object that is being written.
-void applyExtras(Value* obj, const std::string& path, const ProjectExtras* extras) {
-    if (extras == nullptr) return;
-    for (const std::pair<std::string, Value>& u : extras->unknownKeys)
-        if (u.first == path)
-            for (std::size_t i = 0; i < u.second.size(); i++)
-                if (obj->find(u.second.keys()[i]) == nullptr) obj->set(u.second.keys()[i], u.second.values()[i]);
+void applyExtras(Value* obj, const std::string& path, const ExtrasIndex& extras) {
+    const std::vector<const Value*>* found = extras.at(path);
+    if (found == nullptr) return;
+    for (const Value* u : *found)
+        for (std::size_t i = 0; i < u->size(); i++)
+            if (obj->find(u->keys()[i]) == nullptr) obj->set(u->keys()[i], u->values()[i]);
 }
 
 // Moves the keys of an object that are not in the list into the extras.
@@ -134,13 +153,14 @@ VoiceRef voiceRefFromJson(const Value& o, const std::string& path, Reader& r) {
 
 Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras, Findings* findings) {
     Value root = Value::object();
+    const ExtrasIndex extrasIndex(extras);
 
     Value target = Value::object();
     target.set("chip", I((int)song.target.chip));
     target.set("fmMode", I(song.target.fmMode));
     target.set("timebaseMs", I(song.target.timebaseMs));
     target.set("compress", Value::boolean(song.target.compress));
-    applyExtras(&target, "target", extras);
+    applyExtras(&target, "target", extrasIndex);
     root.set("target", target);
 
     Value time = Value::object();
@@ -161,7 +181,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     }
     time.set("tempos", tempos);
     time.set("meters", meters);
-    applyExtras(&time, "time", extras);
+    applyExtras(&time, "time", extrasIndex);
     root.set("time", time);
 
     Value info = Value::object();
@@ -181,7 +201,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     info.set("copyAllowed", Value::boolean(in.copyAllowed));
     info.set("saveAllowed", Value::boolean(in.saveAllowed));
     info.set("editAllowed", Value::boolean(in.editAllowed));
-    applyExtras(&info, "info", extras);
+    applyExtras(&info, "info", extrasIndex);
     root.set("info", info);
 
     Value markers = Value::object();
@@ -189,7 +209,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     markers.set("stop", I(song.markers.stop));
     markers.set("loopStart", I(song.markers.loopStart));
     markers.set("loopEnd", I(song.markers.loopEnd));
-    applyExtras(&markers, "markers", extras);
+    applyExtras(&markers, "markers", extrasIndex);
     root.set("markers", markers);
 
     root.set("masterVolume", I(song.masterVolume));
@@ -211,7 +231,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
         o.set("followsKey", Value::boolean(c.followsKey));
         o.set("muted", Value::boolean(c.muted));
         o.set("solo", Value::boolean(c.solo));
-        applyExtras(&o, "channels/" + std::to_string(i), extras);
+        applyExtras(&o, "channels/" + std::to_string(i), extrasIndex);
         channels.push(std::move(o));
     }
     root.set("channels", std::move(channels));
@@ -226,7 +246,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
         o.set("parts", I((std::int64_t)p.parts.size()));
         std::vector<std::uint8_t> packed = packParts(p);
         if (!packed.empty()) pieces->add("pattern/" + std::to_string(i), std::move(packed));
-        applyExtras(&o, "patterns/" + std::to_string(i), extras);
+        applyExtras(&o, "patterns/" + std::to_string(i), extrasIndex);
         patterns.push(std::move(o));
     }
     root.set("patterns", std::move(patterns));
@@ -241,7 +261,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
         o.set("length", I(c.length));
         o.set("row", I(c.row));
         o.set("muted", Value::boolean(c.muted));
-        applyExtras(&o, "playlist/" + std::to_string(i), extras);
+        applyExtras(&o, "playlist/" + std::to_string(i), extrasIndex);
         playlist.push(std::move(o));
     }
     root.set("playlist", std::move(playlist));
@@ -272,7 +292,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     if (song.source != nullptr) hasSource = sourceToPieces(*song.source, pieces, findings);
     root.set("source", Value::boolean(hasSource));
 
-    applyExtras(&root, "", extras);
+    applyExtras(&root, "", extrasIndex);
     return root;
 }
 
@@ -294,17 +314,27 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
     song.target.compress = r.boolean(t, "compress", "target", false);
     collectExtras(t, "target", {"chip", "fmMode", "timebaseMs", "compress"}, extras);
 
+    // Tempos and meters go into the time map in tick order: inserted in the file's order, a list written backwards
+    // moved every entry at each insertion (quadratic time). A stable sort keeps the file's order for one tick, where
+    // the later entry wins as before.
     const Value& time = root.get("time");
+    struct TimeEntry { std::int64_t tick; std::int64_t a, b; };
+    auto byTick = [](const TimeEntry& x, const TimeEntry& y) { return x.tick < y.tick; };
+    std::vector<TimeEntry> tempos, meters;
     for (std::size_t i = 0; i < time.get("tempos").size(); i++) {
         const Value& e = time.get("tempos").at(i);
         if (e.size() < 2) { r.bad("time/tempos", "an entry needs a tick and a tempo"); continue; }
-        song.time.setTempo(e.at(0).asInt(), (std::uint32_t)std::min<std::int64_t>(std::max<std::int64_t>(e.at(1).asInt(), 1), 16777215));
+        tempos.push_back({e.at(0).asInt(), std::min<std::int64_t>(std::max<std::int64_t>(e.at(1).asInt(), 1), 16777215), 0});
     }
     for (std::size_t i = 0; i < time.get("meters").size(); i++) {
         const Value& e = time.get("meters").at(i);
         if (e.size() < 3) { r.bad("time/meters", "an entry needs a tick, a numerator and a denominator"); continue; }
-        song.time.setMeter(e.at(0).asInt(), (int)std::min<std::int64_t>(std::max<std::int64_t>(e.at(1).asInt(), 1), 64), (int)std::min<std::int64_t>(std::max<std::int64_t>(e.at(2).asInt(), 1), 32));
+        meters.push_back({e.at(0).asInt(), std::min<std::int64_t>(std::max<std::int64_t>(e.at(1).asInt(), 1), 64), std::min<std::int64_t>(std::max<std::int64_t>(e.at(2).asInt(), 1), 32)});
     }
+    std::stable_sort(tempos.begin(), tempos.end(), byTick);
+    std::stable_sort(meters.begin(), meters.end(), byTick);
+    for (const TimeEntry& e : tempos) song.time.setTempo(e.tick, (std::uint32_t)e.a);
+    for (const TimeEntry& e : meters) song.time.setMeter(e.tick, (int)e.a, (int)e.b);
     collectExtras(time, "time", {"tempos", "meters"}, extras);
 
     const Value& in = root.get("info");
@@ -367,6 +397,10 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         song.channels.push_back(c);
     }
 
+    // Parts are counted over all patterns too: 4096 per pattern is 15 bytes of JSON for 16 KB of pointers, and a
+    // megabyte of such patterns asked for gigabytes.
+    std::size_t partsLeft = kMaxTotalParts;
+    bool partsCut = false;
     const Value& pats = root.get("patterns");
     for (std::size_t i = 0; i < pats.size(); i++) {
         const Value& o = pats.at(i);
@@ -381,6 +415,11 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         p->color = (std::uint32_t)r.integer(o, "color", path, 0, 0, 0xFFFFFFFFll);
         p->length = r.integer(o, "length", path, 0, INT64_MIN, INT64_MAX);
         std::size_t partCount = (std::size_t)r.integer(o, "parts", path, 0, 0, (std::int64_t)kMaxParts);
+        if (partCount > partsLeft) {
+            partCount = partsLeft;
+            partsCut = true;
+        }
+        partsLeft -= partCount;
         const std::vector<std::uint8_t>* packed = pieces->use("pattern/" + std::to_string(i));
         if (packed != nullptr) {
             unpackParts(ByteSpan(*packed), partCount, p.get(), findings, "pattern " + std::to_string(i + 1));
@@ -390,6 +429,9 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         collectExtras(o, path, {"name", "color", "length", "parts"}, extras);
         song.patterns.push_back(p);
     }
+
+    if (partsCut && findings != nullptr)
+        findings->warn("project.too_many", "the patterns have more than " + std::to_string(kMaxTotalParts) + " parts together; the patterns after that have fewer");
 
     const Value& clips = root.get("playlist");
     for (std::size_t i = 0; i < clips.size(); i++) {

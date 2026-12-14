@@ -663,7 +663,12 @@ bool clampVoice(Voice* v, Chip chip) {
         v->al.assign(kDefaultAl, kDefaultAl + 27);
         for (std::size_t i = 0; i < old.size() && i < 27; i++) v->al[i] = old[i];
     }
-    if (chip == Chip::MA1 && v->extra.size() != 4) v->extra.resize(4, 0);
+    if (chip == Chip::MA1 && v->extra.size() != 4) {
+        // the same as resize(4, 0), written out because GCC 16 reports a false -Wstringop-overflow inside resize here
+        std::vector<std::uint8_t> four(4, 0);
+        for (std::size_t i = 0; i < v->extra.size() && i < 4; i++) four[i] = v->extra[i];
+        v->extra = four;
+    }
 
     for (const VoiceParamInfo& p : voiceParams(chip, v->kind)) {
         const int ops = p.group == G::Operator ? 4 : 1;

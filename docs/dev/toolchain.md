@@ -29,10 +29,9 @@ Reasons, each measured on the probe programs described below:
    with iostreams, locale, regex or filesystem; with `_WIN32_WINNT=0x0501` its `<mutex>` does not even compile (measured).
 4. The compiler itself runs from its folder without PATH changes and without administrator rights; nothing is
    installed (measured: the CMake build below ran with the toolchain's `bin` not on PATH).
-5. The real Edifon tree (state of 2026-12-14) builds with it through `cmake/toolchain-mingw-i686.cmake`,
-   `edifon_tests.exe` passes (12 test cases, 1369184 assertions), and `edifon.exe --shot ... --hidden --gallery` renders
-   correctly (measured). `edifon.exe` fails the XP audit only because of `dwmapi.dll`, which the ImGui patch removes
-   (measured on a patched copy of the tree outside the repository: 0 violations).
+5. The whole Edifon tree builds with it through `cmake/toolchain-mingw-i686.cmake` with no warning, and its three
+   programs pass the audit; the test program passes as in the MSVC build, and the engine host built by MinGW renders
+   the reference checksums (measured; see "The MinGW build of the whole tree").
 
 ## Getting the toolchain
 
@@ -214,6 +213,67 @@ miniaudio loads every backend at run time: `ole32`, `mmdevapi`, `avrt`, `dsound`
 WASAPI is Vista+ and is skipped when `mmdevapi` does not load (assumed). Without `-msse2` it contains no SSE code
 (measured, capstone).
 
+## The MinGW build of the whole tree
+
+Checked again on 2026-12-14 at commit 09f5e06 (the engine and its host program, voices, checks, the project file, the
+audio codecs, six interface windows, `edifon_app` as a library). Everything below is measured on Windows 11, on a
+machine where other builds ran at the same time.
+
+**What had to change.** The tree compiled and linked with both MinGW presets as it was; the link order of the new
+libraries needed nothing. GCC 16 reported false `-Wstringop-overflow` warnings in two places, which were rewritten
+without loosening any warning: `vector::resize(4, 0)` in `clampVoice()` (`src/core/model/voice.cpp`) and the
+`bytes()` helper of `tests/core/voices`, which grew a vector by `push_back` from empty (SSE2 build only). The
+earlier rounds needed the same for `tests/core/smf`, `tests/core/audio/test_pcm.cpp` (`-Wnonnull` in
+`vector::_M_assign_aux`) and `test_adpcm.cpp`. The pattern: GCC 16 at `-O2` sometimes believes that a vector that grows
+from empty writes into a region of size 0; sizing the vector first, or building it whole, ends the warning.
+
+**Tests.** `edifon_tests.exe` of `mingw-i686-release`, `mingw-i686-sse2`, `msvc-x86-debug` and `msvc-x86-release`,
+each with the engines beside it: 399 test cases, 186238 assertions, all passed, and every MESSAGE line (corpus counts,
+measured dB values, correlations, tone counts) is the same in all four once paths, line numbers and times are taken
+out. No test behaved differently (x87 precision, wide-character output and path separators included).
+
+**The engine host.** The `edifon-engine.exe` built by MinGW renders equal the reference renderer's: 9 MA-5 and 3 MA-7
+tones in the normal run, 57 and 27 with `EDIFON_LONG_TESTS=1`, all equal; damaged files are refused or played as with
+MSVC. `edifon-cli render` of GuitarMan.mmf for 600 s (MA-5) and 300 s (MA-7) gives WAV files whose SHA-256 is the same
+from the MinGW and the MSVC build.
+
+**One difference not explained.** The long timing test (`EDIFON_LONG_TESTS=1`, "engine timing") counts underruns
+while a reader at the pace of a sound card plays for five seconds. With MinGW client and host it reported 28, 29 and 7
+underruns in 3 of 10 runs; with MSVC client and host 0 in 8 runs; with the client of one compiler and the host of the
+other, 1 or 2 underruns in 1 of 6 runs each way. The machine was busy with other builds, the host used 3 to 10 % of
+one core in every run, and the rendered output is identical, so load is the likely cause; a difference in the MinGW
+client or host is not ruled out. To be measured again on a quiet machine.
+
+**Speed.** `edifon-cli render GuitarMan.mmf out.wav --engine ma5 --seconds 600`, runs alternating between the builds:
+MinGW 21.4, 38.9, 26.6 s; MSVC 26.1, 53.6, 30.8 s. MA-7 for 300 s: MinGW 12.2, 10.2 s; MSVC 13.8, 17.4 s. The DLLs do
+the work, and the MinGW build was never slower in a pair; the spread comes from the load on the machine.
+
+**Sizes** (bytes; MinGW not stripped, with symbols, as the build leaves it):
+
+| Program | mingw-i686-release | stripped (`strip`) | msvc-x86-release |
+| --- | --- | --- | --- |
+| `edifon.exe` | 4405036 | 3436558 | 3784704 |
+| `edifon-engine.exe` | 924986 | 454158 | 889856 |
+| `edifon-cli.exe` | 2804388 | 2046478 | 2471936 |
+| `edifon_tests.exe` | 8602522 | | 6646272 |
+
+**Audit result lines** (both baselines): `edifon-engine.exe` 154 imports from kernel32, msvcrt, shell32, version;
+`edifon.exe` 287 imports from comdlg32, d3d9, gdi32, kernel32, msvcrt, ole32, shell32, user32, winmm; `edifon-cli.exe`
+178 imports; `edifon_tests.exe` 232 imports; each `RESULT PASS: 0 violation(s)`.
+
+**Win32 calls of the platform layer and the engine host,** read in `src/platform` and `src/engine` for what the audit
+cannot see (flags and modes that are newer than XP although the function is not):
+
+| Where | What | On Windows XP SP3 |
+| --- | --- | --- |
+| `platform/process.cpp` | `CreateProcessW` with inherited handles and `CREATE_NO_WINDOW`; anonymous pipes read with `PeekNamedPipe` | all XP (assumed from the Windows API documentation; no `STARTUPINFOEX` or attribute lists, which would be Vista+) |
+| `engine/ipc.cpp` | anonymous pipes with inheritable `SECURITY_ATTRIBUTES`; `CreateFileMappingW` backed by the page file under a `Local\\` name; `OpenFileMappingW`; events | all XP (assumed; the `Local\\` namespace exists since Windows 2000) |
+| `engine/core.cpp` | `LoadLibraryExW(..., LOAD_WITH_ALTERED_SEARCH_PATH)`, `GetProcAddress` | XP (assumed); the newer `LOAD_LIBRARY_SEARCH_*` flags are not used |
+| `platform/file.cpp` | `FILE_SHARE_DELETE`, `GetFileSizeEx`, `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` and `MOVEFILE_WRITE_THROUGH` | XP (assumed) |
+| `platform/dialogs.cpp`, `path.cpp` | `GetOpenFileNameW`, `SHBrowseForFolderW` with `BIF_NEWDIALOGSTYLE`, `SHGetFolderPathW` | XP (assumed); no `IFileDialog` or known folders |
+| `platform/thread.cpp` | `SetThreadDescription` | looked up at run time, missing before Windows 10 1607 (read in the code) |
+| `platform/crash.cpp` | `SetErrorMode`, `_set_error_mode(_OUT_TO_STDERR)` (also MinGW: msvcrt's `assert` and `abort` would otherwise show a box in a GUI program) | in XP's msvcrt (measured: the audit finds `_set_error_mode` among XP's exports or the import would fail) |
+
 ## Known traps
 
 | Trap | What happens | What to do |
@@ -226,9 +286,10 @@ WASAPI is Vista+ and is skipped when `mmdevapi` does not load (assumed). Without
 | x87 excess precision (i686 without SSE2) | A `double` returned in a register can compare unequal to the same value stored in memory (measured with `strtod`; stored to memory the bits are identical). `-fexcess-precision=standard` does not help with values returned by library functions such as `strtod` (measured). On 2026-12-14 the whole unit test program gave the same result in the MSVC, x87 MinGW and SSE2 MinGW builds: 122 test cases, 1407895 assertions, identical messages (measured). `Ini::getDouble` is safe because the parsed value goes through an out-parameter in memory before it is returned. | Tests compare floating point with a tolerance or after storing to a `double`. |
 | Exceptions through Win32 callbacks | A C++ exception thrown in a `WndProc` and caught around `SendMessageW` calls `std::terminate` (measured: exit code 3) because DWARF-2 unwinding cannot pass user32's frames. The same applies to miniaudio's audio callback and any C callback. | Catch everything inside every callback. |
 | `thread_local` with a destructor on old GCC | Crash at exit with GCC 8.1 (measured); fine with 16.2 (measured). | Only an issue if someone downgrades. |
-| Implicit TLS in DLLs | XP does not set up `__declspec(thread)`/static TLS for DLLs loaded with `LoadLibrary` (assumed, well-known XP loader limitation). GCC 16 puts `thread_local` variables into the native `.tls` section (measured: `@secrel32` addressing in the assembly), so our EXEs have a TLS directory; in an EXE that is fine. |
-| Over-aligned `thread_local` with SSE2 | GCC gives large `thread_local` objects 16-byte alignment and, with `-msse2`, initialises them with `movaps`. The Windows loader allocates each thread's TLS block with 8-byte alignment only, so the store faults. Measured: `edifon_tests.exe` of the SSE2 build crashed in doctest's `__tls_init` (`movaps %xmm0,0x110(%eax)`), and a 10-line program with two `thread_local` structs crashed the same way; the second object sat at an address with remainder 8 modulo 16. `-malign-data=abi` and `-mstackrealign` do not help, GCC 16 has no `-femulated-tls` for this target; `-fno-tree-slp-vectorize` (and `-fno-tree-vectorize`) removes the `movaps` and both programs run. The x87 build emits no SSE and is not affected. | Keep the vectoriser off in SSE2 builds (the toolchain file does). Avoid `thread_local` in our own code. | Do not build our own DLLs with static TLS. The engine host loads Yamaha's DLLs, which is their business. |
+| Implicit TLS in DLLs | XP does not set up `__declspec(thread)`/static TLS for DLLs loaded with `LoadLibrary` (assumed, well-known XP loader limitation). GCC 16 puts `thread_local` variables into the native `.tls` section (measured: `@secrel32` addressing in the assembly), so our EXEs have a TLS directory; in an EXE that is fine. | Do not build our own DLLs with static TLS. The engine host loads Yamaha's DLLs, which is their business. |
+| Over-aligned `thread_local` with SSE2 | GCC gives large `thread_local` objects 16-byte alignment and, with `-msse2`, initialises them with `movaps`. The Windows loader allocates each thread's TLS block with 8-byte alignment only, so the store faults. Measured: `edifon_tests.exe` of the SSE2 build crashed in doctest's `__tls_init` (`movaps %xmm0,0x110(%eax)`), and a 10-line program with two `thread_local` structs crashed the same way; the second object sat at an address with remainder 8 modulo 16. `-malign-data=abi` and `-mstackrealign` do not help, GCC 16 has no `-femulated-tls` for this target; `-fno-tree-slp-vectorize` (and `-fno-tree-vectorize`) removes the `movaps` and both programs run. The x87 build emits no SSE and is not affected. | Keep the vectoriser off in SSE2 builds (the toolchain file does). Avoid `thread_local` in our own code. |
 | Subsystem version below 6.0 | On Vista and later, Windows reports some window frame metrics differently for programs whose subsystem version is below 6.0 (assumed from DWM documentation; not measured). This cannot be avoided while XP must load the exe. | Compute frame sizes with `AdjustWindowRectEx` at run time, never hard-code them. |
+| False `-Wstringop-overflow` / `-Wnonnull` from GCC 16 | A vector that grows from empty (`push_back`, `resize`, assigning a braced list) is sometimes reported as writing into a region of size 0 at `-O2`, in one preset and not the other (measured, five places so far). | Size the vector first or build it whole; never silence the warning. |
 | `-ffunction-sections -Wl,--gc-sections` | Does not drop an unused function's imports from the PE import table here (measured). | Fix imports at the source. |
 
 ## The audit

@@ -1894,6 +1894,10 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
                     out.chunks.push_back(atrSame ? c : atr);
                     countPart(atrSame);
                     lastScore = out.chunks.size();
+                } else {
+                    // every sound was removed: the track goes, and that is a change (the file came back as it was,
+                    // removed sounds and all, when nothing else had changed)
+                    countPart(false);
                 }
                 haveAtr = false;
                 continue;

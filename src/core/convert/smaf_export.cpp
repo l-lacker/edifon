@@ -1422,6 +1422,22 @@ bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
         const Voice* y = b.voices[i].get();
         if ((x == nullptr) != (y == nullptr) || (x != nullptr && !(*x == *y))) return false;
     }
+    // the recorded sounds, the speech and the pictures too: an MA-1 file's audio track is read into samples, and an
+    // edited sound was taken for no change, the file written back as it was and the edit lost without a word
+    if (a.samples.size() != b.samples.size() || a.scripts.size() != b.scripts.size()) return false;
+    for (std::size_t i = 0; i < a.samples.size(); i++) {
+        const Sample* x = a.samples[i].get();
+        const Sample* y = b.samples[i].get();
+        if ((x == nullptr) != (y == nullptr) || (x != nullptr && x != y && !contentEqualSample(*x, *y))) return false;
+    }
+    for (std::size_t i = 0; i < a.scripts.size(); i++) {
+        const Script* x = a.scripts[i].get();
+        const Script* y = b.scripts[i].get();
+        if ((x == nullptr) != (y == nullptr) || (x != nullptr && x != y && !contentEqualScript(*x, *y))) return false;
+    }
+    if ((a.graphics == nullptr) != (b.graphics == nullptr) ||
+        (a.graphics != nullptr && a.graphics != b.graphics && !contentEqualGraphics(*a.graphics, *b.graphics)))
+        return false;
     const std::int64_t step = (std::int64_t)gridMs * 1000;
     auto at = [step](const Song& s, Tick t) { return (s.time.ticksToMicros(t) + step / 2) / step; };
     if (at(a, a.markers.start) != at(b, b.markers.start)) return false;

@@ -604,6 +604,11 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     if (source->audioTrack >= 0) {
         const smaf::Chunk& atr = file.chunks[(std::size_t)source->audioTrack];
         const audio::AudioTrackWaveType wt = audio::parseAudioTrackWaveType(atr.data[2], atr.data[3]);
+        // what the engines refuse (smaf-audio.md 2.1): written again from the song, such a file changes
+        if (!audio::audioTrackPlayable(wt)) fin.warn("convert.smaf.audio_unplayable", "the audio track's wave type is one no Yamaha engine plays");
+        if (atr.data[4] != atr.data[5]) fin.warn("convert.smaf.audio_timebase", "the audio track's two time bases differ, which the engines refuse");
+        const smaf::Chunk* atsq = atr.lastChild(smaf::chunkId('A', 't', 's', 'q'));
+        if (atsq == nullptr || atsq->data.empty()) fin.warn("convert.smaf.audio_no_sequence", "the audio track has no sequence, which the engines refuse");
         audio::WaveDescription desc;
         desc.coding = audio::WaveCoding::Adpcm4;
         desc.channels = 1;

@@ -408,17 +408,19 @@ struct Builder {
     void build() {
         // A song made here or from a MIDI file gets the master volume Yamaha's tools write first in every Mobile
         // Standard file (43 79 dd 7F 00 vv); without it the MA-3 plays at its default of 45, 12 dB below Yamaha's
-        // ringtones of the same tune (measured, conversion.md 7). A song from a SMAF keeps what its file had.
-        if (!handy() && song.source == nullptr && spec.first == 0) {
+        // ringtones of the same tune (measured, conversion.md 7). A song from a SMAF keeps what its file had (source
+        // is the song's file also while the imported snapshot is built, so both builds agree).
+        if (!handy() && source == nullptr && spec.first == 0) {
             bool has = false;
             for (const FlatChannel& f : flat)
                 for (const RawEvent& r : f.raw)
-                    if (r.bytes.size() == 8 && r.bytes[0] == 0xF0 && r.bytes[1] == 0x43 && r.bytes[2] == 0x79 && r.bytes[4] == 0x7F && r.bytes[5] == 0x00) has = true;
+                    if (r.bytes.size() == 8 && r.bytes[0] == 0xF0 && r.bytes[1] == 0x43 && r.bytes[2] == 0x79 && r.bytes[4] == 0x7F && (r.bytes[5] == 0x00 || r.bytes[5] == 0x20)) has = true;
             if (!has) {
                 Event e;
                 e.kind = EventKind::Exclusive;
                 const std::uint8_t device = song.target.chip == Chip::MA7 ? 0x08 : song.target.chip == Chip::MA5 ? 0x07 : 0x06;
-                e.bytes = {0x43, 0x79, device, 0x7F, 0x00, (std::uint8_t)(song.masterVolume & 0x7F), 0xF7};
+                // MA-7 numbers the message 20 (measured: MA7_Sample.mmf and every MA-7 file of the corpus)
+                e.bytes = {0x43, 0x79, device, 0x7F, (std::uint8_t)(device == 0x08 ? 0x20 : 0x00), (std::uint8_t)(song.masterVolume & 0x7F), 0xF7};
                 push(0, 0, e);
             }
         }
@@ -458,7 +460,8 @@ struct Builder {
             const VoiceRef def;
             // a sound channel plays the drum and stream bank (MSB 125, smaf-audio.md 3.2); channel 10 of a group of
             // 16 does so without a bank select
-            const bool soundChannel = !handy() && ch.role == ChannelRole::Audio && !(ch.voice.source == VoiceRef::Source::Preset && ch.voice.bankMsb == 0x7D);
+            // (only a channel that names no voice of its own: an MA-7 audio channel from a file keeps its voice)
+            const bool soundChannel = !handy() && source == nullptr && ch.role == ChannelRole::Audio && ch.voice == VoiceRef();
             if (was != nullptr && was->voice == ch.voice && keptAny(SourceStateEvent::Voice)) writeKept(SourceStateEvent::Voice);
             else if (soundChannel && !(g % 16 == 9 && ch.voice == def)) addVoice(0, k, VoiceRef::preset(0x7D, 0, 0));
             else if (handy() && ma2DrumKit(ch, ch.voice) >= 0) {
@@ -615,6 +618,16 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
         }
     }
     const std::uint8_t rateCode = rate == 4000 ? 0 : 1;
+    // the wave type of the file where every wave is as it was (also a type no engine plays: the file is kept as it is)
+    std::uint8_t typeBytes[2] = {(std::uint8_t)(0x10 | rateCode), 0x00};
+    if (allAsFile && !waves.empty() && waves.begin()->second->fileHeader.size() == 2) {
+        bool same = true;
+        for (const auto& w : waves) same = same && w.second->fileHeader == waves.begin()->second->fileHeader;
+        if (same) {
+            typeBytes[0] = waves.begin()->second->fileHeader[0];
+            typeBytes[1] = waves.begin()->second->fileHeader[1];
+        }
+    }
 
     // the sequence
     smaf::Sequence seq;
@@ -727,7 +740,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
     out->id = smaf::chunkId3("ATR", 0);
     out->container = true;
     out->children.clear();
-    out->data = {0x00, 0x00, (std::uint8_t)(0x10 | rateCode), 0x00, timebase, timebase};
+    out->data = {0x00, 0x00, typeBytes[0], typeBytes[1], timebase, timebase};
     if (startIndex != (std::size_t)-1 || stopIndex != (std::size_t)-1) {
         // a point is the offset of the event after its NOP
         const smaf::Sequence again = smaf::decodeSequence(ByteSpan(plain), smaf::kFormatHandyPhone);
@@ -748,7 +761,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
         smaf::Chunk c;
         c.id = smaf::chunkId3("Awa", (std::uint8_t)w.first);
         const Sample& s = *w.second;
-        if (sampleUnedited(w.second, source) && s.fileDescription.rate == rate) {
+        if (sampleUnedited(w.second, source) && (s.fileDescription.rate == rate || allAsFile)) {
             c.data = s.fileWave;
         } else {
             const audio::FittedWave f = fitSample(s, audio::WaveTarget::AudioTrackMa2, tbMs, rate, fin);

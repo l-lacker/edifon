@@ -28,6 +28,10 @@
 //   convert.smaf.ignored_events    Note     events the engine ignores (HandyPhone pitch bend, key pressure, data
 //                                           entry of an unknown parameter) were dropped (one finding, a count)
 //   convert.smaf.undecodable       Warning  sequence bytes that form no event were not imported
+//   convert.smaf.audio_unplayable  Warning  the audio track's wave type is one no engine plays (kept as it is)
+//   convert.smaf.audio_timebase    Warning  the audio track's two time bases differ (the engines refuse the file)
+//   convert.smaf.audio_no_sequence Warning  the audio track has no sequence (the engines refuse the file)
+//   convert.smaf.audio_no_channel  Warning  no channel is free for the audio track's notes; its waves were kept
 #pragma once
 #include <functional>
 

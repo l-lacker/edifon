@@ -551,6 +551,11 @@ FindProgress Finder::progress() const {
     return progress_;
 }
 
+void Finder::stop() {
+    cancel();
+    thread_.join();
+}
+
 FindResult Finder::result() const {
     platform::LockGuard guard(lock_);
     return running_.load() ? FindResult() : result_;
@@ -691,8 +696,13 @@ InstallResult install(const std::vector<EnginePair>& pairs, const InstallOptions
                 res.steps.push_back(step(core::Severity::Note, "engine.install.kept",
                                          "The {0} engine in {1} ({2}) is better than the one in {3} ({4}), so it was kept.",
                                          {title, target, qualityName(have.quality()), p.folder, qualityName(q)}));
-                if (!recordChoice(target, p.engine, have, have.quality())) {
-                    res.steps.push_back(step(core::Severity::Error, "engine.install.no-consent", "Edifon could not record that the {0} engine may play.", {title}));
+                // consent goes only to what the user chose (review 6): the reference needs none; another build that is
+                // there already plays only if the user agreed to it before
+                if (have.quality() == Quality::Reference) {
+                    recordChoice(target, p.engine, have, Quality::Reference);
+                } else if (!userAccepted(target, p.engine)) {
+                    res.steps.push_back(step(core::Severity::Warning, "engine.install.kept-not-chosen",
+                                             "It plays only when you choose it: tick it in the list and use it.", {}));
                     res.ok = false;
                 }
                 continue;
@@ -737,15 +747,22 @@ InstallResult install(const std::vector<EnginePair>& pairs, const InstallOptions
                 if (good && !platform::renameFile(final + ".new", final, &error)) good = false;
                 else if (good) placed[i] = true;
             }
+            bool keepOld[2] = {false, false};
             if (!good) {
                 res.steps.push_back(step(core::Severity::Error, "engine.install.cannot-write", "Edifon could not write to {0}: {1}", {target, error}));
                 for (int i = 0; i < 2; i++) {
                     const std::string final = platform::join(target, files[i]->file);
                     if (placed[i]) platform::removeFile(final, nullptr);
-                    if (moved[i]) platform::renameFile(final + ".old", final, nullptr);
+                    if (moved[i] && !platform::renameFile(final + ".old", final, nullptr)) {
+                        // the previous file could not be put back: it stays as .old, never deleted (review 6)
+                        keepOld[i] = true;
+                        res.steps.push_back(step(core::Severity::Error, "engine.install.restore-failed",
+                                                 "The previous {0} could not be put back; it is kept as {1}.", {files[i]->file, final + ".old"}));
+                    }
                 }
             }
-            for (int i = 0; i < 2; i++) platform::removeFile(platform::join(target, files[i]->file) + ".old", nullptr);
+            for (int i = 0; i < 2; i++)
+                if (!keepOld[i]) platform::removeFile(platform::join(target, files[i]->file) + ".old", nullptr);
         }
         for (const EngineFile* f : {&p.chip, &p.middleware}) platform::removeFile(platform::join(target, f->file + ".new"), nullptr);
         if (!good) {

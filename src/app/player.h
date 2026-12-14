@@ -6,6 +6,7 @@
 // device) and one for live notes. The sound device's callback mixes the playing host and the live host without
 // locks. See docs/dev/player.md.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -152,6 +153,10 @@ public:
     FileSize fileSize() const;
     // One sentence when something keeps the player from working (no engine, no sound device), else empty.
     std::string statusLine() const;
+    // Ends every engine host the player keeps (the play hosts, the spare and the live host for keys), after stopping
+    // what plays; the sound device stays open and the hosts start again at the next sound. The flag turns true when
+    // all of them have ended: a worker that replaces engine files waits for it (the hosts hold the files open).
+    std::shared_ptr<const std::atomic<bool>> releaseEngines();
     // The engine files changed (the setup dialog copied some): the "missing" messages are forgotten, so that a
     // failure is told again; the engines are started afresh at the next sound anyway.
     void enginesChanged();

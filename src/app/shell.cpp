@@ -966,6 +966,7 @@ bool shellWantsFrames() {
 
 void shellShutdown() {
     recovery::autosaver().shutdown(app().doc);
+    engineSetupShutdown();  // its workers read tables that the program's statics end (review 6)
     app().player.shutdown();
 }
 

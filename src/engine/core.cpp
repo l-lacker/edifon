@@ -3,6 +3,8 @@
 
 #include <windows.h>
 
+#include <tlhelp32.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -450,6 +452,100 @@ bool readHeld(const std::wstring& path, std::vector<HANDLE>* held, std::vector<s
 
 }  // namespace
 
+namespace {
+
+// The names of the DLLs a PE file imports (its import directory), lower-case; empty when it has none or cannot be read.
+std::vector<std::string> importedDlls(const std::vector<std::uint8_t>& b) {
+    std::vector<std::string> out;
+    auto u16 = [&](std::size_t at) -> std::uint32_t { return at + 2 <= b.size() ? (std::uint32_t)(b[at] | b[at + 1] << 8) : 0; };
+    auto u32 = [&](std::size_t at) -> std::uint32_t {
+        return at + 4 <= b.size() ? (std::uint32_t)b[at] | (std::uint32_t)b[at + 1] << 8 | (std::uint32_t)b[at + 2] << 16 | (std::uint32_t)b[at + 3] << 24 : 0;
+    };
+    if (b.size() < 0x40 || b[0] != 'M' || b[1] != 'Z') return out;
+    const std::size_t pe = u32(0x3C);
+    if (pe + 0x18 + 0x60 + 16 > b.size() || u32(pe) != 0x4550) return out;
+    const std::size_t sections = u16(pe + 6), optSize = u16(pe + 0x14);
+    const std::size_t opt = pe + 0x18;
+    if (u16(opt) != 0x10B) return out;  // PE32 only: the engines are 32-bit
+    const std::uint32_t importRva = u32(opt + 0x68);
+    auto offsetOf = [&](std::uint32_t rva, std::size_t* at) {
+        const std::size_t table = opt + optSize;
+        for (std::size_t i = 0; i < sections && i < 96; i++) {
+            const std::size_t s = table + 40 * i;
+            const std::uint32_t va = u32(s + 12), vsize = u32(s + 8), raw = u32(s + 20), rawSize = u32(s + 16);
+            const std::uint32_t span = vsize > rawSize ? vsize : rawSize;
+            if (rva >= va && rva - va < span && rva - va < rawSize) {
+                const std::uint64_t off = (std::uint64_t)raw + (rva - va);
+                if (off >= b.size()) return false;
+                *at = (std::size_t)off;
+                return true;
+            }
+        }
+        return false;
+    };
+    std::size_t desc = 0;
+    if (importRva == 0 || !offsetOf(importRva, &desc)) return out;
+    for (int i = 0; i < 256 && desc + 20 <= b.size(); i++, desc += 20) {
+        const std::uint32_t nameRva = u32(desc + 12);
+        if (nameRva == 0) break;
+        std::size_t at = 0;
+        if (!offsetOf(nameRva, &at)) continue;
+        std::string name;
+        while (at < b.size() && b[at] != 0 && name.size() < 128) name += (char)(b[at] >= 'A' && b[at] <= 'Z' ? b[at] - 'A' + 'a' : b[at]), at++;
+        if (!name.empty() && std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
+    }
+    return out;
+}
+
+// The file a handle or a path stands for: volume and file index.
+bool fileIdentity(HANDLE h, BY_HANDLE_FILE_INFORMATION* id) { return GetFileInformationByHandle(h, id) != FALSE; }
+bool fileIdentity(const std::wstring& path, BY_HANDLE_FILE_INFORMATION* id) {
+    HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    const bool ok = GetFileInformationByHandle(h, id) != FALSE;
+    CloseHandle(h);
+    return ok;
+}
+bool sameFile(const BY_HANDLE_FILE_INFORMATION& a, const BY_HANDLE_FILE_INFORMATION& b) {
+    return a.dwVolumeSerialNumber == b.dwVolumeSerialNumber && a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+}
+
+std::wstring lowerLong(const std::wstring& path) {
+    wchar_t buf[4096];
+    const DWORD n = GetLongPathNameW(path.c_str(), buf, 4096);
+    std::wstring s = n > 0 && n < 4096 ? std::wstring(buf, n) : path;
+    for (wchar_t& c : s) c = (wchar_t)towlower(c);
+    while (s.size() > 3 && (s.back() == L'\\' || s.back() == L'/')) s.pop_back();
+    return s;
+}
+
+// The first part of the path that is a junction or a symbolic link, empty when there is none. (Cloud placeholders,
+// which are reparse points too, are not links and pass.)
+std::string linkInPath(const std::string& folder) {
+    std::string at;
+    std::size_t i = 0;
+    while (i <= folder.size()) {
+        std::size_t next = folder.find_first_of("\\/", i);
+        if (next == std::string::npos) next = folder.size();
+        at = folder.substr(0, next);
+        if (next > 2 && !(at.size() == 2 && at[1] == ':')) {
+            WIN32_FIND_DATAW fd;
+            HANDLE h = FindFirstFileW(platform::toWidePath(at).c_str(), &fd);
+            if (h != INVALID_HANDLE_VALUE) {
+                FindClose(h);
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                    (fd.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT || fd.dwReserved0 == IO_REPARSE_TAG_SYMLINK))
+                    return at;
+            }
+        }
+        i = next + 1;
+    }
+    return std::string();
+}
+
+}  // namespace
+
 bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& options, std::string* error) {
     Impl& m = *impl_;
     if (m.open) {
@@ -463,6 +559,17 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
     const char* smwName = chip == Chip::Ma7 ? "M7_EmuSmw7.dll" : "M5_EmuSmw5.dll";
     const std::vector<ManifestEntry>& manifest = options.manifest != nullptr ? *options.manifest : builtinManifest();
 
+    // No junction or symbolic link on the way to the folder: one could be pointed elsewhere between the hash and the load,
+    // where no held file stands in the way (review 6).
+    {
+        const std::string link = linkInPath(m.folder);
+        if (!link.empty()) {
+            if (error)
+                *error = "The engine folder " + m.folder + " is reached through a link (" + link +
+                         "), which could be pointed elsewhere while the engine loads, so it is not used. Settings, Engines can set up a folder of its own.";
+            return false;
+        }
+    }
     // The folder holds the two engine files and no other DLL: the vendor DLLs load the DLLs they import from their
     // own folder before Windows' (LOAD_WITH_ALTERED_SEARCH_PATH), and those would not be checked (review 5).
     {
@@ -486,6 +593,7 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
     }
     m.dlls.clear();
     m.releaseFiles();
+    std::vector<std::string> imports;  // of both vendor DLLs, from the bytes hashed
     for (const char* name : {hwName, smwName}) {
         const std::string path = platform::join(m.folder, name);
         std::vector<std::uint8_t> bytes;
@@ -494,6 +602,8 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
             if (error) *error = std::string(name) + " could not be read in " + m.folder + ": " + readError;
             return false;
         }
+        for (const std::string& d : importedDlls(bytes))
+            if (std::find(imports.begin(), imports.end(), d) == imports.end()) imports.push_back(d);
         DllInfo info;
         info.file = name;
         info.sha256 = sha256Hex(bytes.data(), bytes.size());
@@ -523,6 +633,16 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
         }
     }
 
+    // Every DLL the vendor DLLs import, loaded first from the Windows system folder: resolving their imports by name
+    // then finds these, and a file put into the engine folder meanwhile is never taken (review 6).
+    for (const std::string& d : imports) {
+        if (lstrcmpiA(d.c_str(), hwName) == 0 || lstrcmpiA(d.c_str(), smwName) == 0) continue;
+        if (GetModuleHandleW(platform::widen(d).c_str()) != nullptr) continue;
+        if (loadSystemDll(platform::widen(d).c_str()) == nullptr) {
+            if (error) *error = std::string(smwName) + " needs " + d + ", which is not in the Windows system folder, so the engine is not used.";
+            return false;
+        }
+    }
     const std::wstring wfolder = platform::toWidePath(m.folder);
     if (chip == Chip::Ma7) {
         // M7_EmuHw.dll finds itself by its bare name, so its folder must be on the search path (spec 1.7)
@@ -557,6 +677,41 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
     }
     if (original != (void*)guardedSetEvent) g_realSetEvent = (BOOL(WINAPI*)(HANDLE))original;
     if (!m.boot(error)) return false;
+    // What came from the engine folder: only the two files hashed, and they are the very files held (review 6).
+    {
+        BY_HANDLE_FILE_INFORMATION held[2];
+        const bool haveHeld = m.dllFiles.size() == 2 && fileIdentity(m.dllFiles[0], &held[0]) && fileIdentity(m.dllFiles[1], &held[1]);
+        const std::wstring folderKey = lowerLong(platform::toWidePath(m.folder));
+        int engineModules = 0;
+        std::string stranger;
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+        if (snap != INVALID_HANDLE_VALUE) {
+            MODULEENTRY32W me;
+            me.dwSize = sizeof me;
+            for (BOOL more = Module32FirstW(snap, &me); more; more = Module32NextW(snap, &me)) {
+                const std::wstring path = me.szExePath;
+                BY_HANDLE_FILE_INFORMATION id;
+                const bool known = haveHeld && fileIdentity(path, &id) && (sameFile(id, held[0]) || sameFile(id, held[1]));
+                if (known) {
+                    engineModules++;
+                    continue;
+                }
+                std::wstring dir = lowerLong(path);
+                const std::size_t slash = dir.find_last_of(L"\\/");
+                dir = slash == std::wstring::npos ? std::wstring() : dir.substr(0, slash);
+                if (dir == folderKey || (dir.size() > folderKey.size() && dir.compare(0, folderKey.size() + 1, folderKey + L"\\") == 0))
+                    stranger = platform::narrow(path);
+            }
+            CloseHandle(snap);
+        }
+        if (!stranger.empty() || (snap != INVALID_HANDLE_VALUE && engineModules < 2)) {
+            m.terminate();
+            if (error)
+                *error = !stranger.empty() ? "The engine loaded " + stranger + ", which is not one of its two files, so it is not used."
+                                           : std::string("The engine's DLLs that were loaded are not the files that were checked, so the engine is not used.");
+            return false;
+        }
+    }
     m.open = true;
     return true;
 }

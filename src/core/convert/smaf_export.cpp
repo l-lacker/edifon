@@ -161,6 +161,12 @@ struct Builder {
         return n;
     }
 
+    // A time of real milliseconds (SourceStateEvent) on the time base grid.
+    std::int64_t stepsOfMs(std::int64_t ms) const {
+        const std::int64_t step = (std::int64_t)tbMs * 1000;
+        return (ms * 1000 + step / 2) / step;
+    }
+
     void push(std::int64_t tick, int order, const Event& e) {
         Item it;
         it.tick = tick;
@@ -319,9 +325,9 @@ struct Builder {
             auto writeKept = [&](SourceStateEvent::Field f) {
                 for (const SourceStateEvent& e : kept) {
                     if (e.field != f) continue;
-                    const std::int64_t t = ticks(e.tick);
+                    const std::int64_t t = stepsOfMs(e.ms);
                     switch (f) {
-                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsb >= 0 ? ticks(e.bankMsb) : -1, e.bankLsb >= 0 ? ticks(e.bankLsb) : -1); break;
+                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsbMs >= 0 ? stepsOfMs(e.bankMsbMs) : -1, e.bankLsbMs >= 0 ? stepsOfMs(e.bankLsbMs) : -1); break;
                         case SourceStateEvent::Volume: push(t, 4, controller(k, 7, e.value)); break;
                         case SourceStateEvent::Pan: push(t, 4, controller(k, 10, e.value)); break;
                         case SourceStateEvent::Expression: push(t, 4, controller(k, 11, e.value)); break;
@@ -522,15 +528,24 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     if (end < minimum) end = minimum;
     const std::int64_t start = song.markers.start > 0 ? b.ticks(song.markers.start) : 0;
     const std::int64_t stop = song.markers.stop >= 0 ? std::min<std::int64_t>(b.ticks(song.markers.stop), end) : -1;
+    // the markers as import found them, on the same grid: a tempo applied after import changes the ticks, not the times
+    bool startAsImported = false, stopAsImported = false;
+    if (source != nullptr) {
+        const Song& im = source->imported;
+        const std::int64_t step = (std::int64_t)tbMs * 1000;
+        auto onGrid = [&](Tick t) { return (im.time.ticksToMicros(t) + step / 2) / step; };
+        startAsImported = (im.markers.start > 0 ? onGrid(im.markers.start) : 0) == start;
+        stopAsImported = (im.markers.stop >= 0 ? std::min<std::int64_t>(onGrid(im.markers.stop), end) : -1) == stop;
+    }
 
     // A point or phrase of the source track names a time by the event it points at: the time before that event's
     // duration. Where the events before it are no longer the same (one the song does not keep is gone), a NOP at
     // that time in front of the event keeps the time.
     if (source != nullptr && spec.source != nullptr && !pro) {
         std::vector<std::pair<std::int64_t, std::int64_t>> targets;  // event, the tick it names
-        if (start > 0 && song.markers.start == source->imported.markers.start)
+        if (start > 0 && startAsImported)
             targets.push_back(std::make_pair(spec.source->startEvent, (std::int64_t)spec.source->startTick));
-        if (stop >= 0 && song.markers.stop == source->imported.markers.stop)
+        if (stop >= 0 && stopAsImported)
             targets.push_back(std::make_pair(spec.source->stopEvent, (std::int64_t)spec.source->stopTick));
         for (const SourceSeek& s : spec.source->seek)
             if (s.phrase)
@@ -594,8 +609,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 if (it.rank == (std::size_t)event) return true;
             return false;
         };
-        if (start > 0 && song.markers.start == source->imported.markers.start && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
-        if (stop >= 0 && song.markers.stop == source->imported.markers.stop && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
+        if (start > 0 && startAsImported && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
+        if (stop >= 0 && stopAsImported && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
     }
     bool startDone = start <= 0 || pro || startTarget != -2, stopDone = stop < 0 || pro || stopTarget != -2;
     for (const Item& it : b.items) {
@@ -919,6 +934,51 @@ smaf::Chunk leaf(smaf::ChunkId id, const Bytes& data) {
     return c;
 }
 
+// Whether two songs play the same events at the same times on a grid of gridMs milliseconds, whatever their tempo
+// maps: what "unchanged" means for a song whose tempo was applied after import (MA-1, which is written only as it
+// was). Channels, voices (by content), info and markers must match too.
+bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
+    if (!(a.target == b.target) || !(a.info == b.info) || a.channels.size() != b.channels.size()) return false;
+    for (std::size_t i = 0; i < a.channels.size(); i++)
+        if (!(a.channels[i] == b.channels[i])) return false;
+    if (a.voices.size() != b.voices.size()) return false;
+    for (std::size_t i = 0; i < a.voices.size(); i++) {
+        const Voice* x = a.voices[i].get();
+        const Voice* y = b.voices[i].get();
+        if ((x == nullptr) != (y == nullptr) || (x != nullptr && !(*x == *y))) return false;
+    }
+    const std::int64_t step = (std::int64_t)gridMs * 1000;
+    auto at = [step](const Song& s, Tick t) { return (s.time.ticksToMicros(t) + step / 2) / step; };
+    if (at(a, a.markers.start) != at(b, b.markers.start)) return false;
+    if ((a.markers.stop < 0) != (b.markers.stop < 0) || (a.markers.stop >= 0 && at(a, a.markers.stop) != at(b, b.markers.stop))) return false;
+    if (at(a, songLength(a)) != at(b, songLength(b))) return false;
+    const std::vector<FlatChannel> fa = flatten(a), fb = flatten(b);
+    if (fa.size() != fb.size()) return false;
+    for (std::size_t c = 0; c < fa.size(); c++) {
+        const FlatChannel& x = fa[c];
+        const FlatChannel& y = fb[c];
+        if (x.notes.size() != y.notes.size() || x.lanes.size() != y.lanes.size() || x.voiceChanges.size() != y.voiceChanges.size() ||
+            x.raw.size() != y.raw.size())
+            return false;
+        for (std::size_t i = 0; i < x.notes.size(); i++) {
+            const Note& n = x.notes[i];
+            const Note& m = y.notes[i];
+            if (n.key != m.key || n.velocity != m.velocity || at(a, n.start) != at(b, m.start) || at(a, n.end()) != at(b, m.end())) return false;
+        }
+        for (std::size_t l = 0; l < x.lanes.size(); l++) {
+            if (x.lanes[l].control != y.lanes[l].control || x.lanes[l].points.size() != y.lanes[l].points.size()) return false;
+            for (std::size_t i = 0; i < x.lanes[l].points.size(); i++)
+                if (x.lanes[l].points[i].value != y.lanes[l].points[i].value || at(a, x.lanes[l].points[i].tick) != at(b, y.lanes[l].points[i].tick))
+                    return false;
+        }
+        for (std::size_t i = 0; i < x.voiceChanges.size(); i++)
+            if (!(x.voiceChanges[i].voice == y.voiceChanges[i].voice) || at(a, x.voiceChanges[i].tick) != at(b, y.voiceChanges[i].tick)) return false;
+        for (std::size_t i = 0; i < x.raw.size(); i++)
+            if (x.raw[i].bytes != y.raw[i].bytes || at(a, x.raw[i].tick) != at(b, y.raw[i].tick)) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& options, Findings* findings, SmafExportReport* reportOut) {
@@ -932,10 +992,8 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     const Song* before = src != nullptr ? &src->imported : nullptr;
 
     if (target.chip == Chip::MA1) {
-        if (src != nullptr) {
-            Song a = song;
-            a.source = nullptr;
-            if (describeDifference(a, *before).empty()) {
+        if (src != nullptr && sameInRealTime(song, *before, std::max(1, (int)target.timebaseMs))) {
+            {
                 report.identical = true;
                 report.fileBytes = src->bytes.size();
                 if (reportOut != nullptr) *reportOut = report;

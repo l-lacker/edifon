@@ -9,6 +9,7 @@
 #include "core/convert/smaf_import.h"
 #include "core/convert/smf_export.h"
 #include "core/convert/smf_import.h"
+#include "core/convert/tempo_detect.h"
 #include "core/findings.h"
 #include "core/model/voice.h"
 #include "core/smf/smf.h"
@@ -119,16 +120,34 @@ int runMidiToSmaf(const std::vector<std::string>& args) {
 }
 
 int runResave(const std::vector<std::string>& args) {
-    const bool reencode = args.size() == 3 && args[2] == "--reencode";
-    if (args.size() != 2 && !reencode) {
-        std::fprintf(stderr, "usage: edifon-cli resave <in.mmf> <out.mmf> [--reencode]\n");
+    bool reencode = false, tempo = false, bad = args.size() < 2;
+    for (std::size_t i = 2; i < args.size(); i++) {
+        if (args[i] == "--reencode") reencode = true;
+        else if (args[i] == "--tempo") tempo = true;
+        else bad = true;
+    }
+    if (bad) {
+        std::fprintf(stderr, "usage: edifon-cli resave <in.mmf> <out.mmf> [--reencode] [--tempo]\n");
         return 2;
     }
     std::vector<std::uint8_t> data;
     if (!readInput(args[0], &data)) return 1;
     smaf::setCodePageConverter(edifon::cli::windowsCodePages());
     Findings f;
-    const Song song = importSmaf(ByteSpan(data), SmafImportOptions(), &f);
+    SmafImportOptions io;
+    if (tempo) {
+        // as the workstation opens a ringtone: the tempo found in the notes, where it is sure enough
+        io.afterImport = [](Song& s) {
+            TempoDetectOptions o;
+            if (s.target.timebaseMs > 0) o.gridMicros = (std::int64_t)s.target.timebaseMs * 1000;
+            const TempoGuess guess = detectTempo(timedNotesOf(s), o);
+            if (guess.found && guess.confidence >= kTempoConfidenceThreshold) {
+                applyTempo(s, guess);
+                std::printf("tempo applied: %.2f beats a minute\n", 60000000.0 / guess.microsPerQuarter);
+            }
+        };
+    }
+    const Song song = importSmaf(ByteSpan(data), io, &f);
     if (f.hasErrors()) {
         printFindings(f);
         return 1;
@@ -148,6 +167,6 @@ edifon::cli::Command smafToMidi("smaf-to-midi", "convert a SMAF file to a Standa
 edifon::cli::Command midiToSmaf("midi-to-smaf", "convert a Standard MIDI File to a SMAF file",
                                 "midi-to-smaf <in.mid> <out.mmf> --chip ma2|ma3|ma5|ma7 [--compress]", runMidiToSmaf);
 edifon::cli::Command resave("resave", "open a SMAF file as a song and save it again",
-                            "resave <in.mmf> <out.mmf> [--reencode]   (--reencode: encode every part from the song)", runResave);
+                            "resave <in.mmf> <out.mmf> [--reencode] [--tempo]   (--reencode: encode every part from the song; --tempo: apply the tempo found, as the workstation does)", runResave);
 
 }  // namespace

@@ -86,10 +86,12 @@ SourceEventKey sourceEventKey(const smaf::Event& e, int songChannel);
 struct SourceStateEvent {
     enum Field { Voice, Volume, Pan, Expression, BendRange };
     Field field = Voice;
-    Tick tick = 0;                    // song ticks
-    int value = 0;                    // volume, pan, expression, bend range
-    VoiceRef voice;                   // Voice: what bank and program selected
-    Tick bankMsb = -1, bankLsb = -1;  // Voice: the bank selects before the program change (-1: none)
+    // Times are milliseconds of real time (the song ticks import made, before any tempo was applied), so that they
+    // hold whatever tempo map the song gets afterwards.
+    std::int64_t ms = 0;
+    int value = 0;                              // volume, pan, expression, bend range
+    VoiceRef voice;                             // Voice: what bank and program selected
+    std::int64_t bankMsbMs = -1, bankLsbMs = -1;  // Voice: the bank selects before the program change (-1: none)
 };
 
 struct SourceFile {

@@ -17,6 +17,7 @@
 #include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
 #include "core/convert/smf_import.h"
+#include "core/convert/tempo_detect.h"
 #include "core/model/compare.h"
 #include "core/model/voice.h"
 #include "core/smaf/container.h"
@@ -93,6 +94,16 @@ std::string songDifference(Song a, Song b) {
     return describeDifference(a, b);
 }
 
+// The tempo the workstation gives a ringtone at opening (src/app/files_ringtone.cpp). True when one was applied.
+bool applyFoundTempo(Song& s) {
+    TempoDetectOptions o;
+    if (s.target.timebaseMs > 0) o.gridMicros = (std::int64_t)s.target.timebaseMs * 1000;
+    const TempoGuess guess = detectTempo(timedNotesOf(s), o);
+    if (!guess.found || guess.confidence < kTempoConfidenceThreshold) return false;
+    applyTempo(s, guess);
+    return true;
+}
+
 bool plainVoice(Chip chip, int, const VoiceRef&, Voice* out) {
     *out = makeVoice(chip, VoiceKind::Fm, 2);
     return true;
@@ -109,7 +120,7 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
     const std::vector<std::string> files = sample(all, 60);
     smaf::setCodePageConverter(smaftest::windowsCodePages());
     struct Count {
-        std::size_t files = 0, identical = 0, reencoded = 0, sameSong = 0;
+        std::size_t files = 0, identical = 0, tempoTried = 0, withTempo = 0, tempoFound = 0, reencoded = 0, sameSong = 0;
     };
     std::map<std::string, Count> byGen;
     std::size_t notSmaf = 0;
@@ -132,6 +143,19 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
         const Bytes back = exportSmaf(song, SmafExportOptions(), &g);
         if (back == data) n.identical++;
         else misses.push_back(shortName(path) + ": " + firstDifference(data, back));
+        // the same with the tempo found and applied at opening, as the workstation opens a ringtone (finding the
+        // tempo is slow: a third of the sample by default, every file in a long run)
+        if (smaftest::longTests() || n.files % 3 == 1) {
+            n.tempoTried++;
+            bool applied = false;
+            SmafImportOptions withTempo;
+            withTempo.afterImport = [&applied](Song& s) { applied = applyFoundTempo(s); };
+            const Song timed = importSmaf(ByteSpan(data), withTempo, nullptr);
+            const Bytes saved = exportSmaf(timed, SmafExportOptions(), nullptr);
+            if (applied) n.tempoFound++;
+            if (saved == data) n.withTempo++;
+            else misses.push_back(shortName(path) + (applied ? " (tempo applied)" : "") + ": " + firstDifference(data, saved));
+        }
         if (song.target.chip == Chip::MA1) continue;
         SmafExportOptions o;
         o.reencode = true;
@@ -152,11 +176,14 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
     smaf::setCodePageConverter(nullptr);
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     std::string text;
-    std::size_t identical = 0, total = 0;
+    std::size_t identical = 0, identicalWithTempo = 0, tempoTried = 0, total = 0;
     for (const auto& g : byGen) {
         text += " " + g.first + " " + std::to_string(g.second.identical) + "/" + std::to_string(g.second.files) + " identical, " +
+                std::to_string(g.second.withTempo) + "/" + std::to_string(g.second.tempoTried) + " identical with the tempo found (" + std::to_string(g.second.tempoFound) + " had one), " +
                 std::to_string(g.second.sameSong) + "/" + std::to_string(g.second.reencoded) + " re-encoded to the same song;";
         identical += g.second.identical;
+        identicalWithTempo += g.second.withTempo;
+        tempoTried += g.second.tempoTried;
         total += g.second.files;
     }
     MESSAGE("SMAF conversion corpus: " << files.size() << " of " << all.size() << " files" << std::string(smaftest::longTests() ? "" : " (a sample; EDIFON_LONG_TESTS=1 for all)")
@@ -165,6 +192,7 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
     for (std::size_t i = 0; i < songMisses.size() && i < 20; i++) MESSAGE("re-encoded differs: " << songMisses[i]);
     for (std::size_t i = 0; i < damaged.size() && i < 20; i++) MESSAGE("damaged, re-encoded differs: " << damaged[i]);
     CHECK(identical == total);
+    CHECK(identicalWithTempo == tempoTried);
     CHECK(songMisses.empty());
 }
 

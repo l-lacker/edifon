@@ -67,7 +67,7 @@ struct ChanState {
     void stateEvent(SourceStateEvent::Field f, Tick at, int value) {
         SourceStateEvent e;
         e.field = f;
-        e.tick = at;
+        e.ms = at;  // import's ticks are milliseconds
         e.value = value;
         stateEvents.push_back(e);
     }
@@ -405,10 +405,10 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                         s.voice = v;
                         SourceStateEvent se;
                         se.field = SourceStateEvent::Voice;
-                        se.tick = at;
+                        se.ms = at;
                         se.voice = v;
-                        se.bankMsb = s.bankMsbAt;
-                        se.bankLsb = s.bankLsbAt;
+                        se.bankMsbMs = s.bankMsbAt;
+                        se.bankLsbMs = s.bankLsbAt;
                         s.stateEvents.push_back(se);
                     } else {
                         VoiceChange vc;

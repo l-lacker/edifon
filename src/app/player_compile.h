@@ -27,8 +27,12 @@ struct PlaybackProgram {
     std::string fallback;       // MIDI although SMAF was wanted: why (the exporter's first error); empty otherwise
 };
 
-// Whether this build has the SMAF exporter (core/convert/smaf_export.h).
+// Whether this build has the SMAF exporter (core/convert/smaf_export.h, found with __has_include in
+// player_smaf.cpp). After the header first appears, an existing build tree must compile player_smaf.cpp again
+// (ninja does not know it depends on a header that did not exist): touch it, or build afresh.
 bool haveSmafExporter();
+// The played song (silenced channels are left out) as SMAF bytes; false with the exporter's first error.
+bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why);
 
 // The song as played: in pattern mode one pattern as a song of one clip, otherwise the whole song; channels that
 // are muted, or not soloed while another channel is, are muted.

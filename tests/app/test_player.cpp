@@ -36,9 +36,9 @@ int channelsWithNotes(const PlaybackProgram& p) {
 
 }  // namespace
 
-TEST_CASE("player compile: pattern or song, mute and solo") {
+TEST_CASE("player compile: pattern or song, mute and solo") {  // as MIDI, whose tracks are easy to count
     core::Song song = makeDemoSong();  // four channels play: 0, 1, 2 and the drums on 9
-    PlaybackProgram p = compileForPlayback(song, false, 0);
+    PlaybackProgram p = compileForPlayback(song, false, 0, 0, false);
     CHECK(p.kind == engine::FileKind::Midi);
     CHECK(p.length == core::patternLength(song, 0));
     CHECK(channelsWithNotes(p) == 4);
@@ -46,14 +46,14 @@ TEST_CASE("player compile: pattern or song, mute and solo") {
     CHECK_FALSE(p.ma7);
 
     song.channels[1].muted = true;
-    p = compileForPlayback(song, false, 0);
+    p = compileForPlayback(song, false, 0, 0, false);
     CHECK(channelsWithNotes(p) == 3);
 
     song.channels[2].solo = true;
-    p = compileForPlayback(song, false, 0);
+    p = compileForPlayback(song, false, 0, 0, false);
     CHECK(channelsWithNotes(p) == 1);
     song.channels[1].solo = true;  // muted and soloed: the mute wins
-    p = compileForPlayback(song, false, 0);
+    p = compileForPlayback(song, false, 0, 0, false);
     CHECK(channelsWithNotes(p) == 1);
 
     // song mode: the whole playlist; two clips of the pattern one after the other play twice as long
@@ -62,13 +62,13 @@ TEST_CASE("player compile: pattern or song, mute and solo") {
     core::Clip second = song.playlist[0];
     second.start = len;
     song.playlist.push_back(second);
-    p = compileForPlayback(song, true, 0);
+    p = compileForPlayback(song, true, 0, 0, false);
     CHECK(p.length == 2 * len);
-    const PlaybackProgram pattern = compileForPlayback(song, false, 0);
+    const PlaybackProgram pattern = compileForPlayback(song, false, 0, 0, false);
     CHECK(p.notes == 2 * pattern.notes);
 
     song.target.chip = core::Chip::MA7;
-    CHECK(compileForPlayback(song, true, 0).ma7);
+    CHECK(compileForPlayback(song, true, 0, 0, false).ma7);
 }
 
 TEST_CASE("player compile: a song cut at a tick starts there with the tempo in force") {

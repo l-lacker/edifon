@@ -1425,6 +1425,10 @@ void Player::seek(core::Tick tick) {
     m.startPlay(tick, false);
 }
 
+bool Player::playingSong() const {
+    return impl_->songMode;
+}
+
 void Player::noteOn(int channel, int key, int velocity) {
     noteOnWith(app().doc.song(), channel, key, velocity);
 }

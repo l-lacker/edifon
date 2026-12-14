@@ -2,7 +2,6 @@
 
 #include <cstdio>
 
-#include "app/windows/channel_rack/drum_lines.h"
 #include "core/convert/phrase_export.h"
 #include "core/convert/smaf_export.h"
 
@@ -129,7 +128,7 @@ std::vector<const char*> projectOnlyThings(const Song& song) {
     for (const core::Channel& c : song.channels) names = names || !c.name.empty() || c.color != 0;
     if (names) out.push_back("channel names and colours");
     bool lines = false;
-    for (int ch = 0; ch < (int)song.channels.size(); ch++) lines = lines || !rack::addedDrumLines(ch).empty();
+    for (const core::Channel& c : song.channels) lines = lines || !c.drumLines.empty();
     if (lines) out.push_back("the drum lines you added");
     return out;
 }

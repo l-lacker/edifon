@@ -12,7 +12,7 @@ namespace edifon::core {
 bool operator==(const Channel& a, const Channel& b) {
     return a.name == b.name && a.color == b.color && a.role == b.role && a.voice == b.voice && a.volume == b.volume && a.pan == b.pan &&
            a.expression == b.expression && a.bendRange == b.bendRange && a.lamp == b.lamp && a.motor == b.motor &&
-           a.followsKey == b.followsKey && a.muted == b.muted && a.solo == b.solo;
+           a.followsKey == b.followsKey && a.muted == b.muted && a.solo == b.solo && a.drumLines == b.drumLines;
 }
 
 static bool sameLanes(const std::vector<ControlLane>& a, const std::vector<ControlLane>& b) {

@@ -9,7 +9,6 @@
 #include "app/shell.h"
 #include "app/tr.h"
 #include "app/windows/browser/browser_files.h"
-#include "app/windows/channel_rack/drum_lines.h"
 #include "core/findings.h"
 #include "core/convert/smf_export.h"
 #include "core/project/project.h"
@@ -129,7 +128,6 @@ bool readMidiForImport(const std::string& path, core::Song* out, Problem* proble
 void openImportedSong(App& app, core::Song song, const std::string& midiPath) {
     if (song.info.title.empty()) song.info.title = platform::stem(midiPath);
     app.doc.reset(std::move(song), std::string());
-    rack::clearAddedDrumLines();
     app.view.pattern = 0;
     app.view.channel = 0;
     for (std::size_t i = 0; i < app.doc.song().channels.size(); i++)
@@ -157,7 +155,6 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     }
     const FileKind kind = sniffFile(bytes, path);
     core::Findings findings;
-    core::ProjectExtras extras;  // the rack's drum lines travel here (channel_rack/drum_lines.h)
     core::Song song;
     bool ok = false;
     bool phrase = false;
@@ -193,7 +190,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             p.text = TR("Open or start a tune first, then drop the recording onto its playlist.");
             break;
         case FileKind::Project:
-            song = core::loadProject(core::ByteSpan(bytes), &findings, &extras);
+            song = core::loadProject(core::ByteSpan(bytes), &findings);
             ok = !findings.hasErrors();
             if (!ok) {
                 p.title = TR("This project could not be read.");
@@ -224,7 +221,6 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     g_phrasePath = phrase ? path : std::string();
     if (phrase) g_phraseBytes = bytes;
     else g_phraseBytes.clear();
-    rack::drumLinesFromExtras(kind == FileKind::Project ? &extras : nullptr);
     app.view.pattern = 0;
     app.view.channel = 0;
     for (std::size_t i = 0; i < app.doc.song().channels.size(); i++)
@@ -279,11 +275,7 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
     p = Problem();
     core::Findings findings;
     std::vector<std::uint8_t> bytes;
-    if (kind == SaveKind::Project) {
-        core::ProjectExtras extras;
-        rack::drumLinesToExtras(&extras);
-        bytes = core::saveProject(app.doc.song(), &extras, &findings);
-    }
+    if (kind == SaveKind::Project) bytes = core::saveProject(app.doc.song(), nullptr, &findings);
     else if (kind == SaveKind::Ringtone || kind == SaveKind::Phrase) {
         const bool written = kind == SaveKind::Ringtone ? writeRingtone(app.doc.song(), &bytes, &findings)
                                                         : writePhrase(app.doc.song(), !g_phrasePath.empty() && g_phrasePath == app.doc.path() ? &g_phraseBytes : nullptr, &bytes, &findings);

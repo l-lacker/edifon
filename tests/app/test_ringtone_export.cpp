@@ -2,7 +2,6 @@
 // cannot keep of a tune is found.
 #include "doctest.h"
 
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/export/ringtone_export.h"
 #include "core/model/edit.h"
 #include "core/model/sample.h"
@@ -151,11 +150,9 @@ TEST_CASE("ringtone export: what a ringtone cannot keep of a tune") {
     s.playlist.push_back(c);
     t = projectOnlyThings(s);
     CHECK(t.size() == 2);
-    app::rack::clearAddedDrumLines();
-    CHECK(app::rack::addDrumLine(9, 40));
+    s.channels[9].drumLines = {40};
     t = projectOnlyThings(s);
     CHECK(t.size() == 3);
-    app::rack::clearAddedDrumLines();
 }
 
 TEST_CASE("ringtone export: the text codes") {

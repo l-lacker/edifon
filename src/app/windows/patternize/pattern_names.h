@@ -33,4 +33,8 @@ std::vector<std::string> patternNames(const core::PatternizeResult& result, cons
 // A, B, ..., Z, then A2, B2, ...
 std::string letterOf(int index);
 
+// The colour a found pattern gets, as a number of the theme's channel palette (ui::channelColor): an order in which
+// patterns next to each other differ in hue. The playlist's automatic colours put two greens at patterns 2 and 3.
+int patternPaletteIndex(int pattern);
+
 }  // namespace edifon::app::patternize

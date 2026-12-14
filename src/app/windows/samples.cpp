@@ -23,6 +23,7 @@
 #include "app/tr.h"
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/export/export_job.h"
+#include "app/windows/inspector/inspector_system.h"
 #include "app/windows/samples/sample_model.h"
 #include "core/audio/wav.h"
 #include "core/model/edit.h"
@@ -803,7 +804,10 @@ bool samplesAcceptDrop(const std::string& path) {
     State& s = st();
     if (!sm::isSoundFileName(path)) return false;
     if (s.drawnFrame < ImGui::GetFrameCount() - 2) return false;
+    // where the files were let go: the mouse as the system has it, since Dear ImGui does not follow a drag from Explorer
     ImVec2 at = ImGui::GetIO().MousePos;
+    float x = 0.0f, y = 0.0f;
+    if (inspector::clientCursor(frameNativeWindow(), &x, &y)) at = ImVec2(x, y);
     if (at.x < s.winPos.x || at.y < s.winPos.y || at.x >= s.winPos.x + s.winSize.x || at.y >= s.winPos.y + s.winSize.y) return false;
     addFiles(app(), std::vector<std::string>(1, path));
     return true;

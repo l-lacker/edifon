@@ -845,7 +845,12 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
+        if (!dropped.empty() && !inspectorAcceptDrop(dropped[0])) {
+            // sound files let go over the Samples window are added there; anything else is opened as the tune
+            bool added = false;
+            for (const std::string& path : dropped) added = samplesAcceptDrop(path) || added;
+            if (!added) attempt(a, After::Open, dropped[0]);
+        }
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);

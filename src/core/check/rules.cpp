@@ -800,7 +800,9 @@ void ruleResources(Context& c) {
         is.allowed = c.limits.voiceMemoryBytes;
     }
     if (c.on("check.size") && c.options.fileBytes >= 0 && c.limits.fileSizeMax != kUnknown && c.options.fileBytes > c.limits.fileSizeMax) {
-        Issue& is = c.add(CheckSeverity::Error, "check.size.file", "The file would be {0} bytes; {1} files may be at most {2}.", {num(c.options.fileBytes), chipOnly(c), num(c.limits.fileSizeMax)});
+        // a Warning: Yamaha's guidelines set the limit for handsets, but the emulators load and play files of 500 KB
+        // (measured, docs/spec/conversion.md 6)
+        Issue& is = c.add(CheckSeverity::Warning, "check.size.file", "The file would be {0} bytes; {1} files may be at most {2}.", {num(c.options.fileBytes), chipOnly(c), num(c.limits.fileSizeMax)});
         is.found = c.options.fileBytes;
         is.allowed = c.limits.fileSizeMax;
     }
@@ -910,6 +912,7 @@ void runRules(Context& c) {
     ruleResources(c);
     ruleSpeech(c);
     ruleAdpcm(c);
+    ruleSamples(c);
 }
 
 }  // namespace edifon::core::check_detail

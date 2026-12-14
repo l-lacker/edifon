@@ -1,5 +1,7 @@
 #include "doctest.h"
 
+#include "core/model/sample.h"
+
 #include "check_test_util.h"
 
 using namespace checktest;
@@ -377,7 +379,9 @@ TEST_CASE("controllers the chip does not keep, or the channel cannot use") {
     const std::vector<Issue> rIssues = checkSong(a);
     const Issue* r = find(rIssues, "check.controls.invalid_on_role");
     REQUIRE(r != nullptr);
-    CHECK(checkSong(r->fix.apply(a)).empty());
+    CheckOptions noSounds;  // the sound channel here has no recorded sound to start (check.samples.missing)
+    noSounds.disabled.push_back("check.samples");
+    CHECK(checkSong(r->fix.apply(a), noSounds).empty());
 }
 
 TEST_CASE("pitch bend range beyond 24 semitones") {
@@ -625,7 +629,10 @@ TEST_CASE("the MA-2 ADPCM channel") {
     ok.channels[9].role = ChannelRole::Audio;
     put(ok, 9, 400, 400, 3);
     put(ok, 9, 808, 400, 4);
-    CHECK(checkSong(ok).empty());
+    CheckOptions noSounds;  // the channel has no recorded sound to start (check.samples.missing)
+    noSounds.disabled.push_back("check.samples");
+    CHECK(checkSong(ok, noSounds).empty());
+    CHECK(has(checkSong(ok), "check.samples.missing"));
 }
 
 TEST_CASE("fixes work on the song they are given, after other edits") {
@@ -639,4 +646,40 @@ TEST_CASE("fixes work on the song they are given, after other edits") {
     const Song f = i->fix.apply(edited);
     CHECK_FALSE(has(checkSong(f), "check.key.range"));  // the note added after the check is moved too
     CHECK(has(checkSong(s), "check.key.range"));          // the original is untouched
+}
+
+TEST_CASE("recorded sounds: the kind, the number, the rate and the notes that start them") {
+    Song s = emptySong(Chip::MA3);
+    s.channels[9].role = ChannelRole::Audio;
+    put(s, 9, 400, 400, 0);  // wave 1
+    put(s, 9, 900, 400, 1);  // wave 2: no sound
+    Sample a;
+    a.name = "Bell";
+    a.sound.rate = 8000;
+    a.sound.samples.assign(800, 1000);
+    a.use = Sample::Use::StreamWave;
+    a.waveNumber = 1;
+    a.rate = 50000;  // more than the MA-3 plays
+    addSample(s, a);
+    Sample b = a;
+    b.name = "Gong";
+    b.rate = 0;
+    addSample(s, b);  // the same wave number
+    const std::vector<Issue> issues = checkSong(s);
+    const Issue* rate = find(issues, "check.samples.rate");
+    REQUIRE(rate != nullptr);
+    CHECK_FALSE(has(checkSong(rate->fix.apply(s)), "check.samples.rate"));
+    const Issue* number = find(issues, "check.samples.number");
+    REQUIRE(number != nullptr);
+    const Song renumbered = number->fix.apply(s);
+    CHECK_FALSE(has(checkSong(renumbered), "check.samples.number"));
+    CHECK_FALSE(has(checkSong(renumbered), "check.samples.missing"));  // wave 2 is now the gong
+    CHECK(has(issues, "check.samples.missing"));
+    // a stream sound on an MA-2 is not the audio track's
+    Song m2 = s;
+    m2.target.chip = Chip::MA2;
+    const std::vector<Issue> m2Issues = checkSong(m2);
+    const Issue* kind = find(m2Issues, "check.samples.kind");
+    REQUIRE(kind != nullptr);
+    CHECK(kind->fix.apply(m2).samples[0]->use == Sample::Use::AudioTrackWave);
 }

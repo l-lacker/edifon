@@ -106,6 +106,7 @@ int g_windowPattern = -1;    // the pattern the window belongs to; another one s
 // Pattern mode; in Song mode the time inside the clip under the play position, when that clip plays this pattern.
 core::Tick g_playIn = -1;
 int g_followed = -1;         // the pattern Follow showed last in Song mode; another one chosen by hand stops Follow
+int g_followedFrame = -1;    // the frame it was shown at: a rack that was hidden since knows nothing of a choice
 rack::StepWindow g_window;   // as worked out at the start of this frame
 
 // --- small helpers ----------------------------------------------------------------------------------------------
@@ -1365,18 +1366,22 @@ void channelRackWindow(App& app, bool* open) {
                 // the window of bars over a long pattern, and Follow while it plays
                 const core::Song& song0 = app.doc.song();
                 g_playIn = -1;
-                if (app.player.playing() && !app.view.songMode) {
-                    g_playIn = app.player.position();
-                } else if (app.player.playing()) {
+                // the time of what was started, which the Pattern and Song buttons do not change while it plays
+                if (app.player.playing() && !app.player.playingSong()) {
+                    if (!app.view.songMode) g_playIn = app.player.position();
+                } else if (app.player.playing() && app.view.songMode) {
                     // Song mode: the pattern of the clip under the play position, shown while Follow is on
-                    if (g_follow && g_followed >= 0 && app.view.pattern != g_followed) g_follow = false;  // chosen by hand
+                    if (g_follow && g_followed >= 0 && g_followedFrame == ImGui::GetFrameCount() - 1 && app.view.pattern != g_followed) g_follow = false;  // chosen by hand
                     const rack::PlayedClip pc = rack::clipUnder(song0, app.view.channel, app.player.position());
-                    if (g_follow && pc.pattern >= 0 && pc.pattern != app.view.pattern && !ImGui::IsAnyItemActive()) app.view.pattern = pc.pattern;
+                    // not while something is being done to the pattern shown: a drag, a gesture, an open menu
+                    const bool busy = ImGui::IsAnyItemActive() || app.doc.inGesture() || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+                                      ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+                    if (g_follow && pc.pattern >= 0 && pc.pattern != app.view.pattern && !busy) app.view.pattern = pc.pattern;
                     g_followed = g_follow ? app.view.pattern : -1;
+                    g_followedFrame = ImGui::GetFrameCount();
                     if (pc.pattern >= 0 && pc.pattern == app.view.pattern) g_playIn = pc.within;
-                } else {
-                    g_followed = -1;
                 }
+                if (!app.player.playing() || !app.view.songMode) g_followed = -1;
                 if (g_windowPattern != app.view.pattern) {
                     g_windowPattern = app.view.pattern;
                     g_firstBar = 0;

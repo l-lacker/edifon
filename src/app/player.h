@@ -38,6 +38,9 @@ public:
     void reset();
     // Where the listener is, in ticks of the song (song mode) or of the pattern (pattern mode). Moves once a frame.
     core::Tick position() const;
+    // Whether what is heard was started as the song (true) or as the pattern being edited: View::songMode may have
+    // been switched since, and position() is in the time of what was started.
+    bool playingSong() const;
     // For recording (main thread): the position that is being heard at this very moment, between frames, with the
     // device's latency taken off, so that a key the player just pressed in time is stamped where they heard it.
     // positionAt does the same for a moment on platform::monotonicMicros()'s clock, such as MidiEvent::timeMicros;

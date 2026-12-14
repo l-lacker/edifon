@@ -345,6 +345,9 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(text, "Ctrl+Z", false, a.haveDocument && a.doc.canUndo())) a.doc.undo();
         std::snprintf(text, sizeof text, "%s %s", TR("Redo"), TR(a.doc.redoLabel()));
         if (ImGui::MenuItem(text, "Ctrl+Y", false, a.haveDocument && a.doc.canRedo())) a.doc.redo();
+        ImGui::Separator();
+        ImGui::MenuItem(TR("History..."), nullptr, &a.view.showHistory, a.haveDocument);
+        hint(TR("Show every change as a list, and go back or forward to any of them with a click"));
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("View"))) {
@@ -962,10 +965,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showHistory};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch"};
+                                   "speech", "samples", "pictures", "batch", "history"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1078,6 +1081,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
     if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
+    if (a.view.showHistory && a.haveDocument) historyWindow(a, &a.view.showHistory);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

@@ -6,8 +6,8 @@
 // 3 gives every byte.
 //
 // Decoding keeps every bit: decode then encode gives the bytes of the file back, reserved bits included. Layouts
-// that are not established (MA-7 voices, a voice of unexpected size) become a Voice of kind Raw that holds the
-// voice data as it was stored.
+// that are not established (an MA-7 voice of a type no file has, a voice of unexpected size) become a Voice of kind
+// Raw that holds the voice data as it was stored.
 //
 // Finding codes:
 //   setup.unframed          Warning  bytes of the setup data that do not form a message; kept as one Unframed entry
@@ -49,7 +49,7 @@ enum class SetupKind : std::uint8_t {
     Voice,          // a voice definition: HandyPhone 43 02 / 43 03, Mobile Standard message 01, MA-7 message 21
     Wave,           // a wavetable wave: message 03, MA-7 message 23
     UserWaveform,   // an FM user waveform: message 0C
-    MasterVolume,   // message 00
+    MasterVolume,   // message 00; MA-7 message 22
     StreamReserve,  // message 07: how many stream PCM channels the file reserves (channel setup)
     AlChannel,      // message 0D: the channel the AL voice plays on (channel setup)
     Unknown,        // a whole message of another kind or maker, or one without F7 or with a padded length
@@ -81,8 +81,9 @@ bool decodeVoiceMessage(ByteSpan message, Voice* out, Findings* findings = nullp
 std::vector<std::uint8_t> encodeVoiceMessage(const Voice& voice);
 
 // The voice data alone, as the library files store it.
-// MA-3 and MA-5: the bytes after the 5-byte header of message 01, unpacked; type is the header's type byte. Sizes
-// that fit no known layout give a Raw voice holding the data. The voice's place and name are left as they are.
+// MA-3 and MA-5: the bytes after the 5-byte header of message 01, unpacked; type is the header's type byte. MA-7:
+// the bytes after the 6-byte header of message 21. Sizes that fit no known layout give a Raw voice holding the data.
+// The voice's place and name are left as they are.
 void decodeVoiceData(Chip chip, std::uint8_t type, ByteSpan data, Voice* out, Findings* findings = nullptr);
 std::vector<std::uint8_t> encodeVoiceData(const Voice& voice);
 // The type byte of message 01 (and of the library records) for a voice.

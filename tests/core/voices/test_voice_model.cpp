@@ -63,8 +63,24 @@ TEST_CASE("voice params: chip differences") {
     CHECK(p.group == ParamGroup::Operator);
     CHECK(!findVoiceParam(Chip::MA2, VoiceKind::Fm, VoiceParam::Dt, nullptr));
     CHECK(!findVoiceParam(Chip::MA3, VoiceKind::Fm, VoiceParam::Egt, nullptr));
-    REQUIRE(findVoiceParam(Chip::MA5, VoiceKind::AlFm, VoiceParam::AlResonance, &p));
+    REQUIRE(findVoiceParam(Chip::MA5, VoiceKind::AlFm, VoiceParam::FilterResonance, &p));
+    CHECK(p.established);
+    CHECK(p.group == ParamGroup::Al);
+    REQUIRE(findVoiceParam(Chip::MA5, VoiceKind::AlFm, VoiceParam::FilterLfoMode, &p));
     CHECK(!p.established);
+    REQUIRE(findVoiceParam(Chip::MA7, VoiceKind::Fm, VoiceParam::FilterResonance, &p));
+    CHECK(p.group == ParamGroup::Filter);
+    REQUIRE(findVoiceParam(Chip::MA7, VoiceKind::Fm, VoiceParam::Ar, &p));
+    CHECK(p.maximum == 31);
+    REQUIRE(findVoiceParam(Chip::MA7, VoiceKind::Fm, VoiceParam::Dt, &p));
+    CHECK(p.maximum == 15);
+    REQUIRE(findVoiceParam(Chip::MA7, VoiceKind::Wave, VoiceParam::PitchAr, &p));
+    CHECK(p.group == ParamGroup::PitchEg);
+    CHECK(!findVoiceParam(Chip::MA7, VoiceKind::Fm, VoiceParam::PitchAr, nullptr));
+    CHECK(!findVoiceParam(Chip::MA5, VoiceKind::Fm, VoiceParam::FixOn, nullptr));
+    CHECK(!findVoiceParam(Chip::MA5, VoiceKind::AlWave, VoiceParam::FixOn, nullptr));
+    REQUIRE(findVoiceParam(Chip::MA5, VoiceKind::AlFm, VoiceParam::FixOn, &p));
+    CHECK(p.group == ParamGroup::Operator);
 }
 
 TEST_CASE("voice params: set and get go through the table's ranges") {
@@ -87,19 +103,37 @@ TEST_CASE("voice params: set and get go through the table's ranges") {
     CHECK(setVoiceParam(&m2, VoiceParam::Ws, 20, 1));
     CHECK(m2.fm.op[1].ws == 7);
 
+    // the AL block: its filter and the operators' fixed frequencies
     Voice al = makeVoice(Chip::MA5, VoiceKind::AlFm, 2);
-    REQUIRE(al.al.size() == 27);
     CHECK(voiceParam(al, VoiceParam::AlSource) == 2);
-    CHECK(voiceParam(al, VoiceParam::AlFix1) == (0x1D << 7 | 0x4A));
-    al.al[17] |= 0x80;  // a bit outside the field survives a write
-    CHECK(setVoiceParam(&al, VoiceParam::AlFix1, 0x1234));
-    CHECK(voiceParam(al, VoiceParam::AlFix1) == 0x1234);
-    CHECK((al.al[17] & 0x80) != 0);
-    al.al[0] = 0x12;
-    CHECK(setVoiceParam(&al, VoiceParam::AlSource, 1));
-    CHECK(al.al[0] == 0x0A);  // bits 4-3 changed, bit 1 kept
-    CHECK(setVoiceParam(&al, VoiceParam::AlByte25, 1));
-    CHECK(al.al[25] == 0x40);
+    CHECK(voiceParam(al, VoiceParam::FilterResonance) == 20);
+    CHECK(voiceParam(al, VoiceParam::FilterFc1) == 8184);
+    CHECK(voiceParam(al, VoiceParam::FixFnum, 3) == 714);
+    CHECK(setVoiceParam(&al, VoiceParam::FixFnum, 2000, 1));
+    CHECK(al.al.fix[1].fnum == 1023);
+    CHECK(al.fm.op[1].fix.fnum == 714);  // the AL block holds an AL voice's fixed frequencies
+    CHECK(setVoiceParam(&al, VoiceParam::FilterFc0, 100));
+    CHECK(al.al.filter.fc[0] == 100);
+    CHECK(!al.hasFilter);
+    CHECK(setVoiceParam(&al, VoiceParam::FilterLfoReset, 1));
+    CHECK(al.al.filter.lfoReset);
+    CHECK(voiceParam(makeVoice(Chip::MA5, VoiceKind::AlWave), VoiceParam::AlSource) == 3);
+
+    // MA-7: 5-bit rates, the filter switch goes with the block
+    Voice m7 = makeVoice(Chip::MA7, VoiceKind::Fm, 4);
+    CHECK(setVoiceParam(&m7, VoiceParam::Ar, 40, 0));
+    CHECK(m7.fm.op[0].ar == 31);
+    CHECK(setVoiceParam(&m7, VoiceParam::FmFilterOn, 1));
+    CHECK(m7.hasFilter);
+    CHECK(m7.fm.filterOn);
+    CHECK(setVoiceParam(&m7, VoiceParam::FilterFc2, 9000));
+    CHECK(m7.filter.fc[2] == 8191);
+    Voice w7 = makeVoice(Chip::MA7, VoiceKind::Wave);
+    CHECK(setVoiceParam(&w7, VoiceParam::WavePitchEgOn, 1));
+    CHECK(w7.hasPitchEg);
+    CHECK(w7.wave.pitchEgOn);
+    CHECK(setVoiceParam(&w7, VoiceParam::PitchLevel3, 200));
+    CHECK(w7.pitchEg.level[3] == 200);
 }
 
 TEST_CASE("voice: new voices of each kind are legal for their chip") {
@@ -177,10 +211,31 @@ TEST_CASE("voice: clamping brings values into range and moves voices between chi
     Voice al = makeVoice(Chip::MA5, VoiceKind::AlWave);
     CHECK(clampVoice(&al, Chip::MA3));
     CHECK(al.kind == VoiceKind::Wave);
-    CHECK(al.al.empty());
+    CHECK(!al.hasFilter);
     Voice w = makeVoice(Chip::MA3, VoiceKind::Wave);
     CHECK(!clampVoice(&w, Chip::MA2));
     CHECK(w.chip == Chip::MA3);
+    // MA-5 AL to MA-7: the AL filter becomes the voice's filter block, the fixed frequencies the operators', and
+    // rates gain their fifth bit
+    Voice al5 = makeVoice(Chip::MA5, VoiceKind::AlFm, 2);
+    al5.al.fix[1].on = true;
+    al5.al.fix[1].fnum = 300;
+    al5.al.filter.keyFollow = true;
+    al5.fm.op[1].ar = 12;
+    CHECK(clampVoice(&al5, Chip::MA7));
+    CHECK(al5.kind == VoiceKind::Fm);
+    CHECK(al5.hasFilter);
+    CHECK(al5.fm.filterOn);
+    CHECK(al5.filter.resonance == 20);
+    CHECK(al5.filter.keyFollow2);
+    CHECK(al5.fm.op[1].fix.on);
+    CHECK(al5.fm.op[1].fix.fnum == 300);
+    CHECK(al5.fm.op[1].ar == 24);
+    // and back: the blocks MA-5 has no place for are dropped, rates lose the bit
+    CHECK(clampVoice(&al5, Chip::MA5));
+    CHECK(!al5.hasFilter);
+    CHECK(al5.fm.op[1].ar == 12);
+    CHECK(!al5.fm.op[1].fix.on);
     Voice raw = makeVoice(Chip::MA7, VoiceKind::Raw);
     CHECK(!clampVoice(&raw, Chip::MA5));
     CHECK(clampVoice(&raw, Chip::MA7));

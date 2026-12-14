@@ -16,7 +16,9 @@
 //   voicelib.read_failed      Error    a file could not be read
 //   voicelib.not_voice_file   Error    a file with a voice file's extension is not one
 //   voicelib.no_voices        Error    a file holds waves, not voices
-//   voicelib.layout_unknown   Error    the voices of the file cannot be used yet (.m7p)
+//   voicelib.layout_unknown   Error    a voice of the file has no data Edifon can read
+//   voicelib.partial          Warning  only part of the voice is copied (one zone of a multi-bank MA-7 voice, or an
+//                                      MA-7 voice without the project wave it plays)
 //   voicelib.not_playable     Error    the voice cannot be played by the song's chip (a wave voice on MA-2)
 //   voicelib.adapted          Warning  the voice was made for another chip and was adapted
 //   voicelib.changed          Note     a value was brought into the chip's range, or a part was dropped
@@ -73,7 +75,7 @@ struct CatalogueFile {
     Chip chip = Chip::MA3;    // the chip the file's voices are for
     State state = State::Listed;
     bool hasVoices = true;    // false for wave lists (.sm3, .sm5, ADPCM .vma)
-    bool usable = true;       // false when the voices can be listed but not copied (.m7p)
+    bool usable = true;       // false when the voices can be listed but not copied
     int count = -1;           // voices (or waves) once loaded
     std::vector<CatalogueVoice> voices;  // once loaded
     std::string problem;      // why loading failed
@@ -116,6 +118,7 @@ private:
     struct Decoded {
         int file = -1;
         std::vector<Voice> voices;
+        std::vector<std::string> caveats;  // per voice, "" when it is copied whole
     };
     bool decode(int index, std::shared_ptr<const Decoded>* out, Findings* findings);
 
@@ -138,7 +141,8 @@ VoiceRef copyVoiceToSong(Song& song, const Voice& voice, Findings* findings = nu
 //     kits 0 and 1 (keys 24..84), as MA-2 voices with as many operators stored as their algorithm uses.
 //   MA-3, MA-5: bank 124/0 and the preset kits 0 and 1 of DefMA3_16.vm3 or DefMA3_32.vm3 (DefMA5_16.vm5,
 //     DefMA5_32.vm5), by the target's mode.
-//   MA-1, MA-7: none (MA-1 has no such set; the MA-7 set in default.m7p has no established layout).
+//   MA-1, MA-7: none (MA-1 has no such set; default.m7p holds the MA-7 tool's voices, but which of its banks the tool
+//     gives a new tune is not established).
 // When the file is not in the catalogue the result is empty and a finding names the file.
 std::vector<Voice> defaultVoices(const Target& target, VoiceCatalogue& catalogue, Findings* findings = nullptr);
 // The file defaultVoices looks for ("" when there is none for the target).

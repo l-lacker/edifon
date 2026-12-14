@@ -191,7 +191,7 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
     }
     f.type = type;
     f.hasVoices = type == FileType::VmaFm || type == FileType::Vm3 || type == FileType::Vm5 || type == FileType::M7p;
-    f.usable = type != FileType::M7p;
+    f.usable = true;
     Findings local;
     auto decoded = std::make_shared<Decoded>();
     decoded->file = index;
@@ -229,7 +229,15 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
         case FileType::M7p: {
             f.chip = Chip::MA7;
             const voicefile::M7pFile m7p = voicefile::readM7p(data, &local);
-            for (const voicefile::M7pVoice& v : voicefile::m7pVoices(m7p)) decoded->voices.push_back(v.voice);
+            for (const voicefile::M7pVoice& v : voicefile::m7pVoices(m7p)) {
+                decoded->voices.push_back(v.voice);
+                std::string caveat;
+                if (v.zones.size() > 1)
+                    caveat = "\"" + v.voice.name + "\" has " + std::to_string(v.zones.size()) + " key zones; only the first is copied";
+                else if (v.voice.kind == VoiceKind::Wave && !v.voice.wave.rom)
+                    caveat = "\"" + v.voice.name + "\" plays a wave of the project, which is not copied with it";
+                decoded->caveats.push_back(caveat);
+            }
             break;
         }
         case FileType::VmaAdpcm:
@@ -290,14 +298,19 @@ bool VoiceCatalogue::voice(int file, int index, Voice* out, Findings* findings) 
         return false;
     }
     if (!f.usable) {
-        if (findings != nullptr)
-            findings->error("voicelib.layout_unknown", f.name + ": the voices of MA-7 project files can be listed, not used yet");
+        if (findings != nullptr) findings->error("voicelib.layout_unknown", f.name + ": the voices of this file can be listed, not used");
         return false;
     }
     std::shared_ptr<const Decoded> d;
     if (!decode(file, &d, findings)) return false;
     if (index < 0 || index >= (int)d->voices.size()) return false;
     *out = d->voices[(std::size_t)index];
+    if (out->kind == VoiceKind::Raw && out->extra.empty()) {
+        if (findings != nullptr) findings->error("voicelib.layout_unknown", f.name + ": \"" + out->name + "\" has no voice data Edifon can read");
+        return false;
+    }
+    if ((std::size_t)index < d->caveats.size() && !d->caveats[(std::size_t)index].empty() && findings != nullptr)
+        findings->warn("voicelib.partial", d->caveats[(std::size_t)index]);
     return true;
 }
 

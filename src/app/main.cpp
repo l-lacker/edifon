@@ -250,8 +250,12 @@ void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
     }
 }
 
+// The last CreateDevice result, for the message when the device cannot be made.
+HRESULT g_createResult = S_OK;
+
 bool createDevice(HWND hwnd) {
     g_d3d = Direct3DCreate9(D3D_SDK_VERSION);
+    g_createResult = E_FAIL;
     if (g_d3d == nullptr) return false;
     ZeroMemory(&g_present, sizeof g_present);
     g_present.Windowed = TRUE;
@@ -262,8 +266,8 @@ bool createDevice(HWND hwnd) {
     // FPU_PRESERVE: Direct3D must not switch this thread to single precision behind our back
     const DWORD common = D3DCREATE_FPU_PRESERVE;
     if (g_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, common | D3DCREATE_HARDWARE_VERTEXPROCESSING, &g_present, &g_device) >= 0) return true;
-    if (g_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, common | D3DCREATE_SOFTWARE_VERTEXPROCESSING, &g_present, &g_device) >= 0) return true;
-    return false;
+    g_createResult = g_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, common | D3DCREATE_SOFTWARE_VERTEXPROCESSING, &g_present, &g_device);
+    return g_createResult >= 0;
 }
 
 void destroyDevice() {
@@ -589,7 +593,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
     if (!createDevice(hwnd)) {
         destroyDevice();
-        MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
+        // An unattended run must not wait on a box nobody sees (a locked screen or a session without a display
+        // refuses the device): it says so on standard error and ends.
+        std::fprintf(stderr, "Direct3D 9 could not be started (CreateDevice 0x%08lX)\n", (unsigned long)g_createResult);
+        if (!automated) MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
         return 1;
     }
     DragAcceptFiles(hwnd, TRUE);

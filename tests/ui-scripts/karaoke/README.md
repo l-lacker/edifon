@@ -20,3 +20,4 @@ from a scratch folder that has an out folder:
 | open-and-show.txt | opens the tune and shows the Pictures window with the lines of words | EDIFON_IMPORT_DEMO=twinkle.kar or kirakira-xf.mid |
 | strip.txt | opens twinkle.kar, Edit words on the first line: the strip of times; selects "twin" and splits it | EDIFON_IMPORT_DEMO=twinkle.kar; --theme silver |
 | strip-russian.txt | the strip in Russian | EDIFON_IMPORT_DEMO=twinkle.kar, --lang ru |
+| leave-words-now.txt | ticks "Leave the words out", then "Make the ringtone now...": the Pictures window is empty | EDIFON_IMPORT_DEMO=twinkle.kar |

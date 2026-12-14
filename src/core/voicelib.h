@@ -12,7 +12,8 @@
 //
 // Finding codes:
 //   voicelib.list_failed      Warning  a folder could not be listed; it was left out
-//   voicelib.too_many         Warning  the scan stopped at a limit (files, folders or depth)
+//   voicelib.too_many         Warning  the scan stopped at a limit (files, folders or depth), or an .m7p holds
+//                                      more voices than are listed (voicefile::kMaxM7pVoices)
 //   voicelib.read_failed      Error    a file could not be read
 //   voicelib.not_voice_file   Error    a file with a voice file's extension is not one
 //   voicelib.no_voices        Error    a file holds waves, not voices
@@ -43,6 +44,7 @@ namespace edifon::core {
 struct LibraryEntry {
     std::string name;  // the last component only
     bool isDir = false;
+    bool link = false;  // a junction or symbolic link: a folder that is one is not entered (it may loop)
     std::uint64_t size = 0;
 };
 
@@ -86,6 +88,8 @@ struct ScanLimits {
     int maxFolders = 5000;
     int maxDepth = 12;
     std::uint64_t maxFileBytes = 64ull * 1024 * 1024;  // larger files are listed but not loaded
+    // Asked for every folder and every entry; true ends the scan with what it has (a worker that is told to stop).
+    std::function<bool()> cancelled;
 };
 
 class VoiceCatalogue {

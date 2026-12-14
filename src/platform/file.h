@@ -4,6 +4,7 @@
 // allows it, and reports a failure as false with a sentence in *error (the pointer may be null). Files that may be
 // damaged or hostile are read through readFile, which refuses sizes above a limit the caller chooses.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -51,5 +52,16 @@ struct DirEntry {
 
 // The entries of a folder without "." and "..", in the order the system gives them (not sorted).
 bool listDir(const std::string& path, std::vector<DirEntry>* out, std::string* error = nullptr);
+
+// Why listDirBounded stopped before the end of the folder.
+struct ListStop {
+    bool limited = false;    // it held maxEntries entries
+    bool cancelled = false;  // *cancel became true
+};
+// The same, with at most maxEntries entries (0: no limit), stopping early when *cancel (may be null) becomes true:
+// a folder of millions of files must not fill the memory of a 32-bit process or keep a search from being stopped.
+// True with what was listed so far when it stops early; *stop (may be null) says why.
+bool listDirBounded(const std::string& path, std::vector<DirEntry>* out, std::size_t maxEntries, const std::atomic<bool>* cancel,
+                    ListStop* stop, std::string* error = nullptr);
 
 }  // namespace edifon::platform

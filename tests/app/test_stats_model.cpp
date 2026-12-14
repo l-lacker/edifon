@@ -48,6 +48,12 @@ TEST_CASE("stats model: the numbers are made again only when the revision change
     cache.invalidate();
     CHECK(cache.update(s, 8));
     CHECK(cache.runs() == 3);
+    // during a drag (every move a revision) the numbers wait for the end of the gesture
+    CHECK(!cache.update(s, 9, true));
+    CHECK(!cache.update(s, 10, true));
+    CHECK(cache.runs() == 3);
+    CHECK(cache.update(s, 10, false));
+    CHECK(cache.runs() == 4);
 }
 
 TEST_CASE("stats model: the table sorts by every column and keeps the channel order among equals") {

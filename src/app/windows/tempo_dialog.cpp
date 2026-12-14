@@ -34,6 +34,9 @@ struct State {
     tempo::Tapper tapper;
     char typed[16] = {0};
     bool typedBad = false;
+    // the tune that was read: the modal does not stop Ctrl+N, Ctrl+Z or a file opened from Explorer, and Apply then
+    // gave another tune (or another state) the reading of this one
+    std::uint64_t generation = 0, revision = 0;
 };
 
 State g;
@@ -47,6 +50,8 @@ void begin(App& app) {
     g = State();
     g.opened = true;
     g.reading = tempo::readSong(app.doc.song());
+    g.generation = app.doc.generation();
+    g.revision = app.doc.revision();
     g.choice = g.reading.suggested;
     setTyped(std::floor(g.choice.bpm * 10.0 + 0.5) / 10.0);
 }
@@ -171,6 +176,7 @@ void tempoDialog(App& app, bool* open) {
         *open = false;
         return;
     }
+    if (g.generation != app.doc.generation() || g.revision != app.doc.revision()) begin(app);  // read the tune that is there now
     tempo::Choice& c = g.choice;
     const float bh = t.rowHeight + px(2.0f);
     const char* captions[] = {TR("Tempo"), TR("Meter"), TR("Bar 1")};
@@ -284,12 +290,17 @@ void tempoDialog(App& app, bool* open) {
     hint(TR("Put back what Edifon found"));
     const float bw = px(96.0f), gap = px(6.0f);
     ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - bw * 2.0f - gap);
+    // An MA-1 file can only be saved unchanged, its time map included: with a new tempo it could not be saved at all
+    // (readRingtone gives MA-1 tunes no tempo for the same reason).
+    const bool ma1 = app.doc.song().target.chip == core::Chip::MA1;
+    ImGui::BeginDisabled(ma1);
     bool apply = primaryButton(TR("Apply"), ImVec2(bw, bh));
-    hint(TR("Give the tune this tempo and these bars; Undo takes it back"));
+    ImGui::EndDisabled();
+    hint(ma1 ? TR("An MA-1 tune can only be saved as it was opened; choose another chip first to give it a tempo") : TR("Give the tune this tempo and these bars; Undo takes it back"));
     ImGui::SameLine(0, gap);
     bool cancel = button(TR("Cancel"), ImVec2(bw, bh));
     hint(TR("Close and leave the tune as it was"));
-    if (dialogEnter()) apply = true;
+    if (dialogEnter() && !ma1) apply = true;
     if (dialogEscape()) cancel = true;
     if (apply) {
         const tempo::Choice chosen = c;

@@ -93,8 +93,10 @@ Summary present(const std::string& voicesFolder);
 // True when the files add something the folder does not have yet.
 bool addsSomething(const Summary& found, const Summary& now);
 
-// Where install() puts the files: <program folder>\voices when it exists or can be made there, else
-// %APPDATA%\Edifon\voices. Nothing is created by asking.
+// Where install() puts the files: the folder the program reads the voices from (platform::voicesFolder) when it
+// can be written; when there is none yet, the first of the places voicesFolder looks at (<program folder>\voices,
+// %APPDATA%\Edifon\voices, EDIFON_VOICES_DIR) that can be written. "" when the folder in use cannot be written:
+// copying anywhere else would hide it or not be read. Asking leaves nothing behind (a probe file is removed).
 std::string installRoot();
 
 struct InstallResult {

@@ -18,7 +18,7 @@ namespace edifon::app::stats {
 class Cache {
 public:
     // True when the numbers were made again.
-    bool update(const core::Song& song, std::uint64_t revision);
+    bool update(const core::Song& song, std::uint64_t revision, bool busy = false);
     void invalidate() { valid_ = false; }
     bool valid() const { return valid_; }
     const core::SongStats& stats() const { return stats_; }

@@ -347,6 +347,41 @@ TEST_CASE("engine setup: installing copies and checks, keeps a better build, and
     CHECK(hasCode(res, "engine.install.same"));
 }
 
+TEST_CASE("engine setup: a build kept in place gets no consent the user did not give") {
+    // review 6: a better build already in the target was kept and given consent, though the user chose another
+    TestConsentKey consentKey;
+    testing::TempFolder dir;
+    Builds b;
+    madeUp(b);
+    const std::string src = platform::join(dir.path(), "src");
+    pairIn(b, platform::join(src, "old"), "ma5", "old");
+    pairIn(b, platform::join(src, "mystery"), "ma5", "mystery");
+    const FindResult r = find(userFolder(src, b));
+    REQUIRE(r.pairs.size() == 2);
+    const EnginePair* oldPair = nullptr;
+    const EnginePair* unknown = nullptr;
+    for (const EnginePair& p : r.pairs) (p.quality() == Quality::Old ? oldPair : unknown) = &p;
+    REQUIRE(oldPair != nullptr);
+    REQUIRE(unknown != nullptr);
+    // the Old build is put there by someone else, by hand: no consent
+    const std::string root = platform::join(dir.path(), "engines"), ma5 = platform::join(root, "ma5");
+    REQUIRE(platform::makeDirs(ma5, nullptr));
+    for (const EngineFile* f : {&oldPair->chip, &oldPair->middleware}) {
+        std::vector<std::uint8_t> bytes;
+        REQUIRE(platform::readFile(f->path, &bytes, nullptr));
+        REQUIRE(platform::writeFileAtomic(platform::join(ma5, f->file), bytes, nullptr));
+    }
+    InstallOptions o;
+    o.root = root;
+    o.table = &b.table;
+    o.allowUnknown = true;
+    const InstallResult res = install({*unknown}, o);  // the user ticked the unknown build
+    CHECK(hasCode(res, "engine.install.kept"));
+    CHECK(hasCode(res, "engine.install.kept-not-chosen"));
+    CHECK_FALSE(res.ok);
+    CHECK_FALSE(userAccepted(ma5, "ma5"));  // the Old build was not given consent
+}
+
 TEST_CASE("engine setup: consent is the user's, by folder and hashes, and installing the same build records it") {
     TestConsentKey consentKey;
     testing::TempFolder dir;

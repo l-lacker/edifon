@@ -278,7 +278,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                 audio::StreamWaveHeader h;
                 audio::WaveDescription d;
                 if (!audio::parseStreamWaveHeader(ByteSpan(w.data), &h) || !audio::headerToDescription(h, &d)) return false;
-                return audio::waveFramesInBytes(d, w.data.size() - 3) * 50 > d.rate;
+                return (std::uint64_t)audio::waveFramesInBytes(d, w.data.size() - 3) * 50 > d.rate;  // 64 bits: a wave of 86 M frames wrapped
             };
             std::set<int> withPlayable;
             for (const smaf::Chunk& w : sp->children)
@@ -311,19 +311,23 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             }
         }
     }
-    // the waves of wavetable voices: their format and rate are the voice's (MODE, Fs)
+    // the waves of wavetable voices: their format and rate are the voice's (MODE, Fs), the first voice that plays the
+    // wave, looked up by wave ID (a scan of every voice for every wave made a file of many of both take minutes)
+    std::map<int, const Voice*> voiceOfWave;
+    for (const std::shared_ptr<const Voice>& v : song.voices)
+        if (v && (v->kind == VoiceKind::Wave || v->kind == VoiceKind::AlWave) && !v->wave.rom) voiceOfWave.insert(std::make_pair((int)v->wave.waveId, v.get()));
     for (std::shared_ptr<const Sample>& slot : song.samples) {
         if (slot->use != Sample::Use::VoiceWave) continue;
         Sample s = *slot;
         s.fileDescription.coding = audio::WaveCoding::Adpcm4;
         s.fileDescription.rate = 8000;
-        for (const std::shared_ptr<const Voice>& v : song.voices)
-            if (v && (v->kind == VoiceKind::Wave || v->kind == VoiceKind::AlWave) && !v->wave.rom && v->wave.waveId == s.waveNumber) {
-                audio::WaveCoding c;
-                if (audio::wavetableModeToCoding(v->wave.mode, &c)) s.fileDescription.coding = c;
-                if (v->wave.fs > 0) s.fileDescription.rate = v->wave.fs;
-                break;
-            }
+        const auto found = voiceOfWave.find(s.waveNumber);
+        if (found != voiceOfWave.end()) {
+            const Voice* v = found->second;
+            audio::WaveCoding c;
+            if (audio::wavetableModeToCoding(v->wave.mode, &c)) s.fileDescription.coding = c;
+            if (v->wave.fs > 0) s.fileDescription.rate = v->wave.fs;
+        }
         Findings wf;
         s.sound = audio::decodeWave(ByteSpan(s.fileWave), s.fileDescription, &wf);
         s.coding = s.fileDescription.coding;
@@ -833,7 +837,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     // The speech scripts (Mthv) and the pictures (GTR) go into the song here, before the snapshot, so that
     // SourceFile::imported holds them too and the exporter can tell an edited script or picture from an unedited one
     // (smaf_media.h). The speech channel's role (Speech) and its start events (the pressure lane) are made above.
-    importSmafMedia(file, &song, &fin);
+    importSmafMedia(file, &song, &fin, source.get());
     source->imported = song;
     song.source = source;
     if (options.afterImport) options.afterImport(song);

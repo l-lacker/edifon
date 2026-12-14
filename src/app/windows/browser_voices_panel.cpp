@@ -120,6 +120,7 @@ void hear(App& a, Panel& p, int source, int file, int voice) {
     p.heardChannel = channel;
     p.heardKey = key;
     p.heardUntil = ImGui::GetTime() + 0.9;
+    a.player.noteOffAfter(channel, key, 0.9);  // the player ends it even when this panel is no longer drawn
 }
 
 void give(App& a, Panel& p, int source, int file, int voice) {

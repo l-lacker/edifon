@@ -3,6 +3,7 @@
 
 #include "app/app.h"
 #include "app/files.h"
+#include "app/windows/export/ringtone_export.h"
 #include "platform/file.h"
 #include "platform/path.h"
 #include "core/model/edit.h"
@@ -71,4 +72,36 @@ TEST_CASE("project save: what a newer version wrote that this one does not know 
     platform::removeFile(from, &error);
     platform::removeFile(to, &error);
     platform::removeFile(plain, &error);
+}
+
+TEST_CASE("save in place: a ringtone that cannot keep patterns leaves the tune changed") {
+    // two patterns and a named channel: what a .mmf file has no place for
+    Song s = app::makeDemoSong();
+    addPattern(s, "second");
+    s.channels[0].name = "Lead";
+    const std::string dir = platform::join(platform::tempDir(), "edifon-inplace-test");
+    std::string error;
+    platform::makeDirs(dir, &error);
+    const std::string mmf = platform::join(dir, "tune.mmf");
+    app::App a;
+    a.doc.reset(s, mmf);
+    a.haveDocument = true;
+    a.doc.edit("Rename", [](Song& song) { song.channels[0].name = "Lead 2"; });
+    REQUIRE(a.doc.modified());
+    app::Problem problem;
+    REQUIRE(app::saveDocument(a, mmf, app::SaveKind::Ringtone, &problem));
+    CHECK(platform::fileExists(mmf));
+    CHECK(a.doc.modified());  // the file is written, but closing must still ask
+    // a tune with nothing a ringtone cannot keep counts as saved
+    Song plain = app::makeDemoSong();
+    plain.patterns.resize(1);
+    plain.playlist.clear();
+    for (Channel& c : plain.channels) c.name.clear();
+    a.doc.reset(plain, mmf);
+    a.doc.edit("Volume", [](Song& song) { song.masterVolume = 90; });
+    if (app::exporting::projectOnlyThings(a.doc.song()).empty()) {
+        REQUIRE(app::saveDocument(a, mmf, app::SaveKind::Ringtone, &problem));
+        CHECK_FALSE(a.doc.modified());
+    }
+    platform::removeFile(mmf, &error);
 }

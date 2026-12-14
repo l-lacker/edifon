@@ -6,6 +6,7 @@
 // device) and one for live notes. The sound device's callback mixes the playing host and the live host without
 // locks. See docs/dev/player.md.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -56,6 +57,9 @@ public:
     // hear a voice that is not in the tune yet (the browser's voices). noteOff(channel, key) ends it as usual.
     void noteOnWith(const core::Song& song, int channel, int key, int velocity);
     void noteOff(int channel, int key);
+    // Ends the key by itself after the given time (checked once a frame in advance()), whatever window is shown: for
+    // a key sounded for a moment, such as the browser's audition of a voice.
+    void noteOffAfter(int channel, int key, double seconds);
     void allNotesOff();
     // For live playing and recording: a controller (modulation 1, volume 7, pan 10, expression 11, sustain 64 ...)
     // and the pitch bend (0..16383, 8192 = none) of a channel, sent to the live host at once. The MA-5's live mode
@@ -149,6 +153,10 @@ public:
     FileSize fileSize() const;
     // One sentence when something keeps the player from working (no engine, no sound device), else empty.
     std::string statusLine() const;
+    // Ends every engine host the player keeps (the play hosts, the spare and the live host for keys), after stopping
+    // what plays; the sound device stays open and the hosts start again at the next sound. The flag turns true when
+    // all of them have ended: a worker that replaces engine files waits for it (the hosts hold the files open).
+    std::shared_ptr<const std::atomic<bool>> releaseEngines();
     // The engine files changed (the setup dialog copied some): the "missing" messages are forgotten, so that a
     // failure is told again; the engines are started afresh at the next sound anyway.
     void enginesChanged();

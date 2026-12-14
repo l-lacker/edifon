@@ -96,6 +96,7 @@ void VoiceCatalogue::scan(const std::string& root, Findings* findings, const Sca
     int folders = 0;
     bool stopped = false;
     while (!stack.empty()) {
+        if (limits.cancelled && limits.cancelled()) break;
         const Folder folder = stack.back();
         stack.pop_back();
         if (++folders > limits.maxFolders) {
@@ -109,6 +110,11 @@ void VoiceCatalogue::scan(const std::string& root, Findings* findings, const Sca
         }
         for (const LibraryEntry& e : entries) {
             if (e.name.empty() || e.name == "." || e.name == "..") continue;
+            if (e.isDir && e.link) continue;  // a junction may lead back above itself
+            if (limits.cancelled && limits.cancelled()) {
+                stack.clear();
+                break;
+            }
             const std::string path = folder.path.empty() ? e.name : folder.path + "/" + e.name;
             if (e.isDir) {
                 if (folder.depth + 1 > limits.maxDepth) {
@@ -229,7 +235,10 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
         case FileType::M7p: {
             f.chip = Chip::MA7;
             const voicefile::M7pFile m7p = voicefile::readM7p(data, &local);
-            for (const voicefile::M7pVoice& v : voicefile::m7pVoices(m7p)) {
+            const std::vector<voicefile::M7pVoice> listed = voicefile::m7pVoices(m7p);
+            if (listed.size() >= voicefile::kMaxM7pVoices)
+                local.warn("voicelib.too_many", "only the first " + std::to_string(voicefile::kMaxM7pVoices) + " voices of the file are listed");
+            for (const voicefile::M7pVoice& v : listed) {
                 decoded->voices.push_back(v.voice);
                 decoded->zones.push_back(v.zones.size() > 1 ? v.zones : std::vector<Voice>());
                 for (Voice& z : decoded->zones.back()) z.name = v.voice.name;

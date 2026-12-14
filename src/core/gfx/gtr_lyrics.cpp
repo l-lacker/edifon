@@ -85,46 +85,36 @@ void finish(std::vector<Ch>& line, bool newPage, std::vector<LyricLine>* out) {
     line.clear();
 }
 
-int placesOf(const std::vector<Ch>& line) {
-    int n = 0;
-    for (const Ch& c : line) n += c.places;
-    return n;
-}
-
-int trimmedPlaces(const std::vector<Ch>& line) {
-    int n = placesOf(line);
-    for (std::size_t i = line.size(); i-- > 0 && line[i].space;) n -= line[i].places;
-    return n;
-}
-
 }  // namespace
 
 std::vector<LyricLine> breakLyrics(const std::vector<TimedSyllable>& syllables, int lineLength) {
     lineLength = std::max(kMinLineLength, std::min(kMaxLineLength, lineLength));
     std::vector<LyricLine> out;
     std::vector<Ch> line;
+    // the places of the line, and of the spaces at its end, kept as it grows (counting them again for every word made
+    // a long run of spaces quadratic, review 6)
+    int used = 0, trailing = 0;
     bool pageOfLine = true;
+    auto end = [&]() {
+        finish(line, pageOfLine, &out);
+        pageOfLine = false;
+        used = trailing = 0;
+    };
     for (const Word& w : wordsOf(syllables)) {
-        if ((w.newLine || w.newPage) && !line.empty()) {
-            finish(line, pageOfLine, &out);
-            pageOfLine = false;
-        }
+        if ((w.newLine || w.newPage) && !line.empty()) end();
         if (w.newPage) pageOfLine = true;
         // the word without its trailing spaces must fit the line
         int body = w.places();
         for (std::size_t i = w.chars.size(); i-- > 0 && w.chars[i].space;) body -= w.chars[i].places;
-        if (!line.empty() && placesOf(line) + body > lineLength) {
-            finish(line, pageOfLine, &out);
-            pageOfLine = false;
-        }
+        if (!line.empty() && used + body > lineLength) end();
         for (const Ch& c : w.chars) {
             // a word longer than a line is cut where the line is full
-            if (!c.space && trimmedPlaces(line) + c.places > lineLength && !line.empty()) {
-                finish(line, pageOfLine, &out);
-                pageOfLine = false;
-            }
-            if (line.empty() && c.space) continue;
+            if (!c.space && used - trailing + c.places > lineLength && !line.empty()) end();
+            // spaces at a line's start, and past its end, are never shown
+            if (c.space && (line.empty() || used >= lineLength)) continue;
             line.push_back(c);
+            used += c.places;
+            trailing = c.space ? trailing + c.places : 0;
         }
     }
     finish(line, pageOfLine, &out);
@@ -172,7 +162,8 @@ int addLyrics(GtrTrack& track, const std::vector<LyricLine>& lines, const Lyrics
             appear[i] = std::min(first[i - 1], first[i]);
         }
     }
-    int added = 0;
+    std::vector<GtrCommand> events;
+    events.reserve(n);
     for (std::size_t i = 0; i < n; i++) {
         // it goes when the next line in its row, or the next page, appears
         std::int32_t gone = last[i] + 2000;
@@ -200,10 +191,14 @@ int addLyrics(GtrTrack& track, const std::vector<LyricLine>& lines, const Lyrics
             w.karaoke.push_back((std::uint32_t)std::max(0, at));
         }
         bool lossy = false;
-        addEvent(track, seq, tick, 0x40, wordsEventBody(track, w, &lossy));
-        added++;
+        GtrCommand c;
+        c.tick = tick;
+        c.command = 0x40;
+        c.body = wordsEventBody(track, w, &lossy);
+        events.push_back(std::move(c));
     }
-    return added;
+    // in one pass: one addEvent a line laid the sequence out again each time (review 6: quadratic)
+    return (int)addEvents(track, seq, events);
 }
 
 }  // namespace edifon::core::gfx

@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <atomic>
 #include <cstring>
 
 #include "app/setup/engine_words.h"
@@ -95,6 +96,60 @@ TEST_CASE("voice setup: a search can be cancelled and is bounded") {
     for (int i = 0; i < 2000 && f.running(); i++) platform::sleepMs(5);
     CHECK_FALSE(f.running());
     CHECK(f.result().foldersVisited == 31);
+}
+
+TEST_CASE("voice setup: one folder of many voice files stops at the limit") {
+    testing::TempFolder dir;
+    for (int i = 0; i < 40; i++) put(platform::join(dir.path(), "VLF-MA2\\v" + std::to_string(i) + ".vma"), "v");
+    voicesetup::FindOptions o;
+    o.standard = false;
+    o.folders.push_back(dir.path());
+    o.maxFiles = 10;
+    const voicesetup::FindResult r = voicesetup::find(o);
+    CHECK(r.files.size() == 10);  // the limit holds inside a folder too, not only between folders
+    CHECK(r.limited);
+}
+
+TEST_CASE("voice setup: a file is never written over when no free name is left") {
+    testing::TempFolder dir;
+    const std::string src = platform::join(dir.path(), "VLF-MA2\\name.vma");
+    put(src, "new content");
+    voicesetup::FindOptions o;
+    o.standard = false;
+    o.folders.push_back(dir.path());
+    const voicesetup::FindResult r = voicesetup::find(o);
+    REQUIRE(r.files.size() == 1);
+    const std::string root = platform::join(dir.path(), "voices");
+    const std::string lib = platform::join(root, "VLF-MA2");
+    put(platform::join(lib, "name.vma"), "old 1");
+    for (int n = 2; n < 1000; n++) put(platform::join(lib, "name-" + std::to_string(n) + ".vma"), ("old " + std::to_string(n)).c_str());
+    const voicesetup::InstallResult in = voicesetup::install(r.files, root);
+    CHECK_FALSE(in.ok);
+    CHECK(in.copied == 0);
+    REQUIRE(in.errors.size() == 1);
+    std::vector<std::uint8_t> last;
+    REQUIRE(platform::readFile(platform::join(lib, "name-999.vma"), &last, nullptr, 1000));
+    CHECK(std::string(last.begin(), last.end()) == "old 999");
+}
+
+TEST_CASE("files: a folder is listed in part when it holds too much, and the listing can be stopped") {
+    testing::TempFolder dir;
+    for (int i = 0; i < 30; i++) put(platform::join(dir.path(), "f" + std::to_string(i) + ".txt"), "x");
+    std::vector<platform::DirEntry> all, some;
+    REQUIRE(platform::listDir(dir.path(), &all));
+    CHECK(all.size() == 30);
+    platform::ListStop stop;
+    REQUIRE(platform::listDirBounded(dir.path(), &some, 10, nullptr, &stop));
+    CHECK(some.size() == 10);
+    CHECK(stop.limited);
+    CHECK_FALSE(stop.cancelled);
+    std::atomic<bool> cancel{true};
+    REQUIRE(platform::listDirBounded(dir.path(), &some, 0, &cancel, &stop));
+    CHECK(stop.cancelled);
+    CHECK(some.empty());
+    REQUIRE(platform::listDirBounded(dir.path(), &some, 0, nullptr, &stop));
+    CHECK(some.size() == 30);
+    CHECK_FALSE(stop.limited);
 }
 
 TEST_CASE("engine words: what was found, said plainly") {

@@ -179,7 +179,7 @@ void convertVoice(M7pVoice* v, const std::vector<const M7pNode*>& zones) {
 }
 
 void collectVoices(const M7pNode& node, std::vector<M7pVoice>* out, int depth, bool song) {
-    if (depth > kMaxDepth || node.form == M7pNode::Form::Leaf) return;
+    if (depth > kMaxDepth || node.form == M7pNode::Form::Leaf || out->size() >= kMaxM7pVoices) return;
     if (node.tag == 0x898 || node.tag == 0xA8C) {
         M7pVoice v;
         v.song = node.tag == 0xA8C;

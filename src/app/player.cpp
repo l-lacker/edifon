@@ -317,6 +317,11 @@ struct Player::Impl {
         int volume = -1, pan = -1;
     } liveChannels[16];
     bool songVoiceNoted = false;
+    struct TimedOff {
+        int channel, key;
+        double atMs;
+    };
+    std::vector<TimedOff> timedOffs;  // main thread
 
     // play worker: a preview's host while it is paused (the callback does not read it; its ring keeps what it rendered)
     engine::Client* pausedClient = nullptr;
@@ -835,7 +840,9 @@ void Player::Impl::runPlay(PlayJob job) {
     int slot = 0;
     const bool seamless = activeChip == chip && playClient.load() != nullptr;
     if (seamless) slot = 1 - activeSlot;
-    else if (playClient.load() != nullptr) stopSound();
+    // a count-in waiting on a host is sounding too: stopped first, or the job would load and start that very host
+    // while the callback may switch to it (review 6)
+    else if (playClient.load() != nullptr || pendingClient.load() != nullptr) stopSound();
     engine::Client* c = ensureHost(chip, slot);
     if (c == nullptr) {
         failed(job.generation, false);
@@ -1826,10 +1833,22 @@ void Player::stopPreview() {
     m.playWorker.post([&m] { m.stopSound(); });
 }
 
+void Player::noteOffAfter(int channel, int key, double seconds) {
+    impl_->timedOffs.push_back({channel, key, nowMs() + seconds * 1000.0});
+}
+
 void Player::advance(const core::Song& song, bool songMode, int pattern, double seconds) {
     Impl& m = *impl_;
     App& a = app();
     const double now = nowMs();
+    for (std::size_t i = 0; i < m.timedOffs.size();) {
+        if (now >= m.timedOffs[i].atMs) {
+            noteOff(m.timedOffs[i].channel, m.timedOffs[i].key);
+            m.timedOffs.erase(m.timedOffs.begin() + (std::ptrdiff_t)i);
+        } else {
+            i++;
+        }
+    }
     m.handleEvents();
     m.updateSize(a, now);
 
@@ -1943,6 +1962,37 @@ bool Player::takeProblem(Problem* out) {
     return true;
 }
 std::string Player::statusLine() const { return impl_->statusLine; }
+
+std::shared_ptr<const std::atomic<bool>> Player::releaseEngines() {
+    Impl& m = *impl_;
+    if (m.playing) pause();
+    if (m.previewing) stopPreview();
+    std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<int>> left = std::make_shared<std::atomic<int>>((m.playWorker.running() ? 1 : 0) + (m.liveWorker.running() ? 1 : 0));
+    if (left->load() == 0) {
+        done->store(true);
+        return done;
+    }
+    auto finished = [left, done] {
+        if (left->fetch_sub(1) == 1) done->store(true);
+    };
+    // the hosts end; the device stays open. They start again by themselves at the next sound.
+    if (m.playWorker.running())
+        m.playWorker.post([&m, finished] {
+            m.stopSound();
+            for (auto& chip : m.hosts)
+                for (engine::Client& c : chip) c.shutdown();
+            m.previewBytes.reset();
+            m.activeChip = m.activeSlot = -1;
+            finished();
+        });
+    if (m.liveWorker.running())
+        m.liveWorker.post([&m, finished] {
+            m.closeLive();
+            finished();
+        });
+    return done;
+}
 
 void Player::enginesChanged() {
     Impl& m = *impl_;

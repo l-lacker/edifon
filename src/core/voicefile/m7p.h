@@ -49,6 +49,9 @@ struct M7pVoice {
     std::vector<std::uint8_t> fmBlock;    // record 578, 59 bytes: the FM data with the filter block at 43
     std::vector<std::uint8_t> pcmBlock;   // record 640, 174 bytes: zone keys and five zone blocks
 };
+// At most kMaxM7pVoices voices are listed (ATS-MA7's own default.m7p has 2,560; a damaged or hostile file with tens
+// of thousands, each of up to five zones, would fill the memory of a 32-bit process).
+const std::size_t kMaxM7pVoices = 4096;
 std::vector<M7pVoice> m7pVoices(const M7pFile& file);
 
 }  // namespace edifon::core::voicefile

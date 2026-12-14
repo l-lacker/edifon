@@ -7,10 +7,60 @@
 #include "core/convert/tempo_detect.h"
 #include "core/voicelib.h"
 #include "core/voicelib_names.h"
+#include "platform/thread.h"
 #include "platform/voice_library_fs.h"
 #include "platform/voices_folder.h"
 
 namespace edifon::app {
+
+// --- the library voices that naming compares with ---------------------------------------------------------------
+//
+// Built once for each voices folder and target and kept, as listing the folder and reading the default list again
+// for every file would be slow in Convert many files. The index is not changed once built; the lock only guards which
+// one is kept, as the window and the batch worker read ringtones on two threads.
+
+namespace {
+
+struct NameIndexCache {
+    platform::Mutex lock;
+    std::string folder;
+    core::Target target;
+    std::shared_ptr<const core::VoiceNameIndex> index;
+};
+
+NameIndexCache& nameIndexCache() {
+    static NameIndexCache cache;
+    return cache;
+}
+
+bool sameTarget(const core::Target& a, const core::Target& b) {
+    return a.chip == b.chip && a.fmMode == b.fmMode;
+}
+
+}  // namespace
+
+std::shared_ptr<const core::VoiceNameIndex> voiceNameIndex(const core::Target& target) {
+    const std::string folder = platform::voicesFolder();
+    NameIndexCache& c = nameIndexCache();
+    platform::LockGuard guard(c.lock);
+    if (c.index && c.folder == folder && sameTarget(c.target, target)) return c.index;
+    core::VoiceCatalogue catalogue(platform::voiceLibraryFs());
+    core::Findings quiet;
+    if (!folder.empty()) catalogue.scan(folder, &quiet);
+    core::NameVoicesOptions naming;
+    naming.readLibraries = false;
+    c.index = core::buildNameIndex(target, catalogue, naming);
+    c.folder = folder;
+    c.target = target;
+    return c.index;
+}
+
+void forgetVoiceNameIndex() {
+    NameIndexCache& c = nameIndexCache();
+    platform::LockGuard guard(c.lock);
+    c.index.reset();
+    c.folder.clear();
+}
 
 bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase, bool* tempoTold) {
     core::Findings local;
@@ -39,14 +89,13 @@ bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core
     };
     *song = core::importSmaf(data, options, &f);
     // Names for the voices the file carries without them (core/voicelib_names.h): from the chip's default voice list
-    // when the voices folder has it, else drums by their key and General MIDI guesses only. A catalogue of its own,
-    // as this also runs on the worker thread of Convert many files; names are not in the file, so saving is the same.
-    core::VoiceCatalogue catalogue(platform::voiceLibraryFs());
-    const std::string folder = platform::voicesFolder();
-    if (!folder.empty()) catalogue.scan(folder);
-    core::NameVoicesOptions naming;
-    naming.readLibraries = false;
-    core::nameVoices(*song, catalogue, naming);
+    // when the voices folder has it, else drums by their key and General MIDI guesses only. Names are not in the
+    // file, so saving is the same. Not for MA-1: an MA-1 file is saved only unchanged, and unchanged is the song as
+    // imported, names included (SourceFile::imported is kept before afterImport).
+    if (song->target.chip != core::Chip::MA1 && core::needsNames(*song) && song->voices.size() <= core::kMaxNamedVoices) {
+        const std::shared_ptr<const core::VoiceNameIndex> index = voiceNameIndex(song->target);
+        core::nameVoices(*song, *index);
+    }
     return !f.hasErrors();
 }
 
@@ -67,7 +116,7 @@ std::vector<core::Voice> defaultsFor(const core::Song& song, std::string* folder
 
 }  // namespace
 
-bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written) {
+bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written, int codeType) {
     core::Findings local;
     core::Findings& f = findings != nullptr ? *findings : local;
     core::SmafExportReport report;
@@ -75,6 +124,7 @@ bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, cor
     const std::vector<core::Voice> defaults = defaultsFor(song, &folder);
     core::SmafExportOptions options;
     options.defaultVoices = &defaults;
+    options.codeType = codeType;
     core::Findings exported;
     *bytes = core::exportSmaf(song, options, &exported, &report);
     if (exported.has("convert.smaf.no_voice") && defaults.empty()) {
@@ -92,6 +142,9 @@ bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, cor
     if (written != nullptr) {
         written->bytes = bytes->size();
         written->identical = report.identical;
+        written->sequenceBytes = report.sequenceBytes;
+        written->voiceBytes = report.voiceBytes;
+        written->waveBytes = report.waveBytes;
     }
     return !bytes->empty() && !f.hasErrors();
 }

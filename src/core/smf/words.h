@@ -31,6 +31,9 @@ namespace edifon::core::smf {
 
 enum class WordsSource : std::uint8_t { None, Lyrics, XfKaraoke, KarText };
 
+// What one lyric or text event gives at most, in bytes; the rest of a longer one is left out.
+constexpr std::size_t kMaxSyllableBytes = 1024;
+
 enum class Charset : std::uint8_t { Auto, Latin1, ShiftJis, Utf8, Windows1251, Koi8r };
 
 struct Syllable {
@@ -48,6 +51,7 @@ struct Words {
     bool readable = true;               // false: the file names a character set that is not read here
     std::uint64_t offsetTicks = 0;      // $Lyrc: how far ahead of the singing a page is shown
     std::vector<Syllable> syllables;
+    bool cut = false;                   // the reader left words out: an event longer than a syllable can be, or too many
 
     bool present() const { return source != WordsSource::None; }
 };

@@ -3506,3 +3506,5 @@ Each change you make is listed here by its name. Click one to take the tune back
 %d bar = %d такт
 %d bars = тактов: %d
 Nothing is wrong with the tune for its chip, and the list has advice. Click to open it. = Для своего чипа мелодия в порядке, а в списке есть советы. Щёлкните, чтобы открыть его.
+Make the ringtone now... = Сделать рингтон сразу...
+Open the tune fitted to this chip and go straight to Export, to save the ringtone file = Откройте мелодию, подогнанную под этот чип, и сразу перейдите к экспорту, чтобы сохранить файл рингтона

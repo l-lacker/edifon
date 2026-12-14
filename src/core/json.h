@@ -10,6 +10,7 @@
 //   json.syntax           Error    something that is not JSON at the offset; parsing stopped there
 //   json.truncated        Error    the input ends inside a value
 //   json.depth            Error    nesting deeper than kMaxDepth; parsing stopped there
+//   json.too_many         Error    more than kMaxValues values; parsing stopped there
 //   json.number           Error    a malformed number; parsing stopped there
 //   json.number_range     Warning  a number outside the range of a double; clamped
 //   json.trailing         Warning  more text after the value; ignored
@@ -38,6 +39,9 @@ namespace edifon::core::json {
 
 constexpr std::size_t kMaxDepth = 100;
 constexpr std::size_t kMaxBytes = 256u * 1024u * 1024u;
+// Values in one document. A value takes about a hundred bytes of memory and as little as two of input, so the size
+// of the input does not bound the memory; a project's song is a few thousand values.
+constexpr std::size_t kMaxValues = 500000;
 
 class Value {
 public:
@@ -99,6 +103,9 @@ private:
 
 // Parses the bytes. A UTF-8 byte order mark at the start is skipped. Returns a null value when nothing could be read.
 Value parse(ByteSpan text, Findings* findings = nullptr);
+// The same with another limit on the number of values (kMaxValues above), for tests and for callers that know less is
+// enough.
+Value parse(ByteSpan text, Findings* findings, std::size_t maxValues);
 Value parse(const std::string& text, Findings* findings = nullptr);
 
 struct WriteOptions {

@@ -319,3 +319,19 @@ TEST_CASE("json: erase and replace keep the order") {
     CHECK(write(o) == "{\"b\":20,\"c\":3}");
     CHECK(o.get("c").asInt() == 3);
 }
+
+TEST_CASE("json: more values than are kept stop the parse instead of the memory") {
+    // with a small limit, so that the test does not build half a million values; the default works the same way
+    std::string s = "[";
+    for (int i = 0; i < 1010; i++) s += "0,";
+    s += "0]";
+    Findings f;
+    const Value v = parse(ByteSpan((const std::uint8_t*)s.data(), s.size()), &f, 1000);
+    CHECK(f.has("json.too_many"));
+    CHECK(v.isArray());
+    CHECK(v.size() < 1000);
+    // a document within the limit is read whole
+    Findings g;
+    CHECK(parseText("[1,2,3]", &g).size() == 3);
+    CHECK(g.empty());
+}

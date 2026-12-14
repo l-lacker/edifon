@@ -149,15 +149,39 @@ EventRank eventRank(const SourceFile* source) {
 
 // --- samples ----------------------------------------------------------------------------------------------------
 
+// Whether the file bytes a sample carries may go into a file for this target as they are: they were made for the
+// use the sample has now (import keeps the header that tells: the 3 bytes of a stream wave's Mwa, the audio track's
+// 2 wave type bytes, a wavetable wave's 1 flags byte), the target plays their coding, channels, rate and size, and
+// the sample still asks for what they hold. A sound moved to another use, a file saved for another chip, or a rate
+// that the chip does not play (check.samples.rate) is encoded again.
+bool fileBytesFit(const Sample& s, audio::WaveTarget target) {
+    const std::size_t header = s.use == Sample::Use::StreamWave ? 3 : s.use == Sample::Use::AudioTrackWave ? 2 : s.use == Sample::Use::VoiceWave ? 1 : 0;
+    if (header == 0 || s.fileHeader.size() != header) return false;
+    const audio::WaveDescription& d = s.fileDescription;
+    const audio::TargetLimits& t = audio::targetLimits(target);
+    if (d.channels == 2 && !t.stereo) return false;
+    if (!audio::targetAcceptsRate(target, d.coding, d.rate)) return false;
+    if (t.maxBytes != 0 && s.fileWave.size() > t.maxBytes) return false;
+    if (s.coding != d.coding || (s.rate != 0 && s.rate != d.rate) || (d.channels == 2 && !s.stereo)) return false;
+    return true;
+}
+
+// The wavetable target of a chip (MA-7 takes the MA-5's waves).
+audio::WaveTarget wavetableTarget(Chip chip) { return chip == Chip::MA3 ? audio::WaveTarget::WavetableMa3 : audio::WaveTarget::WavetableMa5; }
+
 // Whether a sample is as the source file had it, so that its bytes go back unchanged: it is the very sample import
 // made (an edit makes a new one), or it holds file bytes that still decode to its sound (a song read back from a
-// project file).
-bool sampleUnedited(const std::shared_ptr<const Sample>& s, const SourceFile* source) {
+// project file); and its bytes fit the target and the sample's use (fileBytesFit).
+bool sampleUnedited(const std::shared_ptr<const Sample>& s, const SourceFile* source, audio::WaveTarget target) {
     if (!s || (s->fileWave.empty() && s->fileHeader.empty())) return false;
+    bool imported = false;
     if (source != nullptr)
         for (const std::shared_ptr<const Sample>& p : source->imported.samples)
-            if (p.get() == s.get()) return true;
-    if (s->fileWave.empty()) return false;
+            if (p.get() == s.get()) imported = true;
+    if (imported && s->fileWave.empty()) return true;  // a stream wave shorter than its header: kept as it was
+    if (!fileBytesFit(*s, target)) return false;
+    if (imported) return true;
+    if (s->sound.empty()) return true;  // never decoded (longer than import decodes): the bytes are the sound
     Findings quiet;
     const audio::Sound back = audio::decodeWave(ByteSpan(s->fileWave), s->fileDescription, &quiet);
     return back.rate == s->sound.rate && back.channels == s->sound.channels && back.samples == s->sound.samples;
@@ -197,7 +221,7 @@ bool streamChunk(const Song& song, audio::WaveTarget target, int tbMs, const Sou
         const Sample& s = *w.second;
         smaf::Chunk c;
         c.id = smaf::chunkId3("Mwa", (std::uint8_t)w.first);
-        if (sampleUnedited(w.second, source)) {
+        if (sampleUnedited(w.second, source, target)) {
             c.data = s.fileHeader;
             c.data.insert(c.data.end(), s.fileWave.begin(), s.fileWave.end());
         } else {
@@ -212,6 +236,16 @@ bool streamChunk(const Song& song, audio::WaveTarget target, int tbMs, const Sou
         out->children.push_back(c);
     }
     return !out->children.empty();
+}
+
+// A wavetable wave message of a sample's file bytes, as they are.
+Bytes fileWaveMessage(const Sample& s, Chip chip) {
+    smaf::WaveMessage m;
+    m.chip = chip;
+    m.id = (std::uint8_t)std::max(0, std::min(127, (int)s.waveNumber));
+    m.flags = s.fileHeader.size() == 1 ? s.fileHeader[0] : 0;
+    m.samples = s.fileWave;
+    return smaf::encodeWaveMessage(m);
 }
 
 // A wavetable wave message for a sample (message 03; MA-7: 23), or empty.
@@ -659,7 +693,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
     std::uint32_t rate = 0;
     bool allAsFile = true;
     for (const auto& w : waves) {
-        if (!sampleUnedited(w.second, source)) allAsFile = false;
+        if (!sampleUnedited(w.second, source, audio::WaveTarget::AudioTrackMa2)) allAsFile = false;
         else if (rate == 0) rate = w.second->fileDescription.rate;
         else if (rate != w.second->fileDescription.rate) allAsFile = false;
     }
@@ -834,7 +868,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
         smaf::Chunk c;
         c.id = smaf::chunkId3("Awa", (std::uint8_t)w.first);
         const Sample& s = *w.second;
-        if (sampleUnedited(w.second, source) && (s.fileDescription.rate == rate || allAsFile)) {
+        if (sampleUnedited(w.second, source, audio::WaveTarget::AudioTrackMa2) && (s.fileDescription.rate == rate || allAsFile)) {
             c.data = s.fileWave;
         } else {
             const audio::FittedWave f = fitSample(s, audio::WaveTarget::AudioTrackMa2, tbMs, rate, fin);
@@ -1215,7 +1249,10 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 for (const std::shared_ptr<const Sample>& s : song.samples) {
                     if (!s || s->use != Sample::Use::VoiceWave || s->waveNumber != id || wavesWritten.count(id)) continue;
                     wavesWritten.insert(id);
-                    const Bytes msg = sampleUnedited(s, source) ? m.bytes : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+                    // this message's bytes only for the very sample it gave; another sample of the ID (the one it
+                    // gave was removed) is written from its own bytes or encoded again
+                    const bool unedited = sampleUnedited(s, source, wavetableTarget(song.target.chip));
+                    const Bytes msg = unedited && s.get() == was ? m.bytes : unedited ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
                     setup.insert(setup.end(), msg.begin(), msg.end());
                     out.waveBytes += msg.size();
                 }
@@ -1234,7 +1271,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         for (const std::shared_ptr<const Sample>& s : song.samples) {
             if (!s || s->use != Sample::Use::VoiceWave || wavesWritten.count(s->waveNumber)) continue;
             wavesWritten.insert(s->waveNumber);
-            const Bytes msg = waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+            const Bytes msg = sampleUnedited(s, source, wavetableTarget(song.target.chip)) ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
             if (msg.empty()) continue;
             setup.insert(setup.end(), msg.begin(), msg.end());
             out.waveBytes += msg.size();

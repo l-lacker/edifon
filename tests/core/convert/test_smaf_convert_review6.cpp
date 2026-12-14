@@ -138,6 +138,40 @@ Bytes streamTune(int count, std::size_t waveBytes) {
     return smaf::writeFresh(f);
 }
 
+// A tune of one stream sound (1 s of a 1000 Hz tone) on channel 10, for a chip.
+Song toneTune(edifon::core::Chip chip, std::uint32_t rate, bool stereo) {
+    Target t;
+    t.chip = chip;
+    Song song = makeEmptySong(t);
+    song.channels[9].role = ChannelRole::Audio;
+    song.channels[9].followsKey = false;
+    Sample s;
+    s.name = "Tone";
+    s.sound.rate = rate;
+    s.sound.channels = stereo ? 2 : 1;
+    const std::size_t frames = rate;
+    for (std::size_t i = 0; i < frames; i++)
+        for (int c = 0; c < s.sound.channels; c++) s.sound.samples.push_back((std::int16_t)(((i * 1000 / rate) % 2 == 0 ? 8000 : -8000) * (c + 1) / 2));
+    s.use = Sample::Use::StreamWave;
+    s.waveNumber = 1;
+    s.coding = audio::WaveCoding::Adpcm4;
+    s.rate = rate;
+    s.stereo = stereo;
+    addSample(song, s);
+    Note n;
+    n.start = 0;
+    n.length = 480;
+    n.key = (std::uint8_t)keyForWave(s.use, 1);
+    addNote(editPart(song, 0, 9), n);
+    return song;
+}
+
+const Sample* firstOfUse(const Song& s, Sample::Use use) {
+    for (const auto& x : s.samples)
+        if (x && x->use == use) return x.get();
+    return nullptr;
+}
+
 }  // namespace
 
 TEST_CASE("review 6, 3: a sound longer than Edifon decodes keeps its bytes and is saved as it was") {
@@ -371,6 +405,100 @@ TEST_CASE("review 6, 13: whether the default set is needed is the exporter's own
     Findings with;
     exportSmaf(added, o, &with);
     CHECK(!with.hasErrors());
+}
+
+TEST_CASE("review 6, 4 and 9: a sound's file bytes are used only where they fit the chip and the use") {
+    // an MA-5 stereo sound saved for MA-3: the MA-3 has no stereo, so it is encoded again in mono
+    {
+        const Song opened = importSmaf(ByteSpan(exportSmaf(toneTune(edifon::core::Chip::MA5, 8000, true), SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+        const Sample* was = firstOfUse(opened, Sample::Use::StreamWave);
+        REQUIRE(was != nullptr);
+        REQUIRE(was->fileDescription.channels == 2);
+        Song ma3 = opened;
+        ma3.target.chip = edifon::core::Chip::MA3;
+        const Song back = importSmaf(ByteSpan(exportSmaf(ma3, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+        const Sample* now = firstOfUse(back, Sample::Use::StreamWave);
+        REQUIRE(now != nullptr);
+        CHECK(now->fileDescription.channels == 1);
+    }
+    // an MA-7 sound at 32000 Hz on an MA-5, whose streams play at most 24000 Hz: the check's fix lets the rate be
+    // chosen, and the sound is then saved at a rate the MA-5 plays
+    {
+        const Song opened = importSmaf(ByteSpan(exportSmaf(toneTune(edifon::core::Chip::MA7, 32000, false), SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+        Song ma5 = opened;
+        ma5.target.chip = edifon::core::Chip::MA5;
+        bool fixed = false;
+        for (const Issue& is : checkSong(ma5))
+            if (is.code == "check.samples.rate" && is.fix.apply) {
+                ma5 = is.fix.apply(ma5);
+                fixed = true;
+                break;
+            }
+        CHECK(fixed);
+        const Song back = importSmaf(ByteSpan(exportSmaf(ma5, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+        const Sample* now = firstOfUse(back, Sample::Use::StreamWave);
+        REQUIRE(now != nullptr);
+        CHECK(now->fileDescription.rate <= 24000);
+    }
+    // a wavetable wave made a stream sound: its Mwa is encoded, not the wave message's bytes with a stream header
+    {
+        Song made = toneTune(edifon::core::Chip::MA5, 8000, false);
+        editSample(made, 0).use = Sample::Use::VoiceWave;
+        editSample(made, 0).waveNumber = 3;
+        const Song opened = importSmaf(ByteSpan(exportSmaf(made, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+        const Sample* wave = firstOfUse(opened, Sample::Use::VoiceWave);
+        REQUIRE(wave != nullptr);
+        REQUIRE(wave->fileHeader.size() == 1);
+        Song moved = opened;
+        for (int i = 0; i < (int)moved.samples.size(); i++)
+            if (moved.samples[(std::size_t)i]->use == Sample::Use::VoiceWave) {
+                editSample(moved, i).use = Sample::Use::StreamWave;
+                editSample(moved, i).waveNumber = 1;
+            }
+        const Song back = importSmaf(ByteSpan(exportSmaf(moved, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+        const Sample* now = firstOfUse(back, Sample::Use::StreamWave);
+        REQUIRE(now != nullptr);
+        CHECK(now->fileHeader.size() == 3);
+        CHECK(now->fileDescription.rate == 8000);
+        // as long as the wave was, give or take the encoder's padding
+        CHECK(now->sound.frames() + 16 >= wave->sound.frames());
+        CHECK(now->sound.frames() <= wave->sound.frames() + 16);
+    }
+}
+
+TEST_CASE("review 6, 11: a wave ID given to another sound takes that sound's bytes, not the message's") {
+    Song made = toneTune(edifon::core::Chip::MA5, 8000, false);
+    editSample(made, 0).use = Sample::Use::VoiceWave;
+    editSample(made, 0).waveNumber = 5;
+    Sample other = *made.samples[0];
+    other.name = "Other";
+    other.waveNumber = 6;
+    for (std::int16_t& v : other.sound.samples) v = (std::int16_t)(v / 4);
+    addSample(made, other);
+    const Song opened = importSmaf(ByteSpan(exportSmaf(made, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+    int a = -1, b = -1;
+    for (int i = 0; i < (int)opened.samples.size(); i++) {
+        if (opened.samples[(std::size_t)i]->use != Sample::Use::VoiceWave) continue;
+        if (opened.samples[(std::size_t)i]->waveNumber == 5) a = i;
+        if (opened.samples[(std::size_t)i]->waveNumber == 6) b = i;
+    }
+    REQUIRE(a >= 0);
+    REQUIRE(b >= 0);
+    const std::vector<std::uint8_t> bBytes = opened.samples[(std::size_t)b]->fileWave;
+    REQUIRE((bBytes != opened.samples[(std::size_t)a]->fileWave));
+    // the second sound takes number 5 and the first is removed
+    Song edited = opened;
+    editSample(edited, b).waveNumber = 5;
+    removeSample(edited, a);
+    const Song back = importSmaf(ByteSpan(exportSmaf(edited, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+    int waves = 0;
+    for (const auto& s : back.samples)
+        if (s->use == Sample::Use::VoiceWave) {
+            waves++;
+            CHECK(s->waveNumber == 5);
+            CHECK((s->fileWave == bBytes));
+        }
+    CHECK(waves == 1);
 }
 
 TEST_CASE("review 6, 7: a graphics track of another number than 0 is the one replaced") {

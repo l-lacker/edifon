@@ -1,0 +1,17 @@
+10 move 109 14
+11 click
+14 move 120 235
+15 click
+30 move 700 700
+31 down
+33 move 800 700
+35 move 900 700
+37 up
+42 move 676 913
+43 click
+50 shot out/samples-trimmed.png
+52 key ctrl down
+53 press z
+54 key ctrl up
+60 shot out/samples-trim-undone.png
+62 quit

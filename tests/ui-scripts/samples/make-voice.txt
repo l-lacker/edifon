@@ -1,0 +1,18 @@
+10 move 109 14
+11 click
+14 move 120 235
+15 click
+30 move 255 587
+31 click
+34 move 1100 1000
+35 wheel -12
+36 wheel -12
+40 move 611 1004
+41 click
+44 move 1100 900
+45 wheel -15
+46 wheel -15
+50 move 889 990
+51 click
+60 shot out/samples-made-voice.png
+62 quit

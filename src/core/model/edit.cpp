@@ -1,6 +1,7 @@
 #include "core/model/edit.h"
 
 #include "core/model/script.h"
+#include "core/model/sample.h"
 #include "core/model/voice.h"
 
 #include <algorithm>
@@ -120,6 +121,10 @@ Script& editScript(Song& song, int index) {
     std::shared_ptr<const Script>& slot = song.scripts[(std::size_t)index];
     auto copy = slot ? std::make_shared<Script>(*slot) : std::make_shared<Script>();
     Script* raw = copy.get();
+Sample& editSample(Song& song, int index) {
+    std::shared_ptr<const Sample>& slot = song.samples[(std::size_t)index];
+    auto copy = slot ? std::make_shared<Sample>(*slot) : std::make_shared<Sample>();
+    Sample* raw = copy.get();
     slot = std::move(copy);
     return *raw;
 }
@@ -132,6 +137,14 @@ int addScript(Song& song, const Script& script) {
 void removeScript(Song& song, int index) {
     if (index < 0 || index >= (int)song.scripts.size()) return;
     song.scripts.erase(song.scripts.begin() + index);
+int addSample(Song& song, const Sample& sample) {
+    song.samples.push_back(std::make_shared<const Sample>(sample));
+    return (int)song.samples.size() - 1;
+}
+
+void removeSample(Song& song, int index) {
+    if (index < 0 || index >= (int)song.samples.size()) return;
+    song.samples.erase(song.samples.begin() + index);
 }
 
 int addPattern(Song& song, const std::string& name) {

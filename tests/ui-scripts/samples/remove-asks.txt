@@ -1,0 +1,20 @@
+10 move 109 14
+11 click
+14 move 120 235
+15 click
+30 move 255 587
+31 click
+34 move 1100 1000
+35 wheel -12
+36 wheel -12
+40 move 611 948
+41 click
+46 move 981 996
+47 click
+50 move 1100 900
+51 wheel 30
+52 wheel 30
+56 move 803 593
+57 click
+64 shot out/samples-remove-asks.png
+66 quit

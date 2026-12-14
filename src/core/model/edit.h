@@ -56,6 +56,16 @@ Script& editScript(Song& song, int index);
 int addScript(Song& song, const Script& script);
 // Removes a script. Its starts (channel pressure points on the speech channel) are left where they are.
 void removeScript(Song& song, int index);
+// --- samples ----------------------------------------------------------------------------------------------------
+
+struct Sample;  // core/model/sample.h
+
+// A sample of the song that may be written to, cloned first. The index must exist.
+Sample& editSample(Song& song, int index);
+// Adds a sample and returns its index.
+int addSample(Song& song, const Sample& sample);
+// Removes a sample. The other samples move up by one place; voices and notes refer to waves by number, not by place.
+void removeSample(Song& song, int index);
 
 // --- patterns and clips -----------------------------------------------------------------------------------------
 

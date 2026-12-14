@@ -23,6 +23,10 @@ void inspectorWindow(App& app, bool* open);
 bool inspectorAcceptDrop(const std::string& path);
 // The file named by the development switch EDIFON_INSPECT, or "".
 const char* inspectorDevelopmentPath();
+// The Samples window: the recorded sounds of the tune, edited, fitted to the chip and put to use.
+void samplesWindow(App& app, bool* open);
+// Offers a dropped file to the Samples window. True when the window is on screen under the mouse and took it (a .wav or .aif).
+bool samplesAcceptDrop(const std::string& path);
 // The Voice window: the voice of the selected channel, chosen from the chip's own or edited.
 void voiceWindow(App& app, bool* open);
 // The Help window: the pages of the program's help, with a contents, a search and links (app/help/).

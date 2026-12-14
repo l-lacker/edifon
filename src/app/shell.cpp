@@ -46,7 +46,8 @@ bool g_layoutDone = false;
 // Dear ImGui keeps where every window is docked or floats; it is saved beside edifon.ini (edifon-layout.ini) when it
 // changes and when the program ends, and read back at the start. A window opened for the first time, of which
 // nothing is known yet, goes to its home: Song with the browser at the left; Voice as a tab beside the piano roll;
-// Events and Problems in a strip under the piano roll; Inspector and Help floating.
+// Events and Problems in a strip under the piano roll (a tab beside it when the strip would leave it too short);
+// Inspector and Help floating.
 
 std::string g_layoutPath;   // empty: the layout is not kept (pictures, scripts, tests)
 bool g_layoutLoaded = false;
@@ -80,7 +81,13 @@ void placeOnFirstOpen(const char* name, Home home) {
                 // a strip under the editors, made the first time one of these windows opens
                 ImGuiID above = nodeOfWindow("###pianoroll");
                 if (above == 0) above = nodeOfWindow("###playlist");
-                if (above != 0 && ImGui::DockBuilderGetNode(above) != nullptr) {
+                ImGuiDockNode* aboveNode = above != 0 ? ImGui::DockBuilderGetNode(above) : nullptr;
+                // in a low window (1280x800 at 100 percent) a strip would leave the piano roll too short to show notes:
+                // a tab beside it. The window's work area decides; the node's own size may not be known yet in the
+                // frame a tune is opened.
+                if (aboveNode != nullptr && !aboveNode->IsSplitNode() && ImGui::GetMainViewport()->WorkSize.y < px(760.0f)) {
+                    target = above;
+                } else if (aboveNode != nullptr && !aboveNode->IsSplitNode()) {
                     ImGuiID down = 0, up = 0;
                     ImGui::DockBuilderSplitNode(above, ImGuiDir_Down, 0.34f, &down, &up);
                     target = down;

@@ -26,7 +26,7 @@ void drawReport(const Report& report, float height) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, t.c.inset);
     // as tall as the rows need, up to the height given; then it scrolls
     ImGui::SetNextWindowSizeConstraints(ImVec2(0, px(40.0f)), ImVec2(FLT_MAX, height > 0.0f ? height : FLT_MAX));
-    ImGui::BeginChild("##report", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+    ImGui::BeginChild("##report", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ui::kDialogChild);
     if (report.empty()) {
         ImGui::Dummy(ImVec2(0, px(4.0f)));
         drawIcon(ImGui::GetWindowDrawList(), Icon::Check, ImGui::GetCursorScreenPos() + ImVec2(px(10.0f), ImGui::GetTextLineHeight() * 0.5f), px(16.0f), t.c.good);
@@ -41,7 +41,7 @@ void drawReport(const Report& report, float height) {
         char head[200];
         char count[96];
         if (group.rows.size() == 1) std::snprintf(count, sizeof count, "%s", TR("1 change"));
-        else std::snprintf(count, sizeof count, TR("%d changes"), (int)group.rows.size());
+        else std::snprintf(count, sizeof count, TC("%d {#change|changes}", {(long long)group.rows.size()}).c_str(), (int)group.rows.size());
         if (group.affected > (long long)group.rows.size()) std::snprintf(head, sizeof head, TR("%s: %s, %lld affected"), TR(group.kind.c_str()), count, group.affected);
         else std::snprintf(head, sizeof head, "%s: %s", TR(group.kind.c_str()), count);
         ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);

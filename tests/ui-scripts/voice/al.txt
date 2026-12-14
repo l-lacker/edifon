@@ -1,0 +1,9 @@
+# MA-5 AL voices: over FM (EDIFON_VOICE_TUNE=ma5:4, scrolled to the AL part and its filter) or over a wave (ma5:5).
+5 press f4
+7 press f6
+9 press f8
+16 shot al-1-top.png
+18 move 700 800
+20 wheel -10
+26 shot al-2-low.png
+28 quit

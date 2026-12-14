@@ -201,3 +201,108 @@ TEST_CASE("engine host: damaged files are refused or played, and the client goes
     CHECK(c.alive());
     MESSAGE("damaged files: " << played << " played, " << refused << " refused");
 }
+
+TEST_CASE("engine host: the read marks follow on from block to block") {
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) {
+        MESSAGE("GuitarMan.mmf not found; read marks not tested");
+        return;
+    }
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.setLeadBlocks(64) == 0);
+    REQUIRE(c.play(1) == 0);
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 60; i++) Sleep(10);  // let the host fill the ring
+    std::vector<std::int16_t> pcm(4096 * 2);
+    Client::ReadMark marks[32];
+    bool have = false;
+    double expectMs = 0.0;
+    int checked = 0, silent = 0;
+    for (int round = 0; round < 40; round++) {
+        const std::uint32_t frames = 333 + (std::uint32_t)(round * 97) % 900;  // uneven, as a device's periods may be
+        unsigned count = 0;
+        c.read(pcm.data(), frames, marks, 32, &count);
+        REQUIRE(count >= 1);
+        for (unsigned k = 0; k < count; k++) {
+            const std::uint32_t end = k + 1 < count ? marks[k + 1].frame : frames;
+            if (!marks[k].valid) {
+                silent++;
+                have = false;
+                continue;
+            }
+            CHECK(marks[k].msPerFrame > 0.0);
+            CHECK(marks[k].msPerFrame < 0.05);
+            if (have) {
+                CHECK(marks[k].ms == doctest::Approx(expectMs).epsilon(1e-9));
+                checked++;
+            }
+            expectMs = marks[k].ms + (double)(end - marks[k].frame) * marks[k].msPerFrame;
+            have = true;
+        }
+    }
+    CHECK(checked > 40);
+    CHECK(silent == 0);
+}
+
+TEST_CASE("engine host: in the job that ends it with us; requests too large refused; tempo and key clamped") {
+    if (!haveEngine(Chip::Ma5)) return;
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    // on Windows 8 and later always; on 7 and earlier only when this process is not in a job of its own
+    if (!c.info().killedWithUs) MESSAGE("the host could not be put into the kill-on-close job here; its watchdog remains");
+    std::vector<std::uint8_t> huge(40 * 1024, 0x00);
+    huge[0] = 0xF0;
+    huge.back() = 0xF7;
+    CHECK(c.midi(huge.data(), huge.size()) == kBadArgument);
+    CHECK(c.alive());
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) return;
+    REQUIRE(c.load(core::ByteSpan(data)).ok);  // the file's memory reaches the host by handle
+    CHECK(c.setTempo(500) == 0);   // clamped to 130 %
+    CHECK(c.setTempo(-5) == 0);    // clamped to 70 %
+    CHECK(c.setKey(40) == 0);      // clamped to 12
+    CHECK(c.setKey(-40) == 0);
+    CHECK(c.alive());
+}
+
+TEST_CASE("engine host: a host reused after a load never plays its old blocks again") {
+    // review 4: the device held a block, load() asked for it to be dropped, the worker then read far ahead with
+    // readBlock; the device's next read must go on from there, not back to the slot after its old block
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) {
+        MESSAGE("GuitarMan.mmf not found; not tested");
+        return;
+    }
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.play(0) == 0);
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 4; i++) Sleep(5);
+    std::vector<std::int16_t> pcm(4096 * 2);
+    c.read(pcm.data(), kBlockFrames / 2);  // the device stops in the middle of a block
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.render(0, 5000) == 0);
+    BlockRecord b = {};
+    int last = 0;
+    for (int i = 0; i < 200; i++) {  // round the 64-slot ring three times
+        REQUIRE(c.readBlock(&b, 5000));
+        last = b.positionMs;
+    }
+    REQUIRE(c.switchToPlay() == 0);
+    Client::ReadMark marks[16];
+    unsigned count = 0;
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 2; i++) Sleep(5);
+    c.read(pcm.data(), 4 * kBlockFrames, marks, 16, &count);
+    REQUIRE(count >= 1);
+    REQUIRE(marks[0].valid);
+    // on from the drain: the first block after it (its start estimated as its end less 10 ms, the engine's steps are
+    // 8 or 12 ms); before the fix it went back about 80 ms, to the slots after the device's old block
+    CHECK(marks[0].ms >= last - 12.0);
+    CHECK(marks[0].ms < last + 100.0);
+}

@@ -276,7 +276,7 @@ void phone(App& app, float columnW, float roomH) {
     drawTextIn(dl, ImVec2(at.x, b.y + px(4.0f)), ImVec2(at.x + bodyW, at.y + bodyH - px(2.0f)), t.c.textDim, size);
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(std::max(columnW, bodyW), bodyH));
-    hint(TR("The phone's screen as the handset would show it at the play position."));
+    hint(TR("The phone's screen as the handset would show it at the play position"));
 }
 
 void scrubber(App& app, float width) {
@@ -289,13 +289,13 @@ void scrubber(App& app, float width) {
     char clock[32];
     std::snprintf(clock, sizeof clock, "%s", clockText(ms).c_str());
     lcd("##clock", clock, 62.0f, TR("time"));
-    hint(TR("Where the tune is, in minutes and seconds from its start. The screen shows this moment."));
+    hint(TR("Where the tune is; the screen shows this moment"));
     ImGui::SameLine(0.0f, px(6.0f));
     float v = (float)std::min(ms, length);
     const float faderW = std::max(px(60.0f), x0 + width - ImGui::GetCursorScreenPos().x) / t.scale;
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::floor((t.rowHeight + px(4.0f) - px(18.0f)) * 0.5f));
     if (fader("##scrub", &v, 0.0f, (float)length, 0.0f, ImVec2(faderW, 18.0f), false)) app.player.seek(positionOfMs(song, (std::int32_t)v));
-    hint(TR("Drag to move through the time and watch the screen change; this moves the play position. Double-click to go back to the start."));
+    hint(TR("Drag to move through the tune and watch the screen; double-click to go back to the start"));
 }
 
 // --- the timeline -----------------------------------------------------------------------------------------------------
@@ -372,7 +372,7 @@ void timeline(App& app, float height) {
                 ImGui::SetScrollHereY(0.5f);
                 s.followSelection = false;
             }
-            hint(TR("Click to select this event and move the play position to it."));
+            hint(TR("Click to select this event and move the play position to it"));
             ImGui::SameLine(0.0f, 0.0f);
             // the row at the play position: a small lamp in front of its bar
             const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -446,7 +446,7 @@ void selectionStrip(App& app) {
         app.doc.endGesture();
         s.dragging = false;
     }
-    hint(TR("When the event begins, in seconds from the start of the tune. Drag up or down to move it, in steps of the track's tenth of a second."));
+    hint(TR("Drag up or down to move the event's start, by tenths of a second"));
     ImGui::SameLine(0.0f, px(8.0f));
     if (button(TR("Move to the play position"))) {
         const std::uint32_t tick = trackTickOfMs(*song.graphics, msOfPosition(song, app.player.position()));
@@ -456,7 +456,7 @@ void selectionStrip(App& app) {
         selectEvent(app, seq, moved >= 0 ? moved : ev);
         s.followSelection = true;
     }
-    hint(TR("Makes the selected event begin where the play position is."));
+    hint(TR("Make the selected event begin at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Delete"), Icon::Close)) {
         const int seq = r.sequence, ev = r.event;
@@ -467,14 +467,14 @@ void selectionStrip(App& app) {
         });
         selectEvent(app, -1, -1);
     }
-    hint(TR("Deletes the selected event. A picture no other event shows leaves the file with it. Ctrl+Z brings it back."));
+    hint(TR("Delete the selected event; Ctrl+Z brings it back"));
     if (!isWords(r)) return;
     // words: what they say, their colours and place, and when each part lights up
     if (iconTextButton(TR("Edit words..."), Icon::Pencil)) openEditWords(app);
-    hint(TR("Changes the words of the selected event, their colours and their place."));
+    hint(TR("Change the words of the selected event, their colours and their place"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (button(r.karaoke ? TR("Tap the words in again") : TR("Tap the words in"))) startTapping(app);
-    hint(TR("Plays the tune and lets you tap as each part of the words is sung, so that the words light up as on a karaoke screen."));
+    hint(TR("Play the tune and tap as each part of the words is sung, so that they light up as on a karaoke screen"));
 }
 
 // --- adding -------------------------------------------------------------------------------------------------------------
@@ -502,7 +502,7 @@ void placeChooser(int* across, int* down, bool kept) {
             if (ImGui::Selectable(name(i, true), i == *across)) *across = i;
         ImGui::EndCombo();
     }
-    hint(TR("Where it goes from left to right on the screen."));
+    hint(TR("Set where it stands from left to right on the screen"));
     ImGui::SameLine(0.0f, px(4.0f));
     ImGui::SetNextItemWidth(px(120.0f));
     if (ImGui::BeginCombo("##down", name(*down, false))) {
@@ -510,7 +510,7 @@ void placeChooser(int* across, int* down, bool kept) {
             if (ImGui::Selectable(name(i, false), i == *down)) *down = i;
         ImGui::EndCombo();
     }
-    hint(TR("Where it goes from top to bottom on the screen."));
+    hint(TR("Set where it stands from top to bottom on the screen"));
 }
 
 // A row of colour swatches; the chosen one is pressed in.
@@ -526,7 +526,7 @@ void colourRow(const char* id, const char* caption, int* colour, float captionW)
         const ImVec2 a = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##swatch", ImVec2(side, side))) *colour = sw.colour;
         char tip[96];
-        std::snprintf(tip, sizeof tip, TR("Chooses %s."), TR(sw.name));
+        std::snprintf(tip, sizeof tip, TR("Choose %s"), TR(sw.name));
         hint(tip);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const bool on = *colour == sw.colour;
@@ -699,18 +699,18 @@ void wordsPopup(App& app) {
     }
     if (f.block) {
         ImGui::InputTextMultiline("##words", f.words, sizeof f.words, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 4.0f + px(8.0f)));
-        hint(TR("The words in their box. Press Enter for a new line; a line too long for the box goes on in the next one."));
+        hint(TR("Type the words of the box (Enter starts a new line; a long line goes on in the next)"));
     } else {
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputText("##words", f.words, sizeof f.words);
-        hint(TR("The words to show. One line: a phone screen is narrow, so keep it short."));
+        hint(TR("Type the words to show in one short line: a phone's screen is narrow"));
     }
     placeChooser(&f.across, &f.down, f.editing && f.keptPlace);
     colourRow("ink", TR("Letters"), &f.ink, captionW);
     colourRow("paper", TR("Background"), &f.paper, captionW);
     ImGui::SetCursorPosX(captionW);
     ImGui::Checkbox(TR("No background: the picture behind shows through"), &f.clearPaper);
-    hint(TR("Leaves the space around the letters clear instead of filling it with the background colour."));
+    hint(TR("Leave the space around the letters clear instead of filling it"));
     if (f.editing) {
         colourRow("litink", TR("Lit letters"), &f.litInk, captionW);
         colourRow("litpaper", TR("Lit background"), &f.litPaper, captionW);
@@ -719,7 +719,7 @@ void wordsPopup(App& app) {
     label(TR("Show for"));
     ImGui::SameLine(captionW);
     lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
-    hint(TR("How long the words stay on the screen. Drag up or down to change it."));
+    hint(TR("Drag up or down to set how long the words stay on the screen"));
     if (f.editing) {
         // what becomes of the times at which they light up
         gfx::WordsEvent w;
@@ -749,14 +749,14 @@ void wordsPopup(App& app) {
         ImGui::CloseCurrentPopup();
     }
     if (empty) ImGui::EndDisabled();
-    hint(f.editing ? TR("Puts the changed words on the screen in place of the old ones. Ctrl+Z brings the old ones back.") : TR("Adds the words to the screen at the play position."));
+    hint(f.editing ? TR("Put the changed words in place of the old ones; Ctrl+Z brings the old ones back") : TR("Add the words to the screen at the play position"));
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         if (f.editing) f.words[0] = 0;
         f.editing = false;
         ImGui::CloseCurrentPopup();
     }
-    hint(f.editing ? TR("Closes this and leaves the words as they were.") : TR("Closes this without adding anything."));
+    hint(f.editing ? TR("Close this and leave the words as they were") : TR("Close this without adding anything"));
     ImGui::EndPopup();
 }
 
@@ -862,7 +862,7 @@ void tappingPanel(App& app, float width) {
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     const std::int32_t now = msOfPosition(app.doc.song(), app.player.position());
     const bool tap = primaryButton(TR("Tap"), ImVec2(px(140.0f), t.rowHeight * 1.6f)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    hint(TR("Lights the marked part of the words at this moment of the tune."));
+    hint(TR("Light the marked part of the words at this moment of the tune (Enter)"));
     if (tap && tp.taps.size() < tp.pieces.size()) {
         const std::int32_t from = std::max(0, now - tp.startMs);
         tp.taps.push_back((std::uint32_t)(from / tp.tickMs));
@@ -878,15 +878,15 @@ void tappingPanel(App& app, float width) {
         app.player.seek(positionOfMs(app.doc.song(), std::max(0, tp.startMs - 2000)));
         app.player.play();
     }
-    hint(TR("Forgets the taps and plays the tune again from just before the words."));
+    hint(TR("Forget the taps and play the tune again from just before the words"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (tp.taps.empty()) ImGui::BeginDisabled();
     if (button(TR("Done"), tall)) finishTapping(app);
     if (tp.taps.empty()) ImGui::EndDisabled();
-    hint(TR("Keeps the times tapped so far; the parts not tapped do not light up."));
+    hint(TR("Keep the times tapped so far; the parts not tapped do not light up"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (button(TR("Cancel"), tall) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) tp.on = false;
-    hint(TR("Stops tapping and leaves the words as they were."));
+    hint(TR("Stop tapping and leave the words as they were (Esc)"));
 }
 
 void choosePicture(App& app) {
@@ -979,7 +979,7 @@ void picturePopup(App& app) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     if (r.key >= 0) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", TR("Its clear parts stay clear: what is behind the picture shows through them."));
-    std::snprintf(text, sizeof text, TR("It adds %d bytes to the file."), (int)f.png.size());
+    std::snprintf(text, sizeof text, TC("It adds %d {#byte|bytes} to the file.", {(long long)f.png.size()}).c_str(), (int)f.png.size());
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(4.0f)));
@@ -1004,20 +1004,20 @@ void picturePopup(App& app) {
     label(TR("Show for"));
     ImGui::SameLine(0.0f, px(8.0f));
     lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
-    hint(TR("How long the picture stays on the screen. Drag up or down to change it."));
+    hint(TR("Drag up or down to set how long the picture stays on the screen"));
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     if (primaryButton(TR("Add the picture"))) {
         addPictureNow(app);
         f.preview.clear();
         ImGui::CloseCurrentPopup();
     }
-    hint(TR("Adds the picture to the screen at the play position, behind any words."));
+    hint(TR("Add the picture at the play position, behind any words"));
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         f.preview.clear();
         ImGui::CloseCurrentPopup();
     }
-    hint(TR("Closes this without adding the picture."));
+    hint(TR("Close this without adding the picture"));
     ImGui::EndPopup();
 }
 
@@ -1025,29 +1025,20 @@ void picturePopup(App& app) {
 
 void addButtons(App& app, bool primary) {
     if (primary ? primaryButton(TR("Add words")) : button(TR("Add words"))) st().openWords = true;
-    hint(TR("Puts words on the screen at the play position: you choose the words, their place and colours."));
+    hint(TR("Put words on the screen at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
-    hint(TR("Puts a picture from a file on the screen at the play position. It is made as small and as plain in colour as a phone needs, and you see it before it is added."));
+    hint(TR("Put a picture from a file on the screen at the play position"));
 }
 
 void emptyState(App& app) {
-    const Theme& t = theme();
-    ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("This tune shows nothing on the phone's screen."));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(2.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    emptySay(TR("Add words or a picture to show on the phone's screen"));
     if (primaryButton(TR("Add words or a picture"))) st().openWords = true;
-    hint(TR("Starts the tune's pictures with words at the play position. A picture can be added from the same place."));
+    hint(TR("Start the tune's pictures with words at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
-    hint(TR("Starts the tune's pictures with a picture from a file, made to fit a phone's screen."));
+    hint(TR("Start the tune's pictures with a picture from a file"));
+    emptyAbout(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
 }
 
 }  // namespace

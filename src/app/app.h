@@ -28,6 +28,7 @@ struct View {
     Tool playlistTool = Tool::Draw;
     core::Tick playlistSnap = -1;  // ticks; -1 = one bar of the song's meter, 0 = off
 
+    bool showWindowButtons = true;  // the row of window buttons under the toolbar, when they do not fit beside it
     bool showBrowser = true;
     bool showChannels = true;
     bool showPianoRoll = true;
@@ -39,6 +40,7 @@ struct View {
     // tune tools: the dialog of the Tools menu (loudness, cut and fade, speed, transpose, tidy up) and the tool it opens on
     bool showTuneTools = false;
     int tuneTool = 0;           // a tunetools::Tool
+    bool showPatternize = false;  // the "Find the patterns" dialog of the Tools menu
     // samples
     bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export

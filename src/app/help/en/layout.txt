@@ -1,0 +1,12 @@
+@title = Arrange the windows
+@keywords = layout, dock, float, reset, window, tabs, scale, interface size, theme
+
+Windows are docked into the workspace and can be pulled out to float. Drag a window by its tab to move it, drop it beside or on top of another to dock it, or drop it outside to let it float.
+
+**The layout is kept.** Edifon remembers where the windows are, and puts them there at the next start. It is saved in a file called edifon-layout.ini beside the settings file; see [[trouble-where]]. Which windows were open is remembered too for the Browser, Channels, Piano roll, Playlist and Song windows.
+
+**Where new windows go.** The first time you open a window it goes to a home: Song beside the Browser, Voice and Playlist beside the piano roll, Events and Problems in a strip under the editors, the Inspector and Convert many files floating.
+
+**Reset the window layout.** If the layout is a mess, **View > Reset the window layout** puts every window back where it started.
+
+**Larger or smaller.** The look of the program is in the View menu and in [[settings]]: the theme (five looks, one of them light), the font, and the interface size from 80 to 200 percent. When the window is narrow the toolbar gives way: the window buttons lose their names, the displays their captions and the problems light its words, and last the window buttons move to a second row. If everything is too small or too large, see [[trouble-size]].

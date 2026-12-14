@@ -1,0 +1,17 @@
+@title = Files and file types
+@keywords = mmf, mid, edifon, project, wav, flac, mp3, spf, extension, open, associate
+
+| Kind | Extension | What Edifon does with it |
+| --- | --- | --- |
+| Ringtone | .mmf | listen, look inside it in the [[inspector]]; opening as a tune is still being built, and so is saving |
+| MIDI file | .mid, .midi, .rmi, .kar | opens as a tune through the guided import of [[walk-midi]]; export from [[export]] |
+| Edifon project | .edifon | opens and saves a tune with everything in it: patterns, the playlist, voices, sounds, scripts, pictures |
+| Sound | .wav, .aif, .flac, .mp3 | added in the [[samples]] window, or made into a ringtone as in [[walk-sound]]; WAV is also written by Export |
+| Sound effect | .spf | read in the Inspector |
+| Recipe | .ini | the steps of [[batch]] |
+
+**Opening files.** A file opens with [Ctrl+O], by dragging it onto the window, by double-clicking it in the [[browser]], or from Explorer. Only one Edifon runs at a time: a file opened while it is running goes to the first window, which comes to the front. Start the program again with the option --new-instance to get a second copy.
+
+**From Explorer.** Edifon opens a file named on its command line, so Open with in Explorer works. Making a double-click open .mmf and .edifon files is not in Settings yet.
+
+> A MIDI file opened as a tune is not changed on disk. Save writes a project; to write a MIDI file use Save as and the MIDI kind, or Export.

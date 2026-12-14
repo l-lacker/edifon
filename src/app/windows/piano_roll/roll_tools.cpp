@@ -23,6 +23,13 @@ Tick nextStart(const std::vector<Tick>& starts, Tick after) {
     return it == starts.end() ? -1 : *it;
 }
 
+// A note kept inside time: it starts before kMaxTick and ends at it at the latest.
+void keepInTime(Note& x) {
+    if (x.start > core::kMaxTick - 1) x.start = core::kMaxTick - 1;
+    if (x.length > core::kMaxTick - x.start) x.length = core::kMaxTick - x.start;
+    if (x.length < 1) x.length = 1;
+}
+
 // Groups of targeted notes that start together (indices), in order of start; a chord is a group of two or more.
 std::vector<std::vector<std::size_t>> groupsByStart(const Notes& n, const std::vector<bool>& on) {
     std::vector<std::vector<std::size_t>> groups;
@@ -178,7 +185,10 @@ Notes scaleLengths(const Notes& n, int num, int den) {
     Notes out = n;
     const std::vector<bool> on = toolTargets(n);
     for (std::size_t i = 0; i < out.notes.size(); i++)
-        if (on[i]) out.notes[i].length = std::max<Tick>(1, roundDiv(out.notes[i].length, num, den));
+        if (on[i]) {
+            out.notes[i].length = std::max<Tick>(1, roundDiv(out.notes[i].length, num, den));
+            keepInTime(out.notes[i]);
+        }
     return out;
 }
 
@@ -186,7 +196,10 @@ Notes setLengths(const Notes& n, Tick length) {
     Notes out = n;
     const std::vector<bool> on = toolTargets(n);
     for (std::size_t i = 0; i < out.notes.size(); i++)
-        if (on[i]) out.notes[i].length = std::max<Tick>(1, length);
+        if (on[i]) {
+            out.notes[i].length = std::max<Tick>(1, length);
+            keepInTime(out.notes[i]);
+        }
     return out;
 }
 
@@ -201,6 +214,7 @@ Notes stretch(const Notes& n, int percent) {
         if (!on[i]) continue;
         out.notes[i].start = origin + roundDiv(out.notes[i].start - origin, percent, 100);
         out.notes[i].length = std::max<Tick>(1, roundDiv(out.notes[i].length, percent, 100));
+        keepInTime(out.notes[i]);
     }
     return sorted(out);
 }
@@ -222,8 +236,22 @@ Notes strum(const Notes& n, Tick perNote, bool downwards) {
     return sorted(out);
 }
 
+std::size_t arpeggioCount(const Notes& n, Tick step) {
+    if (step <= 0) return n.notes.size();
+    const std::vector<bool> on = toolTargets(n);
+    std::size_t total = n.notes.size();
+    for (const std::vector<std::size_t>& g : groupsByStart(n, on)) {
+        if (g.size() < 2) continue;
+        Tick length = 0;
+        for (std::size_t i : g) length = std::max(length, n.notes[i].length);
+        total = total - g.size() + (std::size_t)std::min<Tick>((length + step - 1) / step, 4096);
+        if (total > kMaxToolNotes) return kMaxToolNotes + 1;
+    }
+    return total;
+}
+
 Notes arpeggio(const Notes& n, Tick step, ArpMode mode) {
-    if (step <= 0) return n;
+    if (step <= 0 || arpeggioCount(n, step) > kMaxToolNotes) return n;
     const std::vector<bool> on = toolTargets(n);
     const std::vector<std::vector<std::size_t>> groups = groupsByStart(n, on);
     std::vector<bool> drop(n.notes.size(), false);
@@ -263,8 +291,20 @@ Notes arpeggio(const Notes& n, Tick step, ArpMode mode) {
     return sorted(out);
 }
 
+std::size_t chopCount(const Notes& n, Tick step) {
+    if (step <= 0) return n.notes.size();
+    const std::vector<bool> on = toolTargets(n);
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < n.notes.size(); i++) {
+        const Tick len = n.notes[i].length;
+        total += (!on[i] || len <= step) ? 1 : (std::size_t)std::min<Tick>((len + step - 1) / step, 4096);
+        if (total > kMaxToolNotes) return kMaxToolNotes + 1;
+    }
+    return total;
+}
+
 Notes chop(const Notes& n, Tick step) {
-    if (step <= 0) return n;
+    if (step <= 0 || chopCount(n, step) > kMaxToolNotes) return n;
     const std::vector<bool> on = toolTargets(n);
     Notes out;
     for (std::size_t i = 0; i < n.notes.size(); i++) {

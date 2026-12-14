@@ -1,11 +1,13 @@
 @title = Channels
-@keywords = rack, mute, solo, pan, volume, steps, pattern, lamp, motor, drums
+@keywords = rack, mute, solo, pan, volume, steps, pattern, bars, lamp, motor, drums, menu, duplicate
 
-The Channels window is the rack of the tune: one row for every channel that is in use. A chip plays a fixed number of channels (4 on an MA-1, 16 on the others, and for an MA-7 also 16 channels of recorded sound). Each row has the controls you reach for first. Press [F6] to show or hide the window.
+The Channels window is the rack of the tune: one row for every channel that is in use. A chip plays a fixed number of channels (4 on an MA-1, 16 on the others, and for an MA-7 also 16 channels of recorded sound). A new tune starts with three: two melody channels and a drum channel. Press [F6] to show or hide the window.
 
 # The top row
 
-The arrows at the left go to the previous or next pattern. The box beside them is the name of the pattern you edit; double-click it to rename it. **Patterns** lists all patterns, so that you can choose another to edit, and **Add pattern** adds an empty one and edits it. **Steps** sets how long the pattern is on the step strips: 16 steps are one bar, 32 two bars, 64 four bars.
+The arrows at the left go to the previous or next pattern. The box beside them is the name of the pattern you edit; double-click it to rename it. **Patterns** lists all patterns, so that you can choose another to edit, and **Add pattern** adds an empty one and edits it. **Steps** sets how many steps of the pattern are shown: 16 are one bar, 32 two bars, 64 four bars.
+
+**A long pattern.** An imported tune is one long pattern, longer than 64 steps. The rack then shows it through a window of whole bars. The Steps choice says how many steps the window holds instead of changing the pattern's length, the arrows **Show the bars before these** and **Show the bars after these** page through it, and a display shows which bars you see, as "5-8" with BARS OF and the total. **Follow** keeps the playing bar in view in Pattern mode.
 
 # A row
 
@@ -14,21 +16,34 @@ The arrows at the left go to the previous or next pattern. The box beside them i
 | On (green lamp) | switches the channel on or off for listening. Ctrl and a click leaves only this channel sounding |
 | Pan knob | where the channel sits between left and right. Drag up or down; double-click for the middle |
 | Volume knob | how loud the channel is. Drag up or down; double-click for the usual level |
-| The name strip | click to select the channel, double-click to open it in the [[pianoroll|Piano roll]], right-click for the menu below. The coloured bar at its left is the channel's colour |
-| Steps | a strip of sixteenth-note steps. Click a step to put a note on it, drag across steps to set several, right-drag to clear. A pattern too long or too busy for steps shows a small picture of its notes instead; click it to edit in the piano roll |
+| The name strip | the channel and its voice. Click to select it, double-click to open its voice in the [[voice]] window, right-click for the menu below. The coloured bar at its left is the channel's colour |
+| Steps | a strip of sixteenth-note steps. Click a step to put a note on it, drag across steps to set several, right-drag to clear. A pattern too long or too busy for steps shows a small picture of its notes; double-click it to edit in the [[pianoroll|Piano roll]] |
 | Lamp, Motor | make the handset's lamp or vibration motor follow this channel. See [[words-lamp]] |
-| Plays | lights while the channel sounds |
+| Plays | lights while the channel sounds a note |
 
-# The right-click menu of a channel
+A drum channel has an arrow at the left of its row that opens a grid with a line for each drum; see [[drums]].
 
-**Rename** and **Colour** change the name and the colour of the strip. **Melody** and **Drums** say what the keys of the channel mean: pitches, or the drums of a kit. **Fill every 2, 4 or 8 steps** replaces the steps with a regular beat, **Clear notes** removes the channel's notes from this pattern, and **Remove channel** takes a channel without notes out of the rack.
+# The channel's menu
+
+Right-click the name, or use the small arrow that appears at its right while the mouse is over it.
+
+| Item | What it does |
+| --- | --- |
+| Rename, Colour | change the name and the colour of the strip |
+| Choose a voice | opens the [[voice]] window for this channel |
+| Duplicate channel | copies the channel with its notes into the first free channel |
+| Make it a drum channel, Make it a melody channel | says what the keys mean: a drum of a kit, or a pitch. A sentence under the item says what changes |
+| Lamp follows this channel, Motor follows this channel | as the two lamps in the row |
+| Fill every 2, 4 or 8 steps | replaces the steps with a regular beat |
+| Clear notes | removes the channel's notes from this pattern |
+| Remove channel | takes a channel without notes out of the rack |
+
+Every item is one undo step.
 
 # Adding channels
 
-The last row has **Add a channel**. Its menu offers the next free channels and **Add the drum channel**. A new tune starts with no channel in use.
+The last row has **Add a channel**. Its menu offers the next free channels and **Add the drum channel**.
 
 # The keys
 
-The up and down arrows move the selection from channel to channel. Shift and the mouse wheel scroll the steps sideways when they do not fit.
-
-> A channel is not yet a voice. The voice of a channel, the instrument it plays, is chosen with the [[voice]] window; see [[words-voices]] for what the kinds of voice are.
+The up and down arrows move the selection from channel to channel. Shift and the mouse wheel scroll the steps sideways when they do not fit. With the typing keyboard on, the letter keys play notes on the selected channel; see [[keyboard]].

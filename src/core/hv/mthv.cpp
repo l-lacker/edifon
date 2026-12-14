@@ -88,9 +88,14 @@ std::string decodeText(ByteSpan bytes, ScriptDialect d) {
     return text::sjisToUtf8(bytes);
 }
 
-std::vector<std::uint8_t> encodeText(const std::string& s, ScriptDialect d) {
-    if (d == ScriptDialect::Chinese || d == ScriptDialect::Korean) return utf8ToLatin1(s);
-    return text::utf8ToSjis(s);
+std::vector<std::uint8_t> encodeText(const std::string& s, ScriptDialect d, bool* lossless) {
+    if (d == ScriptDialect::Chinese || d == ScriptDialect::Korean) {
+        bool lossy = false;
+        std::vector<std::uint8_t> out = utf8ToLatin1(s, &lossy);
+        if (lossless != nullptr && lossy) *lossless = false;
+        return out;
+    }
+    return text::utf8ToSjis(s, lossless);
 }
 
 }  // namespace
@@ -104,9 +109,9 @@ Script scriptFromBytes(std::int32_t number, ByteSpan bytes) {
     return s;
 }
 
-std::vector<std::uint8_t> scriptToBytes(const Script& script) {
+std::vector<std::uint8_t> scriptToBytes(const Script& script, bool* lossless) {
     if (!script.fileBytes.empty() && decodeText(script.fileBytes, script.dialect) == script.text) return script.fileBytes;
-    return encodeText(script.text, script.dialect);
+    return encodeText(script.text, script.dialect, lossless);
 }
 
 HvData decodeMthv(ByteSpan data, Findings* findings) {
@@ -160,7 +165,8 @@ HvData decodeMthv(ByteSpan data, Findings* findings) {
     return hv;
 }
 
-std::vector<std::uint8_t> encodeMthv(const HvData& hv) {
+std::vector<std::uint8_t> encodeMthv(const HvData& hv, Findings* findings) {
+    bool lossless = true;
     ByteWriter w;
     bool wroteMhvs = false, wroteHvp = false, wroteMhsc = false;
     auto mhvs = [&]() {
@@ -196,7 +202,7 @@ std::vector<std::uint8_t> encodeMthv(const HvData& hv) {
             const std::int32_t number = (std::uint8_t)c.tag[3];
             for (std::size_t i = 0; i < hv.scripts.size(); i++) {
                 if (done[i] || hv.scripts[i].number != number) continue;
-                put(m, c.tag, scriptToBytes(hv.scripts[i]), false);
+                put(m, c.tag, scriptToBytes(hv.scripts[i], &lossless), false);
                 done[i] = true;
                 break;
             }
@@ -205,7 +211,7 @@ std::vector<std::uint8_t> encodeMthv(const HvData& hv) {
             if (done[i]) continue;
             std::string tag = "Msc";
             tag += (char)(std::uint8_t)hv.scripts[i].number;
-            put(m, tag, scriptToBytes(hv.scripts[i]), false);
+            put(m, tag, scriptToBytes(hv.scripts[i], &lossless), false);
         }
         m.bytes(hv.mhscTrailing.data(), hv.mhscTrailing.size());
         put(w, "Mhsc", m.buffer(), false);
@@ -221,6 +227,7 @@ std::vector<std::uint8_t> encodeMthv(const HvData& hv) {
     if (!wroteHvp && hv.hasVoiceBlock) hvp();
     if (!wroteMhsc && !hv.scripts.empty()) mhsc();
     w.bytes(hv.trailing.data(), hv.trailing.size());
+    if (!lossless && findings != nullptr) findings->warn("hv.write.text_lossy", "a script has characters its code page cannot write; they were replaced");
     return w.buffer();
 }
 

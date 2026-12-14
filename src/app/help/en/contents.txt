@@ -1,10 +1,22 @@
 ; The contents of the help: a group, then the pages of the group by id.
 # Start here
 start
-walk-listen
-walk-midi
+firststeps
 walk-write
+walk-midi
+walk-sound
+walk-listen
 toolbar
+# Things to do
+playing
+keyboard
+drums
+tunetools
+batch
+export
+recovery
+layout
+files
 # The windows
 channels
 pianoroll
@@ -14,11 +26,17 @@ song
 events
 problems
 voice
+samples
+speech
+pictures
+inspector
 chipchooser
 settings
+usinghelp
 # What the words mean
 words-chips
 words-voices
+words-sound
 words-lamp
 words-time
 words-info
@@ -29,5 +47,8 @@ trouble-sound
 trouble-engines
 trouble-open
 trouble-phone
+trouble-keyboard
+trouble-size
+trouble-where
 # About
 about-sound

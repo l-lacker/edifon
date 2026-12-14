@@ -3,7 +3,9 @@
 #include <cmath>
 
 #include "core/convert/transform.h"
+#include "core/model/compare.h"
 #include "core/model/edit.h"
+#include "core/model/voice.h"
 
 using namespace edifon::core;
 
@@ -399,6 +401,13 @@ TEST_CASE("transpose: melody channels move, drums and sound stay, keys are kept 
     const std::vector<FlatChannel> low = flatten(transposeSong(high, -70).song);
     CHECK(low[0].notes.size() == 17);
     for (const Note& n : low[0].notes) CHECK(n.key <= 127);
+    // the key of the tune moves along, round the octave
+    Song keyed = tune();
+    keyed.markers.key.root = 9;
+    keyed.markers.key.scale = Scale::Minor;
+    CHECK(transposeSong(keyed, 5).song.markers.key.root == 2);
+    CHECK(transposeSong(keyed, -10).song.markers.key.root == 11);
+    CHECK(transposeSong(keyed, -10).song.markers.key.scale == Scale::Minor);
 }
 
 TEST_CASE("tidy: notes without length, controls that repeat, channels that play nothing") {
@@ -475,4 +484,88 @@ TEST_CASE("silence and trim: extreme amounts stay inside the song's limits") {
     o.from = 1.0;
     o.to = 1e12;
     CHECK(songLength(trimSong(s, o).song) == songLength(s));
+}
+
+TEST_CASE("tidy: equal voices become one, in the order of the first") {
+    auto make = [](int program, const char* name) {
+        auto v = std::make_shared<Voice>();
+        v->name = name;
+        v->place.program = (std::uint8_t)program;
+        return std::shared_ptr<const Voice>(v);
+    };
+    std::vector<std::shared_ptr<const Voice>> voices = {make(1, "a"), make(2, "b"), make(1, "other name"), make(3, "c"), make(2, "b"), nullptr};
+    std::vector<int> target;
+    const long long merged = mergeEqualVoices(&voices, &target);
+    CHECK(merged == 2);
+    REQUIRE(voices.size() == 4);
+    CHECK(voices[0]->name == "a");
+    const std::vector<int> expected = {0, 1, 0, 2, 1, 3};
+    CHECK(target == expected);
+    // nothing equal: nothing changes
+    std::vector<std::shared_ptr<const Voice>> distinct = {make(1, "a"), make(2, "b")};
+    CHECK(mergeEqualVoices(&distinct, &target) == 0);
+    CHECK(distinct.size() == 2);
+}
+
+TEST_CASE("transforms: trim and fade say that they join the patterns, the others keep them") {
+    // a tune of two patterns and three clips
+    Song s = tune();
+    const int second = addPattern(s, "second");
+    addNote(editPart(s, second, 1), makeNote(0, 100, 70));
+    editPattern(s, second).length = 960;
+    Clip c;
+    c.pattern = second;
+    c.start = 7680;
+    addClip(s, c);
+    c.start = 8640;
+    addClip(s, c);
+    REQUIRE(hasPatternStructure(s));
+
+    TrimOptions t;
+    t.unit = TimeUnit::Ticks;
+    t.from = 0;
+    t.to = 8000;
+    const TransformResult trimmed = trimSong(s, t);
+    const Change* flattened = find(trimmed, "trim.flattened");
+    REQUIRE(flattened != nullptr);
+    CHECK(changeText(*flattened) == "The tune was made into one long pattern with one clip (it had 2 patterns and 3 clips)");
+    CHECK(trimmed.song.patterns.size() == 1);
+    CHECK(trimmed.song.playlist.size() == 1);
+    FadeOptions f;
+    CHECK(find(fadeOut(s, f), "fade.flattened") != nullptr);
+    // nothing to join in a tune that is one pattern in one clip
+    Song plain = makeEmptySong(Target());
+    plain.patterns[0] = std::make_shared<Pattern>();
+    addNote(editPart(plain, 0, 0), makeNote(0, 480, 60));
+    plain.playlist.assign(1, Clip());
+    CHECK(!hasPatternStructure(plain));
+    CHECK(find(fadeOut(plain, f), "fade.flattened") == nullptr);
+
+    // the transforms that do not join keep patterns, clips, names and lengths as they were
+    auto sameStructure = [&](const Song& a, const Song& b) {
+        REQUIRE(a.patterns.size() == b.patterns.size());
+        REQUIRE(a.playlist.size() == b.playlist.size());
+        for (std::size_t i = 0; i < a.patterns.size(); i++) {
+            CHECK(a.patterns[i]->name == b.patterns[i]->name);
+            CHECK(a.patterns[i]->length == b.patterns[i]->length);
+            REQUIRE(a.patterns[i]->parts.size() == b.patterns[i]->parts.size());
+            for (std::size_t ch = 0; ch < a.patterns[i]->parts.size(); ch++)
+                CHECK((a.patterns[i]->parts[ch] == nullptr) == (b.patterns[i]->parts[ch] == nullptr));
+        }
+        for (std::size_t i = 0; i < a.playlist.size(); i++) CHECK(a.playlist[i] == b.playlist[i]);
+    };
+    LoudnessOptions l;
+    l.db = -6.0;
+    sameStructure(s, changeLoudness(s, l).song);
+    sameStructure(s, changeSpeed(s, 150.0).song);
+    sameStructure(s, transposeSong(s, 5).song);
+    sameStructure(s, tidySong(s).song);
+    // and the notes of the second pattern are still there, moved by the transposition only
+    const TransformResult up = transposeSong(s, 5);
+    CHECK(up.song.patterns[(std::size_t)second]->part(1)->notes[0].key == 75);
+    CHECK(up.song.patterns[0]->part(0)->notes.size() == s.patterns[0]->part(0)->notes.size());
+    // silence moves the clips and keeps the patterns too
+    const TransformResult quiet = addSilence(s, 500.0);
+    CHECK(quiet.song.patterns.size() == s.patterns.size());
+    CHECK(quiet.song.playlist[1].start == s.playlist[1].start + 480);
 }

@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "core/target.h"
+#include "ui/i18n.h"
 
 namespace edifon::app::fit {
 namespace {
@@ -51,7 +52,7 @@ const char* kindOf(const std::string& code, int* order) {
 std::string changeSentence(const core::Change& change, Translate translate) {
     core::Change shown = change;
     shown.message = tr(translate, change.message.c_str());
-    return core::changeText(shown);
+    return core::changeText(shown, ui::language());
 }
 
 std::string placeText(const core::Song& fitted, const core::Change& change, Translate translate) {

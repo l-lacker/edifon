@@ -11,7 +11,9 @@
 #include "cli/command.h"
 #include "engine/client.h"
 #include "engine/locate.h"
+#include "engine/setup.h"
 #include "platform/file.h"
+#include "platform/path.h"
 #include "platform/time.h"
 
 namespace {
@@ -222,9 +224,73 @@ int renderRun(const std::vector<std::string>& args) {
     return 0;
 }
 
+const char* severityWord(core::Severity s) {
+    return s == core::Severity::Error ? "error  " : (s == core::Severity::Warning ? "warning" : "       ");
+}
+
+std::string buildText(const setup::EngineFile& f) {
+    return f.file + " " + (f.version.empty() ? "?" : f.version) + " " + setup::qualityName(f.quality) + (f.exportsOk ? "" : ", not an engine (exports missing)");
+}
+
+// engines --find [folder ...]: what is on this computer, and where
+int enginesFind(const std::vector<std::string>& folders) {
+    setup::FindOptions o;
+    for (const std::string& f : folders) {
+        setup::Place p;
+        p.kind = setup::PlaceKind::UserFolder;
+        p.path = f;
+        p.depth = 6;
+        o.places.push_back(p);
+    }
+    const setup::FindResult r = setup::find(o);
+    std::printf("searched %d folders, examined %d files%s:\n", r.foldersVisited, r.filesExamined, r.limited ? " (stopped at the limit)" : "");
+    for (const setup::Place& p : r.searched)
+        std::printf("  %s: %s%s%s\n", setup::placeName(p.kind), p.path.c_str(), p.product.empty() ? "" : "  (", p.product.empty() ? "" : (p.product + ")").c_str());
+    if (r.pairs.empty() && r.lonely.empty()) std::printf("no engine files found\n");
+    for (const setup::EnginePair& p : r.pairs) {
+        std::string where;
+        if (!p.place.product.empty())
+            where = (platform::normalise(p.folder) == platform::normalise(p.place.path) ? ", in the install folder of " : ", below the install folder of ") + p.place.product;
+        std::printf("%s %s in %s%s\n", p.engine.c_str(), setup::qualityName(p.quality()), p.folder.c_str(), where.c_str());
+        std::printf("  %s\n  %s\n", buildText(p.chip).c_str(), buildText(p.middleware).c_str());
+    }
+    for (const setup::EngineFile& f : r.lonely) std::printf("alone: %s (%s), its partner is not beside it\n", f.path.c_str(), buildText(f).c_str());
+    const std::vector<setup::EnginePair> best = setup::bestPairs(r, false);
+    for (const setup::EnginePair& p : best) std::printf("best %s: %s (%s)\n", p.engine.c_str(), p.folder.c_str(), setup::qualityName(p.quality()));
+    return best.empty() ? 1 : 0;
+}
+
+// engines --install [folder or file ...] [--to <engines folder>] [--accept-unknown]
+int enginesInstall(const std::vector<std::string>& args) {
+    setup::InstallOptions o;
+    std::vector<std::string> from;
+    for (std::size_t i = 0; i < args.size(); i++) {
+        if (args[i] == "--to" && i + 1 < args.size()) o.root = args[++i];
+        else if (args[i] == "--accept-unknown") o.allowUnknown = true;
+        else from.push_back(args[i]);
+    }
+    setup::InstallResult r;
+    if (from.empty()) {
+        // nothing named: what a search of this computer finds
+        const setup::FindResult found = setup::find(setup::FindOptions());
+        const std::vector<setup::EnginePair> best = setup::bestPairs(found, o.allowUnknown);
+        if (best.empty()) {
+            std::printf("error   No engine files were found on this computer. Name the folder that holds them.\n");
+            return 1;
+        }
+        r = setup::install(best, o);
+    } else {
+        r = setup::installFrom(from, o);
+    }
+    for (const setup::Step& s : r.steps) std::printf("%s %s\n", severityWord(s.severity), setup::stepText(s).c_str());
+    return r.ok ? 0 : 1;
+}
+
 int enginesRun(const std::vector<std::string>& args) {
+    if (!args.empty() && args[0] == "--find") return enginesFind(std::vector<std::string>(args.begin() + 1, args.end()));
+    if (!args.empty() && args[0] == "--install") return enginesInstall(std::vector<std::string>(args.begin() + 1, args.end()));
     if (!args.empty()) {
-        std::fprintf(stderr, "edifon-cli: engines takes no arguments\n");
+        std::fprintf(stderr, "edifon-cli: usage: engines [--find [folder ...] | --install [folder or file ...] [--to <engines folder>] [--accept-unknown]]\n");
         return 2;
     }
     int found = 0;
@@ -319,7 +385,8 @@ int playRun(const std::vector<std::string>& args) {
     return 0;
 }
 
-edifon::cli::Command enginesCommand("engines", "list the sound engines found, their DLL builds and hashes", "engines", enginesRun);
+edifon::cli::Command enginesCommand("engines", "list, find and install the sound engines (Yamaha's emulator DLLs)",
+                                    "engines [--find [folder ...] | --install [folder or file ...] [--to <engines folder>] [--accept-unknown]]", enginesRun);
 edifon::cli::Command renderCommand("render", "render a SMAF or MIDI file through an engine to a WAV file",
                                    "render <in.mmf|.mid> <out.wav|-> [--engine ma5|ma7|auto] [--loops n] [--seconds s] [--tail-ms t] [--volume v] [--tempo %] [--key n]",
                                    renderRun);

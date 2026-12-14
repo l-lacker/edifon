@@ -40,6 +40,12 @@ def situations():
     for d in DIALOGS:
         add("dialog-" + d, ["--demo", "--windows", "channels,pianoroll," + d], at=12)
         add("dialog-" + d, ["--demo", "--windows", "channels,pianoroll," + d], at=12, theme="silver")
+    # the same windows and dialogs in Russian: look for words that do not fit a button, cut columns, wrapped captions
+    for w in WINDOWS:
+        add("ru-window-" + w, ["--demo", "--lang", "ru", "--windows", w])
+        add("ru-empty-" + w, ["--new", "--lang", "ru", "--windows", w])
+    for d in DIALOGS:
+        add("ru-dialog-" + d, ["--demo", "--lang", "ru", "--windows", "channels,pianoroll," + d], at=12)
     # a hover on the play button: the tooltip comes after a moment
     add("hover-play", ["--demo"], ["3 move 179 50"], at=80)
     # the View menu open

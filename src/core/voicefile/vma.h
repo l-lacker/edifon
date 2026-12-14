@@ -60,6 +60,6 @@ struct VmaAdpcmSet {
 };
 
 VmaAdpcmSet readVmaAdpcm(ByteSpan data, Findings* findings = nullptr);
-std::vector<std::uint8_t> writeVmaAdpcm(const VmaAdpcmSet& set);
+std::vector<std::uint8_t> writeVmaAdpcm(const VmaAdpcmSet& set, Findings* findings = nullptr);
 
 }  // namespace edifon::core::voicefile

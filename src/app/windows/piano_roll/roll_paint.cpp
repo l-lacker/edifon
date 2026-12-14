@@ -26,7 +26,7 @@ void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
 
 // Colours of the editor, from the theme. Light themes get the same structure with less contrast lost.
 struct Inks {
-    ImU32 whiteRow, blackRow, rowLine, octaveLine, barLine, beatLine, snapLine, outside;
+    ImU32 whiteRow, blackRow, outsideKey, rowLine, octaveLine, barLine, beatLine, snapLine, outside;
 };
 
 Inks inks() {
@@ -34,6 +34,7 @@ Inks inks() {
     Inks k;
     k.whiteRow = c.lane;
     k.blackRow = mix(c.lane, c.outline, 0.14f);
+    k.outsideKey = mix(c.lane, c.outline, 0.24f);  // a little darker than a black key's row: these notes are wrong more often
     k.rowLine = withAlpha(c.outline, 0.22f);
     k.octaveLine = withAlpha(c.outline, 0.55f);
     const GridInks g = gridInks();
@@ -174,6 +175,21 @@ void paintKeyboard(ImDrawList* dl, const PaintFrame& f) {
         dl->AddRectFilledMultiColor(a, ImVec2(b.x, b.y - 1.0f), face, lighten(face, 0.16f), lighten(face, 0.16f), face);
         if (b.y - a.y > 4.0f) rectFill(dl, b.x - px(5.0f), a.y + 1.0f, b.x - 1.0f, b.y - 2.0f, withAlpha(IM_COL32_WHITE, 0.10f));
     }
+    // the notes of the key: a dot on each key, a larger one on the root, in one column just left of the black keys'
+    // ends (a white key's own row shows there too)
+    if (f.key.set() && f.keys.rowHeight >= 4.0f) {
+        const float radius = std::max(1.5f, std::min(px(2.5f), f.keys.rowHeight * 0.28f));
+        for (int key = lowKey; key <= highKey; key++) {
+            if (!core::inKey(f.key, key)) continue;
+            const float ya = f.keys.rowTop(key), yb = f.keys.rowBottom(key);
+            if (yb <= r.Min.y || ya >= r.Max.y) continue;
+            const bool root = ((key - f.key.root) % 12 + 12) % 12 == 0;
+            const float cx = x0 + blackW - px(7.0f);
+            const ImVec2 at(std::floor(cx) + 0.5f, std::floor((ya + yb) * 0.5f) + 0.5f);
+            dl->AddCircleFilled(at, root ? radius + 1.0f : radius, root ? t.c.accent : mix(t.c.accent, isBlackKey(key) ? ebony : ivory, 0.35f));
+            if (root) dl->AddCircle(at, radius + 1.0f, darken(t.c.accent, 0.45f), 0, 1.0f);
+        }
+    }
     rectFill(dl, r.Max.x - 1.0f, r.Min.y, r.Max.x, r.Max.y, t.c.outline);
     dl->PopClipRect();
 }
@@ -188,10 +204,11 @@ void paintGrid(ImDrawList* dl, const PaintFrame& f) {
     rectFill(dl, r.Min.x, r.Min.y, r.Max.x, r.Max.y, k.whiteRow);
     const int lowKey = std::max(0, f.keys.keyAt(r.Max.y));
     const int highKey = std::min(kKeyCount - 1, f.keys.keyAt(r.Min.y));
-    // rows of black keys a shade darker, the row under the mouse a little lighter
+    // rows of black keys a shade darker, or with a key chosen the rows outside it, the row under the mouse a little
+    // lighter
     for (int key = lowKey; key <= highKey; key++) {
         const float ya = f.keys.rowTop(key), yb = f.keys.rowBottom(key);
-        if (isBlackKey(key)) rectFill(dl, r.Min.x, ya, r.Max.x, yb, k.blackRow);
+        if (f.key.set() ? !core::inKey(f.key, key) : isBlackKey(key)) rectFill(dl, r.Min.x, ya, r.Max.x, yb, f.key.set() ? k.outsideKey : k.blackRow);
         if (key == f.hoverKey) rectFill(dl, r.Min.x, ya, r.Max.x, yb, withAlpha(t.c.textBright, 0.045f));
     }
     // outside the keys that exist

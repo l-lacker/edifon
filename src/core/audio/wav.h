@@ -40,6 +40,7 @@ bool looksLikeWav(ByteSpan bytes);
 AudioFile readWav(ByteSpan bytes, Findings* findings);
 
 // A 16-bit PCM WAV of the sound. Loops and the unity note go into a smpl chunk when there are any.
-std::vector<std::uint8_t> writeWav(const Sound& sound);
+// Findings (when given): wav.write.channels, wav.write.partial_frame, wav.write.too_large.
+std::vector<std::uint8_t> writeWav(const Sound& sound, Findings* findings = nullptr);
 
 }  // namespace edifon::core::audio

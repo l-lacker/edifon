@@ -1,0 +1,33 @@
+# The key and the chords, run with --windows pianoroll (the piano roll alone fills the window): A minor from the Key
+# chooser, Stay in key on, Major chord drawn on D# and B (it comes out D F A and B D F, the key's own chords), a
+# minor seventh on F (F A C E), then its F dragged up a row: on F# it is pulled up to G, the next note of the key.
+5 move 538 146
+6 click
+10 shot key_1_menu.png
+12 move 540 223
+13 click
+30 move 677 146
+31 click
+40 move 90 146
+41 click
+48 shot key_2_chords.png
+52 move 100 190
+53 click
+70 move 700 438
+71 click
+90 move 900 500
+91 click
+100 move 100 146
+101 click
+108 move 100 253
+109 click
+120 move 1000 400
+121 click
+130 shot key_3_drawn.png
+140 move 1000 410
+141 down
+150 move 1000 395
+160 move 1000 382
+165 up
+175 shot key_4_moved.png
+177 quit

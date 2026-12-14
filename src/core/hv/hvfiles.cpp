@@ -54,17 +54,23 @@ ScriptSet readHs5(ByteSpan b, Findings* f) {
     return set;
 }
 
-std::vector<std::uint8_t> writeHs5(const ScriptSet& set) {
+std::vector<std::uint8_t> writeHs5(const ScriptSet& set, Findings* findings) {
     ByteWriter body;
+    bool cut = false, lossy = false;
     for (const NamedScript& s : set.scripts) {
         body.u8((std::uint32_t)s.number);
         std::vector<std::uint8_t> name = s.name;
+        cut = cut || s.name.size() > 16;
         name.resize(16, 0);
         body.bytes(name.data(), 16);
-        const std::vector<std::uint8_t> bytes = scriptToBytes(s.script);
+        bool lossless = true;
+        const std::vector<std::uint8_t> bytes = scriptToBytes(s.script, &lossless);
+        lossy = lossy || !lossless;
         body.u32be((std::uint32_t)bytes.size());
         body.bytes(bytes.data(), bytes.size());
     }
+    if (cut && findings != nullptr) findings->warn("hv.write.field_cut", "a script name is longer than the 16 bytes of its field; it was cut");
+    if (lossy && findings != nullptr) findings->warn("hv.write.text_lossy", "a script has characters its code page cannot write; they were replaced");
     body.bytes(set.trailing.data(), set.trailing.size());
     ByteWriter w;
     header(w, "HSM5", body.size());
@@ -125,12 +131,14 @@ HvVoiceFile readHvp(ByteSpan b, Findings* f) {
     return file;
 }
 
-std::vector<std::uint8_t> writeHvVoiceFile(const HvVoiceFile& file) {
+std::vector<std::uint8_t> writeHvVoiceFile(const HvVoiceFile& file, Findings* findings) {
     ByteWriter body;
+    bool cut = false;
     if (file.library) {
         for (const HvVoice& v : file.voices) {
             body.u8((std::uint32_t)v.number);
             std::vector<std::uint8_t> name = v.name, params = v.params;
+            cut = cut || v.name.size() > 16 || v.params.size() > 47;
             name.resize(16, 0);
             params.resize(47, 0);
             body.bytes(name.data(), 16);
@@ -145,6 +153,7 @@ std::vector<std::uint8_t> writeHvVoiceFile(const HvVoiceFile& file) {
         for (const HvVoice& v : file.voices) {
             std::vector<std::uint8_t> name = v.name, params = v.params;
             names = names || !v.name.empty();
+            cut = cut || v.name.size() > 16 || v.params.size() > 47;
             name.resize(16, 0);
             params.resize(47, 0);
             hvd.u8((std::uint32_t)v.number);
@@ -160,6 +169,7 @@ std::vector<std::uint8_t> writeHvVoiceFile(const HvVoiceFile& file) {
         }
         body.bytes(file.trailing.data(), file.trailing.size());
     }
+    if (cut && findings != nullptr) findings->warn("hv.write.field_cut", "a voice name or its parameters are longer than their fields (16 and 47 bytes); they were cut");
     ByteWriter w;
     header(w, file.library ? "HVM5" : "HVP\0", body.size());
     w.bytes(body.buffer().data(), body.size());

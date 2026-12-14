@@ -1,9 +1,9 @@
-# A narrow window (run with --size 720x1000): the operators stack in one column and the editor scrolls.
+# A narrow window (--size 720x1000, EDIFON_VOICE_TUNE=ma7:3): the panels wrap and the editor scrolls.
 5 press f4
-10 move 202 617
-12 click
-18 shot narrow-1.png
-20 move 400 750
-22 wheel -4
+7 press f6
+9 press f8
+16 shot narrow-1.png
+18 move 400 750
+20 wheel -6
 26 shot narrow-2.png
 28 quit

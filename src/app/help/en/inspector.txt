@@ -1,0 +1,25 @@
+@title = Inspector
+@keywords = chunks, hex, bytes, compare, file structure, crc, findings, decode, mmf, spf
+
+The Inspector shows a file as it is on disk: how it is built, field by field, with the bytes beside it. It is for finding out why a phone does not like a file, and for learning what Yamaha's format holds. Press [F12] or choose it in the View menu. It floats, and it works also when no tune is open.
+
+# Opening a file
+
+Drag an MMF or SPF file onto the window, or press **Open a file to inspect**. **Inspect the tune's file** shows the file the open tune came from, read again from the disk. Files of other kinds are named, but not decoded.
+
+# What you see
+
+| Part | What it shows |
+| --- | --- |
+| Strip at the top | the name, the size, a lamp for the checksum (both values are in its hint), the chip generation with the reason, the length of one pass, and the reader's findings in plain words with a count that unfolds into a list |
+| Tree at the left | the chunks of the file, each with its four-letter id, a plain name, its size and a mark where a finding concerns it |
+| Table at the right | one sentence about the chunk, then Field, Value and Bytes. Below it, the events of a sequence, the messages of setup data with the voice's parameters by name, a wave drawn as a picture, speech scripts with their words, or graphics tracks with pictures of their scenes |
+| Hex view at the bottom | the bytes, with the chosen chunk lit and the field or row under the mouse; click a byte to choose the innermost chunk |
+
+Right-click copies a value or bytes as hex. **Copy as text** copies a node's table. The arrow keys move through the tree. In a sequence that is Huffman-packed, hovering an event lights the packed bytes of the whole sequence.
+
+# Compare with another file
+
+**Compare with another file** shows the two trees aligned, the chunks that differ marked, the differing bytes in red in two hex views, the fields side by side, and a one-line summary such as "Same" and "Different" for notes, other events, voices, recorded sounds, text and pictures. Two files that hold the same music stored in different ways say so.
+
+> The window opens at a large size the first time. Voice parameters are listed as stored, not grouped. Compare shows fields, not events side by side. Where the Inspector says a part is "assumed", Yamaha's documents do not say what it does.

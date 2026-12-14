@@ -1,0 +1,15 @@
+@title = First steps
+@keywords = card, newcomer, beginner, tutorial, got it
+
+When you start a new tune, a small card called **First steps** appears at the lower right of the workspace. It lists four things to try, and each line ticks itself off when you have done it:
+
+1. Click some steps or draw notes.
+2. Press Play ([Space]).
+3. Double-click a channel's name to choose its sound.
+4. Open the Export dialog, which makes the file for your phone.
+
+The card goes away two seconds after the last line is ticked, or at once when you press **Got it**. It does not cover the toolbar and it waits behind any dialog that is open. It appears only on a tune that was just made: no file, nothing to undo, no notes.
+
+To see it again, choose **Show first steps** in the Help menu.
+
+> The fourth line is ticked when you open the [[export|Export dialog]], not when a file is written. Exporting a ringtone (MMF) is still being built; see [[export]].

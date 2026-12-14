@@ -58,6 +58,11 @@ void problemsLight(App& app, bool words = true);
 // tool it opens on.
 void tuneToolsDialog(App& app, bool* open);
 
+// "Find the patterns" (Tools menu): splits a tune into the patterns it repeats. joinIntoOnePattern is the reverse,
+// "Make it one pattern", as one undo step; false when it could not keep the sound (the tune is left as it is).
+void patternizeDialog(App& app, bool* open);
+bool joinIntoOnePattern(App& app);
+
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
 void exportDialog(App& app, bool* open);
 
@@ -68,7 +73,10 @@ void aboutBox(bool* open);
 void settingsDialog(App& app, bool* open);
 
 // The toolbar's chip button with its chooser: shows the chip the tune is written for and lets the user pick another.
-void chipButton(App& app, float widthAt100);
+void chipButton(App& app, float widthAt100, bool compact = false);
+// Opens the chip button's chooser at the next frame, for windows that offer another chip (Speech on a chip with no
+// voice).
+void openChipChooser();
 
 // Every control of the theme in one window, for judging the look.
 void galleryWindow(bool* open);

@@ -1,0 +1,15 @@
+@title = Where the files of Edifon are
+@keywords = settings, ini, appdata, recovery, crash, layout, folder, portable, voices, engines, recipe
+
+| What | Where |
+| --- | --- |
+| Settings | edifon.ini. If a file of that name is beside edifon.exe, it is used and Edifon is portable. Otherwise it is in your Edifon folder in Application Data (the folder named by %APPDATA%, then Edifon) |
+| The window layout | edifon-layout.ini, in the same folder as edifon.ini |
+| Recovery copies | the folder recovery, in the same folder as edifon.ini. See [[recovery]] |
+| Crash reports | the folder crashes, in your Edifon folder in Application Data: a text report and a minidump. A report names the version and where it failed; send it with a description if you report a problem |
+| The last recipe of Convert many files | batch-recipe.ini, in your Edifon folder in Application Data |
+| Yamaha's engines | the folder engines beside edifon.exe, or the folder named by the environment variable EDIFON_ENGINES_DIR. See [[trouble-engines]] |
+| Voice libraries | a folder called voices (the Voice window names the places it looked in when it finds none), or the folder named by the environment variable EDIFON_VOICES_DIR; the tool tools\fetch-voices.cmd fills it from Yamaha's tools. See [[voice]] |
+| Your projects | wherever you save them; **Settings > Folders** says where a new project goes first, by default the Documents folder |
+
+To start from nothing, close Edifon and delete edifon.ini and edifon-layout.ini; the next start has the first look and layout again. Your tunes are not in those files.

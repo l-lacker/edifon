@@ -33,6 +33,6 @@ struct StreamWaveList {
 };
 
 StreamWaveList readStreamWaveList(ByteSpan data, Findings* findings = nullptr);
-std::vector<std::uint8_t> writeStreamWaveList(const StreamWaveList& list);
+std::vector<std::uint8_t> writeStreamWaveList(const StreamWaveList& list, Findings* findings = nullptr);
 
 }  // namespace edifon::core::voicefile

@@ -11,8 +11,10 @@ namespace voicetest {
 typedef std::vector<std::uint8_t> Bytes;
 
 inline Bytes bytes(std::initializer_list<int> v) {
-    Bytes b;
-    for (int x : v) b.push_back((std::uint8_t)x);
+    // sized up front: growing by push_back from empty trips a false -Wstringop-overflow in GCC 16 (SSE2 build)
+    Bytes b(v.size());
+    std::size_t i = 0;
+    for (int x : v) b[i++] = (std::uint8_t)x;
     return b;
 }
 

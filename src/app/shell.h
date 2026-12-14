@@ -9,6 +9,8 @@ struct ShellOptions {
     bool showGallery = false;   // the control gallery, for looking at the theme
     bool demoSong = false;      // start with the demo tune open
     std::string openPath;       // a file to open at start
+    std::string windows;        // development: show only these windows, comma separated (see app/main.cpp)
+    bool newTune = false;       // development: start with an empty tune
 };
 
 // Draws one frame of the interface. "seconds" is the time since the last frame. Returns false when the user

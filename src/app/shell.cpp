@@ -586,6 +586,17 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             a.haveDocument = true;
         }
         if (!options.openPath.empty()) openPath(a, options.openPath);
+        if (options.newTune) newTune(a);
+        if (!options.windows.empty()) {
+            // for pictures of one window at a time: exactly the windows named
+            View& v = a.view;
+            bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
+                             &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport};
+            const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
+                                   "problems", "inspector", "help", "gallery", "about", "settings", "export"};
+            const std::string list = "," + options.windows + ",";
+            for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
+        }
     }
     bool quit = false;
     if (frameTakeCloseRequest()) attempt(a, After::Quit);

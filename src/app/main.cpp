@@ -19,6 +19,11 @@
 //   --font <name>       segoe or tahoma
 //   --lang <code>       en or ru
 //   --uiscale <s>       the user's interface scale (1 = 100 %)
+//   --windows <list>    show only these windows and dialogs, comma separated (browser, channels, pianoroll,
+//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export)
+//   --new               start with an empty tune open (to look at empty states)
+//   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error
+//                       and quit (to measure what keeps the program awake)
 #include <windows.h>
 
 #include <d3d9.h>
@@ -63,6 +68,9 @@ struct Options {
     std::wstring theme, font, language, script;
     std::wstring openPath;  // a file named on the command line: opened at start
     float userScale = 1.0f;
+    std::wstring windows;
+    bool newTune = false;
+    double idleSeconds = 0.0;
 };
 
 IDirect3D9* g_d3d = nullptr;
@@ -103,6 +111,9 @@ Options parseOptions() {
         else if (a == L"--script" && more) o.script = argv[++i];
         else if (!a.empty() && a[0] != L'-') o.openPath = a;
         else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
+        else if (a == L"--windows" && more) o.windows = argv[++i];
+        else if (a == L"--new") o.newTune = true;
+        else if (a == L"--idle-test" && more) o.idleSeconds = _wtof(argv[++i]);
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
@@ -567,6 +578,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     shell.showGallery = options.gallery;
     shell.demoSong = options.demo;
     shell.openPath = edifon::platform::narrow(options.openPath);
+    shell.windows = edifon::platform::narrow(options.windows);
+    shell.newTune = options.newTune;
+    const std::int64_t idleStart = edifon::platform::monotonicMicros();
+    int idleFrames = 0;
 
     ScriptState script;
     if (!options.script.empty()) {
@@ -649,6 +664,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             lastPresent = edifon::platform::monotonicMicros();
         }
         if (g_wakeFrames > 0) g_wakeFrames--;
+        if (options.idleSeconds > 0.0) {
+            idleFrames++;
+            if ((double)(edifon::platform::monotonicMicros() - idleStart) > options.idleSeconds * 1e6) {
+                std::fprintf(stderr, "frames %d in %.1f s\n", idleFrames, options.idleSeconds);
+                std::fflush(stderr);
+                done = true;
+            }
+        }
     }
 
     if (!automated) {

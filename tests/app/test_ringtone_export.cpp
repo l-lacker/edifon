@@ -164,3 +164,22 @@ TEST_CASE("ringtone export: the text codes") {
     CHECK(codeTypeOf(TextCode::Utf8) == 0x23);
     for (int i = 0; i < kTextCodeCount; i++) CHECK(std::string(textCodeName((TextCode)i)).size() > 3);
 }
+
+TEST_CASE("ringtone export: the same sentence is said once") {
+    Song s = tune(Chip::MA2);
+    // three channels on a voice that MA-2 cannot write without a definition give the same error three times
+    for (int ch = 1; ch < 4; ch++) {
+        Note n;
+        n.start = 0;
+        n.length = kTicksPerQuarter;
+        n.key = 60;
+        n.velocity = 100;
+        addNote(editPart(s, 0, ch), n);
+        s.channels[(std::size_t)ch].voice = VoiceRef::preset(124, 0, 59);
+    }
+    const RingtonePlan p = planRingtone(s, RingtoneOptions());
+    for (std::size_t i = 0; i < p.errors.size(); i++)
+        for (std::size_t j = i + 1; j < p.errors.size(); j++) CHECK(p.errors[i] != p.errors[j]);
+    for (std::size_t i = 0; i < p.notes.size(); i++)
+        for (std::size_t j = i + 1; j < p.notes.size(); j++) CHECK(p.notes[i] != p.notes[j]);
+}

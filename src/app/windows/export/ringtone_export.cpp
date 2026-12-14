@@ -98,9 +98,15 @@ RingtonePlan planRingtone(const Song& song, const RingtoneOptions& options, Tran
     p.voices = (int)song.voices.size();
     p.sounds = (int)song.samples.size();
     p.sizeLimit = chipFileLimit(song.target);
+    // One sentence once: a finding comes for each channel or part, and the same words three times say nothing more.
+    const auto addOnce = [](std::vector<std::string>* list, const std::string& sentence) {
+        for (const std::string& s : *list)
+            if (s == sentence) return;
+        list->push_back(sentence);
+    };
     for (const core::Finding& f : findings.all()) {
-        if (f.severity == core::Severity::Error) p.errors.push_back(findingSentence(f, tr));
-        else if (f.severity == core::Severity::Warning || f.code == "convert.smaf.not_compressed" || f.code == "convert.smaf.copy_status") p.notes.push_back(findingSentence(f, tr));
+        if (f.severity == core::Severity::Error) addOnce(&p.errors, findingSentence(f, tr));
+        else if (f.severity == core::Severity::Warning || f.code == "convert.smaf.not_compressed" || f.code == "convert.smaf.copy_status") addOnce(&p.notes, findingSentence(f, tr));
     }
     if (p.bytes.empty() && p.errors.empty()) p.errors.push_back(tr("The tune cannot be written as a file of this kind."));
     p.ok = !p.bytes.empty() && p.errors.empty();

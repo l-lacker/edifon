@@ -119,7 +119,7 @@ void midiImportDialog(App& app) {
         return;
     }
     char text[400];
-    std::snprintf(text, sizeof text, TR("%s: %d notes on %d channels."), platform::baseName(g.path).c_str(), g.notes, g.channels);
+    std::snprintf(text, sizeof text, TC("%s: %d {1#note|notes} on %d {2#channel|channels}.", {0, g.notes, g.channels}).c_str(), platform::baseName(g.path).c_str(), g.notes, g.channels);
     ImGui::PushFont(t.f.bold, 0.0f);
     ImGui::TextUnformatted(text);
     ImGui::PopFont();

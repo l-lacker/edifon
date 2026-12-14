@@ -56,7 +56,7 @@ struct Issue {
 };
 
 // The message with its arguments put in.
-std::string issueText(const Issue& issue);
+std::string issueText(const Issue& issue, const char* language = "en");
 
 // Numbers that are not in the song model yet and that the exporter supplies. -1 = not known, so not checked.
 struct StreamUse {

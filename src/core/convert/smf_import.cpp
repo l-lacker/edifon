@@ -7,6 +7,7 @@
 #include <string>
 
 #include "core/convert/text.h"
+#include "core/message.h"
 #include "core/model/edit.h"
 #include "core/smf/tempo.h"
 
@@ -103,9 +104,9 @@ bool xfTitle(const std::string& text, std::string* title) {
     return true;
 }
 
-std::string count(std::size_t n, const char* what) {
-    return std::to_string(n) + " " + what;
-}
+std::string count(std::size_t n, const char* forms) { return counted((long long)n, forms); }
+
+std::string verb(std::size_t n, const char* forms) { return pluralForm("en", (long long)n, forms); }
 
 }  // namespace
 
@@ -164,7 +165,7 @@ Song importSmf(const smf::File& file, const SmfImportOptions& options, Findings*
         return a.index < b.index;
     });
     for (const std::pair<const int, std::size_t>& d : droppedChannelEvents)
-        fin.warn("convert.smf.channel_dropped", "channel " + std::to_string(d.first + 1) + " does not exist on " + chipName(options.target.chip) + "; its " + count(d.second, "events") + " were dropped");
+        fin.warn("convert.smf.channel_dropped", "channel " + std::to_string(d.first + 1) + " does not exist on " + chipName(options.target.chip) + "; its " + count(d.second, "event|events") + verb(d.second, " was| were") + " dropped");
 
     std::vector<ChanState> chans((std::size_t)channelTotal);
 
@@ -358,12 +359,12 @@ Song importSmf(const smf::File& file, const SmfImportOptions& options, Findings*
 
     if (!haveTempo && !file.division.smpte) fin.note("convert.smf.no_tempo", "the file has no tempo event; 120 beats per minute was assumed");
     if (meterClamped) fin.warn("convert.smf.meter_unsupported", "a time signature outside 1/32 to 64/32 was clamped");
-    if (controllersDropped != 0) fin.warn("convert.smf.controllers_dropped", count(controllersDropped, "controller or pressure events") + " have no place in the song and were dropped");
-    if (metaDropped != 0) fin.note("convert.smf.meta_dropped", count(metaDropped, "meta events") + " have no place in the song and were dropped");
-    if (resetsDropped != 0) fin.note("convert.smf.reset_dropped", count(resetsDropped, "GM, GS or XG reset messages") + " were dropped");
-    if (!raw.empty()) fin.note("convert.smf.sysex_kept", count(raw.size(), "system exclusive messages") + " were kept as raw events of channel 1");
-    if (unterminated != 0) fin.warn("convert.smf.unterminated_note", count(unterminated, "notes") + " have no note-off; they end at the end of the file");
-    if (strayOffs != 0) fin.note("convert.smf.stray_note_off", count(strayOffs, "note-offs") + " have no note-on and were ignored");
+    if (controllersDropped != 0) fin.warn("convert.smf.controllers_dropped", count(controllersDropped, "controller or pressure event|controller or pressure events") + verb(controllersDropped, " has| have") + " no place in the song and " + verb(controllersDropped, "was|were") + " dropped");
+    if (metaDropped != 0) fin.note("convert.smf.meta_dropped", count(metaDropped, "meta event|meta events") + verb(metaDropped, " has| have") + " no place in the song and " + verb(metaDropped, "was|were") + " dropped");
+    if (resetsDropped != 0) fin.note("convert.smf.reset_dropped", count(resetsDropped, "GM, GS or XG reset message|GM, GS or XG reset messages") + verb(resetsDropped, " was| were") + " dropped");
+    if (!raw.empty()) fin.note("convert.smf.sysex_kept", count(raw.size(), "system exclusive message|system exclusive messages") + verb(raw.size(), " was| were") + " kept as raw " + pluralForm("en", (long long)raw.size(), "event|events") + " of channel 1");
+    if (unterminated != 0) fin.warn("convert.smf.unterminated_note", count(unterminated, "note|notes") + verb(unterminated, " has| have") + " no note-off; " + verb(unterminated, "it ends|they end") + " at the end of the file");
+    if (strayOffs != 0) fin.note("convert.smf.stray_note_off", count(strayOffs, "note-off|note-offs") + verb(strayOffs, " has| have") + " no note-on and " + verb(strayOffs, "was|were") + " ignored");
 
     // the song
     auto pattern = std::make_shared<Pattern>();

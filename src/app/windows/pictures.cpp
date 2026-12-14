@@ -635,7 +635,7 @@ void picturePopup(App& app) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     if (r.key >= 0) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", TR("Its clear parts stay clear: what is behind the picture shows through them."));
-    std::snprintf(text, sizeof text, TR("It adds %d bytes to the file."), (int)f.png.size());
+    std::snprintf(text, sizeof text, TC("It adds %d {#byte|bytes} to the file.", {(long long)f.png.size()}).c_str(), (int)f.png.size());
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(4.0f)));

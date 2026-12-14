@@ -41,7 +41,7 @@ void drawReport(const Report& report, float height) {
         char head[200];
         char count[96];
         if (group.rows.size() == 1) std::snprintf(count, sizeof count, "%s", TR("1 change"));
-        else std::snprintf(count, sizeof count, TR("%d changes"), (int)group.rows.size());
+        else std::snprintf(count, sizeof count, TC("%d {#change|changes}", {(long long)group.rows.size()}).c_str(), (int)group.rows.size());
         if (group.affected > (long long)group.rows.size()) std::snprintf(head, sizeof head, TR("%s: %s, %lld affected"), TR(group.kind.c_str()), count, group.affected);
         else std::snprintf(head, sizeof head, "%s: %s", TR(group.kind.c_str()), count);
         ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);

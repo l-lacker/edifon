@@ -3,29 +3,14 @@
 #include <algorithm>
 
 #include "core/check/check_internal.h"
+#include "core/message.h"
 
 namespace edifon::core {
 
 using namespace check_detail;
 
-std::string issueText(const Issue& issue) {
-    std::string out;
-    const std::string& m = issue.message;
-    for (size_t i = 0; i < m.size(); i++) {
-        if (m[i] == '{') {
-            size_t j = i + 1;
-            size_t index = 0;
-            bool digits = false;
-            while (j < m.size() && m[j] >= '0' && m[j] <= '9') { index = index * 10 + (size_t)(m[j] - '0'); j++; digits = true; }
-            if (digits && j < m.size() && m[j] == '}' && index < issue.args.size()) {
-                out += issue.args[index];
-                i = j;
-                continue;
-            }
-        }
-        out += m[i];
-    }
-    return out;
+std::string issueText(const Issue& issue, const char* language) {
+    return formatMessage(issue.message, issue.args, language);
 }
 
 bool CheckOptions::enabled(const char* code) const {

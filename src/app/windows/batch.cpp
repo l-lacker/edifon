@@ -76,7 +76,7 @@ void reportAdded(State& s, int added) {
     char b[96];
     if (added <= 0) s.message = TR("Nothing new to add.");
     else {
-        std::snprintf(b, sizeof b, added == 1 ? TR("%d file added.") : TR("%d files added."), added);
+        std::snprintf(b, sizeof b, TC("%d {#file|files} added.", {added}).c_str(), added);
         s.message = b;
     }
     s.view = s.view == ResultsView::Run && !s.running ? ResultsView::Nothing : s.view;
@@ -705,7 +705,7 @@ void drawResults(State& s, float width, float height) {
     } else {
         const std::size_t total = s.progress.total;
         char line[200];
-        if (s.running) std::snprintf(line, sizeof line, TR("%u of %u files done"), (unsigned)s.rows.size(), (unsigned)total);
+        if (s.running) std::snprintf(line, sizeof line, TC("%u of %u {1#file|files} done", {(long long)s.rows.size(), (long long)total}).c_str(), (unsigned)s.rows.size(), (unsigned)total);
         else std::snprintf(line, sizeof line, "%s", bm::summaryLine(s.done, s.skipped, s.failed).c_str());
         ImGui::PushFont(t.f.bold, 0.0f);
         ImGui::TextUnformatted(line);
@@ -824,7 +824,7 @@ void drawBar(State& s) {
     const std::size_t n = s.list.usableCount();
     const bool ok = n > 0;
     char run[96];
-    std::snprintf(run, sizeof run, n == 1 ? TR("Convert %u file") : TR("Convert %u files"), (unsigned)n);
+    std::snprintf(run, sizeof run, TC("Convert %u {#file|files}", {(long long)n}).c_str(), (unsigned)n);
     const float runW = std::max(px(150.0f), ImGui::CalcTextSize(run).x + px(30.0f));
     const float tryW = buttonWidth(TR("Try on one file"), false) + px(12.0f);
     ImGui::AlignTextToFramePadding();

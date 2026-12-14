@@ -397,7 +397,7 @@ std::string voiceSummary(const Voice& v, bool handy) {
     else std::snprintf(b, sizeof b, TR(", bank %02X:%02X, program %u"), v.place.bankMsb, v.place.bankLsb, v.place.program);
     s += b;
     if (v.kind == VoiceKind::Fm || v.kind == VoiceKind::AlFm) {
-        std::snprintf(b, sizeof b, TR(", algorithm %u, %d operators"), v.fm.alg, operatorCount(v));
+        std::snprintf(b, sizeof b, TC(", algorithm %u, %d {#operator|operators}", {operatorCount(v)}).c_str(), v.fm.alg, operatorCount(v));
         s += b;
     } else if (v.kind == VoiceKind::Wave || v.kind == VoiceKind::AlWave) {
         std::snprintf(b, sizeof b, v.wave.rom ? TR(", %u Hz, built-in wave %u") : TR(", %u Hz, wave %u"), (unsigned)v.wave.fs, v.wave.waveId);
@@ -443,14 +443,14 @@ void describeSetup(const Inspected& in, const Node& n, Detail* d) {
         } else if (m.kind == SetupKind::Wave) {
             WaveMessage w;
             if (decodeWaveMessage(span, &w)) {
-                std::snprintf(b, sizeof b, TR("wave number %u, %u bytes of samples"), w.id, (unsigned)w.samples.size());
+                std::snprintf(b, sizeof b, TC("wave number %u, %u {#byte|bytes} of samples", {(long long)w.samples.size()}).c_str(), w.id, (unsigned)w.samples.size());
                 r.summary = b;
             }
             waves++;
         } else if (m.kind == SetupKind::UserWaveform) {
             UserWaveformMessage w;
             if (decodeUserWaveformMessage(span, &w)) {
-                std::snprintf(b, sizeof b, TR("waveform set %u, %u bytes"), w.ws, (unsigned)w.data.size());
+                std::snprintf(b, sizeof b, TC("waveform set %u, %u {#byte|bytes}", {(long long)w.data.size()}).c_str(), w.ws, (unsigned)w.data.size());
                 r.summary = b;
             }
         }
@@ -497,7 +497,7 @@ void describeSequence(const Inspected& in, const Node& n, Detail* d) {
     add(d, TR("Last event at"), b);
     add(d, TR("End of sequence event"), yesNo(s.ended));
     if (!d->events.inFile) {
-        std::snprintf(b, sizeof b, TR("%u bytes, packed from %u bytes"), (unsigned)s.compressed.size(), (unsigned)s.decoded.size());
+        std::snprintf(b, sizeof b, TC("%u {0#byte|bytes}, packed from %u {1#byte|bytes}", {(long long)s.compressed.size(), (long long)s.decoded.size()}).c_str(), (unsigned)s.compressed.size(), (unsigned)s.decoded.size());
         add(d, TR("Huffman coding"), b, n.dataBegin, n.chunk->data.size());
         d->about += std::string(" ") + TR("This sequence is stored Huffman-coded: the events below are read from the unpacked data, so they have no bytes of their own in the file.");
     }
@@ -587,7 +587,7 @@ Detail describe(const Inspected& in, int index) {
             d.about = chunkAbout(id::kFile);
             add(&d, TR("Chunk ID"), "MMMD", 0, std::min<std::size_t>(4, in.bytes.size()));
             char b[96];
-            std::snprintf(b, sizeof b, TR("%u bytes after the size field, the CRC included"), f.declaredSize);
+            std::snprintf(b, sizeof b, TC("%u {#byte|bytes} after the size field, the CRC included", {(long long)f.declaredSize}).c_str(), f.declaredSize);
             add(&d, TR("Size field"), b, 4, std::min<std::size_t>(4, in.bytes.size() > 4 ? in.bytes.size() - 4 : 0));
             add(&d, TR("File size"), sizeText(in.bytes.size()));
             if (f.packed) add(&d, TR("Packed"), std::string(TR("yes: the file was LZSS-packed and is shown unpacked")) + " (" + sizeText(in.inputSize) + ")");

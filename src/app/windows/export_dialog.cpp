@@ -212,7 +212,7 @@ void refresh(App& app) {
         if (g.kind == KMidi) {
             const ex::MidiPlan p = ex::planMidi(song, g.midiFormat, g.midiMuted);
             g.summaryOk = p.ok;
-            std::snprintf(text, sizeof text, TR("%s, %s, %d tracks"), ex::formatSize(p.bytes).c_str(), ex::formatDuration(p.seconds).c_str(), p.tracks);
+            std::snprintf(text, sizeof text, TC("%s, %s, %d {#track|tracks}", {p.tracks}).c_str(), ex::formatSize(p.bytes).c_str(), ex::formatDuration(p.seconds).c_str(), p.tracks);
             g.summary = p.ok ? text : TR("The tune cannot be written as a MIDI file.");
         } else if (g.kind == KWav) {
             const ex::WavPlan p = ex::planWav(song, g.wavWhole, app.view.pattern, g.passes, g.keepTail);
@@ -516,7 +516,7 @@ void donePage() {
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     char text[160];
     if (g.outWav) std::snprintf(text, sizeof text, TR("%s, %s, 48 kHz stereo"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str());
-    else std::snprintf(text, sizeof text, TR("%s, %s, %d tracks"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str(), g.outTracks);
+    else std::snprintf(text, sizeof text, TC("%s, %s, %d {#track|tracks}", {g.outTracks}).c_str(), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str(), g.outTracks);
     label(text);
     if (g.truncated) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
@@ -556,7 +556,7 @@ void checksLine(App& app, bool* closeDialog) {
     else {
         char buf[320];
         if (g.problemCount == 1) std::snprintf(buf, sizeof buf, TR("1 problem: %s"), g.firstProblem.c_str());
-        else std::snprintf(buf, sizeof buf, TR("%d problems: the first is %s"), g.problemCount, g.firstProblem.c_str());
+        else std::snprintf(buf, sizeof buf, TC("%d {#problem|problems}: the first is %s", {g.problemCount}).c_str(), g.problemCount, g.firstProblem.c_str());
         text = buf;
     }
     ImGui::SetCursorScreenPos(ImVec2(p.x + px(18.0f), p.y));

@@ -93,7 +93,7 @@ std::string describe(const core::Song& song, int channel) {
 std::string kindText(const core::Voice& v) {
     char text[96];
     switch (v.kind) {
-        case core::VoiceKind::Fm: std::snprintf(text, sizeof text, TR("FM, %d operators"), std::max(2, core::operatorCount(v))); break;
+        case core::VoiceKind::Fm: std::snprintf(text, sizeof text, TC("FM, %d {#operator|operators}", {std::max(2, core::operatorCount(v))}).c_str(), std::max(2, core::operatorCount(v))); break;
         case core::VoiceKind::Wave: std::snprintf(text, sizeof text, "%s", TR("Wavetable")); break;
         case core::VoiceKind::AlFm: std::snprintf(text, sizeof text, "%s", TR("AL over FM")); break;
         case core::VoiceKind::AlWave: std::snprintf(text, sizeof text, "%s", TR("AL over a wave")); break;
@@ -306,7 +306,7 @@ void chooser(App& app, int channel) {
     } else if (!librariesReady()) {
         std::snprintf(line, sizeof line, TR("Reading the voice libraries in %s. A search finds the voices of the files read so far."), folder.c_str());
     } else {
-        std::snprintf(line, sizeof line, TR("Voice libraries from %s: %d files."), folder.c_str(), (int)libraries().files().size());
+        std::snprintf(line, sizeof line, TC("Voice libraries from %s: %d {1#file|files}.", {0, (long long)libraries().files().size()}).c_str(), folder.c_str(), (int)libraries().files().size());
     }
     ImGui::TextUnformatted(line);
     ImGui::PopStyleColor();

@@ -1,6 +1,7 @@
 #include "app/windows/problems/problems_model.h"
 
 #include "platform/time.h"
+#include "ui/i18n.h"
 
 namespace edifon::app::problems {
 
@@ -49,7 +50,7 @@ bool Cache::update(const core::Song& song, std::uint64_t revision, bool inGestur
 std::string sentence(const core::Issue& issue, Translate translate) {
     core::Issue shown = issue;
     if (translate != nullptr) shown.message = translate(issue.message.c_str());
-    return core::issueText(shown);
+    return core::issueText(shown, ui::language());
 }
 
 PlaceParts placeParts(const core::Song& song, const core::Place& place) {

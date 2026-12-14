@@ -444,12 +444,12 @@ std::string hexText(const std::uint8_t* data, std::size_t count, std::size_t max
 std::string sizeText(std::uint64_t bytes) {
     char buf[64];
     if (bytes < 1024) {
-        std::snprintf(buf, sizeof buf, bytes == 1 ? TR("%u byte") : TR("%u bytes"), (unsigned)bytes);
+        std::snprintf(buf, sizeof buf, TC("%u {#byte|bytes}", {(long long)bytes}).c_str(), (unsigned)bytes);
         return buf;
     }
     const double kb = (double)bytes / 1024.0;
-    if (kb < 1000.0) std::snprintf(buf, sizeof buf, TR("%.1f KB (%u bytes)"), kb, (unsigned)bytes);
-    else std::snprintf(buf, sizeof buf, TR("%.1f MB (%u bytes)"), kb / 1024.0, (unsigned)bytes);
+    if (kb < 1000.0) std::snprintf(buf, sizeof buf, TC("%.1f KB (%u {#byte|bytes})", {(long long)bytes}).c_str(), kb, (unsigned)bytes);
+    else std::snprintf(buf, sizeof buf, TC("%.1f MB (%u {#byte|bytes})", {(long long)bytes}).c_str(), kb / 1024.0, (unsigned)bytes);
     return buf;
 }
 
@@ -468,10 +468,10 @@ std::string findingsSummary(const Inspected& in) {
     }
     char buf[128];
     if (e + w + n == 0) return TR("Nothing to report about this file");
-    if (e > 0 && w == 0 && n == 0) { std::snprintf(buf, sizeof buf, e == 1 ? TR("%u error in this file") : TR("%u errors in this file"), e); return buf; }
-    if (w > 0 && e == 0 && n == 0) { std::snprintf(buf, sizeof buf, w == 1 ? TR("%u warning about this file") : TR("%u warnings about this file"), w); return buf; }
-    if (n > 0 && e == 0 && w == 0) { std::snprintf(buf, sizeof buf, n == 1 ? TR("%u note about this file") : TR("%u notes about this file"), n); return buf; }
-    std::snprintf(buf, sizeof buf, TR("%u errors, %u warnings, %u notes about this file"), e, w, n);
+    if (e > 0 && w == 0 && n == 0) { std::snprintf(buf, sizeof buf, TC("%u {#error|errors} in this file", {(long long)e}).c_str(), e); return buf; }
+    if (w > 0 && e == 0 && n == 0) { std::snprintf(buf, sizeof buf, TC("%u {#warning|warnings} about this file", {(long long)w}).c_str(), w); return buf; }
+    if (n > 0 && e == 0 && w == 0) { std::snprintf(buf, sizeof buf, TC("%u {#note|notes} about this file", {(long long)n}).c_str(), n); return buf; }
+    std::snprintf(buf, sizeof buf, TC("%u {0#error|errors}, %u {1#warning|warnings}, %u {2#note|notes} about this file", {(long long)e, (long long)w, (long long)n}).c_str(), e, w, n);
     return buf;
 }
 

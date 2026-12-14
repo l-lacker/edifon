@@ -18,7 +18,9 @@
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/browser/browser_system.h"
+#include "app/windows/chips/chip_rows.h"
 #include "app/windows/export/export_job.h"
+#include "app/windows/export/ringtone_export.h"
 #include "core/check/check.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -46,7 +48,7 @@ struct Problem {
 
 struct State {
     bool opened = false;
-    int kind = KMidi;
+    int kind = KRingtone;
     int page = POptions;
 
     // the options
@@ -55,6 +57,15 @@ struct State {
     bool wavWhole = true;
     int passes = 1;
     bool keepTail = true;
+
+    // the ringtone page
+    ex::RingtoneOptions rt;
+    ex::RingtoneOptions planOptions;
+    ex::RingtonePlan plan;
+    bool planValid = false;
+    std::uint64_t planRevision = 0;
+    bool outRingtone = false;
+    bool moreOpen = false;
 
     ex::RenderJob job;
 
@@ -221,14 +232,36 @@ void refresh(App& app) {
                 g.summary = text;
             }
         } else {
-            g.summary = TR("Saving ringtones is being built");
+            g.summaryOk = g.planValid && g.plan.ok;
+            if (g.planValid) {
+                std::snprintf(text, sizeof text, "%s, %s", ex::formatSize(g.plan.bytes.size()).c_str(), ex::formatDuration(g.plan.seconds).c_str());
+                g.summary = g.plan.ok ? text : TR("This tune cannot be written as it is: see the note on the right.");
+            }
         }
     }
+}
+
+// The file the ringtone page would write, made again on a copy whenever the tune or an option changes (it is fast).
+void refreshPlan(App& app) {
+    if (g.kind != KRingtone || app.doc.inGesture()) return;
+    if (g.planValid && g.planRevision == app.doc.revision() && g.planOptions.textCode == g.rt.textCode && g.planOptions.compress == g.rt.compress &&
+        g.planOptions.silencedChannels == g.rt.silencedChannels)
+        return;
+    g.plan = ex::planRingtone(app.doc.song(), g.rt, T);
+    g.planOptions = g.rt;
+    g.planRevision = app.doc.revision();
+    g.planValid = true;
+    g.summaryKey.clear();
 }
 
 void begin(App& app) {
     g.job.reset();
     g.opened = true;
+    g.kind = KRingtone;
+    g.planValid = false;
+    g.moreOpen = false;
+    g.rt = ex::RingtoneOptions();
+    g.rt.compress = app.doc.song().target.compress;
     g.page = POptions;
     g.cancelledNote = false;
     g.checksValid = false;
@@ -237,7 +270,6 @@ void begin(App& app) {
         const engine::Chip chip = i == 0 ? engine::Chip::Ma5 : engine::Chip::Ma7;
         g.engineOk[i] = ex::engineAvailable(chip, &g.engineSearched[i]);
     }
-    (void)app;
 }
 
 bool engineReady(App& app) {
@@ -292,22 +324,24 @@ std::string suggestedName(const App& app) {
     return name;
 }
 
-// Where the file goes: the system's Save dialog, or, in a development run, the folder the environment names.
-bool askPath(const App& app, bool wav, std::string* path) {
+// Where the file goes: the system's Save dialog, or, in a development run, the folder the environment names. ext is the
+// extension without its dot: "mid", "wav", "mmf" or "spf".
+bool askPath(const App& app, const std::string& ext, std::string* path) {
     const std::string name = suggestedName(app);
-    const std::string ext = wav ? ".wav" : ".mid";
     const std::string dev = browser::environmentValue("EDIFON_EXPORT_FOLDER");
     if (!dev.empty()) {
-        *path = platform::join(dev, name + ext);
+        *path = platform::join(dev, name + "." + ext);
         return true;
     }
     platform::SaveFileOptions o;
-    o.title = wav ? TR("Export sound") : TR("Export MIDI file");
     platform::FileFilter filter;
-    filter.name = wav ? TR("WAV sound (*.wav)") : TR("MIDI file (*.mid)");
-    filter.pattern = wav ? "*.wav" : "*.mid";
+    if (ext == "wav") { o.title = TR("Export sound"); filter.name = TR("WAV sound (*.wav)"); }
+    else if (ext == "mmf") { o.title = TR("Export ringtone"); filter.name = TR("Ringtone (*.mmf)"); }
+    else if (ext == "spf") { o.title = TR("Export sound effect"); filter.name = TR("Sound effect (*.spf)"); }
+    else { o.title = TR("Export MIDI file"); filter.name = TR("MIDI file (*.mid)"); }
+    filter.pattern = "*." + ext;
     o.filters.push_back(filter);
-    o.defaultExtension = wav ? "wav" : "mid";
+    o.defaultExtension = ext;
     o.startDir = startFolder(app);
     o.initialName = name;
     return platform::saveFileDialog(frameNativeWindow(), o, path) && !path->empty();
@@ -327,7 +361,7 @@ void exportMidi(App& app) {
         return;
     }
     std::string path;
-    if (!askPath(app, false, &path)) return;
+    if (!askPath(app, "mid", &path)) return;
     std::string error;
     if (!platform::writeFileAtomic(path, bytes, &error)) {
         failureProblem(ex::Failure::WriteFailed, path + "\n" + error, engine::Chip::Ma5);
@@ -339,6 +373,26 @@ void exportMidi(App& app) {
     g.outTracks = tracks;
     g.outSeconds = app.doc.song().time.ticksToMs(core::songLength(app.doc.song())) / 1000.0;
     g.outWav = false;
+    g.outRingtone = false;
+    g.truncated = false;
+    g.page = PDone;
+}
+
+void exportRingtone(App& app) {
+    if (!g.planValid || !g.plan.ok) return;
+    std::string path;
+    if (!askPath(app, g.plan.phrase ? "spf" : "mmf", &path)) return;
+    std::string error;
+    if (!platform::writeFileAtomic(path, g.plan.bytes, &error)) {
+        failureProblem(ex::Failure::WriteFailed, path + "\n" + error, engine::Chip::Ma5);
+        return;
+    }
+    rememberFolder(path);
+    g.outPath = path;
+    g.outBytes = g.plan.bytes.size();
+    g.outSeconds = g.plan.seconds;
+    g.outWav = false;
+    g.outRingtone = true;
     g.truncated = false;
     g.page = PDone;
 }
@@ -357,7 +411,7 @@ void exportWav(App& app) {
         return;
     }
     std::string path;
-    if (!askPath(app, true, &path)) return;
+    if (!askPath(app, "wav", &path)) return;
     const ex::WavPlan plan = ex::planWav(song, g.wavWhole, app.view.pattern, g.passes, g.keepTail);
     spec.makeSource = ex::makeEngineSource;
     spec.passes = g.passes;
@@ -383,6 +437,7 @@ void pollJob(App& app) {
         g.outBytes = s.fileBytes;
         g.outSeconds = s.lengthMs / 1000.0;
         g.outWav = true;
+        g.outRingtone = false;
         g.truncated = s.truncated;
         g.page = PDone;
         g.job.reset();
@@ -398,11 +453,115 @@ void pollJob(App& app) {
 
 // --- the pages ---------------------------------------------------------------------------------------------------------
 
-void ringtonePage() {
-    heading(TR("Ringtone (MMF)"));
-    wrapped(TR("Saving ringtones is being built."), false);
+// How full the chip's limit is: an inset bar with a lit part, amber near the limit and red above it.
+void sizeBar(double fill, float width) {
+    const Theme& t = theme();
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const ImVec2 size(width, t.rowHeight);
+    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
+    ImGui::ItemSize(size);
+    if (!ImGui::ItemAdd(bb, 0)) return;
+    ImDrawList* dl = window->DrawList;
+    drawSurface(dl, bb.Min, bb.Max, Surface::Inset, t.c.inset, t.rounding);
+    const float inner = px(2.0f);
+    const float w = (bb.GetWidth() - inner * 2.0f) * (float)std::max(0.0, std::min(1.0, fill));
+    const ImU32 color = fill >= 1.0 ? t.c.bad : (fill >= 0.8 ? t.c.warn : t.c.good);
+    if (w >= 1.0f) drawShaded(dl, ImVec2(bb.Min.x + inner, bb.Min.y + inner), ImVec2(bb.Min.x + inner + std::floor(w), bb.Max.y - inner), lighten(color, 0.12f), darken(color, 0.12f), t.rounding * 0.6f);
+}
+
+// A caption in the dim colour and its value beside it, in a column of their own.
+void factRow(const char* caption, const std::string& value, float valueX, const char* hintText) {
+    ImGui::AlignTextToFramePadding();
+    label(caption);
+    ImGui::SameLine(valueX);
+    ImGui::TextUnformatted(value.c_str());
+    hint(hintText);
+}
+
+void ringtonePage(App& app, bool* closeDialog) {
+    const Theme& t = theme();
+    const core::Song& song = app.doc.song();
+    const bool phrase = song.target.phrase != 0;
+    heading(phrase ? TR("Sound effect (SPF)") : TR("Ringtone (MMF)"));
+    wrapped(phrase ? TR("A short sound effect file (SMAF Phrase) that phones can play, written for the chip this tune is made for.")
+                   : TR("The file a phone plays: an MMF ringtone, written for the chip this tune is made for. The tune is not changed."),
+            true);
+    section(TR("Written for"));
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::TextUnformatted(chips::chipLabel(song.target).c_str());
+    ImGui::PopFont();
+    hint(TR("The chip the file is written for: the chip of this tune"));
+    ImGui::SameLine(0, px(10.0f));
+    if (button(TR("Change..."))) {
+        app.view.openChipChooser = true;
+        *closeDialog = true;
+    }
+    hint(TR("Closes this dialog and opens the chip chooser, where the tune can be made for another chip"));
+    if (!g.planValid) return;
+    const ex::RingtonePlan& p = g.plan;
+
+    section(TR("What will be written"));
+    const float valueX = std::max({ImGui::CalcTextSize(TR("Length")).x, ImGui::CalcTextSize(TR("Voices of its own")).x, ImGui::CalcTextSize(TR("Recorded sounds")).x}) + px(24.0f);
+    char text[200];
+    const float barW = std::min(px(300.0f), ImGui::GetContentRegionAvail().x - px(8.0f));
+    sizeBar(p.fill(), barW);
+    hint(TR("How much of the largest file this chip takes the ringtone fills"));
+    if (p.sizeLimit > 0) std::snprintf(text, sizeof text, TR("%s of the %s this chip takes"), ex::formatSize(p.bytes.size()).c_str(), ex::formatSize((std::uint64_t)p.sizeLimit).c_str());
+    else std::snprintf(text, sizeof text, TR("%s (this chip has no limit that is known)"), ex::formatSize(p.bytes.size()).c_str());
+    label(text);
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    factRow(TR("Length"), ex::formatDuration(p.seconds), valueX, TR("How long the tune plays, in minutes and seconds"));
+    if (!p.phrase) {
+        std::snprintf(text, sizeof text, p.voices == 0 ? TR("none, the chip's own are used") : TR("%d, taking %s"), p.voices, ex::formatSize(p.voiceBytes).c_str());
+        factRow(TR("Voices of its own"), text, valueX, TR("Voices that belong to the tune and are carried in the file, and the room they take"));
+        if (p.sounds == 0) std::snprintf(text, sizeof text, "%s", TR("none"));
+        else std::snprintf(text, sizeof text, TR("%d, taking %s"), p.sounds, ex::formatSize(p.soundBytes).c_str());
+        factRow(TR("Recorded sounds"), text, valueX, TR("Recorded sounds in the tune and the room they take in the file"));
+    }
+
+    for (const std::string& line : p.errors) {
+        ImGui::Dummy(ImVec2(0, px(4.0f)));
+        notice(line.c_str(), true);
+    }
+    for (const std::string& line : p.notes) {
+        ImGui::Dummy(ImVec2(0, px(4.0f)));
+        notice(line.c_str(), false);
+    }
+    const std::vector<const char*> lost = ex::projectOnlyThings(song);
+    if (!lost.empty()) {
+        std::string list;
+        for (const char* l : lost) list += (list.empty() ? "" : ", ") + std::string(TR(l));
+        ImGui::Dummy(ImVec2(0, px(6.0f)));
+        std::snprintf(text, sizeof text, TR("A ringtone file cannot keep: %s. Save the tune as a project to keep them."), list.c_str());
+        wrapped(text, true);
+    }
+
     ImGui::Dummy(ImVec2(0, px(6.0f)));
-    wrapped(TR("Until then the tune can be saved as a project with Save, or taken out of Edifon as a MIDI file or as sound."), true);
+    if (ImGui::TreeNodeEx(TR("More"), g.moreOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+        g.moreOpen = true;
+        ImGui::AlignTextToFramePadding();
+        label(TR("Text code"));
+        ImGui::SameLine(0, px(10.0f));
+        ImGui::SetNextItemWidth(px(220.0f));
+        if (ImGui::BeginCombo("##textcode", TR(ex::textCodeName(g.rt.textCode)))) {
+            for (int i = 0; i < ex::kTextCodeCount; i++)
+                if (ImGui::Selectable(TR(ex::textCodeName((ex::TextCode)i)), g.rt.textCode == (ex::TextCode)i)) g.rt.textCode = (ex::TextCode)i;
+            ImGui::EndCombo();
+        }
+        hint(TR("The character code of the title and the other texts in the file. Automatic picks one that holds them all"));
+        const bool canCompress = song.target.chip == core::Chip::MA3 && !p.phrase;
+        ImGui::BeginDisabled(!canCompress);
+        ImGui::Checkbox(TR("Make the file smaller (MA-3)"), &g.rt.compress);
+        ImGui::EndDisabled();
+        hint(canCompress ? TR("Writes the tune's sequence compressed, which the MA-3 reads. The sound does not change") : TR("Only the MA-3 reads a compressed file"));
+        ImGui::Checkbox(TR("Write channels that are silenced"), &g.rt.silencedChannels);
+        hint(TR("Leave this off to write the tune as you hear it now, without the channels you muted"));
+        // TODO(convert2): more choices of the writer (wt/convert2) go here, each with a hint, as fields of RingtoneOptions.
+        ImGui::TreePop();
+    } else {
+        g.moreOpen = false;
+    }
 }
 
 void midiPage() {
@@ -503,7 +662,7 @@ void renderingPage() {
 
 void donePage() {
     const Theme& t = theme();
-    heading(g.outWav ? TR("The sound was saved") : TR("The MIDI file was saved"));
+    heading(g.outRingtone ? (g.plan.phrase ? TR("The sound effect was saved") : TR("The ringtone was saved")) : (g.outWav ? TR("The sound was saved") : TR("The MIDI file was saved")));
     const ImVec2 p = ImGui::GetCursorScreenPos();
     drawIcon(ImGui::GetWindowDrawList(), Icon::Check, ImVec2(p.x + px(8.0f), p.y + ImGui::GetTextLineHeight() * 0.5f), px(16.0f), t.c.good);
     ImGui::Dummy(ImVec2(px(24.0f), 0));
@@ -512,8 +671,9 @@ void donePage() {
     wrapped(g.outPath.c_str(), false);
     ImGui::EndGroup();
     ImGui::Dummy(ImVec2(0, px(6.0f)));
-    char text[160];
-    if (g.outWav) std::snprintf(text, sizeof text, TR("%s, %s, 48 kHz stereo"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str());
+    char text[260];
+    if (g.outRingtone) std::snprintf(text, sizeof text, "%s, %s", platform::baseName(g.outPath).c_str(), ex::formatSize(g.outBytes).c_str());
+    else if (g.outWav) std::snprintf(text, sizeof text, TR("%s, %s, 48 kHz stereo"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str());
     else std::snprintf(text, sizeof text, TR("%s, %s, %d tracks"), ex::formatSize(g.outBytes).c_str(), ex::formatDuration(g.outSeconds).c_str(), g.outTracks);
     label(text);
     if (g.truncated) {
@@ -590,6 +750,7 @@ void exportDialog(App& app, bool* open) {
         *open = false;
         return;
     }
+    refreshPlan(app);
     refresh(app);
     pollJob(app);
 
@@ -607,7 +768,7 @@ void exportDialog(App& app, bool* open) {
         ImGui::BeginGroup();
         struct Item { const char* title; const char* text; Icon icon; bool enabled; const char* hintText; };
         const Item items[KCount] = {
-            {TR("Ringtone (MMF)"), TR("Saving ringtones is being built"), Icon::Note, false, TR("Saving ringtones is being built. Until then, export the tune as a MIDI file or as sound")},
+            {app.doc.song().target.phrase != 0 ? TR("Sound effect (SPF)") : TR("Ringtone (MMF)"), TR("The file for the phone, for the chip of this tune"), Icon::Note, true, TR("Saves the file a phone plays, written for the chip this tune is made for")},
             {TR("MIDI file"), TR("For other music programs and many phones"), Icon::Keys, true, TR("Saves the tune as a standard MIDI file")},
             {TR("Sound (WAV)"), TR("What the chip sounds like, as a recording"), Icon::Wave, true, TR("Records the tune through the chip's own emulator and saves it as a WAV file")},
         };
@@ -625,13 +786,14 @@ void exportDialog(App& app, bool* open) {
 
     // the options of the chosen kind, or what is going on
     ImGui::SameLine(0, px(14.0f));
+    bool closeFromPage = false;
     ImGui::BeginChild("##page", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_None);
     switch (g.page) {
         case PRendering: renderingPage(); break;
         case PDone: donePage(); break;
         case PFailed: failedPage(); break;
         default:
-            if (g.kind == KRingtone) ringtonePage();
+            if (g.kind == KRingtone) ringtonePage(app, &closeFromPage);
             else if (g.kind == KMidi) midiPage();
             else wavPage(app);
             break;
@@ -639,12 +801,12 @@ void exportDialog(App& app, bool* open) {
     ImGui::EndChild();
 
     // what the checks say, the summary, and the buttons
-    bool closeDialog = false;
+    bool closeDialog = closeFromPage;
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + ImGui::GetContentRegionAvail().x, std::floor(p.y + px(4.0f)));
         ImGui::Dummy(ImVec2(0, px(10.0f)));
-        if (g.page == POptions && g.kind != KRingtone) checksLine(app, &closeDialog);
+        if (g.page == POptions) checksLine(app, &closeDialog);
         else ImGui::Dummy(ImVec2(0, t.rowHeight));
         ImGui::Dummy(ImVec2(0, px(2.0f)));
 
@@ -658,12 +820,13 @@ void exportDialog(App& app, bool* open) {
         ImGui::SetCursorPosY(rowY);
 
         bool primary = false, closeNow = false, back = false, show = false, cancel = false;
-        const bool canExport = g.page == POptions && g.kind != KRingtone && (g.kind == KMidi ? g.summaryOk : (engineReady(app) && !g.emptyTune));
+        const bool canExport = g.page == POptions && (g.kind == KRingtone || g.kind == KMidi ? g.summaryOk : (engineReady(app) && !g.emptyTune));
         int buttons = 0;
         if (g.page == POptions) buttons = 2;
         else if (g.page == PRendering) buttons = 1;
-        else buttons = 2;
-        const float total = bw * buttons + gap * (buttons - 1);
+        else buttons = (g.page == PDone && g.outRingtone) ? 3 : 2;
+        bool hearFile = false;
+        const float total = bw * buttons + gap * (buttons - 1) + (buttons == 3 ? px(40.0f) : 0.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - total);
         ImGui::SetCursorPosY(rowY);
         if (g.page == POptions) {
@@ -671,13 +834,23 @@ void exportDialog(App& app, bool* open) {
             primary = primaryButton(TR("Export"), ImVec2(bw, bh)) && canExport;
             ImGui::EndDisabled();
             if (!canExport) ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), withAlpha(t.c.panel, 0.55f), t.rounding);
-            hint(g.kind == KRingtone ? TR("Saving ringtones is being built") : (canExport ? TR("Chooses a file name and saves the tune in this form") : TR("Not possible yet: see the note on the right")));
+            hint(canExport ? TR("Chooses a file name and saves the tune in this form") : TR("Not possible yet: see the note on the right"));
             ImGui::SameLine(0, gap);
             closeNow = button(TR("Close"), ImVec2(bw, bh));
             hint(TR("Closes this dialog without exporting"));
         } else if (g.page == PRendering) {
             cancel = button(TR("Cancel"), ImVec2(bw, bh));
             hint(TR("Stops rendering and throws the recording away; nothing is saved"));
+        } else if (g.page == PDone && g.outRingtone) {
+            const bool hearing = app.player.previewing();
+            hearFile = iconTextButton(hearing ? TR("Stop") : TR("Hear the file"), hearing ? Icon::Stop : Icon::Play, ImVec2(bw + px(30.0f), bh));
+            hint(hearing ? TR("Stops playing") : TR("Plays the file that was just written, through the chip's emulator: the proof that the file itself sounds right"));
+            ImGui::SameLine(0, gap);
+            show = button(TR("Open the folder"), ImVec2(bw + px(10.0f), bh));
+            hint(TR("Opens the folder with the new file selected"));
+            ImGui::SameLine(0, gap);
+            closeNow = button(TR("Close"), ImVec2(bw, bh));
+            hint(TR("Closes this dialog"));
         } else if (g.page == PDone) {
             show = button(TR("Show in folder"), ImVec2(bw, bh));
             hint(TR("Opens the folder with the new file selected"));
@@ -698,15 +871,21 @@ void exportDialog(App& app, bool* open) {
             if (!busy && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closeNow = true;
         }
         if (primary) {
-            if (g.kind == KMidi) exportMidi(app);
+            if (g.kind == KRingtone) exportRingtone(app);
+            else if (g.kind == KMidi) exportMidi(app);
             else if (g.kind == KWav) exportWav(app);
         }
         if (cancel) g.job.cancel();
+        if (hearFile) {
+            if (app.player.previewing()) app.player.stopPreview();
+            else app.player.previewFile(g.outPath);
+        }
         if (show) browser::showInExplorer(g.outPath, false);
         if (back) g.page = POptions;
         if (closeNow) closeDialog = true;
     }
     if (closeDialog) {
+        if (g.outRingtone && app.player.previewing()) app.player.stopPreview();
         g.job.cancel();
         g.job.reset();
         g.opened = false;

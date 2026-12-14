@@ -205,6 +205,12 @@ void chipButton(App& app, float widthAt100) {
         g_change.done.clear();
     }
     hint(TR("The sound chip this tune is written for. Click to choose another"));
+    if (app.view.openChipChooser && app.haveDocument) {
+        app.view.openChipChooser = false;
+        ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + px(2.0f)));
+        ImGui::OpenPopup("##chipchooser");
+        g_change.done.clear();
+    }
     if (!app.haveDocument) return;
     changeDialog(app);
 

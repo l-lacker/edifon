@@ -21,6 +21,7 @@ namespace edifon::core {
 struct SourceSetupMessage {
     std::vector<std::uint8_t> bytes;  // the whole message, framing included
     int voice = -1;                   // index into Song::voices; -1 for a message that is not a voice
+    int sample = -1;                  // index into Song::samples for a wave message (message 03, MA-7 23); else -1
 };
 
 // An octave shift event of a HandyPhone track (smaf-sequence.md 4.2).
@@ -101,6 +102,7 @@ struct SourceFile {
     std::uint8_t contentsType = 0;
     std::uint8_t codeType = 1;           // of the text that import read (CNTI options or the data channel)
     std::vector<SourceTrack> tracks;     // the score tracks of the file's generation, in file order
+    std::int64_t audioTrack = -1;        // MA-1, MA-2: the audio track (ATR, number 0) read, an index into file.chunks
     // Every event of the score tracks in file order (track after track). The song does not hold this order (notes
     // are sorted by time and key, parts by channel); a re-encoded track writes the events that are still there in it.
     std::vector<SourceEventKey> order;

@@ -7,7 +7,9 @@
 #include <string>
 #include <utility>
 
+#include "core/audio/smafwave.h"
 #include "core/convert/smaf_source.h"
+#include "core/model/sample.h"
 #include "core/model/compare.h"
 #include "core/smaf/container.h"
 #include "core/smaf/huffman.h"
@@ -111,6 +113,8 @@ struct TrackOut {
     std::uint64_t endTick = 0;
     std::uint64_t startTick = 0, stopTick = 0;  // for the Pro chunk
     std::size_t voiceBytes = 0, waveBytes = 0;
+    bool hasStream = false;   // Mobile Standard: the stream waves (Mtsp) of the song's samples
+    smaf::Chunk stream;
 };
 
 struct Item {
@@ -134,6 +138,89 @@ EventRank eventRank(const SourceFile* source) {
         rank.emplace(std::make_pair(k, seen[k]++), i);
     }
     return rank;
+}
+
+// --- samples ----------------------------------------------------------------------------------------------------
+
+// Whether a sample is as the source file had it, so that its bytes go back unchanged: it is the very sample import
+// made (an edit makes a new one), or it holds file bytes that still decode to its sound (a song read back from a
+// project file).
+bool sampleUnedited(const std::shared_ptr<const Sample>& s, const SourceFile* source) {
+    if (!s || (s->fileWave.empty() && s->fileHeader.empty())) return false;
+    if (source != nullptr)
+        for (const std::shared_ptr<const Sample>& p : source->imported.samples)
+            if (p.get() == s.get()) return true;
+    if (s->fileWave.empty()) return false;
+    Findings quiet;
+    const audio::Sound back = audio::decodeWave(ByteSpan(s->fileWave), s->fileDescription, &quiet);
+    return back.rate == s->sound.rate && back.channels == s->sound.channels && back.samples == s->sound.samples;
+}
+
+// A sample encoded for a target, as the sample asks (coding, rate, stereo); empty when it cannot be.
+audio::FittedWave fitSample(const Sample& s, audio::WaveTarget target, int tbMs, std::uint32_t rate, Findings* fin) {
+    audio::FitOptions o;
+    o.target = target;
+    o.coding = s.coding;
+    o.rate = rate != 0 ? rate : s.rate;
+    o.mono = !s.stereo;
+    o.timebaseMs = (std::uint32_t)tbMs;
+    Findings local;
+    audio::FittedWave w = audio::fitSound(s.sound, o, &local);
+    for (const Finding& f : local.all()) fin->add(f.severity, f.code, "\"" + s.name + "\": " + f.detail);
+    return w;
+}
+
+// The stream waves (Mtsp) of a Mobile Standard track: one Mwa per stream sample, by wave number.
+bool streamChunk(const Song& song, audio::WaveTarget target, int tbMs, const SourceFile* source, Findings* fin, Dropped* dropped,
+                 smaf::Chunk* out, std::size_t* waveBytes) {
+    std::map<int, std::shared_ptr<const Sample>> waves;
+    for (const std::shared_ptr<const Sample>& s : song.samples) {
+        if (!s || s->use != Sample::Use::StreamWave) continue;
+        if (s->waveNumber < 1 || s->waveNumber > 32) {
+            dropped->add("stream sounds without a wave number 1 to 32");
+            continue;
+        }
+        if (!waves.emplace(s->waveNumber, s).second) dropped->add("stream sounds with a wave number another sound has");
+    }
+    if (waves.empty()) return false;
+    out->id = smaf::id::kStreamPcm;
+    out->container = true;
+    out->children.clear();
+    for (const auto& w : waves) {
+        const Sample& s = *w.second;
+        smaf::Chunk c;
+        c.id = smaf::chunkId3("Mwa", (std::uint8_t)w.first);
+        if (sampleUnedited(w.second, source)) {
+            c.data = s.fileHeader;
+            c.data.insert(c.data.end(), s.fileWave.begin(), s.fileWave.end());
+        } else {
+            const audio::FittedWave f = fitSample(s, target, tbMs, 0, fin);
+            if (!f.ok) {
+                dropped->add("sounds that could not be encoded for the chip");
+                continue;
+            }
+            c.data = f.chunkData;
+        }
+        *waveBytes += 0;  // the chunks are counted where the file is put together
+        out->children.push_back(c);
+    }
+    return !out->children.empty();
+}
+
+// A wavetable wave message for a sample (message 03; MA-7: 23), or empty.
+Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* dropped) {
+    const audio::WaveTarget t = chip == Chip::MA3 ? audio::WaveTarget::WavetableMa3 : audio::WaveTarget::WavetableMa5;
+    const audio::FittedWave f = fitSample(s, t, tbMs, 0, fin);
+    if (!f.ok) {
+        dropped->add("sounds that could not be encoded for the chip");
+        return Bytes();
+    }
+    smaf::WaveMessage m;
+    m.chip = chip;
+    m.id = (std::uint8_t)std::max(0, std::min(127, (int)s.waveNumber));
+    m.flags = s.fileHeader.size() == 1 ? s.fileHeader[0] : 0;
+    m.samples = f.wave;
+    return smaf::encodeWaveMessage(m);
 }
 
 struct Builder {
@@ -311,6 +398,8 @@ struct Builder {
             if (g >= (int)song.channels.size() || g >= (int)flat.size()) break;
             const Channel& ch = song.channels[(std::size_t)g];
             const FlatChannel& f = flat[(std::size_t)g];
+            // MA-1, MA-2: the sound channel is the audio track, written apart (buildAudioTrack)
+            if (handy() && ch.role == ChannelRole::Audio) continue;
             // the starting state: at time 0 where it differs from the defaults; while a value is as imported, the
             // events that set it in the source file, at their times (SourceStateEvent)
             const bool known = source != nullptr && g < (int)source->stateEvents.size() && g < (int)source->imported.channels.size();
@@ -338,7 +427,11 @@ struct Builder {
                 }
             };
             const VoiceRef def;
+            // a sound channel plays the drum and stream bank (MSB 125, smaf-audio.md 3.2); channel 10 of a group of
+            // 16 does so without a bank select
+            const bool soundChannel = !handy() && ch.role == ChannelRole::Audio && !(ch.voice.source == VoiceRef::Source::Preset && ch.voice.bankMsb == 0x7D);
             if (was != nullptr && was->voice == ch.voice && keptAny(SourceStateEvent::Voice)) writeKept(SourceStateEvent::Voice);
+            else if (soundChannel && !(g % 16 == 9 && ch.voice == def)) addVoice(0, k, VoiceRef::preset(0x7D, 0, 0));
             else if (!(ch.voice == def)) addVoice(0, k, ch.voice);
             if (was != nullptr && was->volume == ch.volume && keptAny(SourceStateEvent::Volume)) writeKept(SourceStateEvent::Volume);
             else if (ch.volume != 100) push(0, 4, controller(k, 7, ch.volume));
@@ -437,6 +530,201 @@ void fitBlocks(std::vector<Item>* items, std::size_t* counter) {
         out.push_back(it);
     }
     items->swap(out);
+}
+
+// --- the audio track (MA-1, MA-2) ---------------------------------------------------------------------------------
+
+// The channel whose notes are the audio track: the first with the role Audio. -1 when there is none.
+int audioChannelOf(const Song& song) {
+    for (int i = 0; i < (int)song.channels.size(); i++)
+        if (song.channels[(std::size_t)i].role == ChannelRole::Audio) return i;
+    return -1;
+}
+
+// The audio track of an MA-2 song (smaf-audio.md 2): the sound channel's notes as wave events (the wave of a key:
+// waveForKey), its volume as volume events, and one Awa per audio-track sample. All waves share the track's rate:
+// the source file's where every wave is as it was, else 8000 Hz unless every sample asks for 4000. False when the
+// song has nothing for the audio track.
+bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std::uint8_t timebase, int tbMs, const SourceFile* source,
+                     Findings* fin, Dropped* dropped, smaf::Chunk* out, std::size_t* waveBytes) {
+    std::map<int, std::shared_ptr<const Sample>> waves;
+    for (const std::shared_ptr<const Sample>& s : song.samples) {
+        if (!s || s->use != Sample::Use::AudioTrackWave) continue;
+        if (s->waveNumber < 1 || s->waveNumber > 62) {
+            dropped->add("audio-track sounds without a wave number 1 to 62");
+            continue;
+        }
+        if (!waves.emplace(s->waveNumber, s).second) dropped->add("audio-track sounds with a wave number another sound has");
+    }
+    const int channel = audioChannelOf(song);
+    if (waves.empty()) {
+        if (channel >= 0 && channel < (int)flat.size() && !flat[(std::size_t)channel].notes.empty()) dropped->add("notes of the sound channel with no sound to play");
+        return false;
+    }
+
+    // the rate of the track
+    std::uint32_t rate = 0;
+    bool allAsFile = true;
+    for (const auto& w : waves) {
+        if (!sampleUnedited(w.second, source)) allAsFile = false;
+        else if (rate == 0) rate = w.second->fileDescription.rate;
+        else if (rate != w.second->fileDescription.rate) allAsFile = false;
+    }
+    if (!allAsFile || rate == 0) {
+        rate = 4000;
+        for (const auto& w : waves) {
+            const std::uint32_t asked = w.second->rate != 0 ? w.second->rate : w.second->sound.rate;
+            if (asked > 6000) rate = 8000;
+        }
+    }
+    const std::uint8_t rateCode = rate == 4000 ? 0 : 1;
+
+    // the sequence
+    smaf::Sequence seq;
+    seq.format = smaf::kFormatHandyPhone;
+    struct AItem {
+        std::int64_t tick;
+        int order;
+        Event ev;
+    };
+    std::vector<AItem> items;
+    const std::int64_t step = (std::int64_t)tbMs * 1000;
+    auto ticks = [&](Tick t) { return (song.time.ticksToMicros(t) + step / 2) / step; };
+    std::int64_t end = ticks(songLength(song));
+    if (channel >= 0 && channel < (int)flat.size()) {
+        const Channel& ch = song.channels[(std::size_t)channel];
+        const FlatChannel& f = flat[(std::size_t)channel];
+        auto volume = [](int v) {
+            Event e;
+            e.kind = EventKind::Controller;
+            e.number = 7;
+            e.code = 7;
+            e.value = (std::uint8_t)std::min(127, std::max(0, v));
+            return e;
+        };
+        if (ch.volume != 99) items.push_back(AItem{0, 0, volume(ch.volume)});  // 99 is the track's default
+        for (const ControlLane& lane : f.lanes) {
+            if (lane.control != kControlVolume) {
+                dropped->add("controls of the sound channel other than volume (the audio track has only volume)");
+                continue;
+            }
+            for (const ControlPoint& p : lane.points) items.push_back(AItem{ticks(p.tick), 0, volume(p.value)});
+        }
+        for (const Note& n : f.notes) {
+            const int wave = waveForKey(Sample::Use::AudioTrackWave, n.key);
+            if (wave < 0 || waves.count(wave) == 0) {
+                dropped->add("notes of the sound channel that start no sound");
+                continue;
+            }
+            Event e;
+            e.kind = EventKind::Note;
+            e.channel = 0;  // only audio channel 0 sounds (smaf-audio.md 2.3)
+            e.block = (std::uint8_t)(wave >> 4);
+            e.keyInBlock = (std::uint8_t)(wave & 15);
+            const std::int64_t start = ticks(n.start);
+            std::int64_t gate = std::max<std::int64_t>(1, ticks(n.end()) - start);
+            if (gate > (std::int64_t)kMaxHandyNumber) gate = kMaxHandyNumber;
+            e.gate = (std::uint32_t)gate;
+            items.push_back(AItem{start, 1, e});
+            end = std::max(end, start + gate);
+        }
+    }
+    std::stable_sort(items.begin(), items.end(), [](const AItem& a, const AItem& b) { return a.tick != b.tick ? a.tick < b.tick : a.order < b.order; });
+    const std::int64_t minimum = 20 / tbMs + 1;
+    if (end < minimum) end = minimum;
+    const std::int64_t start = song.markers.start > 0 ? ticks(song.markers.start) : 0;
+    const std::int64_t stop = song.markers.stop >= 0 ? std::min<std::int64_t>(ticks(song.markers.stop), end) : -1;
+    std::int64_t last = 0;
+    std::size_t startIndex = (std::size_t)-1, stopIndex = (std::size_t)-1;
+    auto put = [&](std::int64_t tick, Event e) {
+        std::int64_t dur = std::max<std::int64_t>(0, tick - last);
+        while (dur > (std::int64_t)kMaxHandyNumber) {
+            Event nop;
+            nop.kind = EventKind::Nop;
+            nop.duration = kMaxHandyNumber;
+            seq.events.push_back(nop);
+            dur -= kMaxHandyNumber;
+        }
+        e.duration = (std::uint32_t)dur;
+        seq.events.push_back(e);
+        last = std::max(last, tick);
+    };
+    Event marker;
+    marker.kind = EventKind::Nop;
+    bool startDone = start <= 0, stopDone = stop < 0;
+    for (const AItem& it : items) {
+        if (!startDone && it.tick >= start) {
+            put(start, marker);
+            startIndex = seq.events.size();
+            startDone = true;
+        }
+        if (!stopDone && it.tick > stop) {
+            put(stop, marker);
+            stopIndex = seq.events.size();
+            stopDone = true;
+        }
+        put(it.tick, it.ev);
+    }
+    if (!startDone) {
+        put(start, marker);
+        startIndex = seq.events.size();
+    }
+    if (!stopDone) {
+        put(stop, marker);
+        stopIndex = seq.events.size();
+    }
+    std::int64_t rest = end - last;
+    while (rest > 0) {
+        Event nop;
+        nop.kind = EventKind::Nop;
+        nop.duration = (std::uint32_t)std::min<std::int64_t>(rest, kMaxHandyNumber);
+        rest -= nop.duration;
+        seq.events.push_back(nop);
+    }
+    Event eos;
+    eos.kind = EventKind::EndOfSequence;
+    seq.events.push_back(eos);
+    seq.ended = true;
+    const Bytes plain = smaf::encodeEvents(seq);
+
+    out->id = smaf::chunkId3("ATR", 0);
+    out->container = true;
+    out->children.clear();
+    out->data = {0x00, 0x00, (std::uint8_t)(0x10 | rateCode), 0x00, timebase, timebase};
+    if (startIndex != (std::size_t)-1 || stopIndex != (std::size_t)-1) {
+        // a point is the offset of the event after its NOP
+        const smaf::Sequence again = smaf::decodeSequence(ByteSpan(plain), smaf::kFormatHandyPhone);
+        auto offsetAt = [&](std::size_t i) { return i < again.events.size() ? again.events[i].offset : (std::uint32_t)plain.size(); };
+        smaf::SeekInfo si;
+        if (startIndex != (std::size_t)-1) si.setPoint("st", offsetAt(startIndex));
+        if (stopIndex != (std::size_t)-1) si.setPoint("sp", offsetAt(stopIndex));
+        smaf::Chunk asp;
+        asp.id = smaf::chunkId('A', 's', 'p', 'I');
+        asp.data = smaf::encodeSeekInfo(si);
+        out->children.push_back(asp);
+    }
+    smaf::Chunk sq;
+    sq.id = smaf::chunkId('A', 't', 's', 'q');
+    sq.data = plain;
+    out->children.push_back(sq);
+    for (const auto& w : waves) {
+        smaf::Chunk c;
+        c.id = smaf::chunkId3("Awa", (std::uint8_t)w.first);
+        const Sample& s = *w.second;
+        if (sampleUnedited(w.second, source) && s.fileDescription.rate == rate) {
+            c.data = s.fileWave;
+        } else {
+            const audio::FittedWave f = fitSample(s, audio::WaveTarget::AudioTrackMa2, tbMs, rate, fin);
+            if (!f.ok) {
+                dropped->add("sounds that could not be encoded for the chip");
+                continue;
+            }
+            c.data = f.chunkData;
+        }
+        *waveBytes += c.data.size() + 8;
+        out->children.push_back(c);
+    }
+    return true;
 }
 
 // The status byte or nibble of a channel.
@@ -766,6 +1054,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     // setup data
     Bytes setup;
     std::set<int> written;
+    std::set<int> wavesWritten;  // wave IDs of wavetable samples written
     auto voiceMessage = [&](int index) -> Bytes {
         if (index < 0 || index >= (int)song.voices.size() || !song.voices[(std::size_t)index]) return Bytes();
         Voice v = *song.voices[(std::size_t)index];
@@ -787,12 +1076,37 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 }
                 continue;
             }
+            if (m.sample >= 0) {
+                // a wave of the file: the song's wave of that ID, as it was or encoded again; gone with the sample
+                const Sample* was = source != nullptr && m.sample < (int)source->imported.samples.size() ? source->imported.samples[(std::size_t)m.sample].get() : nullptr;
+                const int id = was != nullptr ? was->waveNumber : -1;
+                for (const std::shared_ptr<const Sample>& s : song.samples) {
+                    if (!s || s->use != Sample::Use::VoiceWave || s->waveNumber != id || wavesWritten.count(id)) continue;
+                    wavesWritten.insert(id);
+                    const Bytes msg = sampleUnedited(s, source) ? m.bytes : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+                    setup.insert(setup.end(), msg.begin(), msg.end());
+                    out.waveBytes += msg.size();
+                }
+                continue;
+            }
             setup.insert(setup.end(), m.bytes.begin(), m.bytes.end());
             if (!m.bytes.empty()) {
                 const std::vector<smaf::SetupMessage> kind =
                     smaf::splitSetup(ByteSpan(m.bytes), handy ? smaf::SetupFormat::HandyPhone : smaf::SetupFormat::MobileStandard);
                 if (!kind.empty() && (kind[0].kind == smaf::SetupKind::Wave || kind[0].kind == smaf::SetupKind::UserWaveform)) out.waveBytes += m.bytes.size();
             }
+        }
+    }
+    if (firstTrack && !handy) {
+        // the waves of wavetable voices that no source message carries
+        for (const std::shared_ptr<const Sample>& s : song.samples) {
+            if (!s || s->use != Sample::Use::VoiceWave || wavesWritten.count(s->waveNumber)) continue;
+            wavesWritten.insert(s->waveNumber);
+            const Bytes msg = waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+            if (msg.empty()) continue;
+            setup.insert(setup.end(), msg.begin(), msg.end());
+            out.waveBytes += msg.size();
+            out.hasSetup = true;
         }
     }
     if (firstTrack) {
@@ -855,12 +1169,18 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         }
     }
     out.setup = setup;
+    // the stream waves of a Mobile Standard track (the one track that carries all channels)
+    if (!handy && firstTrack) {
+        const audio::WaveTarget wt = spec.number == 6 ? audio::WaveTarget::StreamMa5 : spec.number == 7 ? audio::WaveTarget::StreamMa7 : audio::WaveTarget::StreamMa3;
+        out.hasStream = streamChunk(song, wt, tbMs, source, fin, dropped, &out.stream, &out.waveBytes);
+    }
     return out;
 }
 
 bool sameTrack(const TrackOut& a, const TrackOut& b) {
     return a.header == b.header && a.plain == b.plain && a.setup == b.setup && a.hasSetup == b.hasSetup && a.seek == b.seek &&
-           a.endTick == b.endTick && a.startTick == b.startTick && a.stopTick == b.stopTick;
+           a.endTick == b.endTick && a.startTick == b.startTick && a.stopTick == b.stopTick && a.hasStream == b.hasStream &&
+           (!a.hasStream || a.stream == b.stream);
 }
 
 // The cheapest code type that holds every text.
@@ -1018,6 +1338,17 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
 
     // the tracks
     const bool handy = handyChip(target.chip);
+    // MA-2: a song whose only notes are the sound channel's is an audio-only file (no score track, as WSC-MA2 writes)
+    bool audioOnly = false;
+    if (handy) {
+        bool score = false, sound = false;
+        for (std::size_t g = 0; g < flat.size() && g < song.channels.size(); g++) {
+            if (flat[g].notes.empty()) continue;
+            if (song.channels[g].role == ChannelRole::Audio) sound = true;
+            else score = true;
+        }
+        audioOnly = sound && !score;
+    }
     std::vector<TrackSpec> specs;
     if (handy) {
         for (int n = 1; n <= 4; n++) {
@@ -1032,9 +1363,10 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             bool content = s.source != nullptr;
             for (int k = 0; k < 4 && !content; k++) {
                 const int g = s.first + k;
+                if (g < (int)song.channels.size() && song.channels[(std::size_t)g].role == ChannelRole::Audio) continue;  // the audio track
                 if (g < (int)flat.size() && (!flat[(std::size_t)g].notes.empty() || !flat[(std::size_t)g].raw.empty())) content = true;
             }
-            if (content || (n == 1 && src == nullptr)) specs.push_back(s);
+            if (content || (n == 1 && src == nullptr && !audioOnly)) specs.push_back(s);
         }
     } else {
         TrackSpec s;
@@ -1070,6 +1402,20 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             same = sameTrack(outs.back(), b);
         }
         keep.push_back(same);
+    }
+    // the audio track (MA-2): written as it was while it encodes the same from the song as from the imported song
+    smaf::Chunk atr;
+    bool haveAtr = false, atrSame = false;
+    std::size_t atrWaveBytes = 0;
+    if (handy) {
+        haveAtr = buildAudioTrack(song, flat, timebase, tbMs, song.source.get(), &fin, &dropped, &atr, &atrWaveBytes);
+        if (haveAtr && src != nullptr && src->audioTrack >= 0 && before != nullptr && !options.reencode && before->target == target) {
+            Findings silent;
+            Dropped none;
+            smaf::Chunk was;
+            std::size_t ignored = 0;
+            atrSame = buildAudioTrack(*before, flatBefore, timebase, tbMs, song.source.get(), &silent, &none, &was, &ignored) && was == atr;
+        }
     }
     for (const auto& d : dropped.kinds) fin.warn("convert.smaf.dropped", std::to_string(d.second) + " " + d.first + " were left out");
     if (clamped != 0) fin.warn("convert.smaf.gate_clamped", std::to_string(clamped) + " notes longer than 16511 steps were shortened");
@@ -1241,14 +1587,21 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             if (!sequenceDone) c.children.push_back(leaf(smaf::id::kSequence, seqData));
             sequenceDone = true;
         };
+        bool streamDone = false;
+        auto streamChunk = [&]() {
+            if (!streamDone && o.hasStream) c.children.push_back(o.stream);
+            streamDone = true;
+        };
         if (s.source != nullptr)
             for (const smaf::Chunk& k : src->file.chunks[s.source->chunkIndex].children) {
                 if (k.id == smaf::id::kSeekInfo) seekChunk();
                 else if (k.id == smaf::id::kSetup) setupChunk();
                 else if (k.id == smaf::id::kSequence) sequenceChunk();
+                else if (k.id == smaf::id::kStreamPcm) streamChunk();  // made from the song's samples
                 else c.children.push_back(k);
             }
         sequenceChunk();
+        streamChunk();  // the last sub-chunk of the track (smaf-audio.md 3.1)
         return c;
     };
 
@@ -1271,6 +1624,16 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         for (std::size_t ci2 = 0; ci2 < src->file.chunks.size(); ci2++) {
             const smaf::Chunk& c = src->file.chunks[ci2];
             if (c.id == smaf::id::kContents || c.id == smaf::id::kOptional) continue;
+            if (src->audioTrack >= 0 && ci2 == (std::size_t)src->audioTrack) {
+                // the audio track: made from the song's sounds (gone when the song has none)
+                if (haveAtr) {
+                    out.chunks.push_back(atrSame ? c : atr);
+                    countPart(atrSame);
+                    lastScore = out.chunks.size();
+                }
+                haveAtr = false;
+                continue;
+            }
             bool isTrack = false;
             for (std::size_t i = 0; i < specs.size(); i++)
                 if (specs[i].source != nullptr && specs[i].source->chunkIndex == ci2) {
@@ -1291,6 +1654,12 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             lastScore++;
             countPart(false);
         }
+    if (haveAtr) {
+        // a new audio track, after the score tracks (smaf-audio.md 2.1)
+        out.chunks.insert(out.chunks.begin() + (std::ptrdiff_t)lastScore, atr);
+        countPart(false);
+    }
+    (void)atrWaveBytes;  // counted with the chunks below
 
     // what the file is made of
     for (std::size_t i = 0; i < outs.size(); i++) {

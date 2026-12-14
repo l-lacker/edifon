@@ -19,6 +19,7 @@
 #include "core/convert/smf_import.h"
 #include "core/convert/tempo_detect.h"
 #include "core/model/compare.h"
+#include "core/model/sample.h"
 #include "core/model/voice.h"
 #include "core/smaf/container.h"
 #include "core/smaf/text.h"
@@ -66,6 +67,18 @@ std::string songDifference(Song a, Song b) {
         if (!(*a.voices[i] == *b.voices[i])) return "voice " + std::to_string(i);
     a.voices.clear();
     b.voices.clear();
+    if (a.samples.size() != b.samples.size()) return "number of samples";
+    for (std::size_t i = 0; i < a.samples.size(); i++) {
+        const Sample* x = a.samples[i].get();
+        const Sample* y = b.samples[i].get();
+        if ((x == nullptr) != (y == nullptr)) return "sample " + std::to_string(i);
+        if (x == nullptr) continue;
+        if (x->name != y->name || x->use != y->use || x->waveNumber != y->waveNumber || x->sound.rate != y->sound.rate ||
+            x->sound.channels != y->sound.channels || x->sound.samples != y->sound.samples || x->fileWave != y->fileWave || x->fileHeader != y->fileHeader)
+            return "sample " + std::to_string(i) + " (" + x->name + ")";
+    }
+    a.samples.clear();
+    b.samples.clear();
     for (std::size_t i = 0; i < a.channels.size() && i < b.channels.size(); i++) {
         const Channel& x = a.channels[i];
         const Channel& y = b.channels[i];

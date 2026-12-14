@@ -10,6 +10,7 @@
 #include "engine/sha256.h"
 #include "platform/file.h"
 #include "platform/path.h"
+#include "platform/voices_folder.h"
 
 namespace edifon::app::voicesetup {
 
@@ -85,6 +86,9 @@ std::vector<std::string> standardFolders() {
     return out;
 }
 
+// The entries of one folder the finder reads at most (as the engine search does).
+const std::size_t kMaxFolderEntries = 20000;
+
 FindResult find(const FindOptions& options, const std::atomic<bool>* cancel, FindProgress* progress, platform::Mutex* progressLock) {
     FindResult r;
     std::vector<std::string> roots;
@@ -119,9 +123,20 @@ FindResult find(const FindOptions& options, const std::atomic<bool>* cancel, Fin
                 progress->folder = it.path;
                 if (progressLock != nullptr) progressLock->unlock();
             }
+            // a folder of millions of files is listed only in part, and Stop is heard while it is listed
             std::vector<platform::DirEntry> entries;
-            if (!platform::listDir(it.path, &entries)) continue;
+            platform::ListStop listStop;
+            if (!platform::listDirBounded(it.path, &entries, kMaxFolderEntries, cancel, &listStop)) continue;
+            if (listStop.cancelled) {
+                r.cancelled = true;
+                return r;
+            }
+            if (listStop.limited) r.limited = true;
             for (const platform::DirEntry& e : entries) {
+                if ((int)r.files.size() >= options.maxFiles) {
+                    r.limited = true;
+                    return r;
+                }
                 const std::string full = platform::join(it.path, e.name);
                 if (e.isDir) {
                     if (!e.link && it.depth < options.maxDepth) stack.push_back(Item{full, it.depth + 1});
@@ -234,18 +249,34 @@ bool addsSomething(const Summary& found, const Summary& now) {
            found.libraryFiles > now.libraryFiles;
 }
 
-std::string installRoot() {
-    const std::string beside = platform::join(platform::exeDirectory(), "voices");
-    if (platform::dirExists(beside)) return beside;
-    // the program's folder can be written when a probe file can be put there
-    const std::string probe = platform::join(platform::exeDirectory(), "edifon-write-test.tmp");
+namespace {
+
+// A folder that a file can be written into: it exists or can be made, and a probe file can be put there and removed.
+bool writableFolder(const std::string& folder) {
+    if (folder.empty()) return false;
+    const bool existed = platform::dirExists(folder);
+    if (!existed && !platform::makeDirs(folder, nullptr)) return false;
+    const std::string probe = platform::join(folder, "edifon-write-test.tmp");
     const std::uint8_t byte = 0;
-    if (platform::writeFileAtomic(probe, &byte, 1, nullptr)) {
-        platform::removeFile(probe, nullptr);
-        return beside;
-    }
-    const std::string data = platform::appDataDir();
-    return data.empty() ? std::string() : platform::join(data, "voices");
+    const bool ok = platform::writeFileAtomic(probe, &byte, 1, nullptr);
+    if (ok) platform::removeFile(probe, nullptr);
+    if (!existed) platform::removeDir(folder, nullptr);
+    return ok;
+}
+
+}  // namespace
+
+std::string installRoot() {
+    // where the program reads the voices (platform::voicesFolder) when that can be written: copying elsewhere would
+    // make a second folder that hides the first, or write into one the program does not read
+    std::vector<std::string> places;
+    const std::string inUse = platform::voicesFolder(&places);
+    // a folder in use that cannot be written: an earlier place would hide it, a later one would not be read
+    if (!inUse.empty()) return writableFolder(inUse) ? inUse : std::string();
+    // none yet: the first place, in the order the program looks, that can be written
+    for (const std::string& p : places)
+        if (writableFolder(p)) return p;
+    return std::string();
 }
 
 InstallResult install(const std::vector<VoiceFile>& files, const std::string& root) {
@@ -285,6 +316,11 @@ InstallResult install(const std::vector<VoiceFile>& files, const std::string& ro
         std::string target = platform::join(folder, name);
         for (int n = 2; platform::fileExists(target) && n < 1000; n++)
             target = platform::join(folder, platform::stem(name) + "-" + std::to_string(n) + platform::extension(name));
+        if (platform::fileExists(target)) {
+            // a thousand files of that name already: none is replaced
+            res.errors.push_back(target + ": no free name for this file");
+            continue;
+        }
         if (!platform::writeFileAtomic(target, bytes, &error)) {
             res.errors.push_back(target + ": " + error);
             continue;

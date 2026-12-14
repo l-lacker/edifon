@@ -12,7 +12,8 @@
 //
 // Finding codes:
 //   voicelib.list_failed      Warning  a folder could not be listed; it was left out
-//   voicelib.too_many         Warning  the scan stopped at a limit (files, folders or depth)
+//   voicelib.too_many         Warning  the scan stopped at a limit (files, folders or depth), or an .m7p holds
+//                                      more voices than are listed (voicefile::kMaxM7pVoices)
 //   voicelib.read_failed      Error    a file could not be read
 //   voicelib.not_voice_file   Error    a file with a voice file's extension is not one
 //   voicelib.no_voices        Error    a file holds waves, not voices

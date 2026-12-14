@@ -240,6 +240,12 @@ bool renameFile(const std::string& from, const std::string& to, std::string* err
 }
 
 bool listDir(const std::string& path, std::vector<DirEntry>* out, std::string* error) {
+    return listDirBounded(path, out, 0, nullptr, nullptr, error);
+}
+
+bool listDirBounded(const std::string& path, std::vector<DirEntry>* out, std::size_t maxEntries, const std::atomic<bool>* cancel,
+                    ListStop* stop, std::string* error) {
+    if (stop != nullptr) *stop = ListStop();
     if (!out) {
         failText(error, "no output list");
         return false;
@@ -257,6 +263,17 @@ bool listDir(const std::string& path, std::vector<DirEntry>* out, std::string* e
     do {
         const std::wstring_view name(fd.cFileName);
         if (name == L"." || name == L"..") continue;
+        if (maxEntries != 0 && out->size() >= maxEntries) {
+            if (stop != nullptr) stop->limited = true;
+            FindClose(h);
+            return true;
+        }
+        // asked every 256 entries: a folder of millions takes a while to walk even when nothing is kept
+        if ((out->size() & 255) == 0 && cancel != nullptr && cancel->load()) {
+            if (stop != nullptr) stop->cancelled = true;
+            FindClose(h);
+            return true;
+        }
         DirEntry e;
         e.name = narrow(name);
         e.isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;

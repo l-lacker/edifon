@@ -14,6 +14,10 @@
 // The names are display names only (Voice::name): SMAF carries none, so naming never changes the bytes a tune is
 // written as.
 #pragma once
+#include <cstddef>
+#include <memory>
+#include <vector>
+
 #include "core/findings.h"
 #include "core/model/song.h"
 #include "core/model/voice.h"
@@ -40,8 +44,33 @@ struct NameVoicesOptions {
 
 struct VoiceNaming {
     int exact = 0, near = 0, drums = 0, guessed = 0, unnamed = 0;
+    bool tooMany = false;  // the song has more voices than kMaxNamedVoices: none were named
 };
 
+// Naming compares every voice with every library voice; a song with more voices than this (no real ringtone has
+// them, a damaged or hostile file may) is left as it is, and so is a library beyond kMaxNameCandidates voices.
+const std::size_t kMaxNamedVoices = 512;
+const std::size_t kMaxNameCandidates = 50000;
+
+// True when a voice of the song has no name (and naming would do something).
+bool needsNames(const Song& song);
+
+// The library voices naming compares with, for one target. It is not changed once built, so it may be built once
+// and read by several threads (the workstation keeps one for the voices folder).
+class VoiceNameIndex {
+public:
+    struct Candidate {
+        Voice voice;
+        bool defaults = false;  // from the chip's default voice list
+    };
+    Target target;
+    std::vector<Candidate> candidates;  // the default list first
+};
+
+std::shared_ptr<const VoiceNameIndex> buildNameIndex(const Target& target, VoiceCatalogue& catalogue,
+                                                     const NameVoicesOptions& options = NameVoicesOptions());
+
+VoiceNaming nameVoices(Song& song, const VoiceNameIndex& index, Findings* findings = nullptr);
 VoiceNaming nameVoices(Song& song, VoiceCatalogue& catalogue, const NameVoicesOptions& options = NameVoicesOptions(), Findings* findings = nullptr);
 
 }  // namespace edifon::core

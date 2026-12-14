@@ -19,6 +19,8 @@ inline core::LibraryFs voiceLibraryFs() {
         out->clear();
         out->reserve(entries.size());
         for (const DirEntry& e : entries) {
+            // a junction or folder link is not followed: it may point above itself or into a whole drive
+            if (e.isDir && e.link) continue;
             core::LibraryEntry l;
             l.name = e.name;
             l.isDir = e.isDir;

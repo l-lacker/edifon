@@ -564,3 +564,16 @@ TEST_CASE("damage: voice files that are cut, flipped and shuffled never crash") 
     MESSAGE("damage test: " << seconds << " s");
     CHECK(seconds < 60);
 }
+
+TEST_CASE("m7p: a file of more voices than are listed gives the first ones only") {
+    voicefile::M7pFile file;
+    file.hasRoot = true;
+    file.root.form = voicefile::M7pNode::Form::List;
+    for (std::size_t i = 0; i < voicefile::kMaxM7pVoices + 100; i++) {
+        voicefile::M7pNode v;
+        v.tag = 0x898;
+        v.form = voicefile::M7pNode::Form::List;
+        file.root.children.push_back(v);
+    }
+    CHECK(voicefile::m7pVoices(file).size() == voicefile::kMaxM7pVoices);
+}

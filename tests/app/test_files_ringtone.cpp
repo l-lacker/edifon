@@ -112,3 +112,18 @@ TEST_CASE("files: ringtones whose beat is found are still saved byte for byte wh
     MESSAGE(kept << " of " << tried << " ringtones saved unchanged with their tempo found");
     CHECK(kept * 100 >= tried * 95);  // before the fix of review 5: 64 of 105
 }
+
+TEST_CASE("files: the library voices for naming are built once and dropped when the folder changes") {
+    core::Target t;
+    t.chip = core::Chip::MA5;
+    const std::shared_ptr<const core::VoiceNameIndex> a = app::voiceNameIndex(t);
+    const std::shared_ptr<const core::VoiceNameIndex> b = app::voiceNameIndex(t);
+    REQUIRE(a.get() != nullptr);
+    CHECK(a.get() == b.get());
+    app::forgetVoiceNameIndex();
+    const std::shared_ptr<const core::VoiceNameIndex> c = app::voiceNameIndex(t);
+    CHECK(c.get() != a.get());
+    core::Target t3;
+    t3.chip = core::Chip::MA3;
+    CHECK(app::voiceNameIndex(t3)->target.chip == core::Chip::MA3);
+}

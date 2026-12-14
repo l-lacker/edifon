@@ -197,6 +197,7 @@ TEST_CASE("player preview: a SMAF Phrase file, and a phrase song played as one")
     p.previewFile(spf);
     REQUIRE(waitFor([&] { return p.previewState().started; }, 15000));
     CHECK(p.previewState().lengthMs == 8000);
+    CHECK_FALSE(p.previewState().canChangeSpeed);
     CHECK(waitFor([&] { return p.stats().loudFrames > 20000; }, 10000));
     CHECK(waitFor([&] { return !p.previewing(); }, 15000));
     CHECK(p.takePreviewEnded());

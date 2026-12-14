@@ -76,6 +76,7 @@ public:
         int positionMs = 0;     // heard now, from the start of a pass
         int lengthMs = 0;       // of one pass (0 until started)
         bool canSeek = false;   // the MA-7 engine cannot seek in a MIDI file
+        bool canChangeSpeed = true;  // key and speed: not for a SMAF Phrase (the phrase interface has neither)
         bool lamp = false, motor = false;  // of the block heard
         int volume = 127;       // the engine's volume, 0..127
         int key = 0;            // semitones, -12..12

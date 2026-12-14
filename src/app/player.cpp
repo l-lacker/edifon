@@ -100,6 +100,7 @@ struct WorkerEvent {
     std::string fallback;       // Started: the tune plays as MIDI because SMAF could not be: why
     int lengthMs = 0;           // Started (a preview): the length of one pass, in the file's own time
     bool canSeek = false;       // Started (a preview): the engine seeks in this file
+    bool canChangeSpeed = true; // Started (a preview): speed and key work (not on a phrase)
     double positionMs = 0.0;    // Moved: where the sound goes on from (a seek, a change of loop)
 };
 
@@ -148,6 +149,7 @@ struct Player::Impl {
     bool previewPaused = false;
     bool previewEnded = false;   // the last preview ended by itself (takePreviewEnded)
     bool previewCanSeek = false;
+    bool previewCanChangeSpeed = true;
     int previewLengthMs = 0;
     double previewPosMs = 0.0;
     std::string previewName;
@@ -1006,6 +1008,7 @@ void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGen
     e.preview = true;
     e.lengthMs = c->lengthMs();
     e.canSeek = !(chip == kChipMa7 && kind == engine::FileKind::Midi);  // the MA-7's MIDI player cannot seek (spec 4.6)
+    e.canChangeSpeed = kind != engine::FileKind::Phrase;                // the phrase interface has no speed or key (spec 13.5)
     post(e);
 }
 
@@ -1231,6 +1234,7 @@ void Player::Impl::handleEvents() {
             if (e.preview && !e.sound) {
                 previewLengthMs = e.lengthMs;
                 previewCanSeek = e.canSeek;
+                previewCanChangeSpeed = e.canChangeSpeed;
             }
         } else if (e.type == WorkerEvent::Moved) {
             // a seek or a change of loop: the engine flushed, the sound goes on from the new place
@@ -1571,6 +1575,7 @@ Player::PreviewState Player::previewState() const {
     p.lengthMs = p.active ? m.previewLengthMs : 0;
     if (p.lengthMs > 0 && p.positionMs > p.lengthMs) p.positionMs = p.lengthMs;
     p.canSeek = p.active && m.previewCanSeek;
+    p.canChangeSpeed = !p.active || m.previewCanChangeSpeed;
     p.lamp = p.active && !p.paused && m.meters.lamp;
     p.motor = p.active && !p.paused && m.meters.motor;
     p.volume = m.previewControls.volume;

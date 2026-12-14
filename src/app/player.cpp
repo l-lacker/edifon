@@ -83,7 +83,7 @@ std::string format(const char* f, const char* a, const char* b = "") {
 
 // What the workers tell the main thread.
 struct WorkerEvent {
-    enum Type { Started, Failed, Problem, Restarted } type = Started;
+    enum Type { Started, Failed, Problem, Restarted, Moved } type = Started;
     std::uint64_t generation = 0;
     engine::Client* client = nullptr;
     std::uint16_t flush = 0;
@@ -98,6 +98,18 @@ struct WorkerEvent {
     bool sound = false;         // Started: a recorded sound (previewSound) plays
     double countInMs = 0.0;     // Started: the first block comes after a count-in this long
     std::string fallback;       // Started: the tune plays as MIDI because SMAF could not be: why
+    int lengthMs = 0;           // Started (a preview): the length of one pass, in the file's own time
+    bool canSeek = false;       // Started (a preview): the engine seeks in this file
+    bool canChangeSpeed = true; // Started (a preview): speed and key work (not on a phrase)
+    double positionMs = 0.0;    // Moved: where the sound goes on from (a seek, a change of loop)
+};
+
+// The controls of a preview, kept from one previewed file to the next, as a player keeps them.
+struct PreviewControls {
+    int volume = 127;  // the engine's volume, 0..127 (127 is what it starts with)
+    int key = 0;       // semitones, -12..12
+    int tempo = 100;   // percent, 70..130
+    bool loop = false;
 };
 
 // What a play job is asked to do.
@@ -131,7 +143,16 @@ struct Player::Impl {
     // ---- the main thread ----
     bool playing = false;
     bool previewing = false;
-    enum class PreviewKind { None, File, Sound, Script } previewKind = PreviewKind::None;
+    enum class PreviewKind { None, File, Sound, Script, Song } previewKind = PreviewKind::None;
+    // a previewed file or song: what the strip of a player shows and sets
+    PreviewControls previewControls;
+    bool previewPaused = false;
+    bool previewEnded = false;   // the last preview ended by itself (takePreviewEnded)
+    bool previewCanSeek = false;
+    bool previewCanChangeSpeed = true;
+    int previewLengthMs = 0;
+    double previewPosMs = 0.0;
+    std::string previewName;
     // previewSound: the sound's length and rate, and whether the worker has started it
     std::size_t soundFrames = 0;
     std::uint32_t soundRate = 0;
@@ -194,6 +215,20 @@ struct Player::Impl {
         return true;
     }
     bool engineReady(engine::Chip chip);
+    // main thread: a new preview of a file or a song begins
+    void beginPreview(PreviewKind kind, const std::string& name) {
+        previewing = true;
+        previewKind = kind;
+        previewPaused = false;
+        previewEnded = false;
+        previewCanSeek = false;
+        previewLengthMs = 0;
+        previewPosMs = 0.0;
+        previewName = name;
+        bump();
+        expect = Expect();
+        clock.reset(0.0);
+    }
     std::string statusLine;
     std::string lastFallback;   // said once in the log, while it stays the same
     std::string deviceOverride;
@@ -211,6 +246,8 @@ struct Player::Impl {
     std::atomic<int> inCallback{0};
     std::atomic<std::uint64_t> framesOut{0}, loudFrames{0};
     std::atomic<std::uint32_t> silentRun{0}, longestSilence{0};
+    std::atomic<int> outPeakLeft{0}, outPeakRight{0};  // the loudest sample given to the device since the main thread looked
+    std::atomic<std::uint32_t> outClipped{0};          // samples at the rails, likewise
     std::atomic<int> measureSilence{0};
     std::atomic<int> latencyMs{0};      // of the device, set by the play worker
     // the callback's rate: always the output's own format (miniaudio converts to the device's rate after it)
@@ -277,6 +314,12 @@ struct Player::Impl {
     } liveChannels[16];
     bool songVoiceNoted = false;
 
+    // play worker: a preview's host while it is paused (the callback does not read it; its ring keeps what it rendered)
+    engine::Client* pausedClient = nullptr;
+    void runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const std::vector<std::uint8_t>> bytes,
+                         const std::string& name, int onlyChip, PreviewControls controls);
+    engine::Client* previewHost(std::uint64_t forGeneration);
+    void postMoved(std::uint64_t forGeneration, engine::Client* c, double positionMs);
     // play worker: the start the device plays now, to end it when its host or the device fails
     std::uint64_t soundingGeneration = 0;
     bool soundingPreview = false;
@@ -321,7 +364,6 @@ struct Player::Impl {
     engine::Client* ensureHost(int chip, int slot);
     void runPlay(PlayJob job);
     bool runSeamless(const PlayJob& job, int chip, double t0);
-    void runPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, const std::string& name);
     void stopSound();
     void setBeats(int chip, int slot, const PlaybackProgram& program, double offsetMs);
     void runSpeech(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const SpeechProgram> program);
@@ -476,6 +518,25 @@ void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
     }
     if ((p != nullptr || click != nullptr) && lead < frames) mixClicks(p, out + (std::size_t)lead * 2, frames - lead, marks, markCount);
     inCallback.store(0);
+    // what goes to the device, for the level meter: the tune, the keys, recorded sounds and clicks together
+    {
+        int peakL = 0, peakR = 0;
+        std::uint32_t rails = 0;
+        for (std::uint32_t i = 0; i < frames; i++) {
+            const int a = out[2 * i], b = out[2 * i + 1];
+            const int la = a < 0 ? -a : a, lb = b < 0 ? -b : b;
+            if (la > peakL) peakL = la;
+            if (lb > peakR) peakR = lb;
+            if (la >= 32767 || lb >= 32767) rails++;
+        }
+        int seen = outPeakLeft.load(std::memory_order_relaxed);
+        while (peakL > seen && !outPeakLeft.compare_exchange_weak(seen, peakL, std::memory_order_relaxed)) {
+        }
+        seen = outPeakRight.load(std::memory_order_relaxed);
+        while (peakR > seen && !outPeakRight.compare_exchange_weak(seen, peakR, std::memory_order_relaxed)) {
+        }
+        if (rails > 0) outClipped.fetch_add(rails, std::memory_order_relaxed);
+    }
     std::uint64_t loud = 0;
     std::uint32_t run = silentRun.load(std::memory_order_relaxed), longest = longestSilence.load(std::memory_order_relaxed);
     for (std::uint32_t i = 0; i < frames; i++) {
@@ -574,6 +635,8 @@ void Player::Impl::stopSound() {
     delete sp;
     if (p != nullptr && p->started()) p->stop();
     if (q != nullptr && q != p && q->started()) q->stop();
+    if (pausedClient != nullptr && pausedClient != p && pausedClient->started()) pausedClient->stop();
+    pausedClient = nullptr;
     activeChip = activeSlot = -1;
 }
 
@@ -771,10 +834,10 @@ void Player::Impl::runPlay(PlayJob job) {
         return;
     }
     engine::LoadResult r = c->load(core::ByteSpan(program.bytes));
-    if (!r.ok && program.kind == engine::FileKind::Smaf) {
+    if (!r.ok && program.kind != engine::FileKind::Midi) {
         // the engine refused the SMAF file: the tune still plays, as MIDI with the chip's preset voices
         char why[200];
-        std::snprintf(why, sizeof why, "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
+        std::snprintf(why, sizeof why, program.kind == engine::FileKind::Phrase ? "the %s engine refused the phrase: code %d (%s)" : "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
                       r.message.c_str());
         smafRefused = true;
         program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, false);
@@ -863,39 +926,60 @@ void Player::Impl::runPlay(PlayJob job) {
     }
 }
 
-void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, const std::string& name) {
+engine::Client* Player::Impl::previewHost(std::uint64_t forGeneration) {
+    if (!soundingPreview || soundingGeneration != forGeneration || activeChip < 0 || activeSlot < 0) return nullptr;
+    engine::Client* c = &hosts[activeChip][activeSlot];
+    return c->started() ? c : nullptr;
+}
+
+void Player::Impl::postMoved(std::uint64_t forGeneration, engine::Client* c, double positionMs) {
+    WorkerEvent e;
+    e.type = WorkerEvent::Moved;
+    e.generation = forGeneration;
+    e.client = c;
+    e.flush = c->lastFlushCount();
+    e.positionMs = positionMs;
+    events.push(e);
+}
+
+// A file or a compiled song played once (or looped) through a play host: the MA-5 first, the MA-7 for what it
+// refuses, or only the engine onlyChip says. The controls are set before the sound starts.
+void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const std::vector<std::uint8_t>> bytes,
+                                   const std::string& name, int onlyChip, PreviewControls controls) {
     if (jobSerial != latestSerial.load() || quitting.load()) return;
     stopSound();
-    if (!outputOpen) {
+    if (!outputOpen || !bytes) {
         failed(forGeneration, true);
         return;
     }
-    std::vector<std::uint8_t> bytes;
-    std::string readError;
-    if (!platform::readFile(name, &bytes, &readError, 16ull * 1024 * 1024)) {
-        note("cannot preview " + name + ": " + readError);  // the browser says why a file cannot be read
-        failed(forGeneration, true);
-        return;
-    }
-    engine::Client* c5 = engine::findEngineFolder(engine::Chip::Ma5).empty() ? nullptr : ensureHost(kChipMa5, 0);
     engine::LoadResult r5, r7;
     engine::Client* c = nullptr;
-    if (c5 != nullptr) {
-        r5 = c5->load(core::ByteSpan(bytes));
-        if (r5.ok) c = c5;
-    }
     int chip = kChipMa5;
-    if (c == nullptr) {
+    if (onlyChip != kChipMa7) {
+        engine::Client* c5 = engine::findEngineFolder(engine::Chip::Ma5).empty() ? nullptr : ensureHost(kChipMa5, 0);
+        if (c5 != nullptr) {
+            r5 = c5->load(core::ByteSpan(*bytes));
+            if (r5.ok) c = c5;
+        }
+    }
+    if (c == nullptr && onlyChip != kChipMa5) {
         engine::Client* c7 = ensureHost(kChipMa7, 0);
         if (c7 != nullptr) {
-            r7 = c7->load(core::ByteSpan(bytes));
+            r7 = c7->load(core::ByteSpan(*bytes));
             if (r7.ok) {
                 c = c7;
                 chip = kChipMa7;
             }
         }
     }
-    if (c == nullptr || c->play(1) != 0) {
+    const engine::FileKind kind = engine::detectFileKind(core::ByteSpan(*bytes));
+    if (c != nullptr) {
+        // the player's own controls, as the engine takes them (spec 3.2), before the first block is rendered
+        if (controls.volume != 127) c->setVolume(controls.volume);
+        if (controls.tempo != 100) c->setTempo(controls.tempo);
+        if (controls.key != 0) c->setKey(controls.key);
+    }
+    if (c == nullptr || c->play(controls.loop ? 0 : 1) != 0) {
         char details[600];
         std::snprintf(details, sizeof details, "%s: MA-5 code %d (%s); MA-7 code %d (%s)", name.c_str(), engine::loadErrorNumber(r5), r5.message.c_str(),
                       engine::loadErrorNumber(r7), r7.message.c_str());
@@ -911,7 +995,7 @@ void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGenerati
         return;
     }
     for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
-    beats[chip][0].clear();  // no metronome over a file from the browser
+    beats[chip][0].clear();  // no metronome over a preview
     playClient.store(c);
     activeChip = chip;
     activeSlot = 0;
@@ -922,6 +1006,9 @@ void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGenerati
     e.client = c;
     e.flush = c->lastFlushCount();
     e.preview = true;
+    e.lengthMs = c->lengthMs();
+    e.canSeek = !(chip == kChipMa7 && kind == engine::FileKind::Midi);  // the MA-7's MIDI player cannot seek (spec 4.6)
+    e.canChangeSpeed = kind != engine::FileKind::Phrase;                // the phrase interface has no speed or key (spec 13.5)
     post(e);
 }
 
@@ -1144,6 +1231,19 @@ void Player::Impl::handleEvents() {
             }
             thenLoopWhole = e.loopWholeAfter;
             if (e.sound) soundStarted = true;
+            if (e.preview && !e.sound) {
+                previewLengthMs = e.lengthMs;
+                previewCanSeek = e.canSeek;
+                previewCanChangeSpeed = e.canChangeSpeed;
+            }
+        } else if (e.type == WorkerEvent::Moved) {
+            // a seek or a change of loop: the engine flushed, the sound goes on from the new place
+            expect.flush = e.flush;
+            expect.sawPlaying = false;
+            expect.since = nowMs();
+            clock.reset(e.positionMs);
+            previewPosMs = e.positionMs;
+
         } else if (e.type == WorkerEvent::Restarted) {
             expect = Expect();  // the dead host's status is not the sound; the restart's Started brings the new one
             statusLine = TR("The engine stopped and was started again.");
@@ -1171,7 +1271,7 @@ bool Player::Impl::engineReady(engine::Chip chip) {
         p.title = format(TR("Edifon cannot play: the %s sound engine is missing."), name);
         p.text = TR("Edifon plays through Yamaha's own chip emulators, which do not come with it. Put M5_EmuHw.dll and M5_EmuSmw5.dll "
                     "into the folder engines\\ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines\\ma7, both beside "
-                    "edifon.exe. In a copy built from the source code, tools\\fetch-engines.cmd puts them there.");
+                    "edifon.exe. Settings, Engines can set them up.");
         p.details = "searched: " + searched;
     }
     if (showOnce(key, p)) note(p.title + " (" + p.details + ")");
@@ -1431,14 +1531,159 @@ void Player::previewFile(const std::string& path) {
     // either engine will do: the MA-7 takes what the MA-5 refuses
     if (engine::findEngineFolder(engine::Chip::Ma7).empty() && !m.engineReady(engine::Chip::Ma5)) return;
     m.ensureWorkers();
-    m.previewing = true;
-    m.previewKind = Impl::PreviewKind::File;
-    m.bump();
-    m.expect = Impl::Expect();
-    m.clock.reset(0.0);
+    m.beginPreview(Impl::PreviewKind::File, path);
     const std::uint64_t g = m.generation, serial = m.serial;
     const std::string name = path;
-    m.playWorker.post([&m, serial, g, name] { m.runPreview(serial, g, name); });  // the file is read there, not here
+    const PreviewControls controls = m.previewControls;
+    m.playWorker.post([&m, serial, g, name, controls] {
+        // the file is read here, not on the main thread
+        std::shared_ptr<std::vector<std::uint8_t>> bytes = std::make_shared<std::vector<std::uint8_t>>();
+        std::string readError;
+        if (!platform::readFile(name, bytes.get(), &readError, 16ull * 1024 * 1024)) {
+            note("cannot preview " + name + ": " + readError);  // the browser says why a file cannot be read
+            m.failed(g, true);
+            return;
+        }
+        m.runPreviewBytes(serial, g, bytes, name, -1, controls);
+    });
+}
+
+void Player::previewSong(const core::Song& song) {
+    Impl& m = *impl_;
+    if (m.playing) pause();
+    if (m.previewing) stopPreview();
+    const bool ma7 = song.target.chip == core::Chip::MA7;
+    if (!m.engineReady(ma7 ? engine::Chip::Ma7 : engine::Chip::Ma5)) return;
+    m.ensureWorkers();
+    m.beginPreview(Impl::PreviewKind::Song, song.info.title);
+    const std::uint64_t g = m.generation, serial = m.serial;
+    std::shared_ptr<const core::Song> copy = std::make_shared<const core::Song>(song);
+    m.playWorker.post([&m, serial, g, copy, ma7] {
+        if (serial != m.latestSerial.load()) return;
+        // compiled here as the tune is for playing (SMAF when the exporter is there), the whole song once
+        PlaybackProgram program = compileForPlayback(*copy, true, 0, 0);
+        std::shared_ptr<const std::vector<std::uint8_t>> bytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(program.bytes));
+        m.runPreviewBytes(serial, g, bytes, copy->info.title, ma7 ? kChipMa7 : kChipMa5, PreviewControls());
+    });
+}
+
+Player::PreviewState Player::previewState() const {
+    const Impl& m = *impl_;
+    PreviewState p;
+    const bool file = m.previewKind == Impl::PreviewKind::File || m.previewKind == Impl::PreviewKind::Song;
+    p.active = m.previewing && file;
+    p.paused = p.active && m.previewPaused;
+    p.started = p.active && m.expect.valid;
+    p.positionMs = p.active ? (int)(m.previewPosMs + 0.5) : 0;
+    p.lengthMs = p.active ? m.previewLengthMs : 0;
+    if (p.lengthMs > 0 && p.positionMs > p.lengthMs) p.positionMs = p.lengthMs;
+    p.canSeek = p.active && m.previewCanSeek;
+    p.canChangeSpeed = !p.active || m.previewCanChangeSpeed;
+    p.lamp = p.active && !p.paused && m.meters.lamp;
+    p.motor = p.active && !p.paused && m.meters.motor;
+    p.volume = m.previewControls.volume;
+    p.key = m.previewControls.key;
+    p.tempo = m.previewControls.tempo;
+    p.loop = m.previewControls.loop;
+    p.name = p.active ? m.previewName : std::string();
+    return p;
+}
+
+bool Player::takePreviewEnded() {
+    const bool ended = impl_->previewEnded;
+    impl_->previewEnded = false;
+    return ended;
+}
+
+void Player::previewSeek(int positionMs) {
+    Impl& m = *impl_;
+    if (!previewState().canSeek) return;
+    const int ms = positionMs < 0 ? 0 : (m.previewLengthMs > 0 && positionMs > m.previewLengthMs ? m.previewLengthMs : positionMs);
+    m.previewPosMs = ms;  // shown at once; the sound follows when the engine has rendered it
+    m.clock.reset((double)ms);
+    m.expect.sawPlaying = false;
+    const std::uint64_t g = m.generation;
+    m.playWorker.post([&m, g, ms] {
+        engine::Client* c = m.previewHost(g);
+        if (c != nullptr && c->seek(ms) == 0) m.postMoved(g, c, (double)ms);
+    });
+}
+
+void Player::previewPause(bool paused) {
+    Impl& m = *impl_;
+    if (!previewState().active || m.previewPaused == paused) return;
+    m.previewPaused = paused;
+    const std::uint64_t g = m.generation;
+    if (paused) {
+        m.playWorker.post([&m, g] {
+            engine::Client* c = m.previewHost(g);
+            if (c == nullptr || m.pausedClient != nullptr) return;
+            m.playClient.store(nullptr);  // the callback stops taking blocks; the host keeps what it has rendered
+            m.waitCallback();
+            m.pausedClient = c;
+        });
+    } else {
+        m.clock.reset(m.previewPosMs);
+        m.playWorker.post([&m, g] {
+            engine::Client* c = m.pausedClient;
+            m.pausedClient = nullptr;
+            if (c == nullptr || m.previewHost(g) != c) return;
+            if (!c->alive()) {
+                m.failed(g, true);
+                return;
+            }
+            m.playClient.store(c);
+        });
+    }
+}
+
+void Player::setPreviewVolume(int volume) {
+    Impl& m = *impl_;
+    const int v = volume < 0 ? 0 : (volume > 127 ? 127 : volume);
+    m.previewControls.volume = v;
+    if (!previewState().active) return;
+    const std::uint64_t g = m.generation;
+    m.playWorker.post([&m, g, v] {
+        if (engine::Client* c = m.previewHost(g)) c->setVolume(v);
+    });
+}
+
+void Player::setPreviewKey(int semitones) {
+    Impl& m = *impl_;
+    const int k = semitones < -12 ? -12 : (semitones > 12 ? 12 : semitones);
+    m.previewControls.key = k;
+    if (!previewState().active) return;
+    const std::uint64_t g = m.generation;
+    m.playWorker.post([&m, g, k] {
+        if (engine::Client* c = m.previewHost(g)) c->setKey(k);
+    });
+}
+
+void Player::setPreviewTempo(int percent) {
+    Impl& m = *impl_;
+    const int t = percent < 70 ? 70 : (percent > 130 ? 130 : percent);
+    m.previewControls.tempo = t;
+    if (!previewState().active) return;
+    const std::uint64_t g = m.generation;
+    m.playWorker.post([&m, g, t] {
+        if (engine::Client* c = m.previewHost(g)) c->setTempo(t);  // the length stays: it is in the file's own time
+    });
+}
+
+void Player::setPreviewLoop(bool loop) {
+    Impl& m = *impl_;
+    if (m.previewControls.loop == loop) return;
+    m.previewControls.loop = loop;
+    if (!previewState().active || !m.previewCanSeek) return;  // where the engine cannot seek, from the next file on
+    const std::uint64_t g = m.generation;
+    const double at = m.previewPosMs;
+    // the engine counts passes from its start: started again where the sound is, endless or once
+    m.playWorker.post([&m, g, loop, at] {
+        engine::Client* c = m.previewHost(g);
+        if (c == nullptr) return;
+        const int ms = (int)(at + 0.5);
+        if (c->play(loop ? 0 : 1, ms) == 0) m.postMoved(g, c, (double)ms);
+    });
 }
 
 bool Player::canSpeak(std::string* why) const {
@@ -1515,6 +1760,7 @@ void Player::stopPreview() {
     m.previewing = false;
     m.previewKind = Impl::PreviewKind::None;
     m.soundStarted = false;
+    m.previewPaused = false;
     m.bump();
     m.expect = Impl::Expect();
     m.playWorker.post([&m] { m.stopSound(); });
@@ -1557,7 +1803,14 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
         else if (m.expect.sawPlaying || now - m.expect.since > 1500.0) {
             // the sequence ended
             if (m.previewing) {
-                stopPreview();
+                // a file or a song came to its end by itself: a player's strip may start the next one
+                if (m.previewKind == Impl::PreviewKind::File || m.previewKind == Impl::PreviewKind::Song) {
+                    m.previewPosMs = m.previewLengthMs;
+                    stopPreview();
+                    m.previewEnded = true;
+                } else {
+                    stopPreview();
+                }
             } else if (m.playing && m.thenLoopWhole) {
                 m.expect = Impl::Expect();
                 m.startPlay(0, false);
@@ -1582,15 +1835,17 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
         m.startPlay(m.heardTick, true);
     }
 
-    // meters
-    const bool sounding = haveStatus || m.liveClient.load() != nullptr;
-    engine::PlayStatus heard = st;
-    if (!haveStatus && m.liveClient.load() != nullptr) heard = m.live.status();
+    // meters: the level of what went to the device since the last frame (the tune, keys, recorded sounds, clicks);
+    // the lamp and motor of the tune's block being heard
+    if (m.previewing && m.previewKind != Impl::PreviewKind::Sound && !m.previewPaused && haveStatus) m.previewPosMs = m.clock.positionMs(now);
+    const bool sounding = haveStatus && !(m.previewing && m.previewPaused);
+    const engine::PlayStatus heard = st;
     const double dt = seconds > 0.0 ? seconds : (m.lastFrameMs > 0.0 ? (now - m.lastFrameMs) / 1000.0 : 0.0);
     m.lastFrameMs = now;
-    const bool clip = sounding && heard.clippedSamples > 0;
-    m.left.update(sounding ? heard.peakLeft / 32768.0 : 0.0, clip && heard.peakLeft >= heard.peakRight, dt);
-    m.right.update(sounding ? heard.peakRight / 32768.0 : 0.0, clip && heard.peakRight >= heard.peakLeft, dt);
+    const int peakL = m.outPeakLeft.exchange(0), peakR = m.outPeakRight.exchange(0);
+    const bool clip = m.outClipped.exchange(0) > 0;
+    m.left.update(peakL / 32768.0, clip && peakL >= peakR, dt);
+    m.right.update(peakR / 32768.0, clip && peakR >= peakL, dt);
     m.meters.left = m.left.level();
     m.meters.right = m.right.level();
     m.meters.clipLeft = m.left.clipped();

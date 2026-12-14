@@ -56,6 +56,9 @@ public:
     // hear a voice that is not in the tune yet (the browser's voices). noteOff(channel, key) ends it as usual.
     void noteOnWith(const core::Song& song, int channel, int key, int velocity);
     void noteOff(int channel, int key);
+    // Ends the key by itself after the given time (checked once a frame in advance()), whatever window is shown: for
+    // a key sounded for a moment, such as the browser's audition of a voice.
+    void noteOffAfter(int channel, int key, double seconds);
     void allNotesOff();
     // For live playing and recording: a controller (modulation 1, volume 7, pan 10, expression 11, sustain 64 ...)
     // and the pitch bend (0..16383, 8192 = none) of a channel, sent to the live host at once. The MA-5's live mode

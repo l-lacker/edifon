@@ -214,6 +214,22 @@ int addEvent(GtrTrack& t, int sequence, std::uint32_t tick, std::uint8_t command
     return (int)at;
 }
 
+std::size_t addEvents(GtrTrack& t, int sequence, const std::vector<GtrCommand>& events) {
+    if (sequence < 0 || sequence >= (int)t.sequences.size() || events.empty()) return 0;
+    GtrSequence& q = t.sequences[(std::size_t)sequence];
+    const std::uint32_t oldLength = q.lengthTicks;
+    for (const GtrCommand& e : events) {
+        GtrCommand c;
+        c.command = e.command;
+        c.body = e.body;
+        c.tick = e.tick;
+        q.events.push_back(c);
+    }
+    // the stable sort puts each after the events already at its tick, in list order; long gaps get their NOPs here
+    relayout(q, oldLength);
+    return events.size();
+}
+
 int moveEvent(GtrTrack& t, int sequence, int event, std::uint32_t tick) {
     if (sequence < 0 || sequence >= (int)t.sequences.size()) return -1;
     GtrSequence& q = t.sequences[(std::size_t)sequence];

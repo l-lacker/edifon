@@ -1245,7 +1245,7 @@ void editor(State& st, Ctx c) {
         Tick tick = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
         app.player.seek(tick < 0 ? 0 : tick);
     }
-    hint(TR("Click or drag to move the play position"));
+    surfaceHint(TR("Click or drag to move the play position"));
 
     // keyboard: sounds the keys
     ImGui::SetCursorScreenPos(L.keys.Min);
@@ -1263,7 +1263,7 @@ void editor(State& st, Ctx c) {
         silence(st, app, c.channel);
         st.drag = Drag();
     }
-    hint(TR("Click a key to hear it"));
+    surfaceHint(TR("Click a key to hear it"));
 
     // the grid
     ImGui::SetCursorScreenPos(L.grid.Min);
@@ -1286,7 +1286,7 @@ void editor(State& st, Ctx c) {
     // Alt held through a drag must not open the menu when it is let go
     if (ImGui::IsItemActive() && io.KeyAlt) ImGui::SetKeyOwner(ImGuiMod_Alt, gridId);
     if (gridHovered || st.drag.kind == DragKind::Move || st.drag.kind == DragKind::Paint) hoverKey = roll::clampKey(p.key);
-    if (gridHintText != nullptr) hint(gridHintText);
+    if (gridHintText != nullptr) surfaceHint(gridHintText);
 
     // the divider between grid and lane
     ImGui::SetCursorScreenPos(L.divider.Min);
@@ -1357,9 +1357,9 @@ void editor(State& st, Ctx c) {
         }
     }
     if (st.lane == LaneKind::Velocity)
-        hint(roll::anyFlag(st.sel, roll::kSelected) ? TR("Drag across the bars to set the velocity of the selected notes")
+        surfaceHint(roll::anyFlag(st.sel, roll::kSelected) ? TR("Drag across the bars to set the velocity of the selected notes")
                                                    : TR("Drag across the bars to set velocities"));
-    else hint(TR("Left button draws the curve, right button removes points"));
+    else surfaceHint(TR("Left button draws the curve, right button removes points"));
 
     // Escape during a drag is ours (it takes the drag back), not Dear ImGui's, which would let go of the item and
     // so keep what the drag did

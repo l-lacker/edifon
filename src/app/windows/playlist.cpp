@@ -1327,7 +1327,7 @@ void editor(State& st, Ctx c) {
             }
         }
     }
-    hint(headerHint);
+    surfaceHint(headerHint);
 
     // the rows
     const bool emptyButton = !anyNotes(*c.song) || (c.clips->empty() && app.view.playlistTool != Tool::Draw && app.view.playlistTool != Tool::Paint);
@@ -1349,7 +1349,7 @@ void editor(State& st, Ctx c) {
     } else if (ImGui::IsItemActive()) rowsHintText = st.gridHint;
     if (ImGui::IsItemActive() && io.KeyAlt) ImGui::SetKeyOwner(ImGuiMod_Alt, rowsId);
     if (rowsHovered || st.drag.kind == DragKind::Move || st.drag.kind == DragKind::Paint) hoverRow = p.row >= 0 && p.row < rowCount ? p.row : -1;
-    if (rowsHintText != nullptr) hint(rowsHintText);
+    if (rowsHintText != nullptr) surfaceHint(rowsHintText);
     if (st.drag.kind != DragKind::None) ImGui::SetKeyOwner(ImGuiKey_Escape, rowsId);
 
     // the lamp and motor lanes only show; their hints say what they mean

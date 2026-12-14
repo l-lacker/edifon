@@ -10,6 +10,9 @@ namespace edifon::ui {
 // Every control explains itself in one line at the bottom of the main window while the mouse is over it.
 void hintsNewFrame();
 void hint(const char* text);          // call right after an item: shown while that item is hovered
+// The same for a work surface (a grid, a keyboard, a lane): the hint bar only, no tooltip at the mouse, which would
+// follow the mouse over the notes and cover what is being worked on.
+void surfaceHint(const char* text);
 const char* currentHint();            // empty when nothing is hovered
 
 // The height of a control in a window's tool row (24 pixels at 100 %): tool buttons, choosers, toggles and displays

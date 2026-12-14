@@ -116,6 +116,12 @@ void hintsNewFrame() {
     g_hintNext[0] = 0;
 }
 
+void surfaceHint(const char* text) {
+    if (text == nullptr || *text == 0) return;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || ImGui::IsItemActive())
+        std::snprintf(g_hintNext, sizeof g_hintNext, "%s", text);
+}
+
 void hint(const char* text) {
     if (text == nullptr || *text == 0) return;
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || ImGui::IsItemActive())

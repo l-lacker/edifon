@@ -533,8 +533,11 @@ void ringtonePage(App& app, bool* closeDialog) {
         std::string list;
         for (const char* l : lost) list += (list.empty() ? "" : ", ") + std::string(TR(l));
         ImGui::Dummy(ImVec2(0, px(6.0f)));
-        std::snprintf(text, sizeof text, TR("A ringtone file cannot keep: %s. Save the tune as a project to keep them."), list.c_str());
-        wrapped(text, true);
+        // in a string: the Russian sentence with two or three items is longer than the 200 bytes of text, and was cut
+        // before its advice, possibly in the middle of a letter
+        char big[1024];
+        std::snprintf(big, sizeof big, TR("A ringtone file cannot keep: %s. Save the tune as a project to keep them."), list.c_str());
+        wrapped(big, true);
     }
 
     ImGui::Dummy(ImVec2(0, px(6.0f)));

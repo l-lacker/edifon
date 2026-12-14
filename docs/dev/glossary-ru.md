@@ -76,3 +76,18 @@ Counted words are written so that no plural form is needed: "Ошибок: %d", 
 | settings, hint | настройки, подсказка | |
 | click, double-click, right-click | щёлкнуть, двойной щелчок, правый щелчок | drag: потянуть; drag and drop: перетащить |
 | folder, file | папка, файл | |
+
+## Added in the last pass
+
+| English | Russian | Note |
+|---|---|---|
+| beats per minute | уд/мин in sentences with a number; "ударов в минуту" as a caption | no plural needed |
+| tap (the beat, the words) | отстучать | one word for the button and the sentences |
+| voice library, library file | библиотека голосов | a file of voices; the folder is "папка голосов" |
+| give a voice to a channel | отдать голос каналу | the browser's double click and drop |
+| About this tune (the table of what it holds) | Состав мелодии | the Song window's section is "О мелодии" |
+| Key (shift of what you hear) | СДВИГ | "Тональность" is the key of the scale in the piano roll |
+| engine setup | настройка звуковых движков | engine = движок |
+| History | История | one undo step is a "шаг" |
+
+Rules found in the pass: a sentence that counts something is written with plural groups ({1#нота|ноты|нот}) when the source key has them; where the key has none, the Russian puts the number after a colon ("Каналов: %d") so that it never needs a form. A place in the tune ("bar 3, beat 2") reaches the sentence as "такт 3, доля 2": write it after a colon or in brackets, never after "в". A hint is an infinitive ("Показать или скрыть"), a statement to the user is the polite imperative ("Выберите папку").

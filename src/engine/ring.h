@@ -66,7 +66,11 @@ public:
     }
     const BlockRecord* block(std::uint32_t index) const { return &blocks_[index % capacity_]; }
     // The block nextBlock gave is used up; the writer may fill its slot again.
-    void release(std::uint32_t index) { header_->read.store(index + 1, std::memory_order_release); }
+    // Never moves the reader back: a block from before a skip to the flush point is not released over it.
+    void release(std::uint32_t index) {
+        const std::uint32_t r = header_->read.load(std::memory_order_relaxed);
+        if ((std::int32_t)(index + 1 - r) > 0) header_->read.store(index + 1, std::memory_order_release);
+    }
 
 private:
     RingHeader* header_ = nullptr;

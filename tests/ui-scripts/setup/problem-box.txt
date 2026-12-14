@@ -1,0 +1,7 @@
+# Space plays the demo; without the engine the box offers Find them
+5 press space
+60 shot setup_problem_box.png
+62 move 412 472
+63 click
+300 shot setup_from_problem_box.png
+302 quit

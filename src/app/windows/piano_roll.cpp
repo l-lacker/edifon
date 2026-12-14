@@ -17,6 +17,7 @@
 
 #include "app/live_input.h"
 #include "app/tr.h"
+#include "app/windows/voice/voice_give.h"
 #include "app/windows/piano_roll/roll_chord.h"
 #include "app/windows/piano_roll/roll_model.h"
 #include "app/windows/piano_roll/roll_tools.h"
@@ -769,7 +770,7 @@ void toolRow(State& st, const Ctx& c) {
             break;
         }
     if (snapText == nullptr) {
-        std::snprintf(other, sizeof other, TR("%d ticks"), (int)c.snap);
+        std::snprintf(other, sizeof other, TC("%d {#tick|ticks}", {(long long)c.snap}).c_str(), (int)c.snap);
         snapText = other;
     }
     ImVec2 at;
@@ -855,7 +856,7 @@ void toolRow(State& st, const Ctx& c) {
         if (f & roll::kSelected) selected++;
     char selText[200] = {0};
     if (selected == 1) std::snprintf(selText, sizeof selText, "%s", TR("1 note selected"));
-    else if (selected > 1) std::snprintf(selText, sizeof selText, TR("%d notes selected"), selected);
+    else if (selected > 1) std::snprintf(selText, sizeof selText, TC("%d {#note|notes} selected", {selected}).c_str(), selected);
     // while recording is armed, what it does is said here instead
     ImU32 selInk = theme().c.text;
     bool refused = false;
@@ -1691,6 +1692,7 @@ void pianoRollWindow(App& app, bool* open) {
         toolPanel(st, after);
         gridMenu(st, after);
     }
+    voiceui::acceptVoiceDropOnWindow(app, app.view.channel);  // a voice dragged from the browser
     ImGui::End();
 }
 

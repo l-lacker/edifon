@@ -68,7 +68,7 @@ struct Change {
 };
 
 // The message with its arguments put in.
-std::string changeText(const Change& change);
+std::string changeText(const Change& change, const char* language = "en");
 
 // Who gives way when more notes would sound at once than the target allows.
 enum class PolyphonyPolicy : std::uint8_t {

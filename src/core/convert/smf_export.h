@@ -13,6 +13,8 @@
 // Finding codes:
 //   convert.smf.text_lossy          Warning  a text had characters that Latin-1 cannot write; they became "?"
 //   convert.smf.song_voice_not_written Note  a channel uses a voice the song defines; a MIDI file cannot say that
+//   convert.smf.value_cut           Warning  values outside what a MIDI file holds (a velocity above 127, a controller outside its range) were brought into range
+//   convert.smf.tick_cut            Warning  events before the start of their pattern were left out; a start marker before it is written at the start
 #pragma once
 #include "core/findings.h"
 #include "core/model/song.h"

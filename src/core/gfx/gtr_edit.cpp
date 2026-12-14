@@ -236,6 +236,19 @@ bool removeEvent(GtrTrack& t, int sequence, int event) {
     return true;
 }
 
+bool setEventBody(GtrTrack& t, int sequence, int event, const std::vector<std::uint8_t>& body) {
+    if (sequence < 0 || sequence >= (int)t.sequences.size()) return false;
+    GtrSequence& q = t.sequences[(std::size_t)sequence];
+    if (event < 0 || event >= (int)q.events.size()) return false;
+    GtrCommand& c = q.events[(std::size_t)event];
+    if (c.body == body) return true;
+    c.body = body;
+    c.raw.clear();
+    // a longer lifetime can reach past the sequence's end: the sequence lasts as long as what it shows
+    relayout(q, q.lengthTicks);
+    return true;
+}
+
 int removeUnusedPictures(GtrTrack& t) {
     bool used[256] = {};
     for (const GtrSequence& q : t.sequences)

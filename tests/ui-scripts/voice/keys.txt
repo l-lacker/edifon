@@ -1,14 +1,17 @@
-# The keyboard: click into the Voice window, hold the computer's Z and E keys (C4 and E5), then hold a key with the mouse.
+# The keyboard (EDIFON_VOICE_TUNE=ma5:0): click into the window, hold the computer's Z and E keys (C5 and E6, middle C
+# being C5 as in the piano roll), then hold a key with the mouse.
 5 press f4
-10 move 900 600
-12 click
-14 key z down
-15 key e down
-18 shot keys-1-computer.png
-20 key z up
-21 key e up
-24 move 330 740
-26 down 0
-28 shot keys-2-mouse.png
-30 up 0
-32 quit
+7 press f6
+9 press f8
+12 move 900 470
+14 click
+16 key z down
+17 key e down
+20 shot keys-1-computer.png
+22 key z up
+23 key e up
+26 move 330 1040
+28 down 0
+30 shot keys-2-mouse.png
+32 up 0
+34 quit

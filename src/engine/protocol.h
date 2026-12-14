@@ -14,10 +14,11 @@
 
 namespace edifon::engine {
 
-constexpr std::uint32_t kProtocolVersion = 2;  // 2: blocks and replies carry the flush count
+constexpr std::uint32_t kProtocolVersion = 3;  // 2: blocks and replies carry the flush count; 3: a file's memory by handle
 constexpr std::uint32_t kMessageMagic = 0x4E464445u;  // "EDFN" in memory order
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::uint32_t kMaxPayload = 1u << 20;       // file data goes through its own shared memory, not the pipe
+constexpr std::size_t kMaxRequestBytes = 32 * 1024;   // a request: half the command pipe's buffer, so writing never waits
 
 enum class Command : std::uint16_t {
     Hello = 1,     // reply text: what the host loaded
@@ -35,7 +36,7 @@ enum class Command : std::uint16_t {
     SetMode,       // a: Mode
     SetLead,       // a: blocks the host keeps ahead of the reader while playing
     Quit,
-    GetLength,     // reply value: the length of one pass in ms, as the DLL reports it now (after a tempo change)
+    GetLength,     // reply value: the length of one pass in ms of the file's own time (a tempo change does not change it)
     Reply = 0x100, // the answer to any of the above
 };
 

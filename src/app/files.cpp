@@ -1,12 +1,14 @@
 #include "app/files.h"
 #include "app/files_ringtone.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 #include "app/settings.h"
 #include "app/shell.h"
 #include "app/tr.h"
+#include "app/windows/browser/browser_files.h"
 #include "app/windows/channel_rack/drum_lines.h"
 #include "core/findings.h"
 #include "core/convert/smf_export.h"
@@ -35,6 +37,8 @@ std::string g_openRequest;
 // The phrase file the document was opened from, for writing it back byte for byte while nothing changed (a
 // ringtone carries its file in Song::source; a phrase song does not yet).
 std::string g_phrasePath;
+// the ringtone just opened whose tempo could not be told, for the status bar's notice (empty: none)
+std::string g_tempoNotice;
 std::vector<std::uint8_t> g_phraseBytes;
 
 std::string findingsText(const core::Findings& findings) {
@@ -49,6 +53,15 @@ std::string findingsText(const core::Findings& findings) {
 }
 
 }  // namespace
+
+// The name of a ringtone format of another maker, by the file's first bytes or else by its name; "" when it is none.
+std::string foreignRingtoneName(const std::vector<std::uint8_t>& b, const std::string& path) {
+    auto starts = [&](const char* magic) { return b.size() >= std::strlen(magic) && std::memcmp(b.data(), magic, std::strlen(magic)) == 0; };
+    if (starts("melo") || starts("BEGIN:IMELODY")) return "i-melody (DoCoMo)";
+    if (starts("cmid")) return "PMD (au, tu-ka)";
+    if (starts("MCDF")) return "Cyara melody";
+    return browser::foreignKindName(path);
+}
 
 void requestOpen(const std::string& path) {
     g_openRequest = path;
@@ -148,6 +161,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     core::Song song;
     bool ok = false;
     bool phrase = false;
+    bool tempoTold = true;
     switch (kind) {
         case FileKind::Midi: {
 #ifdef EDIFON_HAVE_SMF_IMPORT
@@ -168,7 +182,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             break;
         }
         case FileKind::Smaf:
-            ok = readRingtone(bytes, &song, &findings, &phrase);
+            ok = readRingtone(bytes, &song, &findings, &phrase, &tempoTold);
             if (!ok) {
                 p.title = TR("This ringtone could not be read.");
                 p.text = TR("It may be damaged or cut short. The Inspector (F12) shows what is inside the file.");
@@ -186,10 +200,20 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
                 p.text = TR("It may be damaged, cut short, or made by a newer version of Edifon.");
             }
             break;
-        case FileKind::Unknown:
+        case FileKind::Unknown: {
+            const std::string other = foreignRingtoneName(bytes, path);
+            if (!other.empty()) {
+                // a ringtone of a Japanese phone maker's own format: say what it is, and what Edifon works with
+                char title[200];
+                std::snprintf(title, sizeof title, TR("This is a ringtone in the %s format."), other.c_str());
+                p.title = title;
+                p.text = TR("Edifon works with Yamaha's SMAF ringtones (.mmf) and with MIDI files, not with this format.");
+                break;
+            }
             p.title = TR("Edifon does not know this kind of file.");
             p.text = TR("It opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its own projects (.edifon).");
             break;
+        }
     }
     if (!ok) {
         p.details = path + "\n" + findingsText(findings);
@@ -210,9 +234,18 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
         }
     app.player.reset();
     app.haveDocument = true;
+    g_tempoNotice = tempoTold ? std::string() : path;
     addRecentFile(path);
     saveSettings();
     return true;
+}
+
+std::string tempoNotice() {
+    return g_tempoNotice;
+}
+
+void clearTempoNotice() {
+    g_tempoNotice.clear();
 }
 
 SaveKind saveKindOf(const std::string& path) {
@@ -395,8 +428,23 @@ void problemBox() {
         }
         ImGui::Dummy(ImVec2(0, px(8)));
         const float w = px(90);
-        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - w - px(16));
-        if (primaryButton(TR("OK"), ImVec2(w, 0)) || dialogEnter() || dialogEscape()) ImGui::CloseCurrentPopup();
+        if (!g_problem.actionLabel.empty() && g_problem.action) {
+            // the box's one action is its main button; OK only closes
+            const float aw = std::max(w, ImGui::CalcTextSize(g_problem.actionLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(16));
+            ImGui::SetCursorPosX(ImGui::GetWindowWidth() - aw - px(6) - w - px(16));
+            if (primaryButton(g_problem.actionLabel.c_str(), ImVec2(aw, 0)) || dialogEnter()) {
+                const std::function<void()> action = g_problem.action;
+                ImGui::CloseCurrentPopup();
+                action();
+            }
+            hint(TR("Do this now; the box closes"));
+            ImGui::SameLine(0, px(6));
+            if (button(TR("OK"), ImVec2(w, 0)) || dialogEscape()) ImGui::CloseCurrentPopup();
+            hint(TR("Close the box and do nothing"));
+        } else {
+            ImGui::SetCursorPosX(ImGui::GetWindowWidth() - w - px(16));
+            if (primaryButton(TR("OK"), ImVec2(w, 0)) || dialogEnter() || dialogEscape()) ImGui::CloseCurrentPopup();
+        }
         ImGui::EndPopup();
     }
     ImGui::PopStyleVar();

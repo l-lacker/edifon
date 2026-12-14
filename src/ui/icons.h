@@ -6,12 +6,13 @@ namespace edifon::ui {
 
 enum class Icon {
     None,
-    Play, Stop, Pause, Record, Loop, ToStart,
+    Play, Stop, Pause, Record, Loop, ToStart, ToEnd,
     New, Open, Save, Undo, Redo,
     Pencil, Brush, Eraser, Select, Zoom, Cut,
     Speaker, Lamp, Motor, Note, Keys, Wave,
     Browser, Channels, Playlist, Sliders, Info, Gear,
     Close, Plus, Minus, ChevronDown, ChevronRight, Check, Warning, Metronome, Chip, Folder, File,
+    Copy, Paste,
 };
 
 // Draws an icon centred on a point; size is the side of its box in pixels.

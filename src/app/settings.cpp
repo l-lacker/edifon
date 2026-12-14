@@ -65,11 +65,14 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.set("files", "folder", s.lastFolder);
     ini.set("files", "projects", s.projectFolder);
     ini.set("files", "export", s.lastExportFolder);
+    ini.setInt("tune", "chip", s.newTuneChip);
     ini.set("sound", "device", s.audioDevice);
     ini.setInt("sound", "buffer", s.audioBufferMs);
     ini.set("midi", "input", s.midiInput);
+    ini.setBool("sound", "metronome", s.metronome);
     ini.setBool("midi", "typing", s.typingKeyboard);
     ini.setBool("help", "firststeps", s.firstStepsDone);
+    ini.setBool("engines", "offered", s.engineSetupOffered);
     ini.eraseSection("recent");
     for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
         char key[16];
@@ -121,13 +124,17 @@ std::string loadSettings(const std::string& path) {
         s.lastFolder = g_ini.getString("files", "folder");
         s.projectFolder = g_ini.getString("files", "projects");
         s.lastExportFolder = g_ini.getString("files", "export");
+        s.newTuneChip = g_ini.getInt("tune", "chip", 3);
+        if (s.newTuneChip != 2 && s.newTuneChip != 3 && s.newTuneChip != 5 && s.newTuneChip != 7) s.newTuneChip = 3;
         s.audioDevice = g_ini.getString("sound", "device");
         s.audioBufferMs = g_ini.getInt("sound", "buffer", 40);
         if (s.audioBufferMs < 10) s.audioBufferMs = 10;
         if (s.audioBufferMs > 500) s.audioBufferMs = 500;
         s.midiInput = g_ini.getString("midi", "input");
+        s.metronome = g_ini.getBool("sound", "metronome", false);
         s.typingKeyboard = g_ini.getBool("midi", "typing", false);
         s.firstStepsDone = g_ini.getBool("help", "firststeps", false);
+        s.engineSetupOffered = g_ini.getBool("engines", "offered", false);
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];
             std::snprintf(key, sizeof key, "file%d", i);

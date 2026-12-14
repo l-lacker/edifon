@@ -193,7 +193,7 @@ void deleteSelected(const Ctx& c) {
     s.selected.clear();
     s.haveAnchor = false;
     char buf[96];
-    std::snprintf(buf, sizeof buf, count == 1 ? TR("Deleted %d event.") : TR("Deleted %d events."), count);
+    std::snprintf(buf, sizeof buf, TC("Deleted %d {#event|events}.", {count}).c_str(), count);
     say(buf, false);
 }
 
@@ -202,7 +202,7 @@ void copySelected(const Ctx& c) {
     if (s.selected.empty() || c.part == nullptr) return;
     s.clipboard = copyEvents(*c.part, selectedIds());
     char buf[96];
-    std::snprintf(buf, sizeof buf, s.clipboard.size() == 1 ? TR("Copied %d event.") : TR("Copied %d events."), (int)s.clipboard.size());
+    std::snprintf(buf, sizeof buf, TC("Copied %d {#event|events}.", {(long long)s.clipboard.size()}).c_str(), (int)s.clipboard.size());
     say(buf, false);
 }
 
@@ -228,7 +228,7 @@ void pasteClipboard(const Ctx& c) {
     s.query[0] = 0;
     s.dirty = true;
     char buf[96];
-    std::snprintf(buf, sizeof buf, made.size() == 1 ? TR("Pasted %d event at the play position.") : TR("Pasted %d events at the play position."), (int)made.size());
+    std::snprintf(buf, sizeof buf, TC("Pasted %d {#event|events} at the play position.", {(long long)made.size()}).c_str(), (int)made.size());
     say(buf, false);
 }
 
@@ -852,7 +852,7 @@ void eventsWindow(App& app, bool* open) {
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) releaseNote(app);
 
         char counts[160];
-        std::snprintf(counts, sizeof counts, TR("%d events shown, %d selected"), (int)s.visible.size(), (int)s.selected.size());
+        std::snprintf(counts, sizeof counts, TC("%d {0#event|events} shown, %d selected", {(long long)s.visible.size()}).c_str(), (int)s.visible.size(), (int)s.selected.size());
         if (noticeFresh()) {
             // amber reads badly on the light theme, so it is darkened there
             const bool lightTheme = ImGui::ColorConvertU32ToFloat4(theme().c.panel).x > 0.5f;

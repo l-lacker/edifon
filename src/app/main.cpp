@@ -12,6 +12,11 @@
 //                         key <name> down|up | press <name> | text <utf-8 text> | shot <file.png> | quit
 //                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
 //                       down, home, end, ctrl, shift, alt)
+//   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D: only for runs that
+//                       are unattended (--shot, --script or --hidden); they also fall back to it by themselves when
+//                       Direct3D cannot start or the device stays lost
+//   --compare-renderers <folder>  with --shot on a display: save the frame drawn by Direct3D and by the software
+//                       renderer in the folder (direct3d.png, software.png) and print how far they differ
 //   --hidden            do not show the window
 //   --gallery           open the control gallery
 //   --demo              start with the demo tune open
@@ -47,6 +52,7 @@
 #include "core/version.h"
 #include "app/settings.h"
 #include "app/shell.h"
+#include "app/soft_render.h"
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
@@ -86,12 +92,16 @@ struct Options {
     double idleSeconds = 0.0;
     std::wstring layoutFile;
     bool newInstance = false;
+    bool software = false;
+    std::wstring compareDir;
 };
 
 IDirect3D9* g_d3d = nullptr;
 IDirect3DDevice9* g_device = nullptr;
 D3DPRESENT_PARAMETERS g_present;
 bool g_deviceLost = false;
+bool g_useSoft = false;  // an unattended run without a Direct3D device draws with the software renderer
+edifon::app::SoftRenderer g_soft;
 UINT g_resizeWidth = 0, g_resizeHeight = 0;
 float g_pendingDpiScale = 0.0f;
 int g_wakeFrames = 0;  // frames still to draw before the loop may sleep
@@ -131,6 +141,8 @@ Options parseOptions() {
         else if (a == L"--layout" && more) o.layoutFile = argv[++i];
         else if (a == L"--idle-test" && more) o.idleSeconds = _wtof(argv[++i]);
         else if (a == L"--new-instance") o.newInstance = true;
+        else if (a == L"--software") o.software = true;
+        else if (a == L"--compare-renderers" && more) o.compareDir = argv[++i];
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
@@ -286,8 +298,9 @@ void resetDevice() {
     ImGui_ImplDX9_CreateDeviceObjects();
 }
 
-// Saves what was just drawn (the back buffer) as a PNG.
-bool saveBackBuffer(const std::wstring& path) {
+// What was just drawn (the back buffer) as 3 bytes a pixel, or nothing.
+bool readBackBuffer(std::vector<unsigned char>* rgb, int* width, int* height) {
+    if (g_device == nullptr) return false;
     IDirect3DSurface9* back = nullptr;
     if (g_device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back) < 0) return false;
     D3DSURFACE_DESC desc;
@@ -297,10 +310,10 @@ bool saveBackBuffer(const std::wstring& path) {
     if (g_device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &copy, nullptr) >= 0) {
         D3DLOCKED_RECT lr;
         if (g_device->GetRenderTargetData(back, copy) >= 0 && copy->LockRect(&lr, nullptr, D3DLOCK_READONLY) >= 0) {
-            std::vector<unsigned char> rgb((size_t)desc.Width * desc.Height * 3);
+            rgb->assign((size_t)desc.Width * desc.Height * 3, 0);
             for (UINT y = 0; y < desc.Height; y++) {
                 const unsigned char* src = (const unsigned char*)lr.pBits + (size_t)y * lr.Pitch;
-                unsigned char* dst = &rgb[(size_t)y * desc.Width * 3];
+                unsigned char* dst = &(*rgb)[(size_t)y * desc.Width * 3];
                 for (UINT x = 0; x < desc.Width; x++) {  // X8R8G8B8 is B, G, R, X in memory
                     dst[x * 3 + 0] = src[x * 4 + 2];
                     dst[x * 3 + 1] = src[x * 4 + 1];
@@ -308,12 +321,56 @@ bool saveBackBuffer(const std::wstring& path) {
                 }
             }
             copy->UnlockRect();
-            ok = stbi_write_png(edifon::platform::narrow(path).c_str(), (int)desc.Width, (int)desc.Height, 3, rgb.data(), (int)desc.Width * 3) != 0;
+            *width = (int)desc.Width;
+            *height = (int)desc.Height;
+            ok = true;
         }
         copy->Release();
     }
     back->Release();
     return ok;
+}
+
+bool writePng(const std::wstring& path, const std::vector<unsigned char>& rgb, int width, int height) {
+    return width > 0 && height > 0 && stbi_write_png(edifon::platform::narrow(path).c_str(), width, height, 3, rgb.data(), width * 3) != 0;
+}
+
+// Saves what was just drawn as a PNG: the back buffer, or the software renderer's picture.
+bool saveBackBuffer(const std::wstring& path) {
+    if (g_useSoft) return writePng(path, g_soft.rgb(), g_soft.width(), g_soft.height());
+    std::vector<unsigned char> rgb;
+    int w = 0, h = 0;
+    return readBackBuffer(&rgb, &w, &h) && writePng(path, rgb, w, h);
+}
+
+// Draws the frame again with the software renderer beside the Direct3D picture just drawn, saves both in the folder
+// and says how far they are apart, per colour channel.
+void compareRenderers(const std::wstring& folder, ImDrawData* data, const ImVec4& clear) {
+    std::vector<unsigned char> direct;
+    int w = 0, h = 0;
+    if (!readBackBuffer(&direct, &w, &h)) {
+        std::fprintf(stderr, "edifon: compare-renderers: the Direct3D picture could not be read\n");
+        return;
+    }
+    g_soft.resize(w, h);
+    g_soft.clear((std::uint8_t)(clear.x * 255.0f), (std::uint8_t)(clear.y * 255.0f), (std::uint8_t)(clear.z * 255.0f));
+    g_soft.draw(data);
+    const std::vector<unsigned char> soft = g_soft.rgb();
+    CreateDirectoryW(folder.c_str(), nullptr);
+    writePng(folder + L"\\direct3d.png", direct, w, h);
+    writePng(folder + L"\\software.png", soft, w, h);
+    long long sum[3] = {0, 0, 0};
+    int worst[3] = {0, 0, 0};
+    const size_t pixels = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < pixels; i++)
+        for (int c = 0; c < 3; c++) {
+            const int d = std::abs((int)direct[i * 3 + c] - (int)soft[i * 3 + c]);
+            sum[c] += d;
+            if (d > worst[c]) worst[c] = d;
+        }
+    std::printf("compare-renderers: %dx%d, largest difference r %d g %d b %d, mean r %.3f g %.3f b %.3f\n", w, h, worst[0], worst[1], worst[2],
+                pixels ? (double)sum[0] / (double)pixels : 0.0, pixels ? (double)sum[1] / (double)pixels : 0.0, pixels ? (double)sum[2] / (double)pixels : 0.0);
+    std::fflush(stdout);
 }
 
 // A maximised window that covers the whole monitor leaves an auto-hide taskbar no pixel to wake up on, so it could
@@ -593,16 +650,22 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     keepShadow(hwnd);
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
-    if (!createDevice(hwnd)) {
+    if (options.software && !automated) std::fprintf(stderr, "edifon: --software is only for runs with --shot, --script or --hidden; a window is drawn by Direct3D\n");
+    g_useSoft = options.software && automated;
+    if (!g_useSoft && !createDevice(hwnd)) {
         destroyDevice();
-        // An unattended run must not wait on a box nobody sees (a locked screen or a session without a display
-        // refuses the device): it says so on standard error and ends.
-        std::fprintf(stderr, "Direct3D 9 could not be started (CreateDevice 0x%08lX)\n", (unsigned long)g_createResult);
-        if (!automated) MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
-        return 1;
+        if (automated) {
+            // nobody is there to read a box; a locked or disconnected session has no Direct3D device to give: the
+            // pictures are drawn in memory instead
+            std::fprintf(stderr, "edifon: Direct3D 9 could not be started (CreateDevice 0x%08lX; the session may be locked or disconnected); drawing with the software renderer\n", (unsigned long)g_createResult);
+            g_useSoft = true;
+        } else {
+            MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
+            return 1;
+        }
     }
     DragAcceptFiles(hwnd, TRUE);
-    if (!options.hidden) {
+    if (!options.hidden && !g_useSoft) {
         ShowWindow(hwnd, shot ? SW_SHOWNOACTIVATE : (settings.windowMaximized ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT));
         UpdateWindow(hwnd);
     }
@@ -615,7 +678,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     io.ConfigDockingWithShift = false;
     io.IniFilename = nullptr;  // settings get their own place later
     ImGui_ImplWin32_Init(hwnd);
-    ImGui_ImplDX9_Init(g_device);
+    if (g_useSoft) g_soft.init();
+    else ImGui_ImplDX9_Init(g_device);
     // where the windows were docked, kept beside edifon.ini (not for pictures and scripts)
     if (!options.layoutFile.empty()) edifon::app::shellLoadLayout(edifon::platform::narrow(options.layoutFile));
     else if (!automated && !settingsFile.empty()) edifon::app::shellLoadLayout(edifon::platform::join(edifon::platform::dirName(settingsFile), "edifon-layout.ini"));
@@ -652,6 +716,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     bool done = false;
     g_wakeFrames = 3;
     std::int64_t lastPresent = edifon::platform::monotonicMicros();
+    int lostWaits = 0;  // how long the display has been gone, in waits of 10 ms
     while (!done) {
         // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
         if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
@@ -664,12 +729,29 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         }
         if (done) break;
 
-        if (g_deviceLost) {
+        if (g_deviceLost && !g_useSoft) {
             const HRESULT hr = g_device->TestCooperativeLevel();
-            if (hr == D3DERR_DEVICELOST) { Sleep(10); continue; }
+            if (hr == D3DERR_DEVICELOST) {
+                // The screen is locked, the session disconnected or the display asleep. A person's window waits for
+                // them to come back; a run without a person would wait for ever, so it gives up after five seconds.
+                if (automated && ++lostWaits > 500) {
+                    // the pictures are drawn in memory from here on; the textures of the lost device are made again
+                    std::fprintf(stderr, "edifon: the display is not available (the session may be locked or disconnected); drawing with the software renderer\n");
+                    ImGui_ImplDX9_Shutdown();
+                    destroyDevice();
+                    g_soft.init();
+                    g_useSoft = true;
+                    g_deviceLost = false;
+                    continue;
+                }
+                Sleep(10);
+                continue;
+            }
+            lostWaits = 0;
             if (hr == D3DERR_DEVICENOTRESET) resetDevice();
             g_deviceLost = false;
         }
+        if (g_useSoft) g_resizeWidth = g_resizeHeight = 0;
         if (g_resizeWidth != 0 && g_resizeHeight != 0) {
             g_present.BackBufferWidth = g_resizeWidth;
             g_present.BackBufferHeight = g_resizeHeight;
@@ -685,7 +767,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
         if (options.haveMouse) io.AddMousePosEvent(options.mouseX, options.mouseY);
         if (script.active) scriptFrame(script, frame, io);
-        ImGui_ImplDX9_NewFrame();
+        if (!g_useSoft) ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         if (script.active) io.DeltaTime = 1.0f / 60.0f;  // a script's frames are a steady sixtieth of a second apart
         if (options.haveMouse) io.MousePos = ImVec2(options.mouseX, options.mouseY);
@@ -696,15 +778,34 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         ImGui::EndFrame();
         edifon::app::shellSaveLayout(false);
 
-        g_device->SetRenderState(D3DRS_ZENABLE, FALSE);
-        g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-        g_device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         const ImVec4 clear = ImGui::ColorConvertU32ToFloat4(edifon::ui::theme().c.workspace);
-        g_device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_RGBA((int)(clear.x * 255.0f), (int)(clear.y * 255.0f), (int)(clear.z * 255.0f), 255), 1.0f, 0);
-        if (g_device->BeginScene() >= 0) {
+        const bool lastFrame = shot && frame + 1 >= options.frames;
+        if (g_useSoft) {
+            // only the frames that are saved are rasterised; the others still answer the texture requests
             ImGui::Render();
-            ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-            g_device->EndScene();
+            ImDrawData* data = ImGui::GetDrawData();
+            if (!script.shots.empty() || lastFrame) {
+                g_soft.resize((int)data->DisplaySize.x, (int)data->DisplaySize.y);
+                g_soft.clear((std::uint8_t)(clear.x * 255.0f), (std::uint8_t)(clear.y * 255.0f), (std::uint8_t)(clear.z * 255.0f));
+                g_soft.render(data);
+            } else {
+                g_soft.updateTextures(data, true);
+            }
+        } else {
+            g_device->SetRenderState(D3DRS_ZENABLE, FALSE);
+            g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+            g_device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+            g_device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_RGBA((int)(clear.x * 255.0f), (int)(clear.y * 255.0f), (int)(clear.z * 255.0f), 255), 1.0f, 0);
+            if (g_device->BeginScene() >= 0) {
+                ImGui::Render();
+                ImDrawData* data = ImGui::GetDrawData();
+                const bool compare = lastFrame && !options.compareDir.empty();
+                // beside Direct3D the software renderer only keeps its copies of the textures up to date
+                if (!options.compareDir.empty()) g_soft.updateTextures(data, false);
+                ImGui_ImplDX9_RenderDrawData(data);
+                g_device->EndScene();
+                if (compare) compareRenderers(options.compareDir, data, clear);
+            }
         }
         for (const std::string& name : script.shots) saveBackBuffer(edifon::platform::widen(name));
         if (script.quit) done = true;
@@ -712,10 +813,18 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         if (shot && frame >= options.frames) {
             const bool ok = saveBackBuffer(options.shotPath);
             done = true;
-            if (!ok) { ImGui_ImplDX9_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); destroyDevice(); return 2; }
+            if (!ok) {
+                if (g_useSoft) g_soft.shutdown(); else ImGui_ImplDX9_Shutdown();
+                ImGui_ImplWin32_Shutdown();
+                ImGui::DestroyContext();
+                destroyDevice();
+                return 2;
+            }
         }
-        const HRESULT result = g_device->Present(nullptr, nullptr, nullptr, nullptr);
-        if (result == D3DERR_DEVICELOST) g_deviceLost = true;
+        if (!g_useSoft) {
+            const HRESULT result = g_device->Present(nullptr, nullptr, nullptr, nullptr);
+            if (result == D3DERR_DEVICELOST) g_deviceLost = true;
+        }
         // Present waits for the display only where it can. A minimised window, a remote session or a driver that
         // ignores the interval returns at once, and while something plays the loop would take a whole core. Such
         // frames are held to about 125 a second, which a display with vertical sync never notices.
@@ -754,7 +863,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         edifon::app::saveSettings();
     }
     edifon::app::shellSaveLayout(true);  // nothing without a layout file
-    ImGui_ImplDX9_Shutdown();
+    if (g_useSoft) g_soft.shutdown();
+    else ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     destroyDevice();

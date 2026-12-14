@@ -221,6 +221,15 @@ What SCAS writes (read: corpus): time base 0x18 (100 ms), `RS` with the authorin
 (UTF-8) in newer SCAS output, Shift-JIS (0x00/0x80) in older. Writer output cannot be verified on Yamaha's emulators (the
 sound engines ignore the track); verify with the polyfon renderer and, if available, MidRadio Player.
 
+Words that are changed (core/gfx/gtr_words.h): the event keeps every item it had except the object, the 0x80 colour
+pairs (tags 0x10, 0x11, 0x14, 0x15 and the key pair when it hides the paper) and the 0x82 WipeSeq, which are written
+from fields; an event nothing was changed in is written from its bytes. Measured: all 493 text and text block events
+of the corpus read and write back byte for byte, and the 15 tracks with words draw the same frames (Edifon's renderer)
+with every one of them written from its fields. Karaoke is written as WipeSeq with one delta per drawn character
+(line ends and tabs of a block are not counted; a character the reader makes no cell for is not counted either), the
+characters of one tapped part with delta 0 after the first. The time resolution is the track's tick (100 ms in what
+SCAS writes). Whether a phone shows such karaoke as SCAS's own is not established (assumed from [D] and section 4.4).
+
 ## 10. SCAS project files (.cas)
 
 A `.cas` file is SCAS's editable project. The SCAS manual: "Any data that SCAS has output to the SMAF can not be edited.

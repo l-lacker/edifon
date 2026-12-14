@@ -37,7 +37,12 @@ drum voice; their bank 0 is the same). The whole folder is about 6 MB and 160 fi
 `platform::voicesFolder()` (src/platform/voices_folder.h) returns the first of:
 
 1. `<folder of the program>\voices`, which `fetch-voices.cmd` fills for a build and a package can ship;
-2. the folder named by the environment variable `EDIFON_VOICES_DIR`.
+2. `%APPDATA%\Edifon\voices`, where the "Set up the sound engines" dialog copies them when the program's folder
+   cannot be written;
+3. the folder named by the environment variable `EDIFON_VOICES_DIR`.
+
+The dialog (Settings, Engines, "Find engines...") finds the same files in the install folders of Yamaha's tools
+(`src/app/setup/voice_setup.h`) and copies them as the script does.
 
 When neither exists there are no library voices: the voice chooser shows the chips' built-in banks only
 (core/presets.h), and `defaultVoices` returns nothing with a finding that names the missing file.

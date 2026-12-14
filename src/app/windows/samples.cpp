@@ -143,7 +143,7 @@ void addSamples(App& app, const std::vector<Sample>& list) {
     s.wave.needFit = true;
     s.wave.sel = sm::Selection();
     char buf[96];
-    std::snprintf(buf, sizeof buf, list.size() == 1 ? TR("Added %d sound.") : TR("Added %d sounds."), (int)list.size());
+    std::snprintf(buf, sizeof buf, TC("Added %d {#sound|sounds}.", {(long long)list.size()}).c_str(), (int)list.size());
     say(buf);
 }
 
@@ -321,6 +321,8 @@ void play(App& app, const Sample& smp) {
     part.samples.assign(smp.sound.samples.begin() + (std::ptrdiff_t)(first * ch), smp.sound.samples.begin() + (std::ptrdiff_t)((first + count) * ch));
     app.player.previewSound(part);
     sm::beginPlayHead(s.wave, first, count);
+    s.wave.follow = true;  // the play position follows what the player has played
+    s.wave.heardPlaying = app.player.soundPreviewPlaying();
 }
 
 void stopPlaying(App& app) {
@@ -513,7 +515,7 @@ void detailPane(App& app, int index, float width, float height) {
     ImGui::TextUnformatted(copy.name.c_str());
     ImGui::PopFont();
     char facts[200];
-    std::snprintf(facts, sizeof facts, TR("%s, 16-bit, %s, %s, %d frames"), sm::formatRate(sound.rate).c_str(), sm::channelsText(sound.channels, T).c_str(), lengthText(copy).c_str(), (int)sound.frames());
+    std::snprintf(facts, sizeof facts, TC("%s, 16-bit, %s, %s, %d {#frame|frames}", {(long long)sound.frames()}).c_str(), sm::formatRate(sound.rate).c_str(), sm::channelsText(sound.channels, T).c_str(), lengthText(copy).c_str(), (int)sound.frames());
     label(facts);
     if (!copy.sourcePath.empty()) {
         ImGui::SameLine(0, px(10.0f));
@@ -532,6 +534,8 @@ void detailPane(App& app, int index, float width, float height) {
 
     // the picture
     const float waveW = std::max(px(120.0f), ImGui::GetContentRegionAvail().x - px(2.0f));
+    s.wave.heard = app.player.soundPreviewFrames();
+    s.wave.heardPlaying = app.player.soundPreviewPlaying();
     sm::drawWaveView(s.wave, copy.sound, cache.pyramid, waveW, px(sound.channels > 1 ? 210.0f : 150.0f));
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const double rate = (double)sound.rate;
@@ -718,7 +722,7 @@ void samplesWindow(App& app, bool* open) {
             if (s.renameIndex >= 0 && s.renameSeen < ImGui::GetFrameCount() - 1) s.renameIndex = -1;
             if (s.notice.empty() || ImGui::GetTime() - s.noticeTime > 8.0) {
                 char counts[120];
-                std::snprintf(counts, sizeof counts, song.samples.size() == 1 ? TR("%d sound in the tune") : TR("%d sounds in the tune"), (int)song.samples.size());
+                std::snprintf(counts, sizeof counts, TC("%d {#sound|sounds} in the tune", {(long long)song.samples.size()}).c_str(), (int)song.samples.size());
                 label(counts);
             } else {
                 ImGui::TextUnformatted(s.notice.c_str());

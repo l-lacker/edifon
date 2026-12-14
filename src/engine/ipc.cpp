@@ -17,15 +17,15 @@ void closeHandle(Handle* h) {
 }
 
 bool createPipe(Handle* readEnd, Handle* writeEnd, bool inheritRead, bool inheritWrite, std::string* error) {
-    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
+    // made not inheritable, and only the end the child takes is then marked: a process started meanwhile by another
+    // thread never gets the parent's end
     HANDLE r = nullptr, w = nullptr;
-    // 64 KB: the largest message (a system exclusive message) fits, so a write never waits for the reader
-    if (!CreatePipe(&r, &w, &sa, 64 * 1024)) {
-        if (error) *error = "a pipe could not be made: " + platform::systemErrorText(GetLastError());
+    if (!CreatePipe(&r, &w, nullptr, 64 * 1024)) {
+        if (error) *error = "a pipe to the engine could not be made (error " + std::to_string(GetLastError()) + ")";
         return false;
     }
-    if (!inheritRead) SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
-    if (!inheritWrite) SetHandleInformation(w, HANDLE_FLAG_INHERIT, 0);
+    if (inheritRead) SetHandleInformation(r, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    if (inheritWrite) SetHandleInformation(w, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
     *readEnd = r;
     *writeEnd = w;
     return true;
@@ -84,8 +84,6 @@ Handle createMapping(std::size_t size, bool inheritable, const std::string& name
     return h;
 }
 
-Handle openMapping(const std::string& name) { return OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, platform::widen(name).c_str()); }
-
 void* mapView(Handle mapping, std::size_t size) { return MapViewOfFile((HANDLE)mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, size); }
 
 void unmapView(void* view) {
@@ -115,12 +113,46 @@ Handle handleFromText(const std::string& text) {
     return (Handle)(std::uintptr_t)v;
 }
 
-std::string uniqueName(const char* what) {
-    static volatile LONG counter = 0;
-    char text[96];
-    std::snprintf(text, sizeof text, "Local\\edifon-%s-%lu-%lu-%ld", what, (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount(),
-                  (long)InterlockedIncrement(&counter));
-    return text;
+Handle openChild(unsigned long processId) {
+    return OpenProcess(PROCESS_DUP_HANDLE | PROCESS_SET_QUOTA | PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_INFORMATION, FALSE, processId);
+}
+
+Handle duplicateInto(Handle process, Handle h) {
+    HANDLE remote = nullptr;
+    if (process == nullptr || h == nullptr) return nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)h, (HANDLE)process, &remote, 0, FALSE, DUPLICATE_SAME_ACCESS)) return nullptr;
+    return remote;
+}
+
+bool killWithUs(Handle process) {
+    // One job for every host this process starts, closed only when this process ends: the system then ends the
+    // hosts too, even when one hangs in a vendor DLL. The functions are looked up at run time; where they or the
+    // assignment fail (a process already in a job on Windows 7 and earlier), the host's own watchdog remains.
+    typedef HANDLE(WINAPI * CreateJob)(LPSECURITY_ATTRIBUTES, LPCWSTR);
+    typedef BOOL(WINAPI * SetJobInfo)(HANDLE, JOBOBJECTINFOCLASS, LPVOID, DWORD);
+    typedef BOOL(WINAPI * AssignJob)(HANDLE, HANDLE);
+    static HANDLE job = nullptr;
+    static bool tried = false;
+    static AssignJob assign = nullptr;
+    if (!tried) {
+        tried = true;
+        HMODULE k = GetModuleHandleW(L"kernel32.dll");
+        CreateJob create = k != nullptr ? (CreateJob)(void*)GetProcAddress(k, "CreateJobObjectW") : nullptr;
+        SetJobInfo set = k != nullptr ? (SetJobInfo)(void*)GetProcAddress(k, "SetInformationJobObject") : nullptr;
+        assign = k != nullptr ? (AssignJob)(void*)GetProcAddress(k, "AssignProcessToJobObject") : nullptr;
+        if (create != nullptr && set != nullptr && assign != nullptr) {
+            job = create(nullptr, nullptr);
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+            ZeroMemory(&info, sizeof info);
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (job != nullptr && !set(job, JobObjectExtendedLimitInformation, &info, sizeof info)) {
+                CloseHandle(job);
+                job = nullptr;
+            }
+            if (job != nullptr) SetHandleInformation(job, HANDLE_FLAG_INHERIT, 0);
+        }
+    }
+    return job != nullptr && process != nullptr && assign((HANDLE)job, (HANDLE)process) != FALSE;
 }
 
 }  // namespace edifon::engine::ipc

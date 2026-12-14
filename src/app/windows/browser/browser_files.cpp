@@ -61,7 +61,20 @@ Kind classify(const std::string& name, bool isDir) {
     if (ext == ".wav" || ext == ".aif" || ext == ".aiff") return Kind::Sound;
     if (ext == ".vma" || ext == ".vm3" || ext == ".vm5") return Kind::Voice;
     if (ext == ".spf") return Kind::Phrase;
+    if (foreignKindName(name)[0] != 0) return Kind::Foreign;
     return Kind::Other;
+}
+
+const char* foreignKindName(const std::string& name) {
+    const std::string ext = platform::extension(name);
+    if (ext == ".mld") return "i-melody (DoCoMo)";
+    if (ext == ".pmd") return "PMD (au, tu-ka)";
+    if (ext == ".dxm") return "Feelsound (DDI Pocket)";
+    if (ext == ".als") return "P-Melody (DDI Pocket)";
+    if (ext == ".cmd") return "Cyara melody";
+    if (ext == ".mel" || ext == ".sml" || ext == ".mmd") return "dot-i Super-Chakumero";
+    if (ext == ".smd" || ext == ".smz") return "J-SKY melody";
+    return "";
 }
 
 bool isSystemName(const std::string& name) {

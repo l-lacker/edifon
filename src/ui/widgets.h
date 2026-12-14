@@ -32,7 +32,7 @@ void lamp(const char* id, ImU32 color, float level);
 bool lampToggle(const char* id, bool* on, ImU32 color);                // a lamp you can click (mute, lamp, motor)
 // A numeric display: dark glass, lit characters. widthAt100 is the room for the number in pixels at 100 % (0 fits
 // the text); a caption is printed small on the glass to the left of the number and widens the display.
-void lcd(const char* id, const char* text, float widthAt100 = 0, const char* caption = nullptr);
+void lcd(const char* id, const char* text, float widthAt100 = 0, const char* caption = nullptr, ImU32 textColor = 0);  // 0: the usual
 // A display whose number is changed by dragging up and down or typing after a double click.
 bool lcdDrag(const char* id, float* value, float vmin, float vmax, float perPixel, const char* format, float widthAt100, const char* caption = nullptr);
 

@@ -35,4 +35,30 @@ LocalTime localTime() {
     return t;
 }
 
+std::int64_t unixMillis() {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    const std::uint64_t ticks = ((std::uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;  // 100 ns since 1601
+    return (std::int64_t)(ticks / 10000ull) - 11644473600000ll;
+}
+
+LocalTime localTimeOf(std::int64_t unixMillis) {
+    const std::uint64_t ticks = (std::uint64_t)((unixMillis + 11644473600000ll) * 10000ll);
+    FILETIME ft;
+    ft.dwLowDateTime = (DWORD)(ticks & 0xFFFFFFFFu);
+    ft.dwHighDateTime = (DWORD)(ticks >> 32);
+    SYSTEMTIME utc, local;
+    LocalTime t;
+    if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local)) return t;
+    t.year = local.wYear;
+    t.month = local.wMonth;
+    t.day = local.wDay;
+    t.hour = local.wHour;
+    t.minute = local.wMinute;
+    t.second = local.wSecond;
+    t.millisecond = local.wMilliseconds;
+    t.dayOfWeek = local.wDayOfWeek;
+    return t;
+}
+
 }  // namespace edifon::platform

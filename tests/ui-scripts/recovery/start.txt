@@ -1,0 +1,2 @@
+3 shot build/ui-shots/recovery/start-block.png
+4 quit

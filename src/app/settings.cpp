@@ -152,6 +152,10 @@ bool saveSettings() {
     return true;
 }
 
+std::string settingsFolder() {
+    return platform::dirName(g_path.empty() ? settingsPath() : g_path);
+}
+
 void addRecentFile(const std::string& path) {
     if (path.empty()) return;
     std::vector<std::string>& r = g_settings.recentFiles;

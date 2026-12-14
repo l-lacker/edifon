@@ -23,6 +23,8 @@ void Document::reset(core::Song song, const std::string& path) {
     gesture_ = false;
     gestureBase_.reset();
     path_ = path;
+    suggestedPath_.clear();
+    generation_++;
     revision_++;
 }
 

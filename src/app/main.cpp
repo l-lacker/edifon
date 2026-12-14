@@ -304,15 +304,37 @@ bool readBackBuffer(std::vector<unsigned char>* rgb, int* width, int* height) {
     bool ok = false;
     if (g_device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &copy, nullptr) >= 0) {
         D3DLOCKED_RECT lr;
-        if (g_device->GetRenderTargetData(back, copy) >= 0 && copy->LockRect(&lr, nullptr, D3DLOCK_READONLY) >= 0) {
+        // The windowed back buffer takes the desktop's format: 32 bits a pixel as a rule, but 16 on a 16-bit desktop
+        // (XP's Remote Desktop), where reading 4 bytes a pixel ran past the end of each row and of the surface.
+        const bool fourBytes = desc.Format == D3DFMT_X8R8G8B8 || desc.Format == D3DFMT_A8R8G8B8;
+        const bool sixteen = desc.Format == D3DFMT_R5G6B5 || desc.Format == D3DFMT_X1R5G5B5 || desc.Format == D3DFMT_A1R5G5B5;
+        if ((fourBytes || sixteen) && g_device->GetRenderTargetData(back, copy) >= 0 && copy->LockRect(&lr, nullptr, D3DLOCK_READONLY) >= 0) {
+            const UINT bytesPerPixel = fourBytes ? 4 : 2;
+            if ((UINT)lr.Pitch < desc.Width * bytesPerPixel) {
+                copy->UnlockRect();
+                copy->Release();
+                back->Release();
+                return false;
+            }
             rgb->assign((size_t)desc.Width * desc.Height * 3, 0);
             for (UINT y = 0; y < desc.Height; y++) {
                 const unsigned char* src = (const unsigned char*)lr.pBits + (size_t)y * lr.Pitch;
                 unsigned char* dst = &(*rgb)[(size_t)y * desc.Width * 3];
-                for (UINT x = 0; x < desc.Width; x++) {  // X8R8G8B8 is B, G, R, X in memory
-                    dst[x * 3 + 0] = src[x * 4 + 2];
-                    dst[x * 3 + 1] = src[x * 4 + 1];
-                    dst[x * 3 + 2] = src[x * 4 + 0];
+                for (UINT x = 0; x < desc.Width; x++) {
+                    if (fourBytes) {  // X8R8G8B8 is B, G, R, X in memory
+                        dst[x * 3 + 0] = src[x * 4 + 2];
+                        dst[x * 3 + 1] = src[x * 4 + 1];
+                        dst[x * 3 + 2] = src[x * 4 + 0];
+                    } else {  // 5-6-5 or 1-5-5-5, little-endian
+                        const unsigned v = src[x * 2] | src[x * 2 + 1] << 8;
+                        const bool r565 = desc.Format == D3DFMT_R5G6B5;
+                        const unsigned r = r565 ? (v >> 11) & 31 : (v >> 10) & 31;
+                        const unsigned g = r565 ? (v >> 5) & 63 : (v >> 5) & 31;
+                        const unsigned b = v & 31;
+                        dst[x * 3 + 0] = (unsigned char)(r * 255 / 31);
+                        dst[x * 3 + 1] = (unsigned char)(r565 ? g * 255 / 63 : g * 255 / 31);
+                        dst[x * 3 + 2] = (unsigned char)(b * 255 / 31);
+                    }
                 }
             }
             copy->UnlockRect();

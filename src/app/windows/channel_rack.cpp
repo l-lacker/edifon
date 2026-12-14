@@ -184,8 +184,9 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     ImU32 face = t.c.raised;
     ImU32 ink = muted ? t.c.textDim : t.c.text;
     if (selected) {
-        face = mix(t.c.raised, t.c.accent, 0.55f);
-        ink = t.c.textBright;
+        // latched as every latched button: pressed in, a warm face, lit writing
+        face = mix(t.c.raised, t.c.accent, hovered ? 0.26f : 0.18f);
+        ink = t.c.accentInk;
     } else if (hovered) {
         face = t.c.raisedHover;
         ink = t.c.textBright;

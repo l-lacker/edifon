@@ -1,0 +1,13 @@
+@title = Turn a MIDI file into a ringtone
+@keywords = import, midi, convert, mmf, phone
+; REVISE: importing a MIDI file from the start page and saving a ringtone are still being built. Write the steps as they are when they work.
+
+A Standard MIDI File is a tune without a phone in mind. To make a ringtone from it you choose the chip of the phone, fit the tune to that chip and save an MMF. Opening a MIDI file and saving a ringtone are being built into the program, and this page shows how they are meant to work.
+
+1. Press [Ctrl+O] and pick the MIDI file, or use **Import MIDI** in the File menu. The tune opens with one channel for each MIDI channel that plays.
+2. Click the chip button in the toolbar and choose the chip of the phone you write for. See [[chipchooser]] and [[words-chips]].
+3. Look at the problems light. If it shows amber or red, open the [[problems|Problems window]]. Many problems have a button that repairs them, and **Fix all that can be fixed** does every repair at once. You can undo it with [Ctrl+Z].
+4. Fill in the title and the rights in the [[song|Song window]].
+5. Save the ringtone with [Ctrl+S].
+
+> A MIDI file often has more notes at once than an old chip can play, and keys the chip cannot sound. The Problems window tells you where, so that you can shorten notes or move them instead of guessing.

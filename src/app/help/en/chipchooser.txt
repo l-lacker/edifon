@@ -1,0 +1,16 @@
+@title = The chip chooser
+@keywords = chip, mode, time step, compress, target, ma-1, ma-2, ma-3, ma-5, ma-7
+
+The chip button in the toolbar shows the chip the tune is written for. Click it to open the chooser.
+
+A tune is written for one chip and plays as that chip plays it. The chooser lists the chips from MA-1 to MA-7, each with one sentence about what it can do; the one in use now is marked. Choosing another makes the tune be written for it. Changing the chip deletes nothing: the notes are checked against the new chip's limits, and the [[problems|Problems window]] shows what no longer fits. MA-1 files can be played and imported but not yet written, so that chip is offered for listening only.
+
+# What you can set
+
+| Setting | What it does |
+| --- | --- |
+| Mode | for the MA-3 (FM16 or FM32) and the MA-5 (FM16, FM32 or ALL64): how the chip's voices are divided. See [[words-chips]] |
+| Time step | the finest step of time the file can hold: 4, 5, 10 or 20 ms, where the chip allows. A longer step is coarser and a little smaller. 4 ms is the finest. See [[words-time]] |
+| Compress the file | writes the notes packed (Mobile Standard). The file gets smaller and sounds the same |
+
+Under each chip the chooser says how many notes it plays at once, how many channels it has and which kinds of voice it knows.

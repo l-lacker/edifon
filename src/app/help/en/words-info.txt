@@ -1,0 +1,20 @@
+@title = Contents information
+@keywords = title, artist, copyright, rights, permission, protection, copy, save, edit, tags
+
+A ringtone file carries more than music. The **contents information** says what the tune is called, who made it, who owns it and what the phone's owner may do with it. It is filled in the [[song|Song window]].
+
+| Item | Meaning |
+| --- | --- |
+| Title, Artist, Composer, Lyricist, Arranger | who the tune and its words belong to; phones may show the title and the artist |
+| Genre | the kind of music |
+| Copyright | the owner of the rights, as text |
+| Vendor, Carrier | the company that provides the tune, and the phone network it was made for |
+| Management information | free text for whoever looks after the file |
+| Created, Revised | dates, written as you like |
+| A handset may copy, save, edit | what the phone's owner may do with the file |
+
+# How it is stored
+
+The text is stored in a character code that you choose when you save the ringtone: a handset reads only the codes it knows. Latin, Cyrillic and Japanese letters can all be typed in Edifon; which of them a given phone shows correctly depends on that phone. Some older chips and phone families store only a title and a copyright line; the other fields are kept only where the file format has a place for them.
+
+> A MIDI file can carry a title and a copyright text too. Edifon reads them when it opens the file, and writes them back when it saves one.

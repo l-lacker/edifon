@@ -1,0 +1,33 @@
+; The contents of the help: a group, then the pages of the group by id.
+# Start here
+start
+walk-listen
+walk-midi
+walk-write
+toolbar
+# The windows
+channels
+pianoroll
+playlist
+browser
+song
+events
+problems
+voice
+chipchooser
+settings
+# What the words mean
+words-chips
+words-voices
+words-lamp
+words-time
+words-info
+# Keys
+keys
+# When something is wrong
+trouble-sound
+trouble-engines
+trouble-open
+trouble-phone
+# About
+about-sound

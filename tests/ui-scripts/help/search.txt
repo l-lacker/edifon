@@ -1,0 +1,9 @@
+10 press f1
+14 move 700 150
+15 click
+18 text polyphony
+30 shot out/help-search.png
+32 move 330 250
+34 click
+44 shot out/help-search-open.png
+46 quit

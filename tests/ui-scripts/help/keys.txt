@@ -1,0 +1,5 @@
+10 press f1
+14 move 300 300
+16 click
+22 shot out/help-page.png
+24 quit

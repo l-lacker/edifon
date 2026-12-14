@@ -32,6 +32,9 @@ struct View {
     bool showVoice = false;     // the Voice window: the selected channel's voice
     // export
     bool showExport = false;    // the Export dialog: MIDI file, sound
+    // help
+    bool showHelp = false;      // the Help window
+    std::string helpPage;       // a page to show next: set by F1 from the window in front, cleared by the Help window
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

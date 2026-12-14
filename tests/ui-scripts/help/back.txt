@@ -1,0 +1,10 @@
+10 press f1
+14 move 300 270
+16 click
+20 move 300 242
+22 click
+30 shot out/help-two.png
+32 move 241 150
+34 click
+42 shot out/help-back.png
+44 quit

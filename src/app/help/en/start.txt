@@ -1,0 +1,24 @@
+@title = Start here
+@keywords = begin, first, overview, screen, hint bar, menu
+
+Edifon is a workshop for the ringtones of Yamaha's MA sound chips, the chips that played tunes in mobile phones of the early 2000s. It opens and plays ringtones (MMF files) and MIDI files, shows what is inside them, and lets you write and change tunes. It knows what each chip can and cannot do, and tells you in plain words when a tune asks too much of its chip. The sound is made by Yamaha's own chip emulators, so what you hear is what a phone played. One program replaces the many small tools that Yamaha made for this work.
+
+# The screen
+
+At the top is the title bar of the window, with the menus below it: [[toolbar|the toolbar]] comes next, then the workspace, and at the bottom the hint bar. The hint bar is the plain-words help of the program: point at anything, a button, a knob, a name, and it says in one sentence what that thing does. The same sentence appears beside the mouse after a moment.
+
+The workspace holds the windows. When you first start you see three of them: the [[browser]] at the left, the [[channels|Channels window]] and the [[pianoroll|Piano roll]]. Other windows are shown or hidden from the View menu, by the buttons at the right end of the toolbar, or with the function keys, which are listed in [[keys]]. Windows can be dragged by their tabs, docked beside each other or pulled out to float.
+
+| Part | What it is |
+| --- | --- |
+| Title bar | the name of the tune, with an asterisk when it has unsaved changes |
+| Menus | File, Edit, View, Tools and Help |
+| Toolbar | files, undo, playing, the tempo, the chip, the problems light, the size, the level meter and the buttons that show the windows |
+| Workspace | the windows you work in |
+| Hint bar | what the thing under the mouse does; at the right, the name of the file and its chip |
+
+> Before any tune is open the workspace shows the start page: four big choices (open a ringtone, turn a MIDI file into a ringtone, write a new tune, convert many files) and your recent files. You can also drop a file anywhere on the window to open it.
+
+# Where to go next
+
+Three short walk-throughs show the first steps: [[walk-listen]], [[walk-midi]] and [[walk-write]]. If a word is new to you, look in [[words-chips]] and the pages after it. If something does not work, see [[trouble-sound]], [[trouble-open]] and [[trouble-phone]].

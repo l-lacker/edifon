@@ -2,6 +2,7 @@
 
 #include "app/app.h"
 #include "app/files.h"
+#include "app/help/help_pages.h"
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
@@ -285,6 +286,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Help"))) {
+        ImGui::MenuItem(TR("Contents"), "F1", &a.view.showHelp);
         if (ImGui::MenuItem(TR("About Edifon"))) a.view.showAbout = true;
         ImGui::EndMenu();
     }
@@ -518,6 +520,16 @@ void statusBar(App& a) {
 
 void shortcuts(App& a) {
     ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+        // F1 opens the help at the page of the window in front; in the help itself it closes it
+        const ImGuiWindow* front = ImGui::GetCurrentContext()->NavWindow;
+        const std::string topic = help::helpTopicFor(front != nullptr ? front->Name : nullptr);
+        if (a.view.showHelp && topic == "start") a.view.showHelp = false;
+        else {
+            a.view.showHelp = true;
+            a.view.helpPage = topic;
+        }
+    }
     if (io.WantTextInput) return;
     const bool ctrl = io.KeyCtrl;
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) attempt(a, After::New);
@@ -628,6 +640,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
+    if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);
     problemBox();
     if (!frameIsMaximized()) {

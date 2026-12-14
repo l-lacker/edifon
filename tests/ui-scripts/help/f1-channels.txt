@@ -1,0 +1,7 @@
+10 move 600 250
+12 click
+14 press f1
+24 shot out/help-f1-channels.png
+26 press f1
+32 shot out/help-f1-closed.png
+34 quit

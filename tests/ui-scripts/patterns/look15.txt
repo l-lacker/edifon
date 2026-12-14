@@ -1,0 +1,6 @@
+10 move 222 21
+11 click
+14 move 270 233
+15 click
+30 shot build/ui-shots/patterns/look15.png
+32 quit

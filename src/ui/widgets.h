@@ -32,7 +32,7 @@ void lamp(const char* id, ImU32 color, float level);
 bool lampToggle(const char* id, bool* on, ImU32 color);                // a lamp you can click (mute, lamp, motor)
 // A numeric display: dark glass, lit characters. widthAt100 is the room for the number in pixels at 100 % (0 fits
 // the text); a caption is printed small on the glass to the left of the number and widens the display.
-void lcd(const char* id, const char* text, float widthAt100 = 0, const char* caption = nullptr);
+void lcd(const char* id, const char* text, float widthAt100 = 0, const char* caption = nullptr, ImU32 textColor = 0);  // 0: the usual
 // A display whose number is changed by dragging up and down or typing after a double click.
 bool lcdDrag(const char* id, float* value, float vmin, float vmax, float perPixel, const char* format, float widthAt100, const char* caption = nullptr);
 
@@ -69,5 +69,23 @@ void toolbarDivider();
 
 // A step of the step sequencer: lit when on; every fourth beat group is shaded differently.
 bool stepButton(const char* id, bool* on, int index, ImVec2 sizeAt100, ImU32 color);
+
+// --- empty views ----------------------------------------------------------------------------------------------
+// A list or a panel with nothing in it yet says at its top left what to do, in one sentence in bold, offers the
+// control that does it right under the sentence (drawn by the caller, the main action amber), and may explain the
+// view in dim lines under the controls. Editors put a plate in their middle instead (see docs/design/ui.md).
+void emptySay(const char* sentence);
+void emptyAbout(const char* text);
+
+// --- dialogs ------------------------------------------------------------------------------------------------------
+// Every dialog answers the same keys: Enter presses its primary button, Escape its Cancel or Close, and Tab walks
+// through its controls from the top left to the buttons at the bottom right. Ask inside the dialog's window, once
+// a frame. A key goes to something else first: both to a control being used (a text field takes them itself, and the
+// frame after it lets go too), both to a menu or list opened over the dialog, and Enter to the control the keyboard
+// cursor is on after Tab (Enter presses that one).
+bool dialogEnter();
+bool dialogEscape();
+// The flags for a child window of a dialog, so that Tab and the arrows go through it and on to the rest.
+constexpr int kDialogChild = ImGuiChildFlags_NavFlattened;
 
 }  // namespace edifon::ui

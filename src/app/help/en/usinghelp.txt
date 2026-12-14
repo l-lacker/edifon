@@ -1,0 +1,16 @@
+@title = Using the help
+@keywords = help, search, contents, f1, back, forward, links
+
+The help is the window you are reading. Open it from **Help > Contents** or with [F1].
+
+**F1 in a window opens the page about that window.** Click a window to bring it to the front and press [F1]. A dialog has a page, too. Pressed in the help itself, [F1] closes it.
+
+**The contents** are at the left, in groups: things to do first, then the windows, then what the words mean, the keys, and what to do when something is wrong. Click a page to read it. **Back** and **Forward** move through the pages you have read, like a web browser.
+
+**The search** box finds a word in all pages. The list shows the pages that mention every word you type, best first, each with the line around the first match. Clear the box to see the contents again. [Ctrl+F] puts the cursor in it.
+
+**Links** in the text are underlined words; click one to go to that page. A key in the text is drawn as a key cap.
+
+If your language has no page for something, the page is shown in English and says so.
+
+> Not every sentence of the program is in every language yet. Where a hint or a message is missing a translation it appears in English.

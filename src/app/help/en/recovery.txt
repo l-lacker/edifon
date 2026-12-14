@@ -1,0 +1,16 @@
+@title = Recover your work
+@keywords = recovery, crash, unsaved, revert to saved, autosave, lost, copy
+
+Edifon keeps a **recovery copy** of a tune that has unsaved changes, so that a crash or a power cut does not lose your work.
+
+The first copy is made five seconds after your first change, then at most once a minute (every two minutes while the tune plays), never in the middle of a drag. The copy is written in the background, in a way that leaves the older copy intact if the write is cut short. A tune has one copy. Saving, choosing **Don't save** when you quit, and replacing the tune with another remove its copy.
+
+# After a crash
+
+At the next start, the start page shows a block above its rows, **Edifon was closed without saving these tunes**, with each tune's name, the file it came from and when the copy was made. **Open it** opens the tune as it was; it counts as changed, so Save asks for a place, and the original file is remembered for Save as. **Throw it away** deletes the copy after asking once. A copy that cannot be read, because it was cut short, is shown as damaged and can only be thrown away. Copies older than 30 days are removed by themselves.
+
+# Revert to saved
+
+**File > Revert to saved** asks, then reads the file again and drops the changes made since the last save. It works for a tune that came from a recovery copy, too, as long as the original file exists.
+
+> A crash also leaves a report and a minidump in the Edifon folder; see [[trouble-where]]. Recovery copies are made only in a normal run: scripted or hidden runs never touch them. The copy holds the tune as it was up to a minute before the crash.

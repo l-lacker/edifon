@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/convert/smf_export.h"
+
 #include "core/target.h"
 #include "core/smf/smf.h"
 
@@ -58,13 +59,33 @@ core::Song songStartingAt(const core::Song& song, core::Tick tick) {
     return s;
 }
 
+std::vector<Beat> beatsOf(const core::Song& played, core::Tick length) {
+    std::vector<Beat> out;
+    const core::TimeMap& time = played.time;
+    for (int bar = 1; out.size() < 100000; bar++) {
+        const core::Tick start = time.tickOfBar(bar);
+        if (start >= length) break;
+        const core::Tick next = time.tickOfBar(bar + 1);
+        core::Tick beat = time.ticksPerBeatAt(start);
+        if (beat <= 0) beat = core::kTicksPerQuarter;
+        for (core::Tick t = start; t < next && t < length; t += beat) {
+            Beat b;
+            b.ms = time.ticksToMs(t);
+            b.accent = t == start;
+            out.push_back(b);
+        }
+        if (next <= start) break;
+    }
+    return out;
+}
+
 int voicesAllowed(const core::Song& song) {
     const core::TargetLimits l = core::limitsOf(song.target);
     if (l.totalVoices > 0) return l.totalVoices;
     return l.fmVoices > 0 ? l.fmVoices : 0;
 }
 
-PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick) {
+PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick, bool smaf) {
     PlaybackProgram p;
     p.song = songAsPlayed(song, songMode, pattern);
     p.length = core::songLength(p.song);
@@ -73,13 +94,28 @@ PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pa
     p.fromTick = fromTick;
     p.ma7 = song.target.chip == core::Chip::MA7;
     const core::Song cut = songStartingAt(p.song, fromTick);
+    for (const core::FlatChannel& c : core::flatten(cut)) p.notes += (int)c.notes.size();
+    if (smaf && song.target.phrase != 0) {
+        // a phrase plays as a phrase, through the MA-5's phrase interface (the engines refuse it as SMAF)
+        if (compilePhrase(cut, &p.bytes, &p.fallback)) {
+            p.kind = engine::FileKind::Phrase;
+            p.ma7 = false;
+            return p;
+        }
+        p.bytes.clear();
+    } else if (smaf && haveSmafExporter()) {
+        if (compileSmaf(cut, &p.bytes, &p.fallback)) {
+            p.kind = engine::FileKind::Smaf;
+            return p;
+        }
+        p.bytes.clear();
+    }
     core::SmfExportOptions o;
     o.format = 1;
     o.skipMuted = true;
     const core::smf::File file = core::exportSmf(cut, o);
     p.bytes = core::smf::write(file);
     p.kind = engine::FileKind::Midi;
-    for (const core::FlatChannel& c : core::flatten(cut)) p.notes += (int)c.notes.size();
     return p;
 }
 

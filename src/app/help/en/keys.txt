@@ -1,7 +1,7 @@
 @title = Keys
-@keywords = shortcuts, keyboard, function keys, ctrl, shift, alt
+@keywords = shortcuts, keyboard, function keys, ctrl, shift, alt, typing keyboard
 
-Every shortcut of the program in one place. Point at a button or a menu item to see its key in the hint.
+Every shortcut of the program, by window. Point at a button or a menu item to see its key in the hint.
 
 # Everywhere
 
@@ -11,11 +11,12 @@ Every shortcut of the program in one place. Point at a button or a menu item to 
 | [Ctrl+O] | open a file |
 | [Ctrl+S] | save the tune |
 | [Ctrl+Shift+S] | save the tune under another name or as another kind of file |
+| [Ctrl+E] | open the [[export|Export]] dialog |
 | [Ctrl+Z] | undo |
 | [Ctrl+Y] | redo |
 | [Space] | play or pause |
 | [Alt+F4] | leave the program |
-| [F1] | help for the window in front, or the start page of help |
+| [F1] | help for the window in front; in the help itself, closes it |
 
 # Windows
 
@@ -29,6 +30,18 @@ Every shortcut of the program in one place. Point at a button or a menu item to 
 | [F9] | show or hide the [[song|Song]] window |
 | [F10] | show or hide the [[events|Events]] window |
 | [F11] | show or hide the [[problems|Problems]] window |
+| [F12] | show or hide the [[inspector|Inspector]] |
+
+The Samples, Speech and Pictures windows have no key; they are in the View menu.
+
+# The typing keyboard
+
+| Keys | What they do |
+| --- | --- |
+| Z to M, with S D G H J | two black and white octaves from C. See [[keyboard]] |
+| Q to U, with 2 3 5 6 7 | the octave above |
+| [Page Up] [Page Down] | move the keys an octave up or down |
+| [Backspace] | in step entry, take one step back |
 
 # In the piano roll and the playlist
 
@@ -38,12 +51,23 @@ Every shortcut of the program in one place. Point at a button or a menu item to 
 | [Ctrl+A] | select everything |
 | [Ctrl+C] [Ctrl+X] [Ctrl+V] | copy, cut, paste |
 | [Ctrl+D] | repeat the selection |
+| [Ctrl+F] | zoom to fit |
+| [Ctrl+Q] | in the piano roll, open Quantize |
 | [Delete] or [Backspace] | delete the selection |
 | Arrow keys | move the selection; in the piano roll [Shift] moves by an octave |
 | [Esc] | clear the selection or abandon a drag |
-| Wheel | scroll up and down; [Shift] with the wheel scrolls through time; [Ctrl] with the wheel zooms time |
+| Wheel | scroll up and down; [Shift] with the wheel scrolls through time; [Ctrl] with the wheel zooms time; in the piano roll [Alt] with the wheel changes the height of the rows |
 | [Alt] while dragging | place freely, without the grid |
 | [Shift] while dragging | copy instead of move |
+| [Enter] and [Esc] | in the small box of a tool, keep the change or put the notes back |
+
+# In the Channels window
+
+| Keys | What they do |
+| --- | --- |
+| Up and down arrows | select the previous or next channel |
+| [Shift] with the wheel | scroll the steps sideways |
+| [Ctrl] with a click on the On lamp | hear that channel alone |
 
 # In the Events window
 
@@ -55,6 +79,21 @@ Every shortcut of the program in one place. Point at a button or a menu item to 
 | [Enter] | edit the selected cell |
 | [Esc] | stop editing |
 
+# In the Voice window
+
+| Keys | What they do |
+| --- | --- |
+| Z to M and Q to U | with the window active, play two octaves from middle C |
+| [Esc] | close the list of voices |
+
+# In the Samples window
+
+| Keys | What they do |
+| --- | --- |
+| [F2] | rename the chosen sound |
+| [Delete] | remove the chosen sound |
+| [Esc] | stop renaming |
+
 # In the Browser
 
 | Keys | What they do |
@@ -64,10 +103,17 @@ Every shortcut of the program in one place. Point at a button or a menu item to 
 | [Page Up] [Page Down] [Home] [End] | jump through the list |
 | [Enter] | open the file or the folder |
 
-# In the Channels window
+# In the Inspector, Convert many files and the help
 
 | Keys | What they do |
 | --- | --- |
-| Up and down arrows | select the previous or next channel |
-| [Shift] with the wheel | scroll the steps sideways |
-| [Ctrl] with a click on the On lamp | hear that channel alone |
+| Arrow keys | in the Inspector, move through the tree and the compare list |
+| [Delete] | in Convert many files, remove the chosen file from the list |
+| [Ctrl+F] | in the help, go to the search box |
+
+# In dialogs
+
+| Keys | What they do |
+| --- | --- |
+| [Enter] | the main button: OK in Settings and in the small tool boxes, Export in the Export dialog, Close in About |
+| [Esc] | cancel or close; in Settings it puts everything back as it was |

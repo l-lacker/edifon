@@ -1,6 +1,7 @@
 // Fitting a song to a chip. The steps are described in fit.h and docs/spec/fit.md; each function here says which
 // document its numbers come from (short names as in docs/spec/targets.md section 1.2).
 #include "core/convert/fit.h"
+#include "core/message.h"
 
 #include <algorithm>
 #include <cmath>
@@ -289,23 +290,8 @@ bool songVoiceOk(const fit_detail::SongVoiceInfo& v, const TargetLimits& l) {
 
 }  // namespace
 
-std::string changeText(const Change& change) {
-    std::string out;
-    const std::string& m = change.message;
-    for (size_t i = 0; i < m.size(); i++) {
-        if (m[i] == '{') {
-            size_t j = i + 1, index = 0;
-            bool digits = false;
-            while (j < m.size() && m[j] >= '0' && m[j] <= '9') { index = index * 10 + (size_t)(m[j] - '0'); j++; digits = true; }
-            if (digits && j < m.size() && m[j] == '}' && index < change.args.size()) {
-                out += change.args[index];
-                i = j;
-                continue;
-            }
-        }
-        out += m[i];
-    }
-    return out;
+std::string changeText(const Change& change, const char* language) {
+    return formatMessage(change.message, change.args, language);
 }
 
 const std::vector<std::string>& fitResponsibleFor() {
@@ -444,7 +430,7 @@ void channels(Song& song, FitContext& ctx) {
             c->fromChannel = m;
         } else {
             dropChannel(song, m);
-            Change& c = add(ctx, "fit.channels.dropped", "Channel {0} was left out with its {1} notes: {2} has {3} channels for it and none was free. Channels with fewer notes are left out first.",
+            Change& c = add(ctx, "fit.channels.dropped", "Channel {0} was left out with its {1} {1#note|notes}: {2} has {3} channels for it and none was free. Channels with fewer notes are left out first.",
                             {num(m + 1), num(notes), chipOnly(l), num(tracks ? (wantsAudio ? count - midi : midi) : count)}, -1, -1, notes, count);
             c.fromChannel = m;
         }
@@ -478,10 +464,10 @@ void roles(Song& song, FitContext& ctx) {
         if (c.role == ChannelRole::Audio && l.streamVoices == 0) {
             const long long n = clearNotes(song, ch);
             if (n > 0)
-                add(ctx, "fit.roles.no_stream", "The {0} notes of channel {1} were removed: they start recorded sounds, which {2} cannot play.", {num(n), num(ch + 1), chipText(l)}, ch, -1, n, 0);
+                add(ctx, "fit.roles.no_stream", "{0} {0#note|notes} of channel {1} {0#was|were} removed: {0#it starts a recorded sound|they start recorded sounds}, which {2} cannot play.", {num(n), num(ch + 1), chipText(l)}, ch, -1, n, 0);
         } else if (c.role == ChannelRole::Speech && l.hvVoices == 0) {
             const long long n = clearNotes(song, ch);
-            if (n > 0) add(ctx, "fit.roles.no_speech", "The {0} notes of channel {1} were removed: they start speech, which {2} cannot play.", {num(n), num(ch + 1), chipText(l)}, ch, -1, n, 0);
+            if (n > 0) add(ctx, "fit.roles.no_speech", "{0} {0#note|notes} of channel {1} {0#was|were} removed: {0#it starts speech|they start speech}, which {2} cannot play.", {num(n), num(ch + 1), chipText(l)}, ch, -1, n, 0);
         } else if (c.role == ChannelRole::Melody && c.voice.source == VoiceRef::Source::Preset && isDrumBank(c.voice.bankMsb) && l.chip != Chip::MA1 &&
                    patternNoteCount(song, ch) > 0) {
             c.role = ChannelRole::Drums;
@@ -570,11 +556,11 @@ void keys(Song& song, FitContext& ctx) {
                 return changed;
             });
             if (shift != 0)
-                add(ctx, "fit.keys.channel_octave", "All {0} notes of channel {1} moved {2} {3} {4}: most of them lay outside the keys {5} plays ({6}).",
+                add(ctx, "fit.keys.channel_octave", "The whole of channel {1} ({0} {0#note|notes}) moved {2} {3} {4}: most of its notes lay outside the keys {5} plays ({6}).",
                     {num((long long)all.size()), num(ch + 1), num(std::abs(shift)), std::abs(shift) == 1 ? "octave" : "octaves", shift < 0 ? "down" : "up", chipOnly(l), rangeText(l, kind)},
                     ch, firstOut, (long long)all.size(), -1);
             if (folded > 0)
-                add(ctx, "fit.keys.note_octave", "{0} notes of channel {1} outside the keys {2} plays ({3}) moved by whole octaves into range (first at {4}).",
+                add(ctx, "fit.keys.note_octave", "{0} {0#note|notes} of channel {1} outside the keys {2} plays ({3}) moved by whole octaves into range (first at {4}).",
                     {num(folded), num(ch + 1), chipOnly(l), rangeText(l, kind), when(song, firstOut)}, ch, firstOut, folded, -1);
             continue;
         }
@@ -586,7 +572,7 @@ void keys(Song& song, FitContext& ctx) {
             return before != part.notes.size();
         });
         const char* what = kind == ChannelKind::Drum ? "drum" : (kind == ChannelKind::Stream ? "recorded sound" : "speech script");
-        add(ctx, "fit.keys.dropped", "{0} notes of {1} channel {2} were removed: on {3} the keys outside {4} start no {5} (first at {6}).",
+        add(ctx, "fit.keys.dropped", "{0} {0#note|notes} of {1} channel {2} {0#was|were} removed: on {3} the keys outside {4} start no {5} (first at {6}).",
             {num(dropped), roleWords(role), num(ch + 1), chipOnly(l), rangeText(l, kind), what, when(song, firstOut)}, ch, firstOut, dropped, -1);
     }
 }
@@ -609,7 +595,7 @@ void lengths(Song& song, FitContext& ctx) {
     for (const auto& kv : edits.apply(song)) {
         const long long n = kv.second.shortened + kv.second.dropped;
         if (n == 0) continue;
-        add(ctx, "fit.lengths.long_note", "{0} notes of channel {1} were shortened to {2} seconds, the longest note {3} can hold with a timebase of {4} ms (first at {5}).",
+        add(ctx, "fit.lengths.long_note", "{0} {0#note|notes} of channel {1} {0#was|were} shortened to {2} seconds, the longest note {3} can hold with a timebase of {4} ms (first at {5}).",
             {num(n), num(kv.first + 1), num(maxUs / 1000000), chipOnly(l), num(song.target.timebaseMs), when(song, kv.second.first)}, kv.first, kv.second.first, n, l.gateMaxTicks);
     }
 }
@@ -675,12 +661,12 @@ void voices(Song& song, FitContext& ctx) {
             return changed;
         });
         if (dropped > 0 && l.chip == Chip::MA1)
-            add(ctx, "fit.voices.changes_dropped", "The {0} voice changes of channel {1} were removed: {2} keeps only the first voice of a channel.", {num(dropped), num(ch + 1), chipOnly(l)}, ch, first, dropped, -1);
+            add(ctx, "fit.voices.changes_dropped", "{0} voice {0#change|changes} of channel {1} {0#was|were} removed: {2} keeps only the first voice of a channel.", {num(dropped), num(ch + 1), chipOnly(l)}, ch, first, dropped, -1);
         else if (dropped > 0)
-            add(ctx, "fit.voices.drum_changes_dropped", "The {0} voice changes of drum channel {1} were removed: {2} does not change the kit of a drum channel during a song.",
+            add(ctx, "fit.voices.drum_changes_dropped", "{0} voice {0#change|changes} of drum channel {1} {0#was|were} removed: {2} does not change the kit of a drum channel during a song.",
                 {num(dropped), num(ch + 1), chipOnly(l)}, ch, first, dropped, -1);
         if (remapped > 0)
-            add(ctx, "fit.voices.changes_remapped", "{0} voice changes of channel {1} named voices {2} does not have; they now name presets it has (first at {3}).",
+            add(ctx, "fit.voices.changes_remapped", "{0} voice {0#change|changes} of channel {1} {0#named a voice|named voices} {2} does not have; {0#it now names a preset|they now name presets} it has (first at {3}).",
                 {num(remapped), num(ch + 1), chipText(l), when(song, first)}, ch, first, remapped, -1);
     }
 
@@ -698,7 +684,7 @@ void voices(Song& song, FitContext& ctx) {
     for (const auto& kv : edits.apply(song)) {
         const long long n = kv.second.shortened + kv.second.dropped;
         if (n == 0) continue;
-        add(ctx, "fit.voices.notes_end_at_change", "On channel {0}, {1} notes that still sounded when the voice changed now end at the change: {2} does not change a voice while a note sounds (first at {3}).",
+        add(ctx, "fit.voices.notes_end_at_change", "On channel {0}, {1} {1#note that still sounded when the voice changed now ends|notes that still sounded when the voice changed now end} at the change: {2} does not change a voice while a note sounds (first at {3}).",
             {num(kv.first + 1), num(n), chipOnly(l), when(song, kv.second.first)}, kv.first, kv.second.first, n, -1);
     }
 }
@@ -712,13 +698,13 @@ enum Limit { kPerChannel, kFourOp, kOperators, kFm, kPcm, kStream, kHv, kTotal, 
 std::string limitWords(Limit k, const TargetLimits& l) {
     switch (k) {
         case kPerChannel: return "one note at a time on a channel";
-        case kFourOp: return num(l.fourOpVoicesMax) + " notes of 4 operators";
-        case kOperators: return num(l.operatorsMax) + " operators";
-        case kFm: return num(l.fmVoices) + " FM notes";
-        case kPcm: return num(l.pcmVoices) + " sampled notes";
-        case kStream: return num(l.streamVoices) + (l.streamVoices == 1 ? " recorded sound" : " recorded sounds");
-        case kHv: return num(l.hvVoices) + " speech notes";
-        default: return num(l.totalVoices) + " notes in all";
+        case kFourOp: return counted(l.fourOpVoicesMax, "note of 4 operators|notes of 4 operators");
+        case kOperators: return counted(l.operatorsMax, "operator|operators");
+        case kFm: return counted(l.fmVoices, "FM note|FM notes");
+        case kPcm: return counted(l.pcmVoices, "sampled note|sampled notes");
+        case kStream: return counted(l.streamVoices, "recorded sound|recorded sounds");
+        case kHv: return counted(l.hvVoices, "speech note|speech notes");
+        default: return counted(l.totalVoices, "note in all|notes in all");
     }
 }
 
@@ -868,10 +854,10 @@ void polyphony(Song& song, FitContext& ctx) {
         if (c.shortened + c.dropped == 0) continue;
         const Report& r = reports[kv.first];
         if (r.first == kPerChannel)
-            add(ctx, "fit.polyphony.mono", "On channel {0}, {1} notes were shortened and {2} removed: {3} plays one note at a time on a channel (first at {4}).",
+            add(ctx, "fit.polyphony.mono", "On channel {0}, {1} {1#note was|notes were} shortened and {2} removed: {3} plays one note at a time on a channel (first at {4}).",
                 {num(kv.first + 1), num(c.shortened), num(c.dropped), chipOnly(l), when(song, r.at)}, kv.first, r.at, c.shortened + c.dropped, 1);
         else
-            add(ctx, "fit.polyphony.over", "On channel {0}, {1} notes were shortened and {2} removed so that no more than {3} sound at once, as {4} allows (first at {5}).",
+            add(ctx, "fit.polyphony.over", "On channel {0}, {1} {1#note was|notes were} shortened and {2} removed so that no more than {3} sound at once, as {4} allows (first at {5}).",
                 {num(kv.first + 1), num(c.shortened), num(c.dropped), limitWords(r.first, l), chipText(l), when(song, r.at)}, kv.first, r.at, c.shortened + c.dropped, limit[r.first]);
     }
 }
@@ -919,7 +905,7 @@ void stream(Song& song, FitContext& ctx) {
     for (const auto& kv : edits.apply(song)) {
         const NoteEdits::Count& c = kv.second;
         if (c.shortened + c.moved + c.dropped == 0) continue;
-        add(ctx, "fit.stream.spacing", "On the recorded sound channel {0}, {1} sounds were shortened, {2} started later and {3} removed: {4} needs {5} ms before the first sound and {6} ms from one sound's end to the next one's start (first at {7}).",
+        add(ctx, "fit.stream.spacing", "On the recorded sound channel {0}, {1} {1#sound was|sounds were} shortened, {2} started later and {3} removed: {4} needs {5} ms before the first sound and {6} ms from one sound's end to the next one's start (first at {7}).",
             {num(kv.first + 1), num(c.shortened), num(c.moved), num(c.dropped), chipOnly(l), num(firstUs / 1000), num(gapUs / 1000), when(song, c.first)}, kv.first, c.first, c.shortened + c.moved + c.dropped, -1);
     }
 }
@@ -975,13 +961,13 @@ void controls(Song& song, FitContext& ctx) {
             return changed;
         });
         for (const auto& kv : unsupported)
-            add(ctx, "fit.controls.unsupported", "The {0} {1} changes of channel {2} were removed: {3} ignores them.", {num(kv.second), controlName(kv.first), num(ch + 1), chipOnly(l)}, ch, firstAt[kv.first], kv.second, -1);
+            add(ctx, "fit.controls.unsupported", "{0} {1} {0#change|changes} of channel {2} {0#was|were} removed: {3} ignores them.", {num(kv.second), controlName(kv.first), num(ch + 1), chipOnly(l)}, ch, firstAt[kv.first], kv.second, -1);
         for (const auto& kv : useless)
-            add(ctx, "fit.controls.role", "The {0} {1} changes of channel {2} were removed: they do nothing on a {3} channel.", {num(kv.second), controlName(kv.first), num(ch + 1), roleWords(c.role)}, ch, firstAt[kv.first], kv.second, -1);
+            add(ctx, "fit.controls.role", "{0} {1} {0#change|changes} of channel {2} {0#was|were} removed: they do nothing on a {3} channel.", {num(kv.second), controlName(kv.first), num(ch + 1), roleWords(c.role)}, ch, firstAt[kv.first], kv.second, -1);
         for (const auto& kv : clamped) {
             int lo = 0, hi = 127;
             controlRange(kv.first, &lo, &hi);
-            add(ctx, "fit.controls.clamped", "{0} {1} values of channel {2} were brought into the range {3} to {4}.", {num(kv.second), controlName(kv.first), num(ch + 1), num(lo), num(hi)}, ch, -1, kv.second, hi);
+            add(ctx, "fit.controls.clamped", "{0} {1} {0#value|values} of channel {2} {0#was|were} brought into the range {3} to {4}.", {num(kv.second), controlName(kv.first), num(ch + 1), num(lo), num(hi)}, ch, -1, kv.second, hi);
         }
         if (controlKept(l.chip, kControlBendRange) && c.bendRange > 24) {
             add(ctx, "fit.controls.bend_range", "The pitch bend range of channel {0} was {1} semitones; it is now 24, the most {2} takes.", {num(ch + 1), num(c.bendRange), chipOnly(l)}, ch, -1, 1, 24);
@@ -1000,7 +986,7 @@ void controls(Song& song, FitContext& ctx) {
         if (changed++ == 0) first = t.tick;
     }
     if (changed > 0)
-        add(ctx, "fit.controls.tempo", "{0} tempos outside what {1} can play ({2} to {3} beats per minute) were brought to the nearest end of that range, which changes the song's timing there (first at {4}).",
+        add(ctx, "fit.controls.tempo", "{0} {0#tempo|tempos} outside what {1} can play ({2} to {3} beats per minute) {0#was|were} brought to the nearest end of that range, which changes the song's timing there (first at {4}).",
             {num(changed), chipOnly(l), num(l.tempoMin), num(l.tempoMax), when(song, first)}, -1, first, changed, -1);
 }
 
@@ -1054,10 +1040,10 @@ void gaps(Song& song, FitContext& ctx) {
         });
         if (moved == 0) continue;
         if (gap > 0)
-            add(ctx, "fit.gaps.moved", "On channel {0}, {1} volume, pan or expression changes that came less than {2} ms before a note now come {3} ms before it, as the guidelines of {4} ask (first at {5}).",
+            add(ctx, "fit.gaps.moved", "On channel {0}, {1} volume, pan or expression {1#change that came|changes that came} less than {2} ms before a note now {1#comes|come} {3} ms before it, as the guidelines of {4} ask (first at {5}).",
                 {num(ch + 1), num(moved), num(gap), num(ahead), chipOnly(l), when(song, first)}, ch, first, moved, gap);
         else
-            add(ctx, "fit.gaps.moved", "On channel {0}, {1} volume, pan or expression changes that came at the same moment as a note now come {2} ms before it, as the guidelines of {3} ask (first at {4}).",
+            add(ctx, "fit.gaps.moved", "On channel {0}, {1} volume, pan or expression {1#change that came|changes that came} at the same moment as a note now {1#comes|come} {2} ms before it, as the guidelines of {3} ask (first at {4}).",
                 {num(ch + 1), num(moved), num(ahead), chipOnly(l), when(song, first)}, ch, first, moved, 0);
     }
 }
@@ -1101,11 +1087,11 @@ void velocity(Song& song, FitContext& ctx) {
         });
         if (rescaled > 0)
             add(ctx, "fit.velocity.rescaled",
-                up ? "{0} velocities of channel {1} were rescaled from the 20 log curve of {2} to the 40 log curve of {3} so that each note keeps its loudness: new = 127 x sqrt(old / 127). From the documents; not yet measured on the emulator."
-                   : "{0} velocities of channel {1} were rescaled from the 40 log curve of {2} to the 20 log curve of {3} so that each note keeps its loudness: new = 127 x (old / 127)^2. From the documents; not yet measured on the emulator.",
+                up ? "{0} {0#velocity|velocities} of channel {1} {0#was|were} rescaled from the 20 log curve of {2} to the 40 log curve of {3} so that each note keeps its loudness: new = 127 x sqrt(old / 127). From the documents; not yet measured on the emulator."
+                   : "{0} {0#velocity|velocities} of channel {1} {0#was|were} rescaled from the 40 log curve of {2} to the 20 log curve of {3} so that each note keeps its loudness: new = 127 x (old / 127)^2. From the documents; not yet measured on the emulator.",
                 {num(rescaled), num(ch + 1), chipName(ctx.from.chip), chipOnly(l)}, ch, first, rescaled, -1);
         if (lifted > 0)
-            add(ctx, "fit.velocity.silent", "{0} notes of channel {1} had a velocity of {2} or less, which {3} plays as silence; they now have velocity {4}, the quietest that sounds.",
+            add(ctx, "fit.velocity.silent", "{0} {0#note|notes} of channel {1} had a velocity of {2} or less, which {3} plays as silence; {0#it now has|they now have} velocity {4}, the quietest that sounds.",
                 {num(lifted), num(ch + 1), num(silentMax), chipOnly(l), num(raised)}, ch, first, lifted, raised);
     }
 }

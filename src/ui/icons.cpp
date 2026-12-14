@@ -55,6 +55,10 @@ void drawIcon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 col) {
             fill(3.0f, 3.0f, 5.0f, 13.0f);
             dl->AddTriangleFilled(P(13.0f, 3.0f), P(13.0f, 13.0f), P(6.0f, 8.0f), col);
             break;
+        case Icon::ToEnd:
+            fill(11.0f, 3.0f, 13.0f, 13.0f);
+            dl->AddTriangleFilled(P(3.0f, 3.0f), P(10.0f, 8.0f), P(3.0f, 13.0f), col);
+            break;
         case Icon::New: {
             ImVec2 pts[] = {P(4, 2), P(9.5f, 2), P(12.5f, 5), P(12.5f, 14), P(4, 14)};
             poly(pts, 5, true);
@@ -67,6 +71,21 @@ void drawIcon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 col) {
             poly(pts, 5, true);
             line(6, 8, 10.5f, 8);
             line(6, 10.5f, 10.5f, 10.5f);
+            break;
+        }
+        case Icon::Copy: {
+            // two sheets, the front one over the back one
+            ImVec2 back[] = {P(2.5f, 9.5f), P(2.5f, 2.5f), P(9.5f, 2.5f)};
+            poly(back, 3, false);
+            rect(5.5f, 5.5f, 13.5f, 13.5f);
+            break;
+        }
+        case Icon::Paste: {
+            // a clipboard with its clip and a sheet on it
+            rect(3, 3.5f, 13, 14.5f);
+            fill(6, 2, 10, 5);
+            line(5.5f, 8, 10.5f, 8);
+            line(5.5f, 10.5f, 10.5f, 10.5f);
             break;
         }
         case Icon::Open:

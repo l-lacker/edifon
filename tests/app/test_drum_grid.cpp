@@ -107,3 +107,31 @@ TEST_CASE("drum grid: velocities") {
     CHECK(nudgeVelocity(5, -16) == 1);
     CHECK(nudgeVelocity(64, 8) == 72);
 }
+
+TEST_CASE("drum grid: the hits of a window of steps, without the rest of a long pattern") {
+    core::Part p;
+    core::Note n;
+    n.length = 60;
+    n.key = 36;
+    n.velocity = 90;
+    n.start = 0;
+    p.notes.push_back(n);
+    n.start = 130 * kStepTicks;  // step 130
+    p.notes.push_back(n);
+    n.start = 131 * kStepTicks + 7;  // off the grid in step 131
+    p.notes.push_back(n);
+    const std::vector<int> v = stepVelocitiesIn(&p, 36, 128, 16);
+    REQUIRE(v.size() == 16);
+    CHECK(v[2] == 90);
+    CHECK(v[0] == 0);
+    CHECK(stepVelocitiesIn(&p, 36, 0, 4)[0] == 90);
+    CHECK(stepVelocitiesIn(&p, 36, 129, 1)[0] == 0);
+    const std::vector<core::Tick> off = offGridHitsIn(&p, 36, 128, 16);
+    REQUIRE(off.size() == 1);
+    CHECK(off[0] == 131 * kStepTicks + 7);
+    CHECK(offGridHitsIn(&p, 36, 0, 128).empty());
+    CHECK(offGridHitsIn(&p, 36, 131, 1).size() == 1);
+    // the whole-pattern forms are the window from step 0
+    CHECK(stepVelocities(&p, 36, 140) == stepVelocitiesIn(&p, 36, 0, 140));
+    CHECK(stepVelocitiesIn(nullptr, 36, 5, 3).size() == 3);
+}

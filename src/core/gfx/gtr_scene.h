@@ -90,6 +90,11 @@ struct GtrScene {
 
 GtrScene buildScene(const GtrTrack& track, const GtrImageDecoder& decoder, Findings* findings);
 
+// Width times height of a PNG, JPEG, GIF or BMP picture as its header declares them, before anything is decoded; 0 for a file that is
+// none of them. A BMP with a negative height (rows stored top-down) counts by the size of its height. A BMP whose width is not above 0, or
+// whose sides pass 65535, gives INT64_MAX: too large to decode.
+std::int64_t gtrDeclaredPixels(ByteSpan picture);
+
 // The colour bytes of the format as 0xAARRGGBB, every field stretched to 8 bits.
 std::uint32_t gtrColour(std::int32_t rgb332);
 

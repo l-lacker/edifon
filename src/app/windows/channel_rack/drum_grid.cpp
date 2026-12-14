@@ -80,22 +80,30 @@ std::vector<int> moreDrumSounds(const Song& song, int channel, const std::vector
 }
 
 std::vector<int> stepVelocities(const Part* part, int key, int steps) {
-    std::vector<int> v(steps > 0 ? (std::size_t)steps : 0, 0);
-    if (part == nullptr) return v;
+    return stepVelocitiesIn(part, key, 0, steps);
+}
+
+std::vector<int> stepVelocitiesIn(const Part* part, int key, int first, int count) {
+    std::vector<int> v(count > 0 ? (std::size_t)count : 0, 0);
+    if (part == nullptr || first < 0) return v;
     for (const Note& n : part->notes) {
         if (n.key != key || n.start < 0 || n.start % kStepTicks != 0) continue;
-        const Tick s = n.start / kStepTicks;
-        if (s < (Tick)v.size()) v[(std::size_t)s] = std::max(v[(std::size_t)s], (int)n.velocity);
+        const Tick s = n.start / kStepTicks - first;
+        if (s >= 0 && s < (Tick)v.size()) v[(std::size_t)s] = std::max(v[(std::size_t)s], (int)n.velocity);
     }
     return v;
 }
 
 std::vector<Tick> offGridHits(const Part* part, int key, int steps) {
+    return offGridHitsIn(part, key, 0, steps);
+}
+
+std::vector<Tick> offGridHitsIn(const Part* part, int key, int first, int count) {
     std::vector<Tick> out;
-    if (part == nullptr) return out;
-    const Tick end = (Tick)steps * kStepTicks;
+    if (part == nullptr || first < 0 || count <= 0) return out;
+    const Tick begin = (Tick)first * kStepTicks, end = (Tick)(first + count) * kStepTicks;
     for (const Note& n : part->notes)
-        if (n.key == key && n.start >= 0 && n.start < end && n.start % kStepTicks != 0) out.push_back(n.start);
+        if (n.key == key && n.start >= begin && n.start < end && n.start % kStepTicks != 0) out.push_back(n.start);
     std::sort(out.begin(), out.end());
     return out;
 }

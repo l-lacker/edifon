@@ -22,6 +22,12 @@ The tools are the same as in the piano roll: Draw [P], Paint [B], Erase [D] and 
 
 **Mute** keeps a clip where it is without playing it. **Make unique** gives the clip a copy of its pattern, so that editing it changes only that clip.
 
+# The tempo lane
+
+A lane above the rows shows the tempo. The tempo at the start is the display at its left: drag up or down or turn the wheel to change it, double-click to type it. **Double-click** in the lane to add a tempo change (**Add a tempo change here**) and type the tempo, from 20 to 400. Drag a change sideways to move it, up or down to change it; right-click removes it.
+
+> A ringtone stores only times, not tempo, so a tempo change is for writing the tune and for MIDI export.
+
 # The ruler and the flags
 
 Click or drag in the ruler to move the play position. The two flags are the start marker and the stop marker: a phone starts playing at the first and stops at the second. Drag them to move them. Double-click the name of a row to give the row a name.
@@ -32,4 +38,4 @@ The two lanes at the bottom show when the handset's lamp lights and when its mot
 
 # The keys
 
-[Ctrl+A], [Ctrl+C], [Ctrl+X], [Ctrl+V] and [Ctrl+D] select, copy, cut, paste and repeat clips; [Delete] removes them; arrow keys move them; [Esc] clears the selection. Ctrl and the wheel zooms time, Shift and the wheel scrolls through it.
+[Ctrl+A], [Ctrl+C], [Ctrl+X], [Ctrl+V] and [Ctrl+D] select, copy, cut, paste and repeat clips; [Ctrl+F] zooms to fit the whole arrangement; [Delete] removes them; arrow keys move them; [Esc] clears the selection. Ctrl and the wheel zooms time, Shift and the wheel scrolls through it.

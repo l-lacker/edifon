@@ -1,19 +1,19 @@
 @title = The engines are missing
-@keywords = engine, dll, emulator, yamaha, not found, reference build, fetch-engines
+@keywords = engine, dll, emulator, yamaha, not found, reference build, find engines, set up, voice lists, engines folder, ma5, ma7
 
-The engines are the files that make the sound: Yamaha's own emulators of the MA chips. Edifon cannot carry them, because they are Yamaha's work, so you get them from Yamaha's authoring tools. Settings has an Engines page that tells you the state of each.
+The engines are the files that make the sound: Yamaha's own emulators of the MA chips. Edifon cannot carry them, because they are Yamaha's work; they come with Yamaha's authoring tools. When one is missing, pressing Play or a key shows a box for the chip with the button **Find them...**.
 
-| What it says | What it means |
-| --- | --- |
-| Not found | no engine file is in the folders Edifon looks in |
-| Found, but not the reference build | the files are there but they are not the version that makes the reference sound |
-| Found, but it could not be read | the file is damaged, or it is for another kind of program |
-| Version and the words the reference build | all is well: this is the build whose sound is the reference |
+**Find them...**, Tools > **Set up the sound engines...** and **Find engines...** in Settings all open the same dialog. It looks at once in the folders of Yamaha's tools installed on this computer and under Program Files, and says what it found in plain words, for example "Found in the folder of Yamaha's ATS-MA5-SMAF: the MA-5 engine, version 1.5.5.0, the best one known". **Use these** copies the files beside Edifon (or into Edifon's folder in your profile when the program's folder cannot be written), and Edifon plays with them at once. **Look in another folder...** searches a folder you choose; dropping the DLL files or a folder on the dialog does the same.
 
-There are two engines. One plays MA-1 to MA-5 tunes, the other plays MA-7 tunes. Without the engine for its chip a tune cannot be heard.
+| Engine | Files | Comes with, for example |
+| --- | --- | --- |
+| MA-1 to MA-5 | M5_EmuHw.dll and M5_EmuSmw5.dll | ATS-MA5-SMAF, ATS-MA3-L, SMAF Phrase Authoring Tool |
+| MA-7 | M7_EmuHw.dll and M7_EmuSmw7.dll | MCP-MA7, SCAS-MA7-SMAF, Wave Sound Decorator |
 
-# What to do
+Yamaha shipped several builds of each file. Edifon is measured against one of them, the best one known; another build that plays the same or nearly the same is offered with a word on what that means, and is used only after you tick **Use this build**. A build that plays differently every time is never used.
 
-Edifon looks in the engines folder beside the program and in the folder named by the environment variable EDIFON_ENGINES_DIR. The page shows both places. Copy the files there, using the tool tools/fetch-engines that comes with Edifon: it copies them from Yamaha's authoring tools. Then press **Look again**.
+The same dialog finds Yamaha's voice lists, which the voice chooser and MA-2 ringtones need: with them the 128 preset voices of MA-2 can be edited and are written into MA-2 ringtones.
+
+Without the engine for its chip a tune cannot be heard; everything else, writing, converting, checking and saving, works without it. Playing the tune of one chip needs only that chip's engine.
 
 See [[about-sound]] for why Edifon uses these files and not a sound of its own.

@@ -23,12 +23,15 @@ struct Settings {
     std::string lastExportFolder;          // where the last MIDI file or sound was exported
     std::vector<std::string> browserFolders;  // the folders the browser lists, in the user's order
     std::string projectFolder;             // where a new project is saved first; empty = the Documents folder
+    int newTuneChip = 3;                   // the chip a new tune is written for: 2, 3, 5 or 7 (core::Chip)
     // sound
     std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
+    bool metronome = false;                // the player clicks on every beat while the tune plays
     bool typingKeyboard = false;           // the letter keys play notes in the piano roll and the channel rack
     // help
+    bool engineSetupOffered = false;       // the first start offered the "Set up the sound engines" dialog
     bool firstStepsDone = false;           // the first steps card was finished or put away; Help, Show first steps clears it
     // which windows were open
     bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false, showSong = false;

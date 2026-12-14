@@ -11,10 +11,11 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
+#include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
+#include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/file.h"
@@ -24,6 +25,7 @@
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -133,7 +135,6 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.reset();
     a.haveDocument = true;
-    rack::clearAddedDrumLines();
 }
 
 void openPath(App& a, const std::string& path) {
@@ -151,22 +152,25 @@ bool saveAs(App& a) {
     Problem problem;
     if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
     return false;
 }
 
-// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
-// back yet, is asked for a name.
+// Saves to the document's own file: a project, a MIDI file, a ringtone or a sound effect. A tune that has none yet, or
+// that came from another kind of file, is asked for a name.
 bool saveCurrent(App& a) {
     const std::string& path = a.doc.path();
-    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
-    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    const std::string ext = platform::extension(path);
+    const bool writable = ext == ".edifon" || saveKindOf(path) != SaveKind::Project;
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+    const SaveKind kind = saveKindOf(path);
+    if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -233,7 +237,7 @@ void unsavedBox(App& a) {
         const float w = px(110);
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - (w * 3 + px(6) * 2) - px(16));
         bool close = false;
-        if (primaryButton(TR("Save"), ImVec2(w, 0))) {
+        if (primaryButton(TR("Save"), ImVec2(w, 0)) || dialogEnter()) {
             close = true;
             if (saveCurrent(a)) perform(a, g_pending.after, g_pending.path);
         }
@@ -245,7 +249,7 @@ void unsavedBox(App& a) {
         }
         hint(TR("Go on and lose the changes"));
         ImGui::SameLine(0, px(6));
-        if (button(TR("Cancel"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+        if (button(TR("Cancel"), ImVec2(w, 0)) || dialogEscape()) close = true;
         hint(TR("Go back to the tune"));
         if (close) {
             g_pending = Pending();
@@ -346,6 +350,9 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(text, "Ctrl+Z", false, a.haveDocument && a.doc.canUndo())) a.doc.undo();
         std::snprintf(text, sizeof text, "%s %s", TR("Redo"), TR(a.doc.redoLabel()));
         if (ImGui::MenuItem(text, "Ctrl+Y", false, a.haveDocument && a.doc.canRedo())) a.doc.redo();
+        ImGui::Separator();
+        ImGui::MenuItem(TR("History..."), nullptr, &a.view.showHistory, a.haveDocument);
+        hint(TR("Show every change as a list, and go back or forward to any of them with a click"));
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("View"))) {
@@ -402,6 +409,8 @@ void menuBar(App& a, bool* quit) {
             ImGui::EndMenu();
         }
         ImGui::Separator();
+        ImGui::MenuItem(TR("Window buttons"), nullptr, &a.view.showWindowButtons);
+        hint(TR("Show the row of window buttons under the toolbar when they do not fit beside it"));
         if (ImGui::MenuItem(TR("Reset the window layout"), nullptr, false, a.haveDocument)) resetLayout(a);
         ImGui::MenuItem(TR("Control gallery"), nullptr, &a.view.showGallery);
         ImGui::EndMenu();
@@ -413,9 +422,19 @@ void menuBar(App& a, bool* quit) {
                 a.view.tuneTool = i;
                 a.view.showTuneTools = true;
             }
+        if (ImGui::MenuItem(TR("Tempo and bars of this tune..."), nullptr, false, a.haveDocument)) a.view.showTempo = true;
+        hint(TR("Check the tempo found for a ringtone and the place of its bars, and change them"));
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("Find the patterns..."), nullptr, false, a.haveDocument)) a.view.showPatternize = true;
+        hint(TR("Splits a tune that is one long pattern into the patterns it repeats"));
+        const bool many = a.haveDocument && (a.doc.song().patterns.size() > 1 || a.doc.song().playlist.size() > 1);
+        if (ImGui::MenuItem(TR("Make it one pattern"), nullptr, false, many)) joinIntoOnePattern(a);
+        hint(TR("Joins the whole tune into one long pattern, as one step that Undo takes back"));
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
+        if (ImGui::MenuItem(TR("Set up the sound engines..."))) a.view.showEngineSetup = true;
+        hint(TR("Find Yamaha's engines and voice lists on this computer and copy them where Edifon reads them"));
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
     }
@@ -464,36 +483,99 @@ void formatPosition(const App& a, char* out, std::size_t size) {
     std::snprintf(out, size, "%d:%02d.%03d", (int)(ms / 60000), (int)(ms / 1000 % 60), (int)(ms % 1000));
 }
 
-// How much the toolbar leaves out when the window is narrow (or a language makes it wide). Each step gives way to
-// the one before it, so that nothing ever overlaps:
-//   0  everything;  1  the window buttons as pictures without their names;  2  the displays without captions and
-//   the problem count without words;  3  a short level meter;  4  no level meter;  5  no window buttons (the View
-//   menu and the function keys still open the windows).
-// The width each step needs is measured when it is drawn and remembered for the current scale and language.
+// The toolbar in one or two rows. When one row cannot hold everything with its captions and the window buttons with
+// their names, the window buttons move to a second row of their own under the toolbar, with their names, left
+// aligned (View > Window buttons hides that row). Only when the first row still does not fit does it give way, step
+// by step, so that nothing ever overlaps:
+//   0  everything;  1  a short level meter;  2  no level meter;  3  the problem count without words;  4  the chip
+//   button without the chip's mode, the handset's lamps and some air between the groups go;  5  the displays
+//   without captions (only in a window narrower than about 1024 pixels at 100 %);  6  no size display;  7  no
+//   voices display either;  8  no problem light (the Problems window, F11, still has it all).
+// The width of the first row is measured at each step when it is drawn and remembered for the scale and language.
 struct ToolbarFit {
-    int level = 0;
-    float needed[6] = {0, 0, 0, 0, 0, 0};
+    float needed[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};  // the first row's width without the window buttons, per step (0: not measured)
     float scale = 0.0f;
     std::string language;
 };
 ToolbarFit g_fit;
 
-int toolbarLevel(float avail) {
+void toolbarReset() {
     if (g_fit.scale != theme().scale || g_fit.language != language()) {
         g_fit = ToolbarFit();
         g_fit.scale = theme().scale;
         g_fit.language = language();
     }
+}
+
+int toolbarLevel(float width) {
     int level = 0;
-    while (level < 5 && g_fit.needed[level] > avail) level++;
-    g_fit.level = level;
+    while (level < 8 && g_fit.needed[level] > width) level++;
     return level;
+}
+
+struct WindowButton {
+    const char* name;
+    Icon icon;
+    bool* shown;
+    const char* hintText;
+    bool needsTune;  // greyed while no tune is open (the Browser is not: it is how a tune gets opened)
+};
+
+// The width of a window button with its name.
+float windowButtonWidth(const WindowButton& b) {
+    return ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22);
+}
+
+// The latching buttons that show and hide the windows, from the cursor on: with their names, or as pictures.
+void windowButtons(const WindowButton* buttons, int count, bool words, bool haveTune) {
+    const Theme& t = theme();
+    const float gap = px(3);
+    for (int i = 0; i < count; i++) {
+        const WindowButton& b = buttons[i];
+        ImGui::PushID(b.name);
+        if (i > 0) ImGui::SameLine(0, gap);
+        const bool greyed = b.needsTune && !haveTune;
+        ImGui::BeginDisabled(greyed);
+        if (words) {
+            // a latching button with a picture and the window's name
+            const bool on = *b.shown;
+            bool latched = on;
+            const float w = windowButtonWidth(b);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
+            const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
+            ImDrawList* wdl = ImGui::GetWindowDrawList();
+            drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
+            wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
+        } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+        hint(greyed ? TR("Needs a tune: start or open one first") : b.hintText);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
 }
 
 void toolbar(App& a) {
     const Theme& t = theme();
     ImGuiViewport* vp = ImGui::GetMainViewport();
     const float height = t.rowHeight + px(2) + px(8) * 2;
+    // the windows of the workspace: at the right end of the toolbar, or in a row of their own under it
+    const WindowButton buttons[] = {
+        {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false},
+        {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true},
+        {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true},
+        {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true},
+        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true},
+        {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true},
+    };
+    const int buttonCount = (int)(sizeof buttons / sizeof buttons[0]);
+    toolbarReset();
+    float wordsW = 0.0f;
+    for (const WindowButton& b : buttons) wordsW += windowButtonWidth(b) + px(3);
+    const float width = vp->Size.x;
+    const bool oneRow = g_fit.needed[0] > 0.0f && g_fit.needed[0] + px(16) + wordsW <= width;
+    const int level = oneRow ? 0 : toolbarLevel(width);
+    const bool captions = level < 5;
+    const bool compact = level >= 4;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(8), px(8)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -507,8 +589,6 @@ void toolbar(App& a) {
         dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
         const float gap = px(3);
         const bool have = a.haveDocument;
-        const int level = toolbarLevel(ImGui::GetWindowWidth());
-        const bool captions = level < 2;
 
         if (iconButton("##new", Icon::New)) attempt(a, After::New);  // as Ctrl+N: a changed tune is not dropped unasked
         hint(TR("New: start an empty tune (Ctrl+N)"));
@@ -561,8 +641,12 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(4));
         toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
         hint(TR("Song mode: start again at the end instead of stopping"));
+        ImGui::SameLine(0, px(4));
+        if (iconButton("##metronome", Icon::Metronome, settings().metronome)) settings().metronome = !settings().metronome;
+        hint(TR("Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune."));
+        a.player.setMetronome(settings().metronome);
 
-        ImGui::SameLine(0, px(10));
+        ImGui::SameLine(0, compact ? px(5) : px(10));
         char pos[32];
         formatPosition(a, pos, sizeof pos);
         lcd("##time", pos, 86, captions ? TR("TIME") : nullptr);
@@ -587,87 +671,89 @@ void toolbar(App& a) {
         s_dragBpm = bpm;
         if (ImGui::IsItemDeactivated() && a.doc.inGesture()) a.doc.endGesture();
         hint(TR("Tempo in beats per minute: drag up or down"));
-        ImGui::SameLine(0, px(10));
+        ImGui::SameLine(0, compact ? px(3) : px(10));
         toolbarDivider();
 
-        ImGui::SameLine(0, px(6));
-        chipButton(a, 78);
-        ImGui::SameLine(0, px(4));
-        problemsLight(a, captions);
-        ImGui::SameLine(0, px(6));
+        ImGui::SameLine(0, compact ? px(3) : px(6));
+        chipButton(a, compact ? 56.0f : 78.0f, compact);
+        if (level < 8) {
+            ImGui::SameLine(0, px(4));
+            problemsLight(a, level < 3);
+        }
         const Player::Meters meters = a.player.meters();
-        char voices[24];
-        if (meters.voicesMax > 0) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
-        else std::snprintf(voices, sizeof voices, "%d", meters.voices);
-        lcd("##voices", voices, 50, captions ? TR("VOICES") : nullptr);
-        hint(TR("Voices sounding now, and the most this chip can play at once"));
-        ImGui::SameLine(0, px(4));
-        lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
-        hint(TR("Size of the finished file"));
-        if (level < 4) {
+        if (level < 7) {
+            ImGui::SameLine(0, px(6));
+            char voices[24];
+            if (meters.voicesMax > 0) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
+            else std::snprintf(voices, sizeof voices, "%d", meters.voices);
+            lcd("##voices", voices, 50, captions ? TR("VOICES") : nullptr);
+            hint(TR("Voices sounding now, and the most this chip can play at once"));
+        }
+        if (level < 6) {
+            ImGui::SameLine(0, px(4));
+            // the size of the file as it would be saved: a dash until it is known, never a false number
+            const Player::FileSize fs = a.player.fileSize();
+            char size[24];
+            if (!fs.known) std::snprintf(size, sizeof size, "-");
+            else if (fs.bytes < 1024) std::snprintf(size, sizeof size, "%d B", (int)fs.bytes);
+            else if (fs.bytes < 1024 * 1024) std::snprintf(size, sizeof size, "%.1f KB", fs.bytes / 1024.0);
+            else std::snprintf(size, sizeof size, "%.2f MB", fs.bytes / (1024.0 * 1024.0));
+            const ImU32 color = !fs.known ? t.c.lcdDim : (fs.over ? t.c.bad : (fs.current ? 0 : t.c.lcdDim));
+            lcd("##size", size, captions ? 84.0f : 62.0f, captions ? TR("SIZE") : nullptr, color);  // room for "999.9 KB" beside the caption
+            char limit[32];
+            if (fs.limit >= 1024) std::snprintf(limit, sizeof limit, "%.1f KB", fs.limit / 1024.0);
+            else std::snprintf(limit, sizeof limit, "%d B", fs.limit);
+            char text[300];
+            if (!fs.known) std::snprintf(text, sizeof text, "%s", TR("Size of the finished file: not known yet"));
+            else if (fs.limit > 0 && fs.over)
+                std::snprintf(text, sizeof text, TR("Size of the finished file: larger than the %s takes (%s)"), core::chipName(a.doc.song().target.chip), limit);
+            else if (fs.limit > 0)
+                std::snprintf(text, sizeof text, TR("Size of the finished file. The %s takes files up to %s"), core::chipName(a.doc.song().target.chip), limit);
+            else std::snprintf(text, sizeof text, "%s", TR("Size of the finished file"));
+            hint(text);
+        }
+        if (level < 2) {
             ImGui::SameLine(0, px(8));
             ImGui::BeginGroup();
             // centred on the height of the buttons
             ImGui::Dummy(ImVec2(0, std::floor((t.rowHeight + px(2) - px(16)) * 0.5f) - ImGui::GetStyle().ItemSpacing.y));
-            meter("##out", meters.left, meters.right, meters.clipLeft, meters.clipRight, ImVec2(level < 3 ? 110.0f : 56.0f, 16));
+            meter("##out", meters.left, meters.right, meters.clipLeft, meters.clipRight, ImVec2(level < 1 ? 110.0f : 56.0f, 16));
             ImGui::EndGroup();
             hint(TR("Output level of the chip. The red lamps light when it clips"));
         }
-        ImGui::SameLine(0, px(8));
-        lamp("##led", t.c.accent, meters.lamp ? 1.0f : 0.0f);
-        hint(TR("The handset's lamp, as this tune drives it"));
-        ImGui::SameLine(0, 0);
-        lamp("##vib", t.c.motor, meters.motor ? 1.0f : 0.0f);
-        hint(TR("The handset's vibration motor, as this tune drives it"));
+        if (!compact) {
+            ImGui::SameLine(0, px(8));
+            lamp("##led", t.c.accent, meters.lamp ? 1.0f : 0.0f);
+            hint(TR("The handset's lamp, as this tune drives it"));
+            ImGui::SameLine(0, 0);
+            lamp("##vib", t.c.motor, meters.motor ? 1.0f : 0.0f);
+            hint(TR("The handset's vibration motor, as this tune drives it"));
+        }
 
         ImGui::EndDisabled();  // what follows is the windows: those about a tune are greyed one by one
-        // the windows of the workspace, by name, at the right end
-        struct WindowButton { const char* name; Icon icon; bool* shown; const char* hintText; bool needsTune; };
-        const WindowButton buttons[] = {
-            {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false},
-            {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true},
-            {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true},
-            {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true},
-            {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true},
-            {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true},
-        };
+        // the first row's width at this step; the window buttons at its right end when everything fits in one row
         const float leftEnd = ImGui::GetItemRectMax().x - p0.x;
-        const float avail = ImGui::GetWindowWidth() - leftEnd - px(16);
-        float wordsW = 0.0f;
-        for (const WindowButton& b : buttons) wordsW += ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22) + gap;
-        const bool words = level < 1;  // words when there is room, pictures alone when not
-        const float iconsW = (float)(sizeof buttons / sizeof buttons[0]) * (t.rowHeight + px(2) + gap);
-        const float total = words ? wordsW : iconsW;
-        const bool show = level < 5;
-        g_fit.needed[level] = leftEnd + (show ? px(16) + total : 0.0f) + px(8);
-        if (show && total <= avail) {
-            ImGui::SameLine(ImGui::GetWindowWidth() - total - px(8) + gap);
-            for (const WindowButton& b : buttons) {
-                ImGui::PushID(b.name);
-                ImGui::BeginDisabled(b.needsTune && !have);
-                if (words) {
-                    // a latching button with a picture and the window's name
-                    const bool on = *b.shown;
-                    if (on) ImGui::PushStyleColor(ImGuiCol_Text, t.c.textBright);
-                    bool latched = on;
-                    const float w = ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22);
-                    const ImVec2 at = ImGui::GetCursorScreenPos();
-                    if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
-                    const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
-                    ImDrawList* wdl = ImGui::GetWindowDrawList();
-                    drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
-                    wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
-                    if (on) ImGui::PopStyleColor();
-                } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
-                hint(b.needsTune && !have ? TR("Needs a tune: start or open one first") : b.hintText);
-                ImGui::EndDisabled();
-                ImGui::PopID();
-                ImGui::SameLine(0, gap);
-            }
-            ImGui::NewLine();
+        g_fit.needed[level] = leftEnd + px(8);
+        if (oneRow) {
+            ImGui::SameLine(ImGui::GetWindowWidth() - wordsW - px(8) + px(3));
+            windowButtons(buttons, buttonCount, true, have);
         }
     }
     ImGui::End();
+    // the window buttons in a row of their own, left aligned, with their names while they fit
+    if (!oneRow && a.view.showWindowButtons) {
+        const float rowH = t.rowHeight + px(2) + px(5) * 2;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(8), px(5)));
+        if (ImGui::BeginViewportSideBar("##windowbar", vp, ImGuiDir_Up, rowH, flags)) {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 p0 = ImGui::GetWindowPos(), p1 = p0 + ImGui::GetWindowSize();
+            drawShaded(dl, p0, p1, darken(t.c.panel, 0.02f), darken(t.c.panel, 0.07f), 0.0f);
+            dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
+            windowButtons(buttons, buttonCount, wordsW <= ImGui::GetWindowWidth() - px(16), a.haveDocument);
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+    }
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
 }
@@ -689,8 +775,28 @@ void statusBar(App& a) {
         dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.0f), ImVec2(p1.x, p0.y + 2.0f), withAlpha(IM_COL32_WHITE, 0.07f));
         const char* text = currentHint();
         const std::string playerLine = a.player.statusLine();
+        // once after opening a ringtone whose tempo could not be told: say so, with the way to tell it
+        const bool tempoUntold = a.haveDocument && !tempoNotice().empty() && tempoNotice() == a.doc.path();
+        float noticeW = 0.0f;
+        if (tempoUntold) {
+            const char* open = TR("Tempo and bars...");
+            noticeW = ImGui::CalcTextSize(open).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(12);
+            const ImVec2 keep = ImGui::GetCursorPos();
+            ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() * 0.55f, keep.y - px(1)));
+            if (button(open, ImVec2(noticeW, t.rowHeight - px(2)))) {
+                a.view.showTempo = true;
+                clearTempoNotice();
+            }
+            hint(TR("Tell Edifon the tempo and where bar 1 begins"));
+            ImGui::SetCursorPos(keep);
+        }
         if (text[0] != 0) ImGui::TextUnformatted(text);
-        else if (!playerLine.empty()) {
+        else if (tempoUntold) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::TextUnformatted(TR("The tempo of this tune could not be told: bars are in milliseconds."));
+            ImGui::PopStyleColor();
+        } else if (a.haveDocument && drawRingtoneNotice(a)) {
+        } else if (!playerLine.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(playerLine.c_str());
             ImGui::PopStyleColor();
@@ -745,8 +851,79 @@ void shortcuts(App& a) {
 
 }  // namespace
 
+// Which windows are open, kept in the layout file beside where they are, as an "[Edifon][Shown]" section of its own:
+// a layout without its windows would bring back the places but not the windows.
+struct RememberedWindow {
+    const char* name;
+    bool View::*shown;
+};
+const RememberedWindow kRemembered[] = {
+    {"Browser", &View::showBrowser}, {"Channels", &View::showChannels}, {"PianoRoll", &View::showPianoRoll},
+    {"Playlist", &View::showPlaylist}, {"Voice", &View::showVoice}, {"Song", &View::showSong},
+    {"Events", &View::showEvents}, {"Problems", &View::showProblems}, {"Inspector", &View::showInspector},
+    {"Speech", &View::showSpeech}, {"Samples", &View::showSamples}, {"Pictures", &View::showPictures},
+    {"WindowButtons", &View::showWindowButtons},
+};
+const int kRememberedCount = (int)(sizeof kRemembered / sizeof kRemembered[0]);
+
+struct RememberedState {
+    bool read[kRememberedCount] = {};   // a line was found for the window
+    bool value[kRememberedCount] = {};
+    bool last[kRememberedCount] = {};   // as they were in the last frame, to notice a change
+} g_shown;
+
+void* shownReadOpen(ImGuiContext*, ImGuiSettingsHandler*, const char* name) {
+    return std::strcmp(name, "Shown") == 0 ? (void*)&g_shown : nullptr;
+}
+
+void shownReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line) {
+    const char* eq = std::strchr(line, '=');
+    if (eq == nullptr) return;
+    const std::string name(line, (std::size_t)(eq - line));
+    for (int i = 0; i < kRememberedCount; i++)
+        if (name == kRemembered[i].name) {
+            g_shown.read[i] = true;
+            g_shown.value[i] = eq[1] == '1';
+        }
+}
+
+void shownWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out) {
+    const View& v = app().view;
+    out->appendf("[%s][Shown]\n", handler->TypeName);
+    for (const RememberedWindow& w : kRemembered) out->appendf("%s=%d\n", w.name, (v.*w.shown) ? 1 : 0);
+    out->append("\n");
+}
+
+// Once, at the first frame: the windows as they were when the program last closed.
+void restoreShown(View& v) {
+    for (int i = 0; i < kRememberedCount; i++) {
+        if (g_shown.read[i]) v.*kRemembered[i].shown = g_shown.value[i];
+        g_shown.last[i] = v.*kRemembered[i].shown;  // as found, not a change to save
+    }
+}
+
+// A window opened or closed marks the layout file for saving, as moving a window does.
+void noticeShown(const View& v) {
+    bool changed = false;
+    for (int i = 0; i < kRememberedCount; i++) {
+        const bool now = v.*kRemembered[i].shown;
+        changed = changed || now != g_shown.last[i];
+        g_shown.last[i] = now;
+    }
+    if (changed && !g_layoutPath.empty()) ImGui::MarkIniSettingsDirty();
+}
+
 void shellLoadLayout(const std::string& path) {
     g_layoutPath = path;
+    if (ImGui::FindSettingsHandler("Edifon") == nullptr) {
+        ImGuiSettingsHandler h;
+        h.TypeName = "Edifon";
+        h.TypeHash = ImHashStr("Edifon");
+        h.ReadOpenFn = shownReadOpen;
+        h.ReadLineFn = shownReadLine;
+        h.WriteAllFn = shownWriteAll;
+        ImGui::AddSettingsHandler(&h);
+    }
     std::vector<std::uint8_t> bytes;
     std::string error;
     if (path.empty() || !platform::fileExists(path) || !platform::readFile(path, &bytes, &error, 1u << 20) || bytes.empty()) return;
@@ -795,6 +972,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         a.view.showPianoRoll = settings().showPianoRoll;
         a.view.showPlaylist = settings().showPlaylist;
         a.view.showSong = settings().showSong;
+        restoreShown(a.view);  // the layout file knows them all, when there is one
         if (inspectorDevelopmentPath()[0] != 0) a.view.showInspector = true;
         // recovery copies: a hidden or scripted run neither reads nor writes the user's own
         if (!options.automated) {
@@ -811,19 +989,28 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         // a hidden run is a scripted one: nobody listens, so nothing reaches a sound device
         if (frameNativeWindow() == nullptr || !IsWindowVisible((HWND)frameNativeWindow())) a.player.setDeviceOverride("null:0");
         if (options.newTune) newTune(a);
+        // the first start without an engine: the setup dialog offers to find them, once
+        if (!options.automated && !settings().engineSetupOffered) {
+            settings().engineSetupOffered = true;
+            saveSettings();
+            bool plays = false;
+            for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
+            if (!plays) a.view.showEngineSetup = true;
+        }
         if (!options.windows.empty()) {
             // for pictures of one window at a time: exactly the windows named
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
     }
+    noticeShown(a.view);
     bool quit = false;
     if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);
@@ -900,6 +1087,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
+        else if (choice == StartChoice::Batch) a.view.showBatch = true;
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
         // the tools that need no tune float over the start page
         const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -917,7 +1105,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
+        if (!dropped.empty() && !engineSetupAcceptDrop(dropped) && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
             // sound files let go over the Samples window are added there; anything else is opened as the tune
             bool added = false;
             for (const std::string& path : dropped) added = samplesAcceptDrop(path) || added;
@@ -926,10 +1114,14 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
-    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);  // draws the engine setup over itself when asked
+    else if (a.view.showEngineSetup) engineSetupDialog(a, &a.view.showEngineSetup);
+    if (a.view.showTempo && a.haveDocument) tempoDialog(a, &a.view.showTempo);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
+    if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
+    if (a.view.showHistory && a.haveDocument) historyWindow(a, &a.view.showHistory);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

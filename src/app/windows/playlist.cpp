@@ -297,7 +297,7 @@ void toolRow(State& st, const Ctx& c) {
     for (const SnapChoice& s : kSnaps)
         if (snapValue(s, c.beat) == app.view.playlistSnap) snapText = TR(s.name);
     if (snapText == nullptr) {
-        std::snprintf(other, sizeof other, TR("%d ticks"), (int)c.snap);
+        std::snprintf(other, sizeof other, TC("%d {#tick|ticks}", {(long long)c.snap}).c_str(), (int)c.snap);
         snapText = other;
     }
     ImVec2 at;
@@ -345,13 +345,13 @@ void toolRow(State& st, const Ctx& c) {
     const std::int64_t ms = c.song->time.ticksToMicros(c.songLength) / 1000;
     const int seconds = (int)((ms + 500) / 1000);
     if (bars == 1) std::snprintf(what, sizeof what, TR("1 bar, %d:%02d"), seconds / 60, seconds % 60);
-    else std::snprintf(what, sizeof what, TR("%d bars, %d:%02d"), bars, seconds / 60, seconds % 60);
+    else std::snprintf(what, sizeof what, TC("%d {#bar|bars}, %d:%02d", {bars}).c_str(), bars, seconds / 60, seconds % 60);
     int selected = 0;
     for (std::uint8_t f : st.sel)
         if (f & arrange::kSelected) selected++;
     char selText[64] = {0};
     if (selected == 1) std::snprintf(selText, sizeof selText, "%s", TR("1 clip selected"));
-    else if (selected > 1) std::snprintf(selText, sizeof selText, TR("%d clips selected"), selected);
+    else if (selected > 1) std::snprintf(selText, sizeof selText, TC("%d {#clip|clips} selected", {selected}).c_str(), selected);
     ImGui::SameLine(0, px(12.0f));
     const float avail = ImGui::GetContentRegionAvail().x;
     const float sw = selText[0] != 0 ? ImGui::CalcTextSize(selText).x + px(14.0f) : 0.0f;
@@ -521,6 +521,8 @@ void pressRows(State& st, const Ctx& c, int button, const Pointer& p, float edge
     // a double click on a clip opens its pattern in the piano roll
     if (hit.index >= 0 && ImGui::GetIO().MouseClickedCount[0] >= 2) {
         app.view.pattern = (*c.clips)[(std::size_t)hit.index].pattern;
+        // the rack shows the pattern; the piano roll shows a channel that plays in it
+        app.view.channel = arrange::channelToShow(*c.song, app.view.pattern, app.view.channel);
         showPianoRoll(app, st);
         return;
     }
@@ -684,8 +686,13 @@ const char* rowsHint(const State& st, const Ctx& c, const arrange::ClipHit& hit,
         const bool selected = hit.index < (int)st.sel.size() && (st.sel[(std::size_t)hit.index] & arrange::kSelected) != 0;
         if (hit.part == arrange::ClipPart::Right) return TR("Drag to change where the clip ends, right-click deletes");
         if (hit.part == arrange::ClipPart::Left) return TR("Drag to trim the start of the clip, right-click deletes");
-        return selected ? TR("Drag to move the selected clips (Shift copies), double-click opens the pattern, right-click deletes")
-                        : TR("Drag to move the clip (Shift copies), double-click opens the pattern, right-click deletes");
+        // the pattern's name first: a narrow clip has no room to show it
+        const core::Pattern* p = hit.index < (int)c.clips->size() ? c.song->pattern((*c.clips)[(std::size_t)hit.index].pattern) : nullptr;
+        static char text[400];
+        std::snprintf(text, sizeof text, selected ? TR("%s: drag to move the selected clips (Shift copies), double-click opens the pattern, right-click deletes")
+                                                  : TR("%s: drag to move the clip (Shift copies), double-click opens the pattern, right-click deletes"),
+                      p != nullptr && !p->name.empty() ? p->name.c_str() : TR("Pattern"));
+        return text;
     }
     switch (tool) {
         case Tool::Paint: return TR("Drag to lay the pattern end to end, right-drag deletes");

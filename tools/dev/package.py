@@ -54,12 +54,16 @@ Requirements
 
 Sound: Yamaha's engine files are not included
   Edifon makes its sound with Yamaha's own emulators of the MA chips. They are Yamaha's work and are not part of
-  this package. Copy these four files from Yamaha's SMAF authoring tools into a folder named engines beside
-  edifon.exe:
+  this package. They came with Yamaha's SMAF tools, for example the SMAF Authoring Tool ATS-MA5-SMAF (1.3.3 or
+  1.4.0), ATS-MA3-L, the SMAF Phrase Authoring Tool ATS-SMAFPhraseL2, MCP-MA7 1.6.2, SCAS-MA7-SMAF 7.5x and the
+  Wave Sound Decorator 1.12.
+  When one of these tools is installed on the computer, Edifon finds the files by itself and offers to copy them
+  where it needs them. To add them by hand, copy these four files into a folder named engines beside edifon.exe:
 {engines}
   The two files of ma5 ({ma5}) play MA-1, MA-2,
   MA-3 and MA-5 files; the two of ma7 ({ma7}) play MA-7 files.
-  Edifon checks each file and uses only these exact versions.
+  Edifon checks each file by its contents. Other builds from Yamaha's other tools work too; Edifon says which.
+  From the command line: edifon-cli engines --find, and edifon-cli engines --install <folder>.
   Without them Edifon still opens, edits and converts files, but cannot play them.
 
 Licences

@@ -182,7 +182,7 @@ void ruleOverlap(Context& c) {
             lastEnd[k] = std::max(lastEnd[k], n.end());
         }
         if (bad == 0) continue;
-        Issue& is = c.add(CheckSeverity::Warning, "check.overlap.same_key", "On channel {0}, notes start while the same key is still sounding ({1} times, the first at {2}); the chip ties them.",
+        Issue& is = c.add(CheckSeverity::Warning, "check.overlap.same_key", "On channel {0}, notes start while the same key is still sounding ({1} {1#time|times}, the first at {2}); the chip ties them.",
                           {num(ch + 1), num(bad), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt, firstKey);
         is.found = bad;
@@ -374,17 +374,23 @@ void rulePolyphony(Context& c) {
         const PolyOver& o = sweep.over[r.kind];
         if (!o.over) continue;
         if (r.limit == 0 && (r.kind == kPolyStream || r.kind == kPolyHv)) continue;  // reported as a missing kind of channel
-        std::string what = r.what;
         std::string text;
         std::vector<std::string> args;
         if (r.kind == kPolyOperators) {
-            text = "At {0}, the sounding FM notes use {1} operators; {2} allows {3}.";
+            text = "At {0}, the sounding FM notes use {1} {1#operator|operators}; {2} allows {3}.";
             args = {c.when(o.firstTick), num(o.firstCount), targetName(c), num(r.limit)};
         } else if (r.kind == kPolyTotal) {
-            text = "At {0}, {1} notes sound at once; {2} allows {3} in all.";
+            text = "At {0}, {1} {1#note sounds|notes sound} at once; {2} allows {3} in all.";
             args = {c.when(o.firstTick), num(o.firstCount), targetName(c), num(r.limit)};
         } else {
-            text = "At {0}, {1} " + what + " notes sound at once; {2} allows {3}.";
+            // one whole sentence for each kind, so that a translation can put the kind where its grammar wants it
+            switch (r.kind) {
+                case kPolyFm: text = "At {0}, {1} FM notes sound at once; {2} allows {3}."; break;
+                case kPolyPcm: text = "At {0}, {1} sampled notes sound at once; {2} allows {3}."; break;
+                case kPolyStream: text = "At {0}, {1} recorded sound notes sound at once; {2} allows {3}."; break;
+                case kPolyHv: text = "At {0}, {1} speech notes sound at once; {2} allows {3}."; break;
+                default: text = "At {0}, {1} 4 operator notes sound at once; {2} allows {3}."; break;
+            }
             args = {c.when(o.firstTick), num(o.firstCount), targetName(c), num(r.limit)};
         }
         Issue& is = c.add(strictOrWarn(c), r.code, text, args);
@@ -426,7 +432,7 @@ void ruleVoices(Context& c) {
         const long long n = (long long)used.size();
         if (n > c.limits.voicesPerSongMax) {
             Issue& is = c.add(c.limits.chip == Chip::MA7 ? CheckSeverity::Warning : CheckSeverity::Error, "check.voices.count",
-                              "The song uses {0} different voices; {1} allows {2}.", {num(n), targetName(c), num(c.limits.voicesPerSongMax)});
+                              "The song uses {0} different {0#voice|voices}; {1} allows {2}.", {num(n), targetName(c), num(c.limits.voicesPerSongMax)});
             is.found = n;
             is.allowed = c.limits.voicesPerSongMax;
         }
@@ -459,7 +465,7 @@ void ruleVoices(Context& c) {
         if (bad == 0) continue;
         // MA-7 is not documented either way: the stricter reading is only a warning
         Issue& is = c.add(c.limits.chip == Chip::MA7 ? CheckSeverity::Warning : CheckSeverity::Error, "check.voices.change_while_sounding",
-                          "Channel {0} changes its voice while a note is sounding ({1} times, first at {2}); {3} does not allow that.", {num(ch + 1), num(bad), c.when(firstAt), chipOnly(c)});
+                          "Channel {0} changes its voice while a note is sounding ({1} {1#time|times}, first at {2}); {3} does not allow that.", {num(ch + 1), num(bad), c.when(firstAt), chipOnly(c)});
         is.place = c.placeAt(ch, firstAt);
         is.found = bad;
     }
@@ -513,7 +519,7 @@ void ruleControls(Context& c) {
                     for (const ControlPoint& p : l.points)
                         if (p.value > worst) { worst = p.value; at = p.tick; }
             if (worst > 24) {
-                Issue& is = c.add(strictOrWarn(c), "check.bend.range", "Channel {0} has a pitch bend range of {1} semitones; {2} takes 0 to 24.", {num(ch + 1), num(worst), chipOnly(c)});
+                Issue& is = c.add(strictOrWarn(c), "check.bend.range", "Channel {0} has a pitch bend range of {1} {1#semitone|semitones}; {2} takes 0 to 24.", {num(ch + 1), num(worst), chipOnly(c)});
                 is.place = c.placeAt(ch, at);
                 is.found = worst;
                 is.allowed = 24;
@@ -561,8 +567,8 @@ void ruleControlGap(Context& c) {
         if (bad == 0) continue;
         const int ahead = gap > 0 ? gap : 22;
         Issue& is = c.add(CheckSeverity::Warning, "check.controls.too_close",
-                          gap > 0 ? "On channel {0}, volume, pan or expression changes come less than {2} ms before a note starts ({1} times, the first at {3}); the note may lose its attack or be noisy."
-                                  : "On channel {0}, volume, pan or expression changes come at the same moment as a note ({1} times, the first at {3}); the note may lose its attack or be noisy.",
+                          gap > 0 ? "On channel {0}, volume, pan or expression changes come less than {2} ms before a note starts ({1} {1#time|times}, the first at {3}); the note may lose its attack or be noisy."
+                                  : "On channel {0}, volume, pan or expression changes come at the same moment as a note ({1} {1#time|times}, the first at {3}); the note may lose its attack or be noisy.",
                           {num(ch + 1), num(bad), gap > 0 ? num(gap) : std::string("a"), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt);
         is.found = bad;
@@ -619,7 +625,7 @@ void ruleDamper(Context& c) {
             if (c.song.time.ticksToMicros(*it) - c.song.time.ticksToMicros(p.tick) < (std::int64_t)c.limits.damperLeadMs * 1000 && bad++ == 0) firstAt = p.tick;
         }
         if (bad == 0) continue;
-        Issue& is = c.add(CheckSeverity::Warning, "check.controls.damper_late", "On channel {0}, the hold pedal goes down less than {1} ms before a note ends ({2} times, first at {3}); the hold may not take effect.",
+        Issue& is = c.add(CheckSeverity::Warning, "check.controls.damper_late", "On channel {0}, the hold pedal goes down less than {1} ms before a note ends ({2} {2#time|times}, first at {3}); the hold may not take effect.",
                           {num(ch + 1), num(c.limits.damperLeadMs), num(bad), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt);
         is.found = bad;
@@ -657,7 +663,7 @@ void ruleMono(Context& c) {
             }
         }
         if (bad > 0) {
-            Issue& is = c.add(CheckSeverity::Warning, "check.mono.simultaneous", "In mono mode, channel {0} has notes that start within 1.5 ms of another; only the last one sounds ({1} times, the first at {2}).", {num(ch + 1), num(bad), c.when(firstAt)});
+            Issue& is = c.add(CheckSeverity::Warning, "check.mono.simultaneous", "In mono mode, channel {0} has notes that start within 1.5 ms of another; only the last one sounds ({1} {1#time|times}, the first at {2}).", {num(ch + 1), num(bad), c.when(firstAt)});
             is.place = c.placeAt(ch, firstAt);
             is.found = bad;
         }
@@ -717,7 +723,7 @@ void ruleLength(Context& c) {
         is.allowed = c.limits.totalLengthMinMs;
     }
     if (c.limits.totalLengthMaxMs != kUnknown && ms > c.limits.totalLengthMaxMs) {
-        Issue& is = c.add(CheckSeverity::Error, "check.length.long", "The song is {0} seconds long; {1} allows at most {2} seconds.", {num(ms / 1000), chipOnly(c), num(c.limits.totalLengthMaxMs / 1000)});
+        Issue& is = c.add(CheckSeverity::Error, "check.length.long", "The song is {0} {0#second|seconds} long; {1} allows at most {2} {2#second|seconds}.", {num(ms / 1000), chipOnly(c), num(c.limits.totalLengthMaxMs / 1000)});
         is.place = c.placeAt(-1, c.contentEnd);
         is.found = ms;
         is.allowed = c.limits.totalLengthMaxMs;
@@ -777,13 +783,13 @@ void ruleDensity(Context& c) {
     const Density d = densityFrom(costEvents(c.flat), c.contentEnd, c.song.time, c.options.densityWindowMs);
     const long long avg = (long long)std::ceil(d.averageBytesPerSecond);
     if (avg > c.limits.densityAverageMax) {
-        Issue& is = c.add(CheckSeverity::Error, "check.density.average", "The song averages {0} bytes of events per second; {1} allows {2}.", {num(avg), chipOnly(c), num(c.limits.densityAverageMax)});
+        Issue& is = c.add(CheckSeverity::Error, "check.density.average", "The song averages {0} {0#byte|bytes} of events per second; {1} allows {2}.", {num(avg), chipOnly(c), num(c.limits.densityAverageMax)});
         is.found = avg;
         is.allowed = c.limits.densityAverageMax;
     }
     const long long peak = (long long)std::ceil(d.peakBytesPerSecond);
     if (c.limits.densityPeakMax != kUnknown && peak > c.limits.densityPeakMax) {
-        Issue& is = c.add(CheckSeverity::Warning, "check.density.peak", "From {0} the song needs {1} bytes of events per second over {2} ms; {3} allows {4}.",
+        Issue& is = c.add(CheckSeverity::Warning, "check.density.peak", "From {0} the song needs {1} {1#byte|bytes} of events per second over {2} ms; {3} allows {4}.",
                           {c.when(d.peakAt), num(peak), num(c.options.densityWindowMs), chipOnly(c), num(c.limits.densityPeakMax)});
         is.place = c.placeAt(-1, d.peakAt);
         is.found = peak;
@@ -795,14 +801,14 @@ void ruleDensity(Context& c) {
 // (GL5 p.29, GL7 p.50).
 void ruleResources(Context& c) {
     if (c.on("check.memory") && c.options.voiceMemoryBytes >= 0 && c.limits.voiceMemoryBytes != kUnknown && c.options.voiceMemoryBytes > c.limits.voiceMemoryBytes) {
-        Issue& is = c.add(CheckSeverity::Error, "check.memory.voices", "The voices and waves need {0} bytes; {1} has {2}.", {num(c.options.voiceMemoryBytes), chipOnly(c), num(c.limits.voiceMemoryBytes)});
+        Issue& is = c.add(CheckSeverity::Error, "check.memory.voices", "The voices and waves need {0} {0#byte|bytes}; {1} has {2}.", {num(c.options.voiceMemoryBytes), chipOnly(c), num(c.limits.voiceMemoryBytes)});
         is.found = c.options.voiceMemoryBytes;
         is.allowed = c.limits.voiceMemoryBytes;
     }
     if (c.on("check.size") && c.options.fileBytes >= 0 && c.limits.fileSizeMax != kUnknown && c.options.fileBytes > c.limits.fileSizeMax) {
         // a Warning: Yamaha's guidelines set the limit for handsets, but the emulators load and play files of 500 KB
         // (measured, docs/spec/conversion.md 6)
-        Issue& is = c.add(CheckSeverity::Warning, "check.size.file", "The file would be {0} bytes; {1} files may be at most {2}.", {num(c.options.fileBytes), chipOnly(c), num(c.limits.fileSizeMax)});
+        Issue& is = c.add(CheckSeverity::Warning, "check.size.file", "The file would be {0} {0#byte|bytes}; {1} files may be at most {2}.", {num(c.options.fileBytes), chipOnly(c), num(c.limits.fileSizeMax)});
         is.found = c.options.fileBytes;
         is.allowed = c.limits.fileSizeMax;
     }
@@ -824,13 +830,13 @@ void ruleResources(Context& c) {
         if (count > bestCount) { bestCount = count; countAt = e.tick; }
     }
     if (c.limits.streamBandwidth > 0 && bestBytes > c.limits.streamBandwidth) {
-        Issue& is = c.add(CheckSeverity::Error, "check.stream.bandwidth", "At {0}, the recorded sounds that play together need {1} bytes per second; {2} allows {3}.", {c.when(bytesAt), num(bestBytes), chipOnly(c), num(c.limits.streamBandwidth)});
+        Issue& is = c.add(CheckSeverity::Error, "check.stream.bandwidth", "At {0}, the recorded sounds that play together need {1} {1#byte|bytes} per second; {2} allows {3}.", {c.when(bytesAt), num(bestBytes), chipOnly(c), num(c.limits.streamBandwidth)});
         is.place = c.placeAt(-1, bytesAt);
         is.found = bestBytes;
         is.allowed = c.limits.streamBandwidth;
     }
     if (c.limits.streamVoices > 0 && bestCount > c.limits.streamVoices) {
-        Issue& is = c.add(CheckSeverity::Error, "check.stream.count", "At {0}, {1} recorded sounds play together; {2} allows {3}.", {c.when(countAt), num(bestCount), chipOnly(c), num(c.limits.streamVoices)});
+        Issue& is = c.add(CheckSeverity::Error, "check.stream.count", "At {0}, {1} {1#recorded sound plays|recorded sounds play} together; {2} allows {3}.", {c.when(countAt), num(bestCount), chipOnly(c), num(c.limits.streamVoices)});
         is.place = c.placeAt(-1, countAt);
         is.found = bestCount;
         is.allowed = c.limits.streamVoices;
@@ -849,7 +855,7 @@ void ruleSpeech(Context& c) {
             if (c.song.time.ticksToMicros(f.notes[i].start) - c.song.time.ticksToMicros(f.notes[i - 1].start) < (std::int64_t)c.limits.hvNoteSpacingMs * 1000)
                 if (bad++ == 0) firstAt = f.notes[i].start;
         if (bad == 0) continue;
-        Issue& is = c.add(CheckSeverity::Error, "check.hv.spacing", "On speech channel {0}, notes start less than {2} ms after the one before ({1} times, the first at {3}).", {num(ch + 1), num(bad), num(c.limits.hvNoteSpacingMs), c.when(firstAt)});
+        Issue& is = c.add(CheckSeverity::Error, "check.hv.spacing", "On speech channel {0}, notes start less than {2} ms after the one before ({1} {1#time|times}, the first at {3}).", {num(ch + 1), num(bad), num(c.limits.hvNoteSpacingMs), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt);
         is.found = bad;
         is.allowed = c.limits.hvNoteSpacingMs;
@@ -877,12 +883,12 @@ void ruleAdpcm(Context& c) {
             else if (gap < tbUs * c.limits.adpcmNoteOffToOnTicks) { if (tight++ == 0) tightAt = f.notes[i].start; }
         }
         if (overlap > 0) {
-            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.overlap", "On channel {0}, recorded sounds start while another is playing ({1} times, the first at {2}); the MA-2 plays one at a time.", {num(ch + 1), num(overlap), c.when(overlapAt)});
+            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.overlap", "On channel {0}, recorded sounds start while another is playing ({1} {1#time|times}, the first at {2}); the MA-2 plays one at a time.", {num(ch + 1), num(overlap), c.when(overlapAt)});
             is.place = c.placeAt(ch, overlapAt);
             is.found = overlap;
         }
         if (tight > 0) {
-            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.gap", "On channel {0}, recorded sounds start less than {2} ms after the one before ended ({1} times, the first at {3}).", {num(ch + 1), num(tight), num((long long)c.song.target.timebaseMs * c.limits.adpcmNoteOffToOnTicks), c.when(tightAt)});
+            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.gap", "On channel {0}, recorded sounds start less than {2} ms after the one before ended ({1} {1#time|times}, the first at {3}).", {num(ch + 1), num(tight), num((long long)c.song.target.timebaseMs * c.limits.adpcmNoteOffToOnTicks), c.when(tightAt)});
             is.place = c.placeAt(ch, tightAt);
             is.found = tight;
         }

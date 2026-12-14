@@ -23,6 +23,11 @@ struct WaveViewState {
     bool playing = false;     // the play position is shown
     double playStart = 0.0;   // ImGui time when it began
     std::size_t playFirst = 0, playCount = 0;
+    // A window that plays through the Player can let the play position follow what the player has played, rather than the
+    // clock: it sets follow, heard (Player::soundPreviewFrames) and heardPlaying (Player::soundPreviewPlaying) every frame.
+    bool follow = false;
+    std::size_t heard = 0;
+    bool heardPlaying = false;
 
     std::vector<Column> columns;  // scratch
 };

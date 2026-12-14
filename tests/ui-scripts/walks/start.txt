@@ -1,0 +1,3 @@
+# The start page with nothing opened: the first thing a beginner sees.
+10 shot out/r0-start.png
+12 quit

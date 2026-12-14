@@ -109,6 +109,23 @@ draws a few frames into a hidden window and saves the picture. Always pass `--hi
 the window opens on the desktop of whoever works at the machine. `--scale 1.5` and `--scale 2` show the larger
 interface scales; `--mouse x,y` puts the mouse somewhere to see hover states and hints.
 
+Direct3D gives no device in a locked or disconnected Windows session, so a run there could not draw. An unattended run
+(`--shot`, `--script` or `--hidden`) then draws with the software renderer in `src/app/soft_render.cpp` by itself and says
+so on standard error; `--software` asks for it from the start. It rasterises Dear ImGui's draw data in memory, only for
+the frames that are saved, and the pictures are written by the same PNG writer. A window a person works in never uses it.
+The picture set takes it through: `py tests\ui-scripts\polish\pictures.py build\msvc-x86-debug\bin\edifon.exe <folder> --software`.
+
+### Comparing the two renderers
+
+On a machine with a display (not a locked session) the two renderers can be checked against each other:
+
+    build\msvc-x86-debug\bin\edifon.exe --hidden --demo --size 1400x860 --shot x.png --compare-renderers <folder>
+
+draws the last frame with Direct3D, then again with the software renderer, saves `direct3d.png` and `software.png` in the
+folder and prints the largest and the mean difference per colour channel. Differences of a level or two come from the
+filtering and the rounding of blends; shapes must agree. It needs Direct3D: in a run that fell back to software there is
+nothing to compare with. Not run yet: the development machine had a locked session when this was written.
+
 ## Sources
 
 Each folder under `src` is a module with its own `CMakeLists.txt`; source files are found by pattern, so a new

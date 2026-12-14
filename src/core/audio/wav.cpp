@@ -198,9 +198,14 @@ AudioFile readWav(ByteSpan bytes, Findings* findings) {
     return out;
 }
 
-std::vector<std::uint8_t> writeWav(const Sound& sound) {
+std::vector<std::uint8_t> writeWav(const Sound& sound, Findings* findings) {
     ByteWriter w;
     const int ch = sound.channels < 1 ? 1 : sound.channels;
+    if (findings != nullptr) {
+        if (sound.channels < 1) findings->warn("wav.write.channels", "the sound has no channel count; it was written as mono");
+        if (sound.samples.size() % (std::size_t)ch != 0) findings->warn("wav.write.partial_frame", "the samples do not make whole frames; the last frame is incomplete");
+        if ((std::uint64_t)sound.samples.size() * 2 + 128 > 0xFFFFFFFFull) findings->error("wav.write.too_large", "a WAV file holds at most 4 GB; the sizes in the header are wrong");
+    }
     const std::size_t dataBytes = sound.samples.size() * 2;
     const bool smpl = !sound.loops.empty() || sound.unityNote >= 0;
     const std::size_t smplBytes = smpl ? 36 + 24 * sound.loops.size() : 0;

@@ -351,23 +351,23 @@ bool keyPlayable(const TargetLimits& l, ChannelKind kind, int key) {
     return false;
 }
 
-VoiceBytes voiceParameterBytes(const TargetLimits& l, VoiceKind kind) {
+VoiceBytes voiceParameterBytes(const TargetLimits& l, VoiceLayout kind) {
     VoiceBytes none;
     VoiceBytes b;
     b.exists = true;
-    const bool isAl = kind == VoiceKind::AlFm2Op || kind == VoiceKind::AlFm4Op || kind == VoiceKind::AlPcm || kind == VoiceKind::AlNoise;
+    const bool isAl = kind == VoiceLayout::AlFm2Op || kind == VoiceLayout::AlFm4Op || kind == VoiceLayout::AlPcm || kind == VoiceLayout::AlNoise;
     if (isAl && (l.chip != Chip::MA5 || l.alDefinedMax <= 0)) return none;
     switch (l.chip) {
         case Chip::MA1:
         case Chip::MA2:
-            if (kind == VoiceKind::Pcm) return none;  // MA-2 has ADPCM channel voices, not PCM voices; MA-1 states nothing
+            if (kind == VoiceLayout::Pcm) return none;  // MA-2 has ADPCM channel voices, not PCM voices; MA-1 states nothing
             return b;                                  // the size is not stated: measure
         case Chip::MA3:
         case Chip::MA5:
-            if (kind == VoiceKind::Fm4Op || kind == VoiceKind::AlFm4Op) {
+            if (kind == VoiceLayout::Fm4Op || kind == VoiceLayout::AlFm4Op) {
                 if (!(l.voiceTypes & kVoiceFm4Op)) return none;
                 b.min = b.max = 30;
-            } else if (kind == VoiceKind::Fm2Op || kind == VoiceKind::AlFm2Op) {
+            } else if (kind == VoiceLayout::Fm2Op || kind == VoiceLayout::AlFm2Op) {
                 b.min = b.max = 16;
             } else {
                 b.min = b.max = 14;  // PCM, AL + PCM and AL + noise
@@ -376,8 +376,8 @@ VoiceBytes voiceParameterBytes(const TargetLimits& l, VoiceKind kind) {
         case Chip::MA7:
             // UM7 p.22 prints 22, 38 for 2 operator, 42, 58 for 4 operator and 14, 40, 30, 40 for PCM without
             // saying what separates the rows of a kind.
-            if (kind == VoiceKind::Fm2Op) { b.min = 22; b.max = 38; }
-            else if (kind == VoiceKind::Fm4Op) { b.min = 42; b.max = 58; }
+            if (kind == VoiceLayout::Fm2Op) { b.min = 22; b.max = 38; }
+            else if (kind == VoiceLayout::Fm4Op) { b.min = 42; b.max = 58; }
             else { b.min = 14; b.max = 40; }
             return b;
     }

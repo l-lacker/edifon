@@ -1,0 +1,8 @@
+10 move 148 14
+12 click
+16 move 160 184
+18 click
+26 press f1
+30 press escape
+40 shot out/f1-settings.png
+42 quit

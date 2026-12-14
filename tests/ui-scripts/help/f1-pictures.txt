@@ -1,0 +1,7 @@
+10 move 109 14
+12 click
+16 move 118 277
+18 click
+24 press f1
+32 shot out/f1-pictures.png
+34 quit

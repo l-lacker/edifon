@@ -311,6 +311,10 @@ TEST_CASE("MA-1 is written only unchanged") {
     const Song s = importBytes(in);
     CHECK(s.target.chip == Chip::MA1);
     CHECK(exportSmaf(s) == in);
+    Song lines = s;  // drum lines added in the rack are not part of the file
+    REQUIRE_FALSE(lines.channels.empty());
+    lines.channels[0].drumLines = {56};
+    CHECK(exportSmaf(lines) == in);
     Song t = s;
     t.info.title = "x";
     Findings f;

@@ -37,6 +37,59 @@ std::uint32_t crc32(const std::uint8_t* data, std::size_t size) {
     return c ^ 0xFFFFFFFFu;
 }
 
+// ---- unknown data that belongs to a pattern ----
+
+std::uint64_t patternFingerprint(const Pattern& p) {
+    std::uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const std::uint8_t* d, std::size_t n) {
+        for (std::size_t i = 0; i < n; i++) h = (h ^ d[i]) * 1099511628211ull;
+    };
+    mix((const std::uint8_t*)p.name.data(), p.name.size());
+    const std::int64_t numbers[] = {(std::int64_t)p.color, (std::int64_t)p.length, (std::int64_t)p.parts.size()};
+    mix((const std::uint8_t*)numbers, sizeof numbers);
+    const std::vector<std::uint8_t> packed = packParts(p);
+    mix(packed.data(), packed.size());
+    return h;
+}
+
+// The pattern index of a place or a piece name that belongs to one ("patterns/3", "pattern/3/x"), or -1.
+int patternOf(const std::string& name, const char* prefix) {
+    const std::size_t n = std::char_traits<char>::length(prefix);
+    if (name.compare(0, n, prefix) != 0) return -1;
+    std::size_t i = n, value = 0;
+    bool digits = false;
+    while (i < name.size() && name[i] >= '0' && name[i] <= '9' && value < 100000000u) {
+        value = value * 10 + (std::size_t)(name[i] - '0');
+        i++;
+        digits = true;
+    }
+    if (!digits || (i < name.size() && name[i] != '/')) return -1;
+    return (int)value;
+}
+
+// The extras without what belonged to a pattern that is no longer the one it was read with.
+ProjectExtras currentExtras(const Song& song, const ProjectExtras& extras, Findings* findings) {
+    ProjectExtras out;
+    out.patternFingerprints = extras.patternFingerprints;
+    std::set<int> dropped;
+    auto stale = [&](int index) {
+        if (index < 0) return false;
+        const std::map<int, std::uint64_t>::const_iterator it = extras.patternFingerprints.find(index);
+        if (it == extras.patternFingerprints.end()) return false;  // made by hand: as it is
+        if ((std::size_t)index < song.patterns.size() && patternFingerprint(*song.patterns[(std::size_t)index]) == it->second) return false;
+        dropped.insert(index);
+        return true;
+    };
+    for (const std::pair<std::string, json::Value>& u : extras.unknownKeys)
+        if (!stale(patternOf(u.first, "patterns/"))) out.unknownKeys.push_back(u);
+    for (const std::pair<std::string, std::vector<std::uint8_t>>& u : extras.unknownPieces)
+        if (!stale(patternOf(u.first, "pattern/"))) out.unknownPieces.push_back(u);
+    if (findings != nullptr)
+        for (int index : dropped)
+            findings->warn("project.unknown_dropped", "what a newer version wrote about pattern " + std::to_string(index + 1) + " was not kept: the pattern was changed");
+    return out;
+}
+
 // ---- JSON helpers ----
 
 using json::Value;
@@ -210,6 +263,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     markers.set("stop", I(song.markers.stop));
     markers.set("loopStart", I(song.markers.loopStart));
     markers.set("loopEnd", I(song.markers.loopEnd));
+    if (song.markers.key.set()) markers.set("key", Value::string(keyName(song.markers.key)));
     applyExtras(&markers, "markers", extrasIndex);
     root.set("markers", markers);
 
@@ -232,6 +286,11 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
         o.set("followsKey", Value::boolean(c.followsKey));
         o.set("muted", Value::boolean(c.muted));
         o.set("solo", Value::boolean(c.solo));
+        if (!c.drumLines.empty()) {
+            Value lines = Value::array();
+            for (std::uint8_t key : c.drumLines) lines.push(I(key));
+            o.set("drumLines", std::move(lines));
+        }
         applyExtras(&o, "channels/" + std::to_string(i), extrasIndex);
         channels.push(std::move(o));
     }
@@ -369,7 +428,9 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
     song.markers.stop = r.integer(mk, "stop", "markers", -1, INT64_MIN, INT64_MAX);
     song.markers.loopStart = r.integer(mk, "loopStart", "markers", -1, INT64_MIN, INT64_MAX);
     song.markers.loopEnd = r.integer(mk, "loopEnd", "markers", -1, INT64_MIN, INT64_MAX);
-    collectExtras(mk, "markers", {"start", "stop", "loopStart", "loopEnd"}, extras);
+    const std::string keyText = r.text(mk, "key", "markers");
+    if (!parseKey(keyText, &song.markers.key)) r.bad("markers/key", "a key such as \"A minor\" was expected");
+    collectExtras(mk, "markers", {"start", "stop", "loopStart", "loopEnd", "key"}, extras);
 
     song.masterVolume = (std::uint8_t)r.integer(root, "masterVolume", "", 100, 0, 255);
 
@@ -401,7 +462,23 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         c.followsKey = r.boolean(o, "followsKey", path, true);
         c.muted = r.boolean(o, "muted", path, false);
         c.solo = r.boolean(o, "solo", path, false);
-        collectExtras(o, path, {"name", "color", "role", "voice", "volume", "pan", "expression", "bendRange", "lamp", "motor", "followsKey", "muted", "solo"}, extras);
+        // drum lines: Edifon 0.x kept them as an extension key of the same name, so old files read the same way
+        if (const Value* lines = o.find("drumLines")) {
+            if (!lines->isArray()) {
+                r.bad(path + "/drumLines", "a list was expected");
+            } else {
+                for (std::size_t k = 0; k < lines->size() && k < 128; k++) {
+                    const Value& v = lines->at(k);
+                    const std::int64_t key = v.isNumber() ? v.asInt(-1) : -1;
+                    if (key < 0 || key > 127) {
+                        r.bad(path + "/drumLines", "a key from 0 to 127 was expected");
+                        continue;
+                    }
+                    if (std::find(c.drumLines.begin(), c.drumLines.end(), (std::uint8_t)key) == c.drumLines.end()) c.drumLines.push_back((std::uint8_t)key);
+                }
+            }
+        }
+        collectExtras(o, path, {"name", "color", "role", "voice", "volume", "pan", "expression", "bendRange", "lamp", "motor", "followsKey", "muted", "solo", "drumLines"}, extras);
         song.channels.push_back(c);
     }
 
@@ -437,6 +514,10 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         collectExtras(o, path, {"name", "color", "length", "parts"}, extras);
         song.patterns.push_back(p);
     }
+
+    // A song has at least one pattern (song.h: the editors and openDocument read patterns[0]); a project whose list is
+    // empty or missing gets an empty one, as a new song has.
+    if (song.patterns.empty()) song.patterns.push_back(std::make_shared<Pattern>());
 
     if (partsCut && findings != nullptr)
         findings->warn("project.too_many", "the patterns have more than " + std::to_string(kMaxTotalParts) + " parts together; the patterns after that have fewer");
@@ -495,6 +576,11 @@ void put32(ByteWriter& w, std::size_t v) { w.u32le((std::uint32_t)v); }
 
 std::vector<std::uint8_t> saveProject(const Song& song, const ProjectExtras* extras, Findings* findings) {
     PieceSet pieces;
+    ProjectExtras current;
+    if (extras != nullptr) {
+        current = currentExtras(song, *extras, findings);
+        extras = &current;
+    }
     const Value root = songToJson(song, &pieces, extras, findings);
     // unknown pieces come last; a name that a known piece uses wins
     if (extras != nullptr)
@@ -512,6 +598,8 @@ std::vector<std::uint8_t> saveProject(const Song& song, const ProjectExtras* ext
     put32(w, pieces.all().size());
     w.text(text);
     for (const PieceSet::Piece& p : pieces.all()) {
+        if (p.name.size() > 0xFFFF && findings != nullptr)
+            findings->warn("project.name_cut", "the name of a piece is longer than 65535 bytes; it was cut");
         w.u16le((std::uint32_t)std::min<std::size_t>(p.name.size(), 0xFFFF));
         w.text(p.name.substr(0, 0xFFFF));
         put32(w, p.data.size());
@@ -624,6 +712,15 @@ Song loadProject(ByteSpan data, Findings* findings, ProjectExtras* extras, Proje
     Song song = songFromJson(root, &pieces, sinkExtras, &fin);
     for (const PieceSet::Piece& p : pieces.all())
         if (!p.used) sinkExtras->unknownPieces.push_back(std::make_pair(p.name, p.data));
+    // what belongs to a pattern is kept only while the pattern stays as it was read
+    for (const std::pair<std::string, Value>& u : sinkExtras->unknownKeys) {
+        const int index = patternOf(u.first, "patterns/");
+        if (index >= 0 && (std::size_t)index < song.patterns.size()) sinkExtras->patternFingerprints[index] = patternFingerprint(*song.patterns[(std::size_t)index]);
+    }
+    for (const std::pair<std::string, std::vector<std::uint8_t>>& u : sinkExtras->unknownPieces) {
+        const int index = patternOf(u.first, "pattern/");
+        if (index >= 0 && (std::size_t)index < song.patterns.size()) sinkExtras->patternFingerprints[index] = patternFingerprint(*song.patterns[(std::size_t)index]);
+    }
     return song;
 }
 

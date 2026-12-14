@@ -8,9 +8,10 @@
 
 namespace edifon::engine {
 
-enum class FileKind { Unknown, Smaf, Midi };
+enum class FileKind { Unknown, Smaf, Midi, Phrase };
 
-// SMAF by its "MMMD" magic; a Standard MIDI File by "MThd", or a RIFF MIDI file ("RIFF" .... "RMID").
+// SMAF by its "MMMD" magic, a SMAF Phrase by "MMMD" with the contents type 0xF0 in a first CNTI chunk; a Standard
+// MIDI File by "MThd", or a RIFF MIDI file ("RIFF" .... "RMID").
 FileKind detectFileKind(core::ByteSpan data);
 
 // Where the Standard MIDI File starts: the whole input for a bare SMF, the "data" chunk of a RIFF MIDI file (whose

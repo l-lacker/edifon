@@ -29,7 +29,11 @@ std::uint32_t vlq(core::ByteSpan p, std::size_t end, std::size_t* at) {
 }  // namespace
 
 FileKind detectFileKind(core::ByteSpan data) {
-    if (startsWith(data, 0, "MMMD")) return FileKind::Smaf;
+    if (startsWith(data, 0, "MMMD")) {
+        // a SMAF Phrase is a SMAF file whose contents type (CNTI, the second byte) is 0xF0 (smaf-phrase.md 2)
+        if (data.size > 17 && startsWith(data, 8, "CNTI") && data.data[17] == 0xF0) return FileKind::Phrase;
+        return FileKind::Smaf;
+    }
     if (startsWith(data, 0, "MThd")) return FileKind::Midi;
     if (startsWith(data, 0, "RIFF") && startsWith(data, 8, "RMID")) return FileKind::Midi;
     return FileKind::Unknown;

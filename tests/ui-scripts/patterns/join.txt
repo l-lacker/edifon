@@ -1,0 +1,11 @@
+10 move 148 14
+11 click
+14 move 180 156
+15 click
+20 press enter
+24 move 333 567
+25 click
+30 shot build/ui-shots/patterns/join.png
+32 press escape
+40 shot build/ui-shots/patterns/join-playlist.png
+42 quit

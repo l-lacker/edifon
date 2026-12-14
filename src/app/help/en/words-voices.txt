@@ -23,4 +23,4 @@ A **stream** sound is a recording played as it is, like an audio file: a voice, 
 
 The MA-5 can send a voice through an analog-style filter (**AL**), one note at a time and at most 16 such voices in a tune. The MA-5 and the MA-7 can also speak: **HV** is a speech synthesizer that reads a script of text and plays it as a sung or spoken voice. The MA-7 has a filter inside every voice.
 
-> Choosing, listening to and editing voices is being built into the program. See [[voice]].
+> Choosing and editing voices is done in the [[voice]] window.

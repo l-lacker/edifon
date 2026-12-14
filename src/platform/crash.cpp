@@ -51,7 +51,6 @@ std::wstring g_folder;
 char g_version[32] = "?";
 void (*g_hook)() = nullptr;
 std::wstring g_message = L"Edifon met an error it cannot recover from and has to close.";
-volatile LONG g_entered = 0;
 bool g_showBox = true;
 
 // The minidump types and the function, as dbghelp.dll declares them; the DLL is loaded only when needed.
@@ -87,8 +86,15 @@ const char* exceptionName(DWORD code) {
 }
 
 bool makeFolder(const std::wstring& folder) {
-    // each level, as CreateDirectory makes only the last one
-    for (std::size_t i = 3; i <= folder.size(); i++) {
+    // each level, as CreateDirectory makes only the last one; on a share (an APPDATA redirected to \\server\share\...)
+    // the levels start after the share, which cannot be made (it failed there, and no report was ever written)
+    std::size_t first = 3;
+    if (folder.size() > 2 && folder[0] == L'\\' && folder[1] == L'\\') {
+        std::size_t seps = 0;
+        for (first = 2; first < folder.size() && seps < 2; first++)
+            if (folder[first] == L'\\' || folder[first] == L'/') seps++;
+    }
+    for (std::size_t i = first; i <= folder.size(); i++) {
         if (i == folder.size() || folder[i] == L'\\' || folder[i] == L'/') {
             const std::wstring part = folder.substr(0, i);
             if (!CreateDirectoryW(part.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
@@ -98,7 +104,7 @@ bool makeFolder(const std::wstring& folder) {
 }
 
 // Writes crash-<stamp>.txt (and .dmp) into folder. Returns the path of the text file, or empty.
-std::wstring writeReport(const std::wstring& folder, EXCEPTION_POINTERS* ep) {
+std::wstring writeReport(const std::wstring& folder, EXCEPTION_POINTERS* ep, DWORD thread) {
     if (folder.empty() || !makeFolder(folder)) return std::wstring();
     SYSTEMTIME t;
     GetLocalTime(&t);
@@ -158,7 +164,7 @@ std::wstring writeReport(const std::wstring& folder, EXCEPTION_POINTERS* ep) {
         const std::wstring dmp = base + L".dmp";
         HANDLE d = CreateFileW(dmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (d != INVALID_HANDLE_VALUE) {
-            DumpExceptionInfo info = {GetCurrentThreadId(), ep, FALSE};
+            DumpExceptionInfo info = {thread, ep, FALSE};
             const BOOL ok = writeDump(GetCurrentProcess(), GetCurrentProcessId(), d, 0 /* MiniDumpNormal */, ep != nullptr ? &info : nullptr, nullptr, nullptr);
             CloseHandle(d);
             if (!ok) DeleteFileW(dmp.c_str());
@@ -167,17 +173,40 @@ std::wstring writeReport(const std::wstring& folder, EXCEPTION_POINTERS* ep) {
     return txt;
 }
 
-void report(EXCEPTION_POINTERS* ep) {
-    // a crash inside the report, or two threads at once: the first one reports, the others just end
-    if (InterlockedIncrement(&g_entered) > 1) {
-        TerminateProcess(GetCurrentProcess(), 3);
-        return;
-    }
-    const std::wstring txt = writeReport(g_folder, ep);
+// The thread whose fault is being reported, and the thread that writes the report (see onUnhandled).
+volatile LONG g_owner = 0;
+volatile LONG g_reporter = 0;
+
+// Whether this thread may report. A second fault on the thread that reports, or inside the report, ends the process at
+// once. Another thread that faults while one reports waits: ending the process from there (as before) cut the first
+// report off, left a file of no bytes, and never ran the hook or showed the box.
+bool claim(DWORD faulting) {
+    const DWORD me = GetCurrentThreadId();
+    if ((DWORD)g_reporter == me) TerminateProcess(GetCurrentProcess(), 3);
+    const LONG was = InterlockedCompareExchange(&g_owner, (LONG)faulting, 0);
+    if (was == 0) return true;
+    if ((DWORD)was == faulting) TerminateProcess(GetCurrentProcess(), 3);
+    for (;;) Sleep(INFINITE);  // the first report ends the process
+}
+
+void report(EXCEPTION_POINTERS* ep, DWORD faulting) {
+    const std::wstring txt = writeReport(g_folder, ep, faulting);
     if (g_hook != nullptr) g_hook();
     std::wstring message = g_message;
     if (!txt.empty()) message += L"\n\nA report of what happened was saved in this folder:\n" + g_folder;
     if (g_showBox) MessageBoxW(nullptr, message.c_str(), L"Edifon", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND);
+}
+
+struct ReportJob {
+    EXCEPTION_POINTERS* ep;
+    DWORD faulting;
+};
+
+DWORD WINAPI reportThread(void* p) {
+    g_reporter = (LONG)GetCurrentThreadId();
+    const ReportJob* job = (const ReportJob*)p;
+    report(job->ep, job->faulting);
+    return 0;
 }
 
 // A made-up exception record for the ends that are not exceptions (terminate, abort): the report then points at
@@ -191,11 +220,23 @@ void reportWithoutException(DWORD code) {
     record.ExceptionCode = code;
     record.ExceptionAddress = EDIFON_RETURN_ADDRESS();
     EXCEPTION_POINTERS ep = {&record, &context};
-    report(&ep);
+    if (claim(GetCurrentThreadId())) report(&ep, GetCurrentThreadId());
 }
 
 LONG WINAPI onUnhandled(EXCEPTION_POINTERS* ep) {
-    report(ep);
+    const DWORD faulting = GetCurrentThreadId();
+    claim(faulting);
+    // The report runs on a thread of its own with a stack of its own: after a stack overflow the faulting thread has
+    // a few kilobytes left, and the report (the module list, dbghelp's minidump) needs far more; a second fault there
+    // ended the process with no report at all. Where no thread can be made, it runs here as before.
+    ReportJob job = {ep, faulting};
+    HANDLE helper = CreateThread(nullptr, 512 * 1024, reportThread, &job, 0, nullptr);
+    if (helper != nullptr) {
+        WaitForSingleObject(helper, INFINITE);
+        CloseHandle(helper);
+    } else {
+        report(ep, faulting);
+    }
     return EXCEPTION_EXECUTE_HANDLER;  // the process ends
 }
 
@@ -241,7 +282,7 @@ std::string writeCrashReportForTest(const std::string& folder, const char* versi
     EXCEPTION_POINTERS ep = {&record, &context};
     std::wstring dir = widen(folder);
     while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
-    const std::wstring txt = writeReport(dir, &ep);
+    const std::wstring txt = writeReport(dir, &ep, GetCurrentThreadId());
     if (g_hook != nullptr) g_hook();
     return narrow(txt);
 }

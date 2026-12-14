@@ -2,9 +2,11 @@
 with the demo tune and a MIDI file, the five themes, four interface scales, three window sizes, Russian, a hover,
 a menu and the dialogs. Run it after a change and compare the folder with the one before.
 
-    py tests/ui-scripts/polish/pictures.py build/msvc-x86-debug/bin/edifon.exe <folder> [part of a name ...]
+    py tests/ui-scripts/polish/pictures.py build/msvc-x86-debug/bin/edifon.exe <folder> [--software] [part of a name ...]
 
-Every run is hidden. The names of the pictures say what they show: <situation>-<theme>-<scale>-<size>.png.
+Every run is hidden. With --software the pictures are drawn by the software renderer (src/app/soft_render.h) instead of Direct3D:
+needed in a locked or disconnected session, where Direct3D gives no device (a run falls back to it by itself then, with a note on
+standard error). The names of the pictures say what they show: <situation>-<theme>-<scale>-<size>.png.
 """
 import os
 import subprocess
@@ -40,6 +42,12 @@ def situations():
     for d in DIALOGS:
         add("dialog-" + d, ["--demo", "--windows", "channels,pianoroll," + d], at=12)
         add("dialog-" + d, ["--demo", "--windows", "channels,pianoroll," + d], at=12, theme="silver")
+    # the same windows and dialogs in Russian: look for words that do not fit a button, cut columns, wrapped captions
+    for w in WINDOWS:
+        add("ru-window-" + w, ["--demo", "--lang", "ru", "--windows", w])
+        add("ru-empty-" + w, ["--new", "--lang", "ru", "--windows", w])
+    for d in DIALOGS:
+        add("ru-dialog-" + d, ["--demo", "--lang", "ru", "--windows", "channels,pianoroll," + d], at=12)
     # a hover on the play button: the tooltip comes after a moment
     add("hover-play", ["--demo"], ["3 move 179 50"], at=80)
     # the View menu open
@@ -49,7 +57,9 @@ def situations():
 
 def main():
     exe, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
-    only = sys.argv[3:]
+    flags = [a for a in sys.argv[3:] if a.startswith("--")]
+    only = [a for a in sys.argv[3:] if not a.startswith("--")]
+    extra = ["--software"] if "--software" in flags else []
     os.makedirs(os.path.join(out, "scripts"), exist_ok=True)
     failed = 0
     for name, args, lines, at in situations():

@@ -329,7 +329,7 @@ void drawStrip(State& s, App& app) {
         ImGui::SameLine(0, px(6.0f));
     }
     if (iconTextButton(open, Icon::Open, ImVec2(bw1, 0))) chooseAndLoad(s);
-    hint(TR("Choose a ringtone file to look inside. You can also drop one on this window."));
+    hint(TR("Choose a ringtone file to look inside, or drop one on this window"));
     if (!s.file) return;
 
     const ins::Inspected& in = *s.file;
@@ -375,7 +375,7 @@ void drawStrip(State& s, App& app) {
         char len[64];
         std::snprintf(len, sizeof len, TR("Plays for %s"), ins::lengthText(in.lengthMs).c_str());
         ImGui::TextUnformatted(len);
-        hint(TR("How long one pass of the tune lasts, as Yamaha's loaders count it, in minutes and seconds"));
+        hint(TR("How long one pass of the tune lasts, as Yamaha's loaders count it"));
         ImGui::SameLine(0, px(16.0f));
         const std::string summary = ins::findingsSummary(in);
         const bool any = !in.findings.empty();
@@ -594,7 +594,7 @@ void fieldsTable(State& s, float height) {
             s.scrollHex = f.size > 0;
         }
         if (ImGui::IsItemHovered() && f.size > 0) s.hover = Range{f.offset, f.offset + f.size, true};
-        hint(f.size > 0 ? TR("Hover to see these bytes lit in the hex view below. Right click to copy.") : TR("Right click to copy this value."));
+        hint(f.size > 0 ? TR("Point here to light these bytes in the hex view; right-click to copy") : TR("Right-click to copy this value"));
         if (ImGui::BeginPopupContextItem("##fieldmenu")) {
             if (ImGui::MenuItem(TR("Copy value"))) ImGui::SetClipboardText(f.value.c_str());
             hint(TR("Copy the value as it is written here"));
@@ -743,9 +743,9 @@ void messagesTable(State& s, float height) {
             s.voiceFieldsFor = -1;
         }
         if (ImGui::IsItemHovered() && m.size > 0) s.hover = Range{m.offset, m.offset + m.size, true};
-        hint(m.isVoice ? TR("Hover to see this message lit in the hex view below. Click to list the voice's parameters. Right click to copy its bytes.")
-                       : (m.wave ? TR("Hover to see this message lit in the hex view below. Click to see the wave drawn. Right click to copy its bytes.")
-                                 : TR("Hover to see this message lit in the hex view below. Right click to copy its bytes.")));
+        hint(m.isVoice ? TR("Point here to light this message in the hex view; click to list the voice's parameters, right-click to copy its bytes")
+                       : (m.wave ? TR("Point here to light this message in the hex view; click to see the wave drawn, right-click to copy its bytes")
+                                 : TR("Point here to light this message in the hex view; right-click to copy its bytes")));
         if (ImGui::BeginPopupContextItem("##messagemenu")) {
             if (ImGui::MenuItem(TR("Copy bytes as hex"))) copyHex(s, m.offset, m.size);
             hint(TR("Copy the bytes of this message as hexadecimal numbers"));
@@ -1137,14 +1137,8 @@ void drawCompareBody(State& s, float width, float height) {
 
 void drawEmpty(State& s, App& app) {
     const Theme& t = theme();
-    section(TR("Inspector"));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
     const float w = std::min(ImGui::GetContentRegionAvail().x, px(520.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
-    ImGui::TextUnformatted(TR("The Inspector shows a ringtone file as it is on disk: its chunks, what each field says and every byte. Use it to find out what is inside a file, or why a phone refuses it."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
+    emptySay(TR("Open a ringtone file to see what is inside it"));
     if (!s.error.empty()) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.bad);
@@ -1153,21 +1147,17 @@ void drawEmpty(State& s, App& app) {
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
     }
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
-    if (primaryButton(TR("Open a file to inspect..."), ImVec2(std::min(w, px(260.0f)), 0))) chooseAndLoad(s);
+    if (primaryButton(TR("Open a file to inspect..."))) chooseAndLoad(s);
     hint(TR("Choose a ringtone file to look inside"));
     if (app.haveDocument && endsWithMmf(app.doc.path())) {
-        ImGui::Dummy(ImVec2(0, px(2.0f)));
-        if (button(TR("Inspect the tune's file"), ImVec2(std::min(w, px(260.0f)), 0))) {
+        ImGui::SameLine(0.0f, px(4.0f));
+        if (button(TR("Inspect the tune's file"))) {
             s.userChose = false;
             load(s, app.doc.path(), true);
         }
         hint(TR("Show the file the tune was opened from, read again from the disk"));
     }
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextUnformatted(TR("You can also drop an .mmf or .spf file onto this window."));
-    ImGui::PopStyleColor();
+    emptyAbout(TR("The Inspector shows a ringtone file as it is on disk: its chunks, what each field says and every byte. Use it to find out what is inside a file, or why a phone refuses it. You can also drop an .mmf file onto this window."));
 }
 
 }  // namespace
@@ -1218,6 +1208,12 @@ void inspectorWindow(App& app, bool* open) {
             drawEmpty(s, app);
         } else {
             drawStrip(s, app);
+            // A file chosen in the strip that could not be read leaves none: the tree, the hex view and the compare
+            // body below all read s.file, and drew from a null pointer in the same frame.
+            if (!s.file) {
+                ImGui::End();
+                return;
+            }
             ImGui::Dummy(ImVec2(0, px(2.0f)));
             const ImVec2 avail = ImGui::GetContentRegionAvail();
             const float bar = px(6.0f);

@@ -138,22 +138,24 @@ Layout layoutScript(const std::string& text) {
         const std::uint32_t byte = (std::uint32_t)x.offset;
         p.textBegin = l.map.textAt(byte);
         p.textEnd = p.textBegin;
-        for (std::size_t i = 0; i < l.tokens.size(); i++) {
-            if (l.tokens[i].begin == byte) {
-                p.token = (int)i;
-                p.textEnd = l.tokenEnd[i];
-                p.mark = l.tokens[i].mark;
-                p.value = l.tokens[i].value;
-                rangeOf(l.tokens[i].kind, &p.lo, &p.hi);
-                break;
-            }
+        // the tokens are in byte order: the one that starts at the finding's byte, found by halving
+        const std::vector<Token>::const_iterator found = std::lower_bound(l.tokens.begin(), l.tokens.end(), byte,
+                                                                          [](const Token& t, std::uint32_t b) { return t.begin < b; });
+        if (found != l.tokens.end() && found->begin == byte) {
+            const std::size_t i = (std::size_t)(found - l.tokens.begin());
+            p.token = (int)i;
+            p.textEnd = l.tokenEnd[i];
+            p.mark = l.tokens[i].mark;
+            p.value = l.tokens[i].value;
+            rangeOf(l.tokens[i].kind, &p.lo, &p.hi);
         }
         if (p.code == "hv.clause_length") {
             // the check's detail: "a clause of N bytes; ..."; the clause runs from its start to the next clause end
             int n = 0;
             if (std::sscanf(x.detail.c_str(), "a clause of %d", &n) == 1) p.value = n;
             p.textEnd = (std::uint32_t)text.size();
-            for (std::size_t i = 0; i < l.tokens.size(); i++)
+            const std::size_t first = (std::size_t)(std::lower_bound(l.tokenBegin.begin(), l.tokenBegin.end(), p.textBegin) - l.tokenBegin.begin());
+            for (std::size_t i = first; i < l.tokens.size(); i++)
                 if (l.tokens[i].kind == TokenKind::ClauseEnd && l.tokenBegin[i] >= p.textBegin) {
                     p.textEnd = l.tokenEnd[i];
                     break;
@@ -266,23 +268,23 @@ bool convertJapanese(const std::string& text, std::string* out, bool* lossy) {
 
 const std::vector<MarkInfo>& marks(ScriptDialect d) {
     static const std::vector<MarkInfo> japanese = {
-        {"pause", ",", false, 0, 0, 0, "Pause", "Inserts a short pause, which also ends a phrase (a comma)."},
-        {"stop", ".", false, 0, 0, 0, "Stop", "Inserts a longer pause that ends a sentence (a full stop)."},
-        {"question", "?", false, 0, 0, 0, "Question", "Ends a sentence as a question: the last syllable rises (a question mark)."},
-        {"long", "\xE3\x83\xBC", false, 0, 0, 0, "Long sound", "Holds the syllable before it for as long again (a long vowel mark). Repeat it to hold longer."},
-        {"silence", " ", false, 0, 0, 0, "Silence", "Inserts a short silence (a space)."},
-        {"speed", "S", true, 0, 99, 50, "Speed", "Sets how fast the voice speaks from here on, from 0 (slow) to 99 (fast); 50 is normal."},
-        {"volume", "V", true, 1, 5, 4, "Volume", "Sets how loud the voice is from here on, from 1 (quiet) to 5 (full); 4 is normal."},
-        {"higher", "^", false, 0, 0, 0, "Higher", "Raises the pitch of the next syllable. Repeat it, or add a number from 1 to 99, to raise it more."},
-        {"lower", "$", false, 0, 0, 0, "Lower", "Lowers the pitch of the next syllable. Repeat it, or add a number from 1 to 99, to lower it more."},
-        {"louder", "<", false, 0, 0, 0, "Louder", "Makes the next syllable louder. Repeat it to make it louder still."},
-        {"softer", ">", false, 0, 0, 0, "Softer", "Makes the next syllable softer. Repeat it to make it softer still."},
-        {"plain", "&", false, 0, 0, 0, "Plain", "Takes back the pitch and loudness changes made so far in the phrase."},
-        {"voice", "K", true, 0, 15, 0, "Voice", "Chooses who speaks, from 0 to 15: 0 a man, 1 a woman, 4 a boy, 5 a girl, 14 a robot, and others."},
-        {"even", "L", true, 0, 1, 1, "Even", "With 1 every syllable lasts the same; with 0 each has its natural length (the default)."},
-        {"expression", "W", true, 1, 5, 3, "Expression", "How strongly accents and phrase melody are made, from 1 (flat) to 5 (strong); 3 is normal."},
-        {"event", "U", true, 0, 9, 0, "Signal", "Sends a numbered signal, from 0 to 9, to the phone's program when the voice reaches it."},
-        {"comment", "[]", false, 0, 0, 0, "Comment", "Inserts brackets for a note to yourself; what is inside them is not spoken."},
+        {"pause", ",", false, 0, 0, 0, "Pause", "Insert a short pause, which also ends a phrase (a comma)"},
+        {"stop", ".", false, 0, 0, 0, "Stop", "Insert a longer pause that ends a sentence (a full stop)"},
+        {"question", "?", false, 0, 0, 0, "Question", "End a sentence as a question: the last syllable rises (a question mark)"},
+        {"long", "\xE3\x83\xBC", false, 0, 0, 0, "Long sound", "Hold the syllable before it twice as long (a long vowel mark); repeat it to hold longer"},
+        {"silence", " ", false, 0, 0, 0, "Silence", "Insert a short silence (a space)"},
+        {"speed", "S", true, 0, 99, 50, "Speed", "Set how fast the voice speaks from here on, from 0 (slow) to 99 (fast); 50 is normal"},
+        {"volume", "V", true, 1, 5, 4, "Volume", "Set how loud the voice is from here on, from 1 (quiet) to 5 (full); 4 is normal"},
+        {"higher", "^", false, 0, 0, 0, "Higher", "Raise the next syllable; repeat it, or add a number from 1 to 99, to raise it more"},
+        {"lower", "$", false, 0, 0, 0, "Lower", "Lower the next syllable; repeat it, or add a number from 1 to 99, to lower it more"},
+        {"louder", "<", false, 0, 0, 0, "Louder", "Make the next syllable louder; repeat it to make it louder still"},
+        {"softer", ">", false, 0, 0, 0, "Softer", "Make the next syllable softer; repeat it to make it softer still"},
+        {"plain", "&", false, 0, 0, 0, "Plain", "Take back the pitch and loudness changes made so far in the phrase"},
+        {"voice", "K", true, 0, 15, 0, "Voice", "Choose who speaks, from 0 to 15: 0 a man, 1 a woman, 4 a boy, 5 a girl, 14 a robot"},
+        {"even", "L", true, 0, 1, 1, "Even", "Choose 1 to make every syllable last the same, 0 for their natural lengths"},
+        {"expression", "W", true, 1, 5, 3, "Expression", "Set how strongly accents and the phrase's melody are made, from 1 (flat) to 5; 3 is normal"},
+        {"event", "U", true, 0, 9, 0, "Signal", "Send a numbered signal, from 0 to 9, to the phone's program when the voice reaches it"},
+        {"comment", "[]", false, 0, 0, 0, "Comment", "Insert brackets for a note to yourself; what is inside them is not spoken"},
     };
     static std::vector<MarkInfo> global, chinese;
     if (global.empty()) {

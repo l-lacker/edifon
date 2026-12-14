@@ -25,6 +25,7 @@
 #include "core/gfx/gtr_edit.h"
 #include "core/gfx/gtr_render.h"
 #include "core/gfx/gtr_scene.h"
+#include "core/gfx/gtr_words.h"
 #include "core/model/edit.h"
 #include "core/smaf/container.h"
 #include "imgui.h"
@@ -45,12 +46,32 @@ namespace gfx = edifon::core::gfx;
 namespace {
 
 struct WordsForm {
-    char words[256] = {0};
-    int across = 1, down = 1;  // 0, 1, 2: left, middle, right / top, middle, bottom
+    char words[1024] = {0};
+    int across = 1, down = 1;  // 0, 1, 2: left, middle, right / top, middle, bottom; 3: where an edited event is now
     int ink = 0x00, paper = 0xFF;
+    int litInk = 0xE0, litPaper = 0xFF;  // after the words light up
     bool clearPaper = true;
     float seconds = 3.0f;
     bool focus = false;
+    // changing an event's words instead of adding new ones
+    bool editing = false;
+    bool block = false;       // a text block: more than one line
+    bool keptPlace = false;   // the event's place is none of the nine the form offers
+    int sequence = -1, event = -1;
+    std::size_t lightingPieces = 0;  // pieces that light up at a time of their own
+};
+
+// "Tap the words in": the words of one event, and the taps so far as ticks from its start.
+struct Tapping {
+    bool on = false;
+    int sequence = -1, event = -1;
+    std::string words;
+    bool block = false;
+    std::vector<gfx::TapPiece> pieces;
+    std::vector<std::uint32_t> taps;
+    std::int32_t startMs = 0;  // when the event appears
+    std::int32_t tickMs = 100;
+    std::int32_t lastMs = -1;  // the play position at the last frame, to see the tune go back to its start
 };
 
 struct PictureForm {
@@ -65,9 +86,9 @@ struct PictureForm {
 };
 
 struct State {
-    // what the screen shows, made again when the song changes
-    std::uint64_t revision = 0;
-    const gfx::GtrTrack* track = nullptr;
+    // what the screen shows, made again when the song's graphics track is another one (an edit never changes a track
+    // in place, it makes a new one; held, so that a new track cannot take the old one's address)
+    std::shared_ptr<const gfx::GtrTrack> track;
     std::unique_ptr<gfx::GtrScene> scene;
     std::unique_ptr<gfx::GtrRenderer> renderer;
     std::vector<Row> rows;
@@ -77,7 +98,10 @@ struct State {
     int zoom = 0;
     std::int32_t shownMs = -1;
 
+    // the selected event, as indexes into the track they were taken from: when the song's track is another one
+    // (an undo, another tune) and this window did not make it, they no longer name the same event and are dropped
     int selSequence = -1, selEvent = -1;
+    std::shared_ptr<const gfx::GtrTrack> selTrack;
     bool followSelection = false;  // scroll the table to the selected row once
 
     // dragging an event's start: the event as it was when the drag began
@@ -87,6 +111,7 @@ struct State {
 
     WordsForm words;
     bool openWords = false;
+    Tapping tapping;
     PictureForm picture;
     bool openPicture = false;
 
@@ -99,6 +124,12 @@ struct State {
 State& st() {
     static State s;
     return s;
+}
+
+// A colour of the track (RGB 3:3:2) for Dear ImGui, which takes red in the low byte: gtrColour gives 0xAARRGGBB.
+ImU32 swatchColour(int colour) {
+    const std::uint32_t p = gfx::gtrColour(colour & 0xFF);
+    return IM_COL32((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF, 0xFF);
 }
 
 void say(App& app, const std::string& text, bool warn) {
@@ -129,12 +160,30 @@ void developmentSong(App& app) {
 
 // --- the scene and the screen -----------------------------------------------------------------------------------------
 
+// Selects an event of the song's track as it is now.
+void selectEvent(App& app, int sequence, int event) {
+    State& s = st();
+    s.selSequence = sequence;
+    s.selEvent = event;
+    s.selTrack = app.doc.song().graphics;
+}
+
 void refreshScene(App& app) {
     State& s = st();
     const core::Song& song = app.doc.song();
-    if (s.revision == app.doc.revision() && s.track == song.graphics.get()) return;
-    s.revision = app.doc.revision();
-    s.track = song.graphics.get();
+    // a drag whose gesture is gone (an undo cancels it) is over
+    if (s.dragging && !app.doc.inGesture()) s.dragging = false;
+    if (s.selTrack != song.graphics) {
+        s.selSequence = s.selEvent = -1;
+        s.selTrack.reset();
+        s.tapping.on = false;
+        if (s.dragging) {
+            app.doc.cancelGesture();
+            s.dragging = false;
+        }
+    }
+    if (s.track == song.graphics) return;
+    s.track = song.graphics;
     s.renderer.reset();
     s.scene.reset();
     s.rows.clear();
@@ -211,13 +260,24 @@ void phone(App& app, float columnW, float roomH) {
     const ImVec2 b(a.x + sw, a.y + sh);
     drawSurface(dl, ImVec2(a.x - px(3.0f), a.y - px(3.0f)), ImVec2(b.x + px(3.0f), b.y + px(3.0f)), Surface::Inset, t.c.outline, px(2.0f));
     if (s.screen.ready()) s.screen.draw(dl, a, b);
-    else if (s.screen.framesWaiting() > 2) drawImageFallback(dl, a, w * zoom, h * zoom, s.rgba.data(), 1.0f);
+    else if (s.screen.framesWaiting() > 2) {
+        // no texture: rectangles from the screen's own pixels, each as large as the zoom
+        std::vector<std::uint8_t> one((std::size_t)w * (std::size_t)h * 4);
+        for (std::size_t i = 0; i < s.argb.size() && i * 4 + 3 < one.size(); i++) {
+            const std::uint32_t p = s.argb[i];
+            one[i * 4] = (std::uint8_t)(p >> 16);
+            one[i * 4 + 1] = (std::uint8_t)(p >> 8);
+            one[i * 4 + 2] = (std::uint8_t)p;
+            one[i * 4 + 3] = 255;
+        }
+        drawImageFallback(dl, a, w, h, one.data(), (float)zoom);
+    }
     // the size under the screen
     ImGui::PushFont(nullptr, t.f.smallSize);
     drawTextIn(dl, ImVec2(at.x, b.y + px(4.0f)), ImVec2(at.x + bodyW, at.y + bodyH - px(2.0f)), t.c.textDim, size);
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(std::max(columnW, bodyW), bodyH));
-    hint(TR("The phone's screen as the handset would show it at the play position."));
+    hint(TR("The phone's screen as the handset would show it at the play position"));
 }
 
 void scrubber(App& app, float width) {
@@ -230,13 +290,13 @@ void scrubber(App& app, float width) {
     char clock[32];
     std::snprintf(clock, sizeof clock, "%s", clockText(ms).c_str());
     lcd("##clock", clock, 62.0f, TR("time"));
-    hint(TR("Where the tune is, in minutes and seconds from its start. The screen shows this moment."));
+    hint(TR("Where the tune is; the screen shows this moment"));
     ImGui::SameLine(0.0f, px(6.0f));
     float v = (float)std::min(ms, length);
     const float faderW = std::max(px(60.0f), x0 + width - ImGui::GetCursorScreenPos().x) / t.scale;
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::floor((t.rowHeight + px(4.0f) - px(18.0f)) * 0.5f));
     if (fader("##scrub", &v, 0.0f, (float)length, 0.0f, ImVec2(faderW, 18.0f), false)) app.player.seek(positionOfMs(song, (std::int32_t)v));
-    hint(TR("Drag to move through the time and watch the screen change; this moves the play position. Double-click to go back to the start."));
+    hint(TR("Drag to move through the tune and watch the screen; double-click to go back to the start"));
 }
 
 // --- the timeline -----------------------------------------------------------------------------------------------------
@@ -306,15 +366,14 @@ void timeline(App& app, float height) {
             ImGui::PushID(i);
             const bool isSel = i == selected;
             if (ImGui::Selectable("##row", isSel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
-                s.selSequence = r.sequence;
-                s.selEvent = r.event;
+                selectEvent(app, r.sequence, r.event);
                 app.player.seek(positionOfMs(song, r.ms));
             }
             if (isSel && s.followSelection) {
                 ImGui::SetScrollHereY(0.5f);
                 s.followSelection = false;
             }
-            hint(TR("Click to select this event and move the play position to it."));
+            hint(TR("Click to select this event and move the play position to it"));
             ImGui::SameLine(0.0f, 0.0f);
             // the row at the play position: a small lamp in front of its bar
             const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -328,7 +387,7 @@ void timeline(App& app, float height) {
                 const ImVec2 q = ImGui::GetCursorScreenPos();
                 const float sq = std::floor(ImGui::GetTextLineHeight() * 0.8f);
                 const float y = std::floor(q.y + (ImGui::GetTextLineHeight() - sq) * 0.5f);
-                drawSurface(ImGui::GetWindowDrawList(), ImVec2(q.x, y), ImVec2(q.x + sq, y + sq), Surface::Inset, gfx::gtrColour(r.colour), px(2.0f));
+                drawSurface(ImGui::GetWindowDrawList(), ImVec2(q.x, y), ImVec2(q.x + sq, y + sq), Surface::Inset, swatchColour(r.colour), px(2.0f));
                 ImGui::Dummy(ImVec2(sq + px(4.0f), sq));
                 ImGui::SameLine(0.0f, 0.0f);
             }
@@ -352,6 +411,11 @@ void timeline(App& app, float height) {
     ImGui::EndTable();
 }
 
+void openEditWords(App& app);
+void startTapping(App& app);
+
+bool isWords(const Row& r) { return r.kind == RowKind::Text || r.kind == RowKind::TextBlock; }
+
 // The selected event: its start can be dragged or set to the play position, and it can be deleted.
 void selectionStrip(App& app) {
     State& s = st();
@@ -364,7 +428,7 @@ void selectionStrip(App& app) {
     }
     const Row& r = s.rows[(std::size_t)sel];
     float seconds = s.dragging ? s.dragSeconds : r.ms / 1000.0f;
-    if (lcdDrag("##start", &seconds, 0.0f, 1663.9f, 0.05f, "%.1f s", 58.0f, TR("starts"))) {
+    if (lcdDrag("##start", &seconds, 0.0f, 1663.9f, 0.05f, TR("%.1f s"), 58.0f, TR("starts"))) {
         if (!s.dragging) {
             s.dragging = true;
             s.dragSequence = r.sequence;
@@ -376,23 +440,24 @@ void selectionStrip(App& app) {
         int moved = -1;
         const int seq = s.dragSequence, ev = s.dragEvent;
         app.doc.gestureEdit([&](core::Song& so) { moved = gfx::moveEvent(core::editGraphics(so), seq, ev, tick); });
-        if (moved >= 0) s.selEvent = moved;
+        selectEvent(app, seq, moved >= 0 ? moved : s.selEvent);
     }
-    if (ImGui::IsItemDeactivated() && s.dragging) {
+    // the drag ends when the field lets go, also when it was never told (the window closed under it)
+    if (s.dragging && !ImGui::IsItemActive()) {
         app.doc.endGesture();
         s.dragging = false;
     }
-    hint(TR("When the event begins, in seconds from the start of the tune. Drag up or down to move it, in steps of the track's tenth of a second."));
+    hint(TR("Drag up or down to move the event's start, by tenths of a second"));
     ImGui::SameLine(0.0f, px(8.0f));
     if (button(TR("Move to the play position"))) {
         const std::uint32_t tick = trackTickOfMs(*song.graphics, msOfPosition(song, app.player.position()));
         int moved = -1;
         const int seq = r.sequence, ev = r.event;
         app.doc.edit("Move picture event", [&](core::Song& so) { moved = gfx::moveEvent(core::editGraphics(so), seq, ev, tick); });
-        if (moved >= 0) s.selEvent = moved;
+        selectEvent(app, seq, moved >= 0 ? moved : ev);
         s.followSelection = true;
     }
-    hint(TR("Makes the selected event begin where the play position is."));
+    hint(TR("Make the selected event begin at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Delete"), Icon::Close)) {
         const int seq = r.sequence, ev = r.event;
@@ -401,9 +466,16 @@ void selectionStrip(App& app) {
             gfx::removeEvent(tr, seq, ev);
             gfx::removeUnusedPictures(tr);
         });
-        s.selSequence = s.selEvent = -1;
+        selectEvent(app, -1, -1);
     }
-    hint(TR("Deletes the selected event. A picture no other event shows leaves the file with it. Ctrl+Z brings it back."));
+    hint(TR("Delete the selected event; Ctrl+Z brings it back"));
+    if (!isWords(r)) return;
+    // words: what they say, their colours and place, and when each part lights up
+    if (iconTextButton(TR("Edit words..."), Icon::Pencil)) openEditWords(app);
+    hint(TR("Change the words of the selected event, their colours and their place"));
+    ImGui::SameLine(0.0f, px(4.0f));
+    if (button(r.karaoke ? TR("Tap the words in again") : TR("Tap the words in"))) startTapping(app);
+    hint(TR("Play the tune and tap as each part of the words is sung, so that they light up as on a karaoke screen"));
 }
 
 // --- adding -------------------------------------------------------------------------------------------------------------
@@ -418,25 +490,28 @@ int layoutOf(int i) {
     return i == 0 ? 0 : (i == 1 ? 63 : 127);
 }
 
-void placeChooser(int* across, int* down) {
+// The nine places; with kept, a fourth choice each way: where the event is now (an event placed otherwise).
+void placeChooser(int* across, int* down, bool kept) {
     ImGui::AlignTextToFramePadding();
     label(TR("Place"));
     ImGui::SameLine(0.0f, px(8.0f));
+    const int choices = kept ? 4 : 3;
+    auto name = [](int i, bool isAcross) { return i == 3 ? TR("where it is now") : (isAcross ? acrossWords(i) : downWords(i)); };
     ImGui::SetNextItemWidth(px(120.0f));
-    if (ImGui::BeginCombo("##across", acrossWords(*across))) {
-        for (int i = 0; i < 3; i++)
-            if (ImGui::Selectable(acrossWords(i), i == *across)) *across = i;
+    if (ImGui::BeginCombo("##across", name(*across, true))) {
+        for (int i = 0; i < choices; i++)
+            if (ImGui::Selectable(name(i, true), i == *across)) *across = i;
         ImGui::EndCombo();
     }
-    hint(TR("Where it goes from left to right on the screen."));
+    hint(TR("Set where it stands from left to right on the screen"));
     ImGui::SameLine(0.0f, px(4.0f));
     ImGui::SetNextItemWidth(px(120.0f));
-    if (ImGui::BeginCombo("##down", downWords(*down))) {
-        for (int i = 0; i < 3; i++)
-            if (ImGui::Selectable(downWords(i), i == *down)) *down = i;
+    if (ImGui::BeginCombo("##down", name(*down, false))) {
+        for (int i = 0; i < choices; i++)
+            if (ImGui::Selectable(name(i, false), i == *down)) *down = i;
         ImGui::EndCombo();
     }
-    hint(TR("Where it goes from top to bottom on the screen."));
+    hint(TR("Set where it stands from top to bottom on the screen"));
 }
 
 // A row of colour swatches; the chosen one is pressed in.
@@ -452,17 +527,25 @@ void colourRow(const char* id, const char* caption, int* colour, float captionW)
         const ImVec2 a = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##swatch", ImVec2(side, side))) *colour = sw.colour;
         char tip[96];
-        std::snprintf(tip, sizeof tip, TR("Chooses %s."), TR(sw.name));
+        std::snprintf(tip, sizeof tip, TR("Choose %s"), TR(sw.name));
         hint(tip);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const bool on = *colour == sw.colour;
         drawSurface(dl, a, ImVec2(a.x + side, a.y + side), on ? Surface::Pressed : Surface::Raised, on ? t.c.accent : t.c.raised, t.rounding);
         const float in = on ? px(4.0f) : px(3.0f);
-        dl->AddRectFilled(ImVec2(a.x + in, a.y + in), ImVec2(a.x + side - in, a.y + side - in), gfx::gtrColour(sw.colour), px(1.0f));
+        dl->AddRectFilled(ImVec2(a.x + in, a.y + in), ImVec2(a.x + side - in, a.y + side - in), swatchColour(sw.colour), px(1.0f));
         ImGui::SameLine(0.0f, px(3.0f));
         ImGui::PopID();
     }
-    ImGui::NewLine();
+    if (*colour < 0) {
+        // an event that sets no colour of its own: the track's setting for its kind of event is used
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(TR("the track's own"));
+        ImGui::PopStyleColor();
+    } else {
+        ImGui::NewLine();
+    }
     ImGui::PopID();
 }
 
@@ -488,27 +571,122 @@ void addWordsNow(App& app) {
         sequence = gfx::sequenceFor(tr, 0x20);
         added = gfx::addEvent(tr, sequence, trackTickOfMs(tr, ms), 0x40, body);
     });
-    s.selSequence = sequence;
-    s.selEvent = added;
+    selectEvent(app, sequence, added);
     s.followSelection = true;
     if (lossy) say(app, TR("Some characters cannot be stored in this track's text and were written as question marks."), true);
     f.words[0] = 0;
+}
+
+// The selected event's words, or false when it is not a words event of the song's track as it is now.
+bool selectedWords(App& app, gfx::WordsEvent* out) {
+    const State& s = st();
+    const core::Song& song = app.doc.song();
+    if (!song.graphics || s.selTrack != song.graphics || s.selSequence < 0 || s.selSequence >= (int)song.graphics->sequences.size()) return false;
+    const gfx::GtrSequence& q = song.graphics->sequences[(std::size_t)s.selSequence];
+    if (s.selEvent < 0 || s.selEvent >= (int)q.events.size()) return false;
+    return gfx::readWords(*song.graphics, q.events[(std::size_t)s.selEvent], out);
+}
+
+int placeIndex(bool layout, std::int32_t v) {
+    if (!layout) return 3;
+    return v == 0 ? 0 : (v == 63 ? 1 : (v == 127 ? 2 : 3));
+}
+
+void openEditWords(App& app) {
+    State& s = st();
+    gfx::WordsEvent w;
+    if (!selectedWords(app, &w)) return;
+    WordsForm& f = s.words;
+    f.editing = true;
+    f.sequence = s.selSequence;
+    f.event = s.selEvent;
+    f.block = w.block;
+    std::snprintf(f.words, sizeof f.words, "%s", w.utf8.c_str());
+    f.across = placeIndex(w.flag >= 0 && ((w.flag >> 2) & 3) == 2, w.x);
+    f.down = placeIndex(w.flag >= 0 && (w.flag & 3) == 2, w.y);
+    f.keptPlace = f.across == 3 || f.down == 3;
+    f.ink = w.ink;
+    f.paper = w.paper;
+    f.litInk = w.litInk;
+    f.litPaper = w.litPaper;
+    f.clearPaper = w.clearPaper;
+    const std::int32_t tickMs = app.doc.song().graphics->tickMs > 0 ? app.doc.song().graphics->tickMs : 100;
+    f.seconds = (float)w.duration * (float)tickMs / 1000.0f;
+    f.lightingPieces = 0;
+    for (std::int64_t at : gfx::tapsOfKaraoke(gfx::tapPieces(w.utf8, w.block), w.karaoke)) f.lightingPieces += at >= 0 ? 1 : 0;
+    s.openWords = true;
+}
+
+// The edit form's words would light up at the same times: the same characters are drawn, so the times still fit.
+bool timesStillFit(const WordsForm& f, const gfx::WordsEvent& w) {
+    return gfx::drawnCharacters(f.words, f.block).size() == gfx::drawnCharacters(w.utf8, w.block).size();
+}
+
+void applyWordsEdit(App& app) {
+    State& s = st();
+    WordsForm& f = s.words;
+    gfx::WordsEvent w;
+    if (f.sequence != s.selSequence || f.event != s.selEvent || !selectedWords(app, &w)) {
+        say(app, TR("The tune changed while the form was open, so the words were not changed."), true);
+        return;
+    }
+    const bool timesFit = timesStillFit(f, w);
+    w.utf8 = f.words;
+    if (f.across != 3 || f.down != 3) {
+        // each way has its own kind of coordinate in the flag byte: the one kept stays as it was (3, from the
+        // parameter set, is what an event without the flag byte has)
+        int h = w.flag >= 0 ? (w.flag >> 2) & 3 : 3, v = w.flag >= 0 ? w.flag & 3 : 3;
+        if (f.across != 3) {
+            h = 2;
+            w.x = layoutOf(f.across);
+        }
+        if (f.down != 3) {
+            v = 2;
+            w.y = layoutOf(f.down);
+        }
+        w.flag = 0xF0 | h << 2 | v;
+    }
+    w.ink = f.ink;
+    w.paper = f.paper;
+    w.litInk = f.litInk;
+    w.litPaper = f.litPaper;
+    w.clearPaper = f.clearPaper;
+    const std::int32_t tickMs = app.doc.song().graphics->tickMs > 0 ? app.doc.song().graphics->tickMs : 100;
+    w.duration = std::max<std::uint32_t>(1, (std::uint32_t)std::lround(f.seconds * 1000.0f / (float)tickMs));
+    const bool dropped = !w.karaoke.empty() && !timesFit;
+    if (dropped) w.karaoke.clear();
+    bool lossy = false;
+    const int seq = f.sequence, ev = f.event;
+    app.doc.edit("Change words", [&](core::Song& so) {
+        gfx::GtrTrack& tr = core::editGraphics(so);
+        gfx::setEventBody(tr, seq, ev, gfx::wordsEventBody(tr, w, &lossy));
+    });
+    selectEvent(app, seq, ev);
+    if (lossy) say(app, TR("Some characters cannot be stored in this track's text and were written as question marks."), true);
+    else if (dropped) say(app, TR("The words changed, so the times at which they light up were taken away. Tap the words in again."), false);
 }
 
 void wordsPopup(App& app) {
     State& s = st();
     WordsForm& f = s.words;
     const Theme& t = theme();
+    const char* title = f.editing ? WindowTitle("Edit words", "editwords") : WindowTitle("Add words", "addwords");
     if (s.openWords) {
-        ImGui::OpenPopup(WindowTitle("Add words", "addwords"));
+        ImGui::OpenPopup(title);
         s.openWords = false;
         f.focus = true;
     }
-    ImGui::SetNextWindowSize(ImVec2(px(520.0f), 0.0f), ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal(WindowTitle("Add words", "addwords"), nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
-    const float captionW = ImGui::CalcTextSize(TR("Background")).x + px(16.0f);
-    char text[200];
-    std::snprintf(text, sizeof text, TR("The words appear at the play position, %s, for as long as you choose."), clockText(msOfPosition(app.doc.song(), app.player.position())).c_str());
+    ImGui::SetNextWindowSize(ImVec2(px(560.0f), 0.0f), ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
+    const char* captions[] = {TR("Background"), TR("Lit letters"), TR("Lit background")};
+    float captionW = 0.0f;
+    for (const char* c : captions) captionW = std::max(captionW, ImGui::CalcTextSize(c).x);
+    captionW += px(16.0f);
+    char text[240];
+    if (f.editing)
+        std::snprintf(text, sizeof text, "%s", TR("Change the words, their place and colours. Their time stays; change it in the list."));
+    else
+        std::snprintf(text, sizeof text, TR("The words appear at the play position, %s, for as long as you choose."), clockText(msOfPosition(app.doc.song(), app.player.position())).c_str());
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     ImGui::PopTextWrapPos();
@@ -516,37 +694,211 @@ void wordsPopup(App& app) {
     ImGui::AlignTextToFramePadding();
     label(TR("Words"));
     ImGui::SameLine(captionW);
-    ImGui::SetNextItemWidth(-1.0f);
     if (f.focus) {
         ImGui::SetKeyboardFocusHere(0);
         f.focus = false;
     }
-    ImGui::InputText("##words", f.words, sizeof f.words);
-    hint(TR("The words to show. One line: a phone screen is narrow, so keep it short."));
-    placeChooser(&f.across, &f.down);
+    if (f.block) {
+        ImGui::InputTextMultiline("##words", f.words, sizeof f.words, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 4.0f + px(8.0f)));
+        hint(TR("Type the words of the box (Enter starts a new line; a long line goes on in the next)"));
+    } else {
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputText("##words", f.words, sizeof f.words);
+        hint(TR("Type the words to show in one short line: a phone's screen is narrow"));
+    }
+    placeChooser(&f.across, &f.down, f.editing && f.keptPlace);
     colourRow("ink", TR("Letters"), &f.ink, captionW);
     colourRow("paper", TR("Background"), &f.paper, captionW);
     ImGui::SetCursorPosX(captionW);
     ImGui::Checkbox(TR("No background: the picture behind shows through"), &f.clearPaper);
-    hint(TR("Leaves the space around the letters clear instead of filling it with the background colour."));
+    hint(TR("Leave the space around the letters clear instead of filling it"));
+    if (f.editing) {
+        colourRow("litink", TR("Lit letters"), &f.litInk, captionW);
+        colourRow("litpaper", TR("Lit background"), &f.litPaper, captionW);
+    }
     ImGui::AlignTextToFramePadding();
     label(TR("Show for"));
     ImGui::SameLine(captionW);
-    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
-    hint(TR("How long the words stay on the screen. Drag up or down to change it."));
+    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, TR("%.1f s"), 50.0f, TR("time"));
+    hint(TR("Drag up or down to set how long the words stay on the screen"));
+    if (f.editing) {
+        // what becomes of the times at which they light up
+        gfx::WordsEvent w;
+        const bool have = selectedWords(app, &w);
+        char line[200] = {0};
+        bool warn = false;
+        if (have && !w.karaoke.empty() && !timesStillFit(f, w)) {
+            std::snprintf(line, sizeof line, "%s", TR("The words now have another number of letters: the times at which they light up will be taken away."));
+            warn = true;
+        } else if (have && !w.karaoke.empty()) {
+            std::snprintf(line, sizeof line, TR("%d parts of the words light up at times of their own. They stay as they are."), (int)f.lightingPieces);
+        } else {
+            std::snprintf(line, sizeof line, "%s", TR("The words do not light up yet. Use \"Tap the words in\" under the list to make them."));
+        }
+        ImGui::Dummy(ImVec2(0, px(2.0f)));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(warn ? t.c.warn : t.c.textDim), "%s", line);
+        ImGui::PopTextWrapPos();
+    }
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     const bool empty = f.words[0] == 0;
     if (empty) ImGui::BeginDisabled();
-    if (primaryButton(TR("Add the words"))) {
-        addWordsNow(app);
+    if (primaryButton(f.editing ? TR("Change the words") : TR("Add the words"))) {
+        if (f.editing) applyWordsEdit(app);
+        else addWordsNow(app);
+        f.editing = false;
         ImGui::CloseCurrentPopup();
     }
     if (empty) ImGui::EndDisabled();
-    hint(TR("Adds the words to the screen at the play position."));
+    hint(f.editing ? TR("Put the changed words in place of the old ones; Ctrl+Z brings the old ones back") : TR("Add the words to the screen at the play position"));
     ImGui::SameLine(0.0f, px(6.0f));
-    if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
-    hint(TR("Closes this without adding anything."));
+    if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (f.editing) f.words[0] = 0;
+        f.editing = false;
+        ImGui::CloseCurrentPopup();
+    }
+    hint(f.editing ? TR("Close this and leave the words as they were") : TR("Close this without adding anything"));
     ImGui::EndPopup();
+}
+
+void dimWrappedText(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+// --- tapping the words in ------------------------------------------------------------------------------------------------
+
+void startTapping(App& app) {
+    State& s = st();
+    gfx::WordsEvent w;
+    if (!selectedWords(app, &w)) return;
+    const core::Song& song = app.doc.song();
+    Tapping& tp = s.tapping;
+    tp = Tapping();
+    tp.sequence = s.selSequence;
+    tp.event = s.selEvent;
+    tp.words = w.utf8;
+    tp.block = w.block;
+    tp.pieces = gfx::tapPieces(w.utf8, w.block);
+    if (tp.pieces.empty()) {
+        say(app, TR("These words have no letters to light up."), true);
+        return;
+    }
+    tp.tickMs = song.graphics->tickMs > 0 ? song.graphics->tickMs : 100;
+    tp.startMs = (std::int32_t)song.graphics->sequences[(std::size_t)tp.sequence].events[(std::size_t)tp.event].tick * tp.tickMs;
+    tp.on = true;
+    tp.lastMs = -1;
+    // from two seconds before the words appear, so that the first one can be met
+    app.player.seek(positionOfMs(song, std::max(0, tp.startMs - 2000)));
+    app.player.play();
+}
+
+void finishTapping(App& app) {
+    State& s = st();
+    Tapping& tp = s.tapping;
+    tp.on = false;
+    gfx::WordsEvent w;
+    if (tp.sequence != s.selSequence || tp.event != s.selEvent || !selectedWords(app, &w) || w.utf8 != tp.words) return;
+    if (tp.taps.empty()) return;
+    w.karaoke = gfx::karaokeFromTaps(tp.pieces, tp.taps);
+    // the words stay on the screen for a second after the last one lit up, at least
+    const std::uint32_t last = tp.taps.back() + (std::uint32_t)((1000 + tp.tickMs - 1) / tp.tickMs);
+    const bool longer = w.duration < last;
+    if (longer) w.duration = last;
+    bool lossy = false;
+    const int seq = tp.sequence, ev = tp.event;
+    app.doc.edit("Timing of words", [&](core::Song& so) {
+        gfx::GtrTrack& tr = core::editGraphics(so);
+        gfx::setEventBody(tr, seq, ev, gfx::wordsEventBody(tr, w, &lossy));
+    });
+    selectEvent(app, seq, ev);
+    char text[240];
+    if (tp.taps.size() < tp.pieces.size())
+        std::snprintf(text, sizeof text, TR("The first %d of %d parts light up at the times you tapped; the rest stay as they are. Ctrl+Z takes the times back."), (int)tp.taps.size(), (int)tp.pieces.size());
+    else
+        std::snprintf(text, sizeof text, "%s", longer ? TR("The words light up at the times you tapped, and stay a little longer to be read. Ctrl+Z takes the times back.") : TR("The words light up at the times you tapped. Ctrl+Z takes the times back."));
+    say(app, text, false);
+}
+
+// The words while they are tapped in: the parts done, the next one marked, the rest dim, wrapped to the width.
+void tappingWords(const Tapping& tp, float width) {
+    const Theme& t = theme();
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float lineH = ImGui::GetTextLineHeightWithSpacing() + px(4.0f);
+    float x = 0.0f, y = 0.0f;
+    for (std::size_t i = 0; i < tp.pieces.size(); i++) {
+        const std::string& text = tp.pieces[i].text;
+        const float w = ImGui::CalcTextSize(text.c_str()).x;
+        if (x > 0.0f && x + w > width) {
+            x = 0.0f;
+            y += lineH;
+        }
+        const ImVec2 a(std::floor(origin.x + x), std::floor(origin.y + y));
+        const bool done = i < tp.taps.size(), next = i == tp.taps.size();
+        if (next) drawSurface(dl, ImVec2(a.x - px(2.0f), a.y - px(1.0f)), ImVec2(a.x + w + px(2.0f), a.y + ImGui::GetTextLineHeight() + px(1.0f)), Surface::Inset, t.c.inset, px(2.0f));
+        dl->AddText(a, done ? t.c.accent : (next ? t.c.textBright : t.c.textDim), text.c_str());
+        x += w;
+    }
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(width, y + lineH));
+}
+
+void tappingPanel(App& app, float width) {
+    State& s = st();
+    Tapping& tp = s.tapping;
+    const Theme& t = theme();
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::TextUnformatted(TR("Tap the words in"));
+    ImGui::PopFont();
+    dimWrappedText(TR("Press Tap, or the Enter key, as each part of the words is sung. The tune plays from just before the words appear; the marked part is the next one."));
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    tappingWords(tp, width);
+    char count[96];
+    std::snprintf(count, sizeof count, TR("%d of %d parts tapped"), (int)tp.taps.size(), (int)tp.pieces.size());
+    dimWrappedText(count);
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    const std::int32_t now = msOfPosition(app.doc.song(), app.player.position());
+    // the tune went back (a loop came round, or the position was moved): times after that would not be the song's
+    const bool wentBack = tp.lastMs >= 0 && now + 100 < tp.lastMs;
+    tp.lastMs = now;
+    if (wentBack && !tp.taps.empty()) {
+        finishTapping(app);
+        if (tp.taps.size() < tp.pieces.size())
+            say(app, TR("The tune went back before all the words were tapped; the parts tapped light up. Tap the rest in again with a longer stretch of the tune, for example in song mode."), true);
+        return;
+    }
+    const bool tap = primaryButton(TR("Tap"), ImVec2(px(140.0f), t.rowHeight * 1.6f)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    hint(TR("Light the marked part of the words at this moment of the tune (Enter)"));
+    if (tap && tp.taps.size() < tp.pieces.size()) {
+        const std::int32_t from = std::max(0, now - tp.startMs);
+        tp.taps.push_back((std::uint32_t)(from / tp.tickMs));
+        if (tp.taps.size() == tp.pieces.size()) {
+            finishTapping(app);
+            return;
+        }
+    }
+    const ImVec2 tall(0.0f, t.rowHeight * 1.6f);
+    ImGui::SameLine(0.0f, px(6.0f));
+    if (button(TR("Start again"), tall)) {
+        tp.taps.clear();
+        tp.lastMs = -1;
+        app.player.seek(positionOfMs(app.doc.song(), std::max(0, tp.startMs - 2000)));
+        app.player.play();
+    }
+    hint(TR("Forget the taps and play the tune again from just before the words"));
+    ImGui::SameLine(0.0f, px(4.0f));
+    if (tp.taps.empty()) ImGui::BeginDisabled();
+    if (button(TR("Done"), tall)) finishTapping(app);
+    if (tp.taps.empty()) ImGui::EndDisabled();
+    hint(TR("Keep the times tapped so far; the parts not tapped do not light up"));
+    ImGui::SameLine(0.0f, px(4.0f));
+    if (button(TR("Cancel"), tall) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) tp.on = false;
+    hint(TR("Stop tapping and leave the words as they were (Esc)"));
 }
 
 void choosePicture(App& app) {
@@ -615,8 +967,7 @@ void addPictureNow(App& app) {
         say(app, TR("The track holds 256 pictures already, which is all it can. Delete one first."), true);
         return;
     }
-    s.selSequence = sequence;
-    s.selEvent = added;
+    selectEvent(app, sequence, added);
     s.followSelection = true;
 }
 
@@ -640,7 +991,7 @@ void picturePopup(App& app) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     if (r.key >= 0) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", TR("Its clear parts stay clear: what is behind the picture shows through them."));
-    std::snprintf(text, sizeof text, TR("It adds %d bytes to the file."), (int)f.png.size());
+    std::snprintf(text, sizeof text, TC("It adds %d {#byte|bytes} to the file.", {(long long)f.png.size()}).c_str(), (int)f.png.size());
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(t.c.textDim), "%s", text);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(4.0f)));
@@ -660,25 +1011,25 @@ void picturePopup(App& app) {
         else if (f.preview.framesWaiting() > 2) drawImageFallback(dl, a, f.preview.width(), f.preview.height(), f.previewRgba.data(), 1.0f);
         ImGui::Dummy(ImVec2(room, h + px(8.0f)));
     }
-    placeChooser(&f.across, &f.down);
+    placeChooser(&f.across, &f.down, false);
     ImGui::AlignTextToFramePadding();
     label(TR("Show for"));
     ImGui::SameLine(0.0f, px(8.0f));
-    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
-    hint(TR("How long the picture stays on the screen. Drag up or down to change it."));
+    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, TR("%.1f s"), 50.0f, TR("time"));
+    hint(TR("Drag up or down to set how long the picture stays on the screen"));
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     if (primaryButton(TR("Add the picture"))) {
         addPictureNow(app);
         f.preview.clear();
         ImGui::CloseCurrentPopup();
     }
-    hint(TR("Adds the picture to the screen at the play position, behind any words."));
+    hint(TR("Add the picture at the play position, behind any words"));
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         f.preview.clear();
         ImGui::CloseCurrentPopup();
     }
-    hint(TR("Closes this without adding the picture."));
+    hint(TR("Close this without adding the picture"));
     ImGui::EndPopup();
 }
 
@@ -686,29 +1037,20 @@ void picturePopup(App& app) {
 
 void addButtons(App& app, bool primary) {
     if (primary ? primaryButton(TR("Add words")) : button(TR("Add words"))) st().openWords = true;
-    hint(TR("Puts words on the screen at the play position: you choose the words, their place and colours."));
+    hint(TR("Put words on the screen at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
-    hint(TR("Puts a picture from a file on the screen at the play position. It is made as small and as plain in colour as a phone needs, and you see it before it is added."));
+    hint(TR("Put a picture from a file on the screen at the play position"));
 }
 
 void emptyState(App& app) {
-    const Theme& t = theme();
-    ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("This tune shows nothing on the phone's screen."));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(2.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    emptySay(TR("Add words or a picture to show on the phone's screen"));
     if (primaryButton(TR("Add words or a picture"))) st().openWords = true;
-    hint(TR("Starts the tune's pictures with words at the play position. A picture can be added from the same place."));
+    hint(TR("Start the tune's pictures with words at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
-    hint(TR("Starts the tune's pictures with a picture from a file, made to fit a phone's screen."));
+    hint(TR("Start the tune's pictures with a picture from a file"));
+    emptyAbout(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
 }
 
 }  // namespace
@@ -735,15 +1077,19 @@ void picturesWindow(App& app, bool* open) {
             ImGui::Dummy(ImVec2(0, px(4.0f)));
             scrubber(app, colW);
             ImGui::Dummy(ImVec2(0, px(2.0f)));
-            addButtons(app, true);
+            addButtons(app, !s.tapping.on);
             ImGui::EndGroup();
             ImGui::SameLine(0.0f, px(12.0f));
             ImGui::BeginGroup();
-            const float stripH = t.rowHeight + px(10.0f);
+            const int sel = selectedRow();
+            const bool wordsSelected = sel >= 0 && isWords(s.rows[(std::size_t)sel]);
+            const float stripH = wordsSelected ? t.rowHeight * 2.0f + px(16.0f) : t.rowHeight + px(10.0f);
             float noticeH = 0.0f;
             const bool showNotice = !s.notice.empty() && s.noticeRevision == app.doc.revision();
             if (showNotice) noticeH = ImGui::GetTextLineHeightWithSpacing() * 2.0f;
-            if (s.rows.empty()) {
+            if (s.tapping.on) {
+                tappingPanel(app, ImGui::GetContentRegionAvail().x);
+            } else if (s.rows.empty()) {
                 ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
                 ImGui::PushTextWrapPos(0.0f);
                 ImGui::TextUnformatted(TR("Nothing happens on the screen yet. Move the play position to where something should appear and add words or a picture."));

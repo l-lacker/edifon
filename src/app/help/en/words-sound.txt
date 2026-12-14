@@ -1,0 +1,18 @@
+@title = Sound words: sample, rate, ADPCM
+@keywords = sample, sampling rate, mono, stereo, adpcm, pcm, hertz, bytes a second, normalise, clip, offset
+
+**Sample.** A recording of a sound, kept as a long row of numbers. In Edifon, a recorded sound of the tune. (The word is used for a single number of the row, too, in some tools.)
+
+**Rate (hertz).** How many numbers a second. A higher rate keeps higher tones and sounds brighter, but takes more bytes. The chips take only certain rates: 4 and 8 kHz on the MA-2, up to 16 kHz on the MA-3, up to 24 kHz mono (12 kHz stereo) on the MA-5, up to 48 kHz on the MA-7. Edifon changes the rate for the chip when it fits a sound.
+
+**Mono and stereo.** One channel or two. Stereo takes twice the bytes; the MA-3 and the MA-2 play one channel only.
+
+**ADPCM.** A compressed form that stores each number in 4 bits, about a quarter of the size of the same sound stored in 16 bits. The chips play it as it is. Edifon stores recorded sounds this way when it makes a ringtone from a sound.
+
+**Bytes a second.** The chip reads its recordings in time, and has a limit: 8000 bytes a second on the MA-3, 12000 on the MA-5, 24000 on the MA-7, counting all the recordings that sound together. A higher rate or stereo uses more of it.
+
+**Clipping.** A sound louder than the highest level is flattened and sounds harsh. **Normalise** raises a sound until its loudest point just fits. **Offset** is a constant push of the recording up or down, which wastes range and clicks where the sound starts and stops; **Remove offset** takes it away.
+
+**Fade.** A smooth rise from, or fall to, silence, so that a sound does not start or stop with a click.
+
+**Wave number.** The chips number their recordings 1 to 32. A note on a sound channel starts a wave by its key; Edifon picks the numbers for you. See [[samples]].

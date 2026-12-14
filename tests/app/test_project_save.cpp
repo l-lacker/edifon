@@ -10,7 +10,7 @@
 using namespace edifon;
 using namespace edifon::core;
 
-TEST_CASE("project save: samples and scripts left out are named, so the tune does not count as saved") {
+TEST_CASE("project save: samples and scripts are kept, so nothing is named as left out") {
     Song s = makeEmptySong(Target());
     Findings plain;
     saveProject(s, nullptr, &plain);
@@ -27,8 +27,9 @@ TEST_CASE("project save: samples and scripts left out are named, so the tune doe
     addScript(s, sc);
     Findings f;
     saveProject(s, nullptr, &f);
-    const std::string lost = app::projectPartsNotSaved(f);
-    CHECK(lost.find("samples") != std::string::npos);
-    CHECK(lost.find("speech scripts") != std::string::npos);
-    CHECK(lost.find("voices") == std::string::npos);
+    CHECK(app::projectPartsNotSaved(f).empty());  // since format 1.3 they are written
+    // a code of a part that could not be written still names it
+    Findings g;
+    g.warn("project.sample_not_saved", "sample 0: its pieces' names are taken");
+    CHECK(app::projectPartsNotSaved(g) == "samples");
 }

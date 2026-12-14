@@ -887,7 +887,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     for (const Item& it : b.items) end = std::max<std::int64_t>(end, it.tick);
     const std::int64_t minimum = 20 / tbMs + 1;  // the loaders refuse a pass of 20 ms or less
     if (end < minimum) end = minimum;
-    const std::int64_t start = song.markers.start > 0 ? b.ticks(song.markers.start) : 0;
+    // a start marker after the end would put the start point after the end mark (and a negative last duration)
+    const std::int64_t start = std::min<std::int64_t>(song.markers.start > 0 ? b.ticks(song.markers.start) : 0, end);
     const std::int64_t stop = song.markers.stop >= 0 ? std::min<std::int64_t>(b.ticks(song.markers.stop), end) : -1;
     // the markers as import found them, on the same grid: a tempo applied after import changes the ticks, not the times
     bool startAsImported = false, stopAsImported = false;
@@ -913,15 +914,18 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 for (int k = 0; k < 2; k++) targets.push_back(std::make_pair(s.event[k], (std::int64_t)s.tick[k]));
         std::map<std::size_t, std::int64_t> before;  // item index, the tick of a NOP to put in front of it
         std::int64_t atEnd = -1;
+        // the first item of each rank, looked up once: a scan of every item for every target made thousands of
+        // phrase records over a long track take minutes, as on import
+        std::map<std::size_t, std::size_t> itemOfRank;
+        for (std::size_t i = 0; i < b.items.size(); i++) itemOfRank.insert(std::make_pair(b.items[i].rank, i));
         for (const auto& t : targets) {
             if (t.first == -1) atEnd = t.second;
             if (t.first < 0) continue;
-            for (std::size_t i = 0; i < b.items.size(); i++)
-                if (b.items[i].rank == (std::size_t)t.first) {
-                    const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
-                    if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
-                    break;
-                }
+            const auto found = itemOfRank.find((std::size_t)t.first);
+            if (found == itemOfRank.end()) continue;
+            const std::size_t i = found->second;
+            const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
+            if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
         }
         if (!before.empty()) {
             std::vector<Item> withNops;
@@ -1521,7 +1525,9 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     const Song* before = src != nullptr ? &src->imported : nullptr;
 
     if (target.chip == Chip::MA1) {
-        if (src != nullptr && sameInRealTime(song, *before, std::max(1, (int)target.timebaseMs))) {
+        Song asSaved = song;
+        for (Channel& c : asSaved.channels) c.drumLines.clear();  // lines added in the rack are not in a ringtone
+        if (src != nullptr && sameInRealTime(asSaved, *before, std::max(1, (int)target.timebaseMs))) {
             {
                 report.identical = true;
                 report.fileBytes = src->bytes.size();
@@ -1531,6 +1537,20 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         }
         fin.error("convert.smaf.ma1_not_written", "MA-1 files can only be saved unchanged; choose MA-2 or later");
         return Bytes();
+    }
+
+    // A tune longer than a ringtone can sensibly be is refused: at the slowest tempo a note near the end of time is
+    // millions of hours away, and a HandyPhone track bridges every 16,511 steps with a NOP (bad_alloc); durations
+    // past 32 bits wrapped. Two hours is far beyond any ringtone and far inside every field.
+    {
+        Tick last = songLength(song);
+        last = std::max(last, std::max(song.markers.start, song.markers.stop));
+        const std::int64_t kMaxSongMicros = 2LL * 3600 * 1000000;
+        if (song.time.ticksToMicros(last) > kMaxSongMicros) {
+            fin.error("convert.smaf.too_long", "the tune lasts more than two hours; a ringtone cannot be written from it");
+            if (reportOut != nullptr) *reportOut = report;
+            return Bytes();
+        }
     }
 
     std::uint8_t timebase = 0x02;

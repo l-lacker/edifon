@@ -270,9 +270,22 @@ TEST_CASE("help pages: a language that has no page falls back to English") {
     CHECK(lib.problems.empty());
 }
 
+TEST_CASE("help topics: dialogs and the newer windows") {
+    CHECK(helpTopicFor("Samples###samples") == "samples");
+    CHECK(helpTopicFor("Add words###addwords") == "pictures");
+    CHECK(helpTopicFor("Tune tools###tunetools") == "tunetools");
+    CHECK(helpTopicFor("Turn a MIDI file into a ringtone###midiimport") == "walk-midi");
+    CHECK(helpTopicFor("Ringtone from a sound###soundtune") == "walk-sound");
+    CHECK(helpTopicFor("Change the chip###chipchange") == "chipchooser");
+    CHECK(helpTopicFor("##firststeps") == "firststeps");
+    CHECK(helpTopicFor("##chipchooser") == "chipchooser");
+    CHECK(helpTopicFor("##notetool").empty());
+    CHECK(helpTopicFor("Convert many files###batch/##list_1234") == "batch");
+}
+
 TEST_CASE("help pages: the topics of the windows are pages") {
     const Library lib = loadLibrary("en");
-    for (const char* id : {"browser", "channels", "pianoroll", "playlist", "song", "events", "problems", "voice", "settings", "start"}) {
+    for (const char* id : {"browser", "channels", "pianoroll", "playlist", "song", "events", "problems", "voice", "settings", "start", "samples", "speech", "pictures", "inspector", "batch", "export", "tunetools", "chipchooser", "walk-midi", "walk-sound", "firststeps"}) {
         INFO(id);
         CHECK(lib.find(id) != nullptr);
     }

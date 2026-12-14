@@ -13,8 +13,10 @@
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/browser/browser_files.h"
+#include "app/windows/browser/browser_player.h"
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/browser/browser_tree.h"
+#include "app/windows/browser/browser_voices_panel.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/dialogs.h"
@@ -72,6 +74,16 @@ struct State {
     bool openMenu = false;  // a right click happened: open the menu after the list
     Selection menuTarget;
     bool menuIsPlace = false;
+
+    bool voices = false;    // the Voices section instead of the Files
+
+    // the player strip
+    std::string heardPath;  // the file last started from here, for the next and previous
+    bool playOn = false;    // when a file ends, the next file of its folder starts
+    bool more = false;      // the strip's key and speed
+    bool seeking = false;   // the seek bar is being dragged: it shows where, the file moves on release
+    float seekValue = 0.0f;
+    float stripHeight = 0.0f;  // measured the last time it was drawn
 };
 
 State& state() {
@@ -185,7 +197,10 @@ void selectIndex(App& a, State& s, int index, bool hear) {
     setSelection(s, row);
     s.selIndex = index;
     s.scrollToSel = true;
-    if (hear && !row.node->isDir()) a.player.previewFile(row.node->path);
+    if (hear && !row.node->isDir() && row.node->kind != Kind::Foreign) {
+        a.player.previewFile(row.node->path);
+        s.heardPath = row.node->path;
+    }
 }
 
 int findRow(const State& s, const std::string& path) {
@@ -297,6 +312,7 @@ const char* rowHint(const Row& row, bool cut, char* buffer, std::size_t size, co
         return state().tree.showAll() ? TR("There is nothing in this folder.") : TR("Switch on All files to see every file in this folder.");
     if (row.node->isPlace) sentence = TR("One of your folders. Click to open or close it, right click for more.");
     else if (row.node->isDir()) sentence = TR("Click to open or close this folder.");
+    else if (row.node->kind == Kind::Foreign) sentence = TR("A ringtone in another maker's format. Edifon cannot open it; double click to see what it is.");
     else sentence = TR("Click to hear this file, double click to open it as the tune.");
     if (row.node->isPlace) {
         std::snprintf(buffer, size, "%s  %s", row.node->path.c_str(), sentence);
@@ -351,7 +367,8 @@ void drawRows(App& a, State& s, Action* action, Node** actionNode) {
 
             if (row.type == RowType::Item) {
                 const bool isDir = n->isDir();
-                const ImU32 ink = selected ? t.c.textBright : t.c.text;
+                const bool foreign = n->kind == Kind::Foreign;
+                const ImU32 ink = selected ? t.c.textBright : (foreign ? t.c.textDisabled : t.c.text);
                 if (isDir) {
                     drawIcon(dl, row.open ? Icon::ChevronDown : Icon::ChevronRight, ImVec2(std::floor(x0 + cell * 0.5f), centerY), px(10.0f),
                              row.byFilter ? t.c.textDisabled : t.c.textDim);
@@ -363,11 +380,13 @@ void drawRows(App& a, State& s, Action* action, Node** actionNode) {
                 float right = bb.Max.x - pad;
                 // The size goes at the right when the panel is wide enough to keep a useful part of the name; the status
                 // line under the list always has it.
-                if (!isDir && right - textX - sizeColumn - px(6.0f) >= px(84.0f)) {
-                    const std::string size = formatSize(n->size);
-                    const float w = ImGui::CalcTextSize(size.c_str()).x;
-                    dl->AddText(ImVec2(std::floor(right - w), textY), t.c.textDim, size.c_str());
-                    right -= sizeColumn + px(6.0f);
+                // A ringtone of another format has the name of its format there instead.
+                const std::string side = isDir ? std::string() : (foreign ? std::string(foreignKindName(n->name)) : formatSize(n->size));
+                const float sideW = foreign ? ImGui::CalcTextSize(side.c_str()).x : sizeColumn;
+                if (!isDir && right - textX - sideW - px(6.0f) >= px(84.0f)) {
+                    const float w = ImGui::CalcTextSize(side.c_str()).x;
+                    dl->AddText(ImVec2(std::floor(right - w), textY), foreign ? t.c.textDisabled : t.c.textDim, side.c_str());
+                    right -= sideW + px(6.0f);
                 }
                 full = n->name;
                 if (n->isPlace) ImGui::PushFont(t.f.bold, 0.0f);
@@ -423,12 +442,12 @@ void drawMenu(State& s) {
     const Selection target = s.menuTarget;
     if (!target.isDir) {
         if (ImGui::MenuItem(TR("Open"), "Enter")) requestOpen(target.path);
-        hint(TR("Open this file as the tune you work on."));
+        hint(TR("Open this file as the tune you work on"));
     }
     if (ImGui::MenuItem(TR("Show in Explorer"))) showInExplorer(target.path, target.isDir);
-    hint(TR("Show this in a Windows Explorer window."));
+    hint(TR("Show this in a Windows Explorer window"));
     if (ImGui::MenuItem(TR("Copy path"))) ImGui::SetClipboardText(target.path.c_str());
-    hint(TR("Copy the full path to the clipboard, to paste it somewhere else."));
+    hint(TR("Copy the full path to the clipboard"));
     if (target.isDir) {
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Refresh"), "F5")) {
@@ -436,7 +455,7 @@ void drawMenu(State& s) {
             if (index >= 0) s.tree.refresh(s.rows[(std::size_t)index].node);
             s.dirty = true;
         }
-        hint(TR("Read this folder again, to see files that were added or removed."));
+        hint(TR("Read this folder again to see files added or removed since"));
     }
     if (s.menuIsPlace) {
         if (ImGui::MenuItem(TR("Remove from the list"))) {
@@ -450,7 +469,7 @@ void drawMenu(State& s) {
             s.sel = Selection();
             s.selIndex = -1;
         }
-        hint(TR("Take this folder off the browser. Nothing is deleted from the disk."));
+        hint(TR("Take this folder off the browser; nothing is deleted from the disk"));
     }
     ImGui::EndPopup();
 }
@@ -477,6 +496,7 @@ void drawStatus(const State& s, float height) {
     ImGui::PopFont();
     std::string info;
     if (s.sel.isDir) info = TR("Folder");
+    else if (foreignKindName(s.sel.path)[0] != 0) info = foreignKindName(s.sel.path);
     else info = formatSize(s.sel.size);
     const std::string date = localDateText(s.sel.modified);
     if (!date.empty()) info += "    " + date;
@@ -486,24 +506,19 @@ void drawStatus(const State& s, float height) {
 
 void drawAddButtons(State& s) {
     if (primaryButton(TR("Add a folder..."), ImVec2(-FLT_MIN, 0))) askForFolder(s);
-    hint(TR("Choose a folder on your computer and list its files here."));
+    hint(TR("Choose a folder on your computer and list its files here"));
     const std::string docs = platform::documentsDir();
     if (!docs.empty() && platform::dirExists(docs)) {
         ImGui::Dummy(ImVec2(0, px(2.0f)));
         if (button(TR("Use the Documents folder"), ImVec2(-FLT_MIN, 0))) addPlace(s, docs);
-        hint(TR("List the files of your Documents folder, where many programs keep their work."));
+        hint(TR("List the files of your Documents folder"));
     }
 }
 
 void drawEmpty(State& s) {
-    const Theme& t = theme();
-    section(TR("Files"));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextWrapped("%s", TR("No folder is shown yet. Add the folder where you keep your ringtones and MIDI files, and they will be listed here."));
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
+    emptySay(TR("Add the folder where you keep your ringtones and MIDI files"));
     drawAddButtons(s);
+    emptyAbout(TR("Its files are then listed here: click one to hear it, double-click it to open it."));
 }
 
 void drawToolbar(State& s) {
@@ -515,7 +530,7 @@ void drawToolbar(State& s) {
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##search", TR("Search by name"), s.search, sizeof s.search, ImGuiInputTextFlags_EscapeClearsAll);
-    hint(TR("Type part of a name to show only the matching files in the folders you have opened and the ones just below them."));
+    hint(TR("Type part of a name to show only the files that match it"));
     if (s.search[0] != 0) {
         const ImVec2 fmin = ImGui::GetItemRectMin(), fmax = ImGui::GetItemRectMax();
         const float side = fmax.y - fmin.y;
@@ -524,13 +539,13 @@ void drawToolbar(State& s) {
         const bool clear = ImGui::InvisibleButton("##clearsearch", ImVec2(side, side));
         const bool hot = ImGui::IsItemHovered();
         drawIcon(dl, Icon::Close, ImVec2(std::floor(fmax.x - side * 0.5f), std::floor((fmin.y + fmax.y) * 0.5f)), px(10.0f), hot ? t.c.textBright : t.c.textDim);
-        hint(TR("Clear the search and show every file again."));
+        hint(TR("Clear the search and show every file again"));
         ImGui::SetCursorScreenPos(saved);
         if (clear) s.search[0] = 0;
     }
 
     if (iconTextButton(TR("Add a folder..."), Icon::Plus)) askForFolder(s);
-    hint(TR("Choose another folder on your computer and list its files here."));
+    hint(TR("Choose another folder on your computer and list its files here"));
     const char* allLabel = TR("All files");
     const float allWidth = ImGui::CalcTextSize(allLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -541,7 +556,157 @@ void drawToolbar(State& s) {
         s.tree.setShowAll(all);
         s.dirty = true;
     }
-    hint(TR("Show every file in these folders, not only the ringtones, MIDI files and sounds Edifon can use."));
+    hint(TR("Show every file, not only the ones Edifon can open"));
+}
+
+// --- the player strip ----------------------------------------------------------------------------------------------
+
+Node* findNode(Node* n, const std::string& path) {
+    if (samePath(n->path, path)) return n;
+    for (const std::unique_ptr<Node>& c : n->children)
+        if (Node* f = findNode(c.get(), path)) return f;
+    return nullptr;
+}
+
+Node* findNode(State& s, const std::string& path) {
+    for (const std::unique_ptr<Node>& p : s.tree.places())
+        if (Node* f = findNode(p.get(), path)) return f;
+    return nullptr;
+}
+
+// Starts the file before (dir = -1) or after (dir = 1) the heard one in its folder. False when there is none.
+bool playNeighbour(App& a, State& s, int dir) {
+    if (s.heardPath.empty()) return false;
+    const Node* now = findNode(s, s.heardPath);
+    if (now == nullptr || now->parent == nullptr) return false;
+    std::vector<Kind> kinds;
+    int at = -1;
+    for (std::size_t i = 0; i < now->parent->children.size(); i++) {
+        kinds.push_back(now->parent->children[i]->kind);
+        if (now->parent->children[i].get() == now) at = (int)i;
+    }
+    const int next = stepPlayable(kinds, at, dir);
+    if (next < 0) return false;
+    const std::string path = now->parent->children[(std::size_t)next]->path;
+    const int row = findRow(s, path);
+    if (row >= 0) selectIndex(a, s, row, true);
+    else {
+        a.player.previewFile(path);
+        s.heardPath = path;
+    }
+    return true;
+}
+
+// The file the play button starts when nothing is heard: the selected one, or else the last heard.
+std::string fileToPlay(const State& s) {
+    if (s.sel.have && !s.sel.isDir) return s.sel.path;
+    return s.heardPath;
+}
+
+void drawPlayerStrip(App& a, State& s) {
+    const Theme& t = theme();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const Player::PreviewState ps = a.player.previewState();
+    const float startY = ImGui::GetCursorPosY();
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float lineH = ImGui::GetTextLineHeight();
+
+    // what is heard, and where
+    {
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(width, lineH + px(4.0f)));
+        const std::string clock = ps.active && ps.started ? clockText(s.seeking ? seekMs(s.seekValue, ps.lengthMs) : ps.positionMs) + " / " + clockText(ps.lengthMs) : std::string();
+        const float clockW = ImGui::CalcTextSize(clock.c_str()).x;
+        if (!clock.empty()) dl->AddText(ImVec2(pos.x + width - clockW - px(2.0f), pos.y + px(1.0f)), t.c.textDim, clock.c_str());
+        bool cut = false;
+        if (ps.active) {
+            ImGui::PushFont(t.f.bold, 0.0f);
+            const std::string name = fitText(platform::baseName(ps.name), width - clockW - px(14.0f), &cut);
+            dl->AddText(ImVec2(pos.x + px(2.0f), pos.y + px(1.0f)), t.c.textBright, name.c_str());
+            ImGui::PopFont();
+        } else {
+            dl->AddText(ImVec2(pos.x + px(2.0f), pos.y + px(1.0f)), t.c.textDim, TR("Nothing is playing"));
+        }
+    }
+
+    // the seek bar
+    {
+        const bool canSeek = ps.active && ps.started && ps.canSeek && ps.lengthMs > 0;
+        float v = s.seeking ? s.seekValue : seekFraction(ps.positionMs, ps.lengthMs);
+        ImGui::BeginDisabled(!canSeek);
+        if (fader("##seek", &v, 0.0f, 1.0f, 0.0f, ImVec2(width / px(1.0f), 14.0f), false)) {
+            s.seeking = true;
+            s.seekValue = v;
+        }
+        const bool done = ImGui::IsItemDeactivated();
+        ImGui::EndDisabled();
+        hint(ps.active && !ps.canSeek ? TR("This file cannot be moved through while it plays.") : TR("Drag to move to another place in the file"));
+        if (s.seeking && done) {
+            s.seeking = false;
+            a.player.previewSeek(seekMs(s.seekValue, ps.lengthMs));
+        }
+    }
+
+    // previous, play or pause, stop, next, loop
+    if (iconButton("##prevfile", Icon::ToStart)) playNeighbour(a, s, -1);
+    hint(TR("Play the file before this one in its folder"));
+    ImGui::SameLine();
+    const bool running = ps.active && !ps.paused;
+    if (iconButton("##playfile", running ? Icon::Pause : Icon::Play, running, 0)) {
+        if (ps.active) a.player.previewPause(!ps.paused);
+        else {
+            const std::string path = fileToPlay(s);
+            if (!path.empty() && !platform::dirExists(path)) {
+                a.player.previewFile(path);
+                s.heardPath = path;
+            }
+        }
+    }
+    hint(running ? TR("Pause the file; press again to go on") : (ps.active ? TR("Go on playing the file") : TR("Play the selected file")));
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!ps.active);
+    if (iconButton("##stopfile", Icon::Stop)) a.player.stopPreview();
+    ImGui::EndDisabled();
+    hint(TR("Stop the file"));
+    ImGui::SameLine();
+    if (iconButton("##nextfile", Icon::ToEnd)) playNeighbour(a, s, 1);
+    hint(TR("Play the file after this one in its folder"));
+    ImGui::SameLine();
+    if (iconButton("##loopfile", Icon::Loop, ps.loop)) a.player.setPreviewLoop(!ps.loop);
+    hint(TR("Play this file again and again until you stop it"));
+    ImGui::SameLine();
+    {
+        float vol = (float)ps.volume;
+        const float left = ImGui::GetContentRegionAvail().x;
+        if (left > px(40.0f)) {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            drawIcon(dl, Icon::Speaker, ImVec2(std::floor(at.x + px(8.0f)), std::floor(at.y + (ImGui::GetFrameHeight() + px(2.0f)) * 0.5f)), px(14.0f), t.c.textDim);
+            ImGui::Dummy(ImVec2(px(18.0f), 1.0f));
+            ImGui::SameLine(0, 0);
+            if (fader("##previewvolume", &vol, 0.0f, 127.0f, 127.0f, ImVec2((left - px(22.0f)) / px(1.0f), 18.0f), false)) a.player.setPreviewVolume((int)(vol + 0.5f));
+            hint(TR("The volume of what you hear here. Double click for full volume."));
+        }
+    }
+
+    // play on, more
+    bool on = s.playOn;
+    if (toggleButton(TR("Play on"), &on)) s.playOn = on;
+    hint(TR("When a file ends, play the next one in its folder"));
+    ImGui::SameLine();
+    bool more = s.more;
+    if (toggleButton(TR("More"), &more)) s.more = more;
+    hint(TR("Show the key and the speed of what you hear"));
+    if (s.more) {
+        ImGui::BeginDisabled(!ps.canChangeSpeed);
+        float key = (float)ps.key, tempo = (float)ps.tempo;
+        if (lcdDrag("##previewkey", &key, -12.0f, 12.0f, 0.1f, "%+.0f", 36, TR("KEY"))) a.player.setPreviewKey((int)std::lround(key));
+        hint(ps.canChangeSpeed ? TR("Raise or lower what you hear by semitones. Drag up or down.") : TR("This file cannot be changed in key or speed."));
+        ImGui::SameLine();
+        if (lcdDrag("##previewspeed", &tempo, 70.0f, 130.0f, 0.2f, "%.0f%%", 44, TR("SPEED"))) a.player.setPreviewTempo((int)std::lround(tempo));
+        hint(ps.canChangeSpeed ? TR("Play faster or slower, in percent. Drag up or down.") : TR("This file cannot be changed in key or speed."));
+        ImGui::EndDisabled();
+    }
+    s.stripHeight = ImGui::GetCursorPosY() - startY;
 }
 
 void filesPanel(App& a) {
@@ -580,7 +745,8 @@ void filesPanel(App& a) {
     const Theme& t = theme();
     const float statusH = ImGui::GetTextLineHeight() * 2.0f + px(10.0f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const ImVec2 listSize(avail.x, std::max(px(60.0f), avail.y - statusH - px(4.0f)));
+    const float stripH = s.stripHeight > 0.0f ? s.stripHeight + px(16.0f) : px(150.0f);
+    const ImVec2 listSize(avail.x, std::max(px(60.0f), avail.y - statusH - stripH - px(4.0f)));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     drawSurface(ImGui::GetWindowDrawList(), origin, origin + listSize, Surface::Inset, t.c.inset, t.rounding);
 
@@ -614,13 +780,35 @@ void filesPanel(App& a) {
         s.dirty = true;
     }
     drawStatus(s, statusH);
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    drawPlayerStrip(a, s);
     drawMenu(s);
+}
+
+// Files | Voices: the two things the browser lists.
+void drawSwitch(State& s) {
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float half = std::floor((ImGui::GetContentRegionAvail().x - spacing) * 0.5f);
+    bool files = !s.voices, voices = s.voices;
+    if (toggleButton(TR("Files"), &files, ImVec2(half, 0))) s.voices = false;
+    hint(TR("List the ringtones, MIDI files and sounds in your folders"));
+    ImGui::SameLine();
+    if (toggleButton(TR("Voices"), &voices, ImVec2(-FLT_MIN, 0))) s.voices = true;
+    hint(TR("List the voices in the voice libraries, to hear them and give them to a channel"));
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
 }
 
 }  // namespace
 
 void browserWindow(App& a, bool* open) {
-    if (beginWindow(WindowTitle("Browser", "browser"), open, ImGuiWindowFlags_NoNavInputs)) filesPanel(a);
+    if (beginWindow(WindowTitle("Browser", "browser"), open, ImGuiWindowFlags_NoNavInputs)) {
+        State& s = state();
+        if (!s.started) startUp(s);
+        if (a.player.takePreviewEnded() && s.playOn && !playNeighbour(a, s, 1)) s.heardPath.clear();
+        drawSwitch(s);
+        if (s.voices) browserVoicesPanel(a, placesList(s), [&s] { askForFolder(s); });
+        else filesPanel(a);
+    }
     ImGui::End();
 }
 

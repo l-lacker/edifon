@@ -357,7 +357,7 @@ void resultsView(const h::Library& lib) {
         return;
     }
     char count[96];
-    std::snprintf(count, sizeof count, g.hits.size() == 1 ? TR("%d page found") : TR("%d pages found"), (int)g.hits.size());
+    std::snprintf(count, sizeof count, TC("%d {#page|pages} found", {(long long)g.hits.size()}).c_str(), (int)g.hits.size());
     label(count);
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const float width = ImGui::GetContentRegionAvail().x;

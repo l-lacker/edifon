@@ -134,10 +134,24 @@ TEST_CASE("problems: the sentence is translated first and its arguments put in a
     const std::string english = key->message;
     CHECK(english.find("{0}") != std::string::npos);
     static const char* swapped = "{2} can play only {4}; channel {0} has {1} others";
-    const std::string text = sentence(*key, [](const char*) { return swapped; });
+    const std::string text = sentence(*key, [](const char* s) { return std::string(s).find("{0}") != std::string::npos ? swapped : s; });
     CHECK(text.find("MA-3 can play only 0 to 114") == 0);  // {2} is the chip, {4} the key range of a melody channel
     CHECK(text.find('{') == std::string::npos);
     CHECK(text.find("channel 1 has 1 others") != std::string::npos);
+}
+
+TEST_CASE("problems: the arguments that are words are translated, a place in bars too") {
+    Issue issue;
+    issue.message = "{0} and {1}: {2}";
+    issue.args = {"bar 3, beat 2", "Volume", "12"};
+    const std::string text = sentence(issue, [](const char* s) {
+        const std::string w = s;
+        if (w == "Volume") return "Gromkost";
+        if (w == "bar %d, beat %d") return "takt %d, dolya %d";
+        return s;
+    });
+    CHECK(text == "takt 3, dolya 2 and Gromkost: 12");
+    CHECK(sentence(issue, nullptr) == "bar 3, beat 2 and Volume: 12");
 }
 
 TEST_CASE("problems: where a place is") {

@@ -415,6 +415,7 @@ const char* setupKindText(SetupKind k) {
         case SetupKind::StreamReserve: return TR("Stream channels");
         case SetupKind::AlChannel: return TR("AL channel");
         case SetupKind::Unknown: return TR("Other message");
+        case SetupKind::Rest: return TR("More messages, not split");
         default: return TR("Bytes that form no message");
     }
 }

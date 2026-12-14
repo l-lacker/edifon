@@ -1385,6 +1385,7 @@ Option bytes that form no record = Байты параметров, не обр�
 Optional data = Необязательные данные
 Optional data: the title, artist and other text, and the part of the tune that plays. = Необязательные данные: название, исполнитель и другой текст, а также играющая часть мелодии.
 Other message = Другое сообщение
+More messages, not split = Остальные сообщения, не разобраны
 Over the last = За последние
 Packed = Упаковано
 Packing = Упаковка

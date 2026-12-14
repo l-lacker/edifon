@@ -46,14 +46,14 @@ StreamWaveList readStreamWaveList(ByteSpan data, Findings* findings) {
     return list;
 }
 
-std::vector<std::uint8_t> writeStreamWaveList(const StreamWaveList& list) {
+std::vector<std::uint8_t> writeStreamWaveList(const StreamWaveList& list, Findings* findings) {
     const bool sm3 = list.format == StreamListFormat::Sm3;
     ByteWriter w;
     w.text(sm3 ? "SPM3" : "SPM5");
     w.u32be(0);
     for (const StreamWave& wave : list.waves) {
         w.u8(wave.id);
-        if (!sm3) writeNameField(w, wave.name, wave.rawName);
+        if (!sm3) writeNameField(w, wave.name, wave.rawName, findings);
         w.u32be((std::uint32_t)wave.samples.size());
         w.u8(wave.format);
         w.u16be(wave.rate);

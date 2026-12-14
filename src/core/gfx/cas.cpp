@@ -116,10 +116,11 @@ CasValue readValue(ByteSpan b, std::size_t from, std::size_t to, int depth) {
     return v;
 }
 
-void writeValue(ByteWriter& w, const CasValue& v);
+void writeValue(ByteWriter& w, const CasValue& v, bool* cut);
 
-void writeRecord(ByteWriter& w, const CasRecord& r) {
+void writeRecord(ByteWriter& w, const CasRecord& r, bool* cut) {
     std::string tag = r.tag;
+    if (tag.size() > 4) *cut = true;
     tag.resize(4, ' ');
     w.text(tag);
     w.u32le((std::uint32_t)r.fields.size());
@@ -128,20 +129,20 @@ void writeRecord(ByteWriter& w, const CasRecord& r) {
         // the length is written once the value is: one pass over the tree, however deep it is
         const std::size_t at = w.size();
         w.u32le(0);
-        writeValue(w, f.value);
+        writeValue(w, f.value, cut);
         const std::uint32_t length = (std::uint32_t)(w.size() - at - 4);
         std::vector<std::uint8_t>& out = w.buffer();
         for (int i = 0; i < 4; i++) out[at + (std::size_t)i] = (std::uint8_t)(length >> (8 * i));
     }
 }
 
-void writeValue(ByteWriter& w, const CasValue& v) {
+void writeValue(ByteWriter& w, const CasValue& v, bool* cut) {
     if (!v.parsed) {
         w.bytes(v.bytes.data(), v.bytes.size());
         return;
     }
     for (const CasItem& i : v.items) {
-        if (i.isRecord && i.record) writeRecord(w, *i.record);
+        if (i.isRecord && i.record) writeRecord(w, *i.record, cut);
         else w.u32le(i.number);
     }
 }
@@ -209,10 +210,12 @@ CasProject readCas(ByteSpan b, Findings* f) {
     return p;
 }
 
-std::vector<std::uint8_t> writeCas(const CasProject& p) {
+std::vector<std::uint8_t> writeCas(const CasProject& p, Findings* findings) {
     ByteWriter w;
-    if (p.valid) writeRecord(w, p.root);
+    bool cut = false;
+    if (p.valid) writeRecord(w, p.root, &cut);
     w.bytes(p.trailing.data(), p.trailing.size());
+    if (cut && findings != nullptr) findings->warn("cas.write.tag_cut", "a record tag is longer than 4 characters; it was cut");
     return w.buffer();
 }
 

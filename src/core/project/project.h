@@ -30,6 +30,7 @@
 // and the codes of json.h for the JSON part.
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,7 +43,7 @@
 namespace edifon::core {
 
 constexpr std::uint16_t kProjectMajor = 1;
-constexpr std::uint16_t kProjectMinor = 3;  // 1.1: the graphics track; 1.2: target.phrase; 1.3: samples and scripts
+constexpr std::uint16_t kProjectMinor = 4;  // 1.1: the graphics track; 1.2: target.phrase; 1.3: samples and scripts; 1.4: voices
 
 struct ProjectExtras {
     // Keys this version does not know, by the place they were found: "" is the top level, then "target", "time",
@@ -51,6 +52,12 @@ struct ProjectExtras {
     std::vector<std::pair<std::string, json::Value>> unknownKeys;
     // Pieces this version does not know, in file order.
     std::vector<std::pair<std::string, std::vector<std::uint8_t>>> unknownPieces;
+
+    // What a pattern was like when its unknown keys and pieces were read (index, fingerprint of its name, colour, length and
+    // content). saveProject writes the unknown keys of "patterns/N" and the unknown pieces "pattern/N/..." back only while pattern N
+    // still has that fingerprint: once it was edited, moved or removed they describe something else and are left out, with a
+    // warning. Extras made by hand, without fingerprints, are written back as they are.
+    std::map<int, std::uint64_t> patternFingerprints;
 
     bool empty() const { return unknownKeys.empty() && unknownPieces.empty(); }
 };

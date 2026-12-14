@@ -1,0 +1,18 @@
+# An MA-7 FM voice with the filter and a fixed frequency (EDIFON_VOICE_TUNE=ma7:0), from the top to the filter.
+5 press f4
+7 press f6
+9 press f8
+16 shot ma7-1-top.png
+18 move 700 800
+20 wheel -5
+26 shot ma7-2-operators.png
+28 wheel -10
+34 shot ma7-3-filter.png
+36 move 33 592
+38 down 0
+40 move 50 610
+42 move 62 625
+44 shot ma7-4-dragging-cutoff.png
+46 up 0
+48 shot ma7-5-dragged.png
+50 quit

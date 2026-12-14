@@ -1,10 +1,21 @@
 // Text of the interface goes through TR(), so that it is shown in the user's language (see ui/i18n.h).
 #pragma once
 #include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <vector>
 
+#include "core/message.h"
 #include "ui/i18n.h"
 
 #define TR(text) edifon::ui::T(text)
+
+// A text with counted words, in the user's language: TC("Deleted %d {#event|events}.", {n}) is translated, the plural
+// groups take the form that fits the count (the first count for {#...}, the K-th for {K#...}), and the printf
+// conversions are left for snprintf. See core/message.h.
+inline std::string TC(const char* english, std::initializer_list<long long> counts) {
+    return edifon::core::expandPlurals(edifon::ui::T(english), edifon::ui::language(), std::vector<long long>(counts));
+}
 
 namespace edifon::app {
 

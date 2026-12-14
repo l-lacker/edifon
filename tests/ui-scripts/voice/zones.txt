@@ -1,0 +1,13 @@
+# An MA-7 multi-zone voice (EDIFON_VOICE_TUNE=ma7:4): choose zone 3 on the map and open its wave chooser.
+5 press f4
+7 press f6
+9 press f8
+16 shot zones-1.png
+18 move 408 286
+20 click
+26 shot zones-2-third.png
+28 move 530 398
+30 click
+34 shot zones-3-wavemenu.png
+36 press escape
+38 quit

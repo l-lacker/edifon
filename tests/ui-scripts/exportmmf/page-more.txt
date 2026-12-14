@@ -1,0 +1,8 @@
+# The ringtone page with More opened.
+10 key ctrl down
+11 press e
+12 key ctrl up
+20 move 535 489
+21 click
+24 shot out/exm-more.png
+26 quit

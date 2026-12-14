@@ -100,7 +100,7 @@ TEST_CASE("project parts: samples and scripts survive a save and a load exactly"
     ProjectDetails details;
     const Song back = loadProject(ByteSpan(bytes), &g, nullptr, &details);
     CHECK(g.empty());
-    CHECK(details.minor == 3);
+    CHECK(details.minor == kProjectMinor);
     REQUIRE(back.samples.size() == 2);
     REQUIRE(back.scripts.size() == 3);
     CHECK(contentEqualSample(*back.samples[0], *s.samples[0]));

@@ -225,8 +225,9 @@ GtrTrack decodeGtr(ByteSpan d, Findings* f) {
     return t;
 }
 
-std::vector<std::uint8_t> encodeGtr(const GtrTrack& t) {
+std::vector<std::uint8_t> encodeGtr(const GtrTrack& t, Findings* findings) {
     ByteWriter w;
+    bool cut = false;
     if (!t.headerOk) {
         // a track too short for its header: its bytes as they were
         w.bytes(t.trailing.data(), t.trailing.size());
@@ -238,6 +239,7 @@ std::vector<std::uint8_t> encodeGtr(const GtrTrack& t) {
     w.u8(t.colourType);
     w.u8(t.timebaseCode);
     const std::size_t optionCount = t.options.size() > 255 ? 255 : t.options.size();
+    cut = cut || t.options.size() > 255;
     w.u8((std::uint32_t)optionCount);
     w.bytes(t.options.data(), optionCount);
     std::size_t nextSequence = 0;
@@ -248,6 +250,7 @@ std::vector<std::uint8_t> encodeGtr(const GtrTrack& t) {
                 s.bytes(c.raw.data(), c.raw.size());
                 continue;
             }
+            cut = cut || c.delta > 16639 || (c.command >= 0x20 && c.body.size() > 16639);
             writeGtrLength(s, c.delta);
             s.u8(c.command);
             if (c.command >= 0x20) {
@@ -276,6 +279,8 @@ std::vector<std::uint8_t> encodeGtr(const GtrTrack& t) {
     }
     for (; nextSequence < t.sequences.size(); nextSequence++) sequence(t.sequences[nextSequence]);
     w.bytes(t.trailing.data(), t.trailing.size());
+    if (cut && findings != nullptr)
+        findings->warn("gtr.write.value_cut", "an option list over 255 bytes, a delay over 16639 or an event body over 16639 bytes was cut to what the format holds");
     return w.buffer();
 }
 

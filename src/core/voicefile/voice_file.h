@@ -16,6 +16,7 @@
 #include <string>
 
 #include "core/bytes.h"
+#include "core/findings.h"
 
 namespace edifon::core::voicefile {
 
@@ -39,6 +40,8 @@ const char* fileTypeName(FileType type);  // "MA-2 FM voice bank (.vma)"
 std::string nameFromField(ByteSpan field);
 // Writes a 16-byte name field. When original (16 bytes, may be null) reads as the same name, it is written as it
 // is, so that an unchanged file stays the same byte for byte; otherwise the name, cut to 16 bytes, NUL padded.
-void writeNameField(ByteWriter& out, const std::string& name, const std::uint8_t* original);
+// Writes a name into its 16 byte field. A name that is longer, or has characters other than printable ASCII, is cut or gets "?" for them, and
+// that is reported (voicefile.write.name_cut) when findings is given.
+void writeNameField(ByteWriter& out, const std::string& name, const std::uint8_t* original, Findings* findings = nullptr);
 
 }  // namespace edifon::core::voicefile

@@ -952,6 +952,12 @@ debug and release builds of the program on this PC unless marked:
   host getting ready) rendered nothing after a start until a reader came, which delayed the player's start by
   1.5 s. A host can render ahead from a position (Start in render mode with a position) and then switch to playing
   in real time (SetMode) keeping what it rendered: the player uses that to switch to an edited version without a gap.
+- **Hardening** (protocol 3). Every host is in a kill-on-close job of the client's process (where the system allows
+  it) and has a watchdog thread on the client's process, so it ends with the application even while a DLL call
+  hangs (measured: a client killed hard, its host gone within 1.5 s). The file to load reaches the host as a handle
+  of the host's own, not by a name. Requests are at most half the command pipe's buffer. Tempo and key are clamped
+  to 70..130 % and -12..12 (3.2). The DLLs are hashed through handles that deny writing and renaming, held until
+  the process ends, so the files hashed are the files loaded.
 
 ## 13. SMAF Phrase through the emulators
 

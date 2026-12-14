@@ -695,7 +695,7 @@ std::string problemSentence(const speech::Problem& p, ScriptDialect d) {
     char buf[320];
     if (p.code == "hv.header") return TR("The script must begin with HV#J for Japanese in kana, HV#G for romaji or HV#C for Chinese.");
     if (p.code == "hv.clause_length") {
-        std::snprintf(buf, sizeof buf, TR("This phrase takes %d bytes, and a phone takes at most 100. Put a pause or a stop into it."), p.value);
+        std::snprintf(buf, sizeof buf, TC("This phrase takes %d {#byte|bytes}, and a phone takes at most 100. Put a pause or a stop into it.", {(long long)p.value}).c_str(), p.value);
         return buf;
     }
     if (p.code == "hv.value_range") {

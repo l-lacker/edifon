@@ -30,6 +30,7 @@ TEST_CASE("patternize corpus: real tunes split into patterns and join again with
         if (!r.ok) continue;
         std::string difference;
         CHECK_MESSAGE(soundsTheSame(song, r.song, &difference), name << ": " << difference);
+        CHECK_MESSAGE(songLength(r.song) == songLength(song), name << ": the length changed");
         Song back;
         std::string problem;
         CHECK_MESSAGE(onePattern(r.song, &back, &problem), name << ": " << problem);

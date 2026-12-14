@@ -144,6 +144,7 @@ std::vector<Section> sectionsOf(const Song& song, const Flat& f, const std::vect
         s.bars = std::min(next, bars + 1) - bar;
         bar = next;
         if (s.end <= s.start) continue;
+        put(s.events, s.end - s.start);  // a bar of 3/4 is not the same as one of 4/4
         for (int ch : channels) {
             const FlatChannel& c = f.ch[(std::size_t)ch];
             if (!hasContent(c, s.start, s.end)) continue;
@@ -294,6 +295,13 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
         return res;
     }
     res.bars = bars;
+    std::vector<bool> placed(song.patterns.size(), false);
+    for (const Clip& c : song.playlist) {
+        if (c.muted) res.mutedClips++;
+        else if (c.pattern >= 0 && c.pattern < (int)placed.size()) placed[(std::size_t)c.pattern] = true;
+    }
+    for (std::size_t i = 0; i < placed.size(); i++)
+        if (!placed[i] && song.patterns[i]) res.unplayedPatterns++;
 
     // the groups of channels compared together
     std::vector<std::vector<int>> groups(options.splitDrums ? 2 : 1);
@@ -415,6 +423,7 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
         res.blocks.push_back(PatternBlock{b.start, b.end, index, b.group, b.bar, b.endBar - b.bar});
     }
     res.patterns = (int)out.patterns.size();
+    const Tick oldLength = songLength(song);
     // one row per pattern; a clip that would overlap the one before it on its row (a note held over its end makes
     // its pattern longer than its section) goes to the first free row below them all
     std::vector<Tick> rowEnd;
@@ -429,11 +438,12 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
         }
         if ((int)rowEnd.size() <= row) rowEnd.resize((std::size_t)row + 1, 0);
         rowEnd[(std::size_t)row] = b.start + patternLength(out, b.pattern);
+        // the tune does not get longer: a pattern that ends on a bar line after the tune's end plays only up to it
+        if (rowEnd[(std::size_t)row] > oldLength && b.start < oldLength) c.length = oldLength - b.start;
         c.row = row;
         addClip(out, c);
     }
     // the tune keeps its length: an empty pattern over the silence at its end
-    const Tick oldLength = songLength(song);
     const Tick newLength = songLength(out);
     if (oldLength > newLength) {
         auto rest = std::make_shared<Pattern>();

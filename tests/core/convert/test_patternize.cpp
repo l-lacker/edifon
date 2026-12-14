@@ -185,6 +185,50 @@ TEST_CASE("patternize: a meter change, silence before and after, and an empty tu
     CHECK_FALSE(none.problem.empty());
 }
 
+TEST_CASE("patternize: the tune keeps its length, bars of another meter are not shared, muted clips are counted") {
+    // a pattern shorter than its bar, as trimming leaves it
+    Song s = makeEmptySong(Target());
+    put(s, 0, 0, 480, 60);
+    editPattern(s, 0).length = 1000;
+    PatternizeResult r = patternize(s);
+    REQUIRE(r.ok);
+    CHECK(soundsTheSame(s, r.song));
+    CHECK(songLength(r.song) == 1000);
+    Song back;
+    REQUIRE(onePattern(r.song, &back));
+    CHECK(songLength(back) == 1000);
+
+    // the same note at the start of a 4/4 bar and of a 3/4 bar
+    Song m = makeEmptySong(Target());
+    m.time.setMeter(kBar, 3, 4);
+    put(m, 0, 0, 480, 60);
+    put(m, 0, kBar, 480, 60);
+    editPattern(m, 0).length = kBar + 1440;
+    PatternizeOptions one;
+    one.sectionBars = 1;
+    one.joinUnique = false;
+    r = patternize(m, one);
+    REQUIRE(r.ok);
+    CHECK(soundsTheSame(m, r.song));
+    CHECK(r.patterns == 2);
+    CHECK(songLength(r.song) == kBar + 1440);
+
+    // a muted clip and a pattern no clip plays do not sound, and are counted
+    Song u = tune();
+    Clip c;
+    c.pattern = 0;
+    c.start = 20 * kBar;
+    c.row = 1;
+    c.muted = true;
+    addClip(u, c);
+    addPattern(u, "Unused");
+    r = patternize(u);
+    REQUIRE(r.ok);
+    CHECK(soundsTheSame(u, r.song));
+    CHECK(r.mutedClips == 1);
+    CHECK(r.unplayedPatterns == 1);
+}
+
 TEST_CASE("patternize: one pattern again, and voice changes and controllers come through both ways") {
     Song s = tune();
     VoiceChange v;

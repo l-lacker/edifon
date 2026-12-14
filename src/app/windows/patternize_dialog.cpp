@@ -276,6 +276,12 @@ void numbers(const core::Song& song, const core::PatternizeResult& r) {
         std::snprintf(text, sizeof text, r.heldAcross == 1 ? TR("%d note is held across a bar line; it stays whole in the pattern where it starts.") : TR("%d notes are held across a bar line; they stay whole in the patterns where they start."), r.heldAcross);
         wrapped(text, true);
     }
+    if (r.mutedClips > 0 || r.unplayedPatterns > 0) {
+        std::snprintf(text, sizeof text, TR("Muted clips (%d) and patterns that no clip plays (%d) do not sound, so they are left out."), r.mutedClips, r.unplayedPatterns);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        wrapped(text, false);
+        ImGui::PopStyleColor();
+    }
     if (song.patterns.size() > 1 || song.playlist.size() > 1) {
         std::snprintf(text, sizeof text, TR("The tune has %d patterns and %d clips now. Splitting starts from what it plays and replaces them."), (int)song.patterns.size(),
                       (int)song.playlist.size());

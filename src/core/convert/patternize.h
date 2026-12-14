@@ -22,7 +22,9 @@
 //     with it (the pattern is made long enough for it and its clip overlaps the next one).
 //   - A section with nothing in it gets no clip. Runs of sections that occur only once can be joined into one
 //     pattern (joinUnique), so that a long unique passage is one pattern and not many.
-//   - The tune keeps its length: silence after the last section is a clip of an empty pattern.
+//   - The tune keeps its length: silence after the last section is a clip of an empty pattern, and a last pattern
+//     that would end after the tune's end has a clip that stops there.
+//   - What does not sound is not kept: muted clips and patterns no clip plays are left out (and counted).
 #pragma once
 #include <string>
 #include <vector>
@@ -61,6 +63,8 @@ struct PatternizeResult {
     double repeatedShare = 0.0; // repeatedSections / sections
     int stateDiffers = 0;       // sections with the same events as another but another voice or controller value in force
     int heldAcross = 0;         // notes held across the end of their section
+    int mutedClips = 0;         // clips of the song that were muted: they do not sound, so they are not kept
+    int unplayedPatterns = 0;   // patterns of the song that no unmuted clip plays: not kept either
     std::vector<PatternBlock> blocks;
     std::vector<int> patternFirstBar;  // per pattern: the bar (from 1) of its first occurrence
     std::vector<int> patternUses;      // per pattern: how many clips play it

@@ -95,7 +95,7 @@ void hear(App& a, Panel& p, int source, int file, int voice) {
     if (cv == nullptr) return;
     endHeard(a, p);
     if (!canHear(*cv)) {
-        p.notice = TR("This kind of voice cannot be heard here yet. Give it to a channel and play that.");
+        p.notice = TR("This kind of voice cannot be heard here yet.");
         return;
     }
     core::Voice v;

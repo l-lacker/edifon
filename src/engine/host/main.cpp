@@ -71,7 +71,9 @@ public:
             std::uint32_t lead = ring_.header()->lead.load(std::memory_order_relaxed);
             if (mode == Mode::Render || lead > ring_.capacity()) lead = ring_.capacity();
             if (lead < 1) lead = 1;
-            if (ring_.filled() < lead) {
+            // ahead of what the reader will play: blocks made stale by a flush do not count, so a host that no reader
+            // takes from yet (a second player host getting ready) still renders its lead after a start or a seek
+            if (ring_.fresh() < lead && !ring_.full()) {
                 renderOne();
                 return true;
             }
@@ -95,7 +97,7 @@ private:
         b->peakLeft = st.peakLeft;
         b->peakRight = st.peakRight;
         b->railSamples = st.railSamples;
-        b->reserved2 = 0;
+        b->flushCount = flushes_;
         ring_.commit();
         ipc::setEvent(h_.data);
     }
@@ -103,7 +105,10 @@ private:
     void setMode(Mode m) { ring_.header()->mode.store((std::uint32_t)m, std::memory_order_release); }
 
     // The sound of what was rendered ahead belongs to the state before this command: the client skips it.
-    void flush() { ring_.flushAll(); }
+    void flush() {
+        ring_.flushAll();
+        flushes_++;
+    }
 
     bool handleOne() {
         unsigned char head[kHeaderBytes];
@@ -216,6 +221,12 @@ private:
                 reply.text = "an unknown command";
                 break;
         }
+        switch (q.command) {
+            case Command::Start: case Command::Stop: case Command::Seek: case Command::StartLive: case Command::Unload: case Command::Reinit:
+                reply.value = flushes_;
+                break;
+            default: break;
+        }
         send(reply);
         return keepGoing;
     }
@@ -231,6 +242,7 @@ private:
     Core core_;
     std::string openError_;
     std::uint32_t blockIndex_ = 0;
+    std::uint16_t flushes_ = 0;
 };
 
 }  // namespace

@@ -36,6 +36,14 @@ public:
     // Blocks written and not yet used up by the reader; stale ones count until the reader skips them.
     std::uint32_t filled() const { return header_->write.load(std::memory_order_acquire) - header_->read.load(std::memory_order_acquire); }
     bool full() const { return filled() >= capacity_; }
+    // Blocks written since the last flush and not read yet: what the reader will play.
+    std::uint32_t fresh() const {
+        const std::uint32_t w = header_->write.load(std::memory_order_acquire);
+        const std::uint32_t r = header_->read.load(std::memory_order_acquire);
+        const std::uint32_t f = header_->flush.load(std::memory_order_acquire);
+        const std::uint32_t from = (std::int32_t)(f - r) > 0 ? f : r;
+        return (std::int32_t)(w - from) > 0 ? w - from : 0;
+    }
     // The block to fill next; valid until commit(). Only when !full().
     BlockRecord* slot() const { return &blocks_[header_->write.load(std::memory_order_relaxed) % capacity_]; }
     void commit() { header_->write.fetch_add(1, std::memory_order_release); }

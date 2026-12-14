@@ -46,6 +46,7 @@ struct PlayStatus {
     std::int32_t positionMs = 0;
     std::int16_t peakLeft = 0, peakRight = 0;
     std::uint32_t blockIndex = 0;
+    std::uint16_t flushCount = 0;      // the host's flush count when it rendered the block: compare with lastFlushCount()
     std::uint32_t clippedSamples = 0;  // since the last call of status()
     std::uint32_t underruns = 0;       // reads that found the ring empty while the host was playing, since start
 };
@@ -83,15 +84,23 @@ public:
     int unload();
     // The length of one pass in ms as the DLL reports it now, or a negative code.
     int lengthMs();
+    // The host's flush count after the last play, render, stop, seek, startLive, unload or reinit. Blocks with this
+    // count (PlayStatus::flushCount) were rendered after that command.
+    std::uint16_t lastFlushCount() const;
 
     // ---- the audio thread ----
     // Fills frames of interleaved stereo. Silence where the ring is empty.
     void read(std::int16_t* out, std::uint32_t frames);
-    PlayStatus status();
+    // takeClips false leaves the clipped-sample count for the next caller (the meters), for a look from elsewhere.
+    PlayStatus status(bool takeClips = true);
+    // Blocks rendered since the last start, stop or seek that the reader has not taken yet.
+    unsigned bufferedBlocks() const;
 
     // ---- export ----
-    // Starts the sequence in render mode: the host fills the whole ring as fast as it can.
-    int render(int passes);
+    // Starts the sequence in render mode: the host fills the whole ring as fast as it can. positionMs as for play().
+    int render(int passes, int positionMs = -1);
+    // Switches a host that is rendering ahead (render) to playing in real time, keeping what it has rendered.
+    int switchToPlay();
     // The next whole block, waiting at most timeoutMs. False when none came (see alive()).
     bool readBlock(BlockRecord* out, unsigned timeoutMs);
 

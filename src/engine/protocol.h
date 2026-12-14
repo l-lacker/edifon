@@ -14,7 +14,7 @@
 
 namespace edifon::engine {
 
-constexpr std::uint32_t kProtocolVersion = 1;
+constexpr std::uint32_t kProtocolVersion = 2;  // 2: blocks and replies carry the flush count
 constexpr std::uint32_t kMessageMagic = 0x4E464445u;  // "EDFN" in memory order
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::uint32_t kMaxPayload = 1u << 20;       // file data goes through its own shared memory, not the pipe
@@ -57,7 +57,8 @@ struct Request {
 struct Reply {
     std::uint32_t seq = 0;
     std::int32_t result = 0;     // 0, a Yamaha code, or one of the codes in core.h
-    std::int32_t value = 0;      // the length in ms for a load, the pump RVA for hello
+    std::int32_t value = 0;      // the length in ms for a load, the pump RVA for hello, the flush count after Start,
+                                 // Stop, Seek, StartLive, Unload and Reinit
     std::int32_t stage = 0;      // for a load: where a refusal came
     std::uint8_t kind = 0;       // for a load: FileKind
     std::string text;            // a sentence when something failed; what was loaded for hello
@@ -93,7 +94,8 @@ struct BlockRecord {
     std::uint8_t lamp, motor, playing, reserved;
     std::int32_t positionMs;
     std::int16_t peakLeft, peakRight;
-    std::uint16_t railSamples, reserved2;
+    std::uint16_t railSamples;
+    std::uint16_t flushCount;   // how many flushes the host had made when it rendered the block
     std::int16_t pcm[kBlockSamples];  // interleaved stereo
 };
 

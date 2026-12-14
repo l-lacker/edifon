@@ -1,6 +1,6 @@
 10 move 109 14
 11 click
-14 move 120 235
+14 move 120 256
 15 click
 30 move 900 700
 31 wheel 5

@@ -3,6 +3,7 @@
 #include "doctest.h"
 
 #include <cmath>
+#include <cstdlib>
 
 #include "app/windows/samples/sample_model.h"
 #include "core/audio/wav.h"
@@ -543,6 +544,8 @@ TEST_CASE("samples: sound files are read, and what is not a sound says so") {
     CHECK_FALSE(loadSoundFile(dir.file("missing.wav"), &out, &why, &details));
     CHECK(isSoundFileName("a.WAV"));
     CHECK(isSoundFileName("a.aiff"));
+    CHECK(isSoundFileName("a.mp3"));
+    CHECK(isSoundFileName("a.FLAC"));
     CHECK_FALSE(isSoundFileName("a.mid"));
     CHECK_FALSE(isSoundFileName("wav"));
 }
@@ -555,4 +558,18 @@ TEST_CASE("samples: the sounds made for looking at the window are sound") {
         CHECK(s.sound.frames() > 1000);
         CHECK(audio::peakOf(s.sound) > 1000);
     }
+}
+
+TEST_CASE("samples: an MP3 of the demo corpus is added as a sound when the corpus is there") {
+    const char* env = std::getenv("EDIFON_CORPUS_DIR");
+    const std::string file = platform::join(env != nullptr ? env : "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones", "777_3D_SP.mp3");
+    if (!platform::fileExists(file)) {
+        MESSAGE("demo corpus not found; test skipped");
+        return;
+    }
+    core::Sample out;
+    std::string why, details;
+    REQUIRE(loadSoundFile(file, &out, &why, &details));
+    CHECK(out.name == "777_3D_SP");
+    CHECK(out.sound.seconds() > 2.0);
 }

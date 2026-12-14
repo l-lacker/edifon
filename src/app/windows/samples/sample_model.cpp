@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "app/windows/export/export_job.h"
+#include "audio/decode.h"
 #include "core/audio/audiofile.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
@@ -707,30 +708,42 @@ bool sampleIsPlayed(const Song& song, int index) {
 
 bool isSoundFileName(const std::string& path) {
     const std::string e = platform::extension(path);
-    return e == ".wav" || e == ".wave" || e == ".aif" || e == ".aiff" || e == ".aifc";
+    return e == ".wav" || e == ".wave" || e == ".aif" || e == ".aiff" || e == ".aifc" || e == ".flac" || e == ".mp3";
 }
 
 bool loadSoundFile(const std::string& path, Sample* out, std::string* why, std::string* details) {
     std::vector<std::uint8_t> bytes;
     std::string error;
-    if (!platform::readFile(path, &bytes, &error, 64ull * 1024 * 1024)) {
+    if (!platform::readFile(path, &bytes, &error, 256ull * 1024 * 1024)) {
         if (why != nullptr) *why = "The file could not be read.";
         if (details != nullptr) *details = path + "\n" + error;
         return false;
     }
+    // WAV and AIFF are read by Edifon's own readers, which keep loop points; the rest, and what they refuse, by the decoders
     core::Findings findings;
-    const audio::AudioFile file = audio::readAudioFile(core::ByteSpan(bytes), &findings);
-    if (!file.ok || file.sound.empty()) {
-        if (why != nullptr) *why = "This is not a sound that Edifon can read. It opens WAV and AIFF files.";
-        if (details != nullptr) {
-            *details = path + "\n";
-            for (const core::Finding& f : findings.all()) *details += f.code + (f.detail.empty() ? "" : ": " + f.detail) + "\n";
+    audio::AudioFile file;
+    const std::string e = platform::extension(path);
+    if (e != ".flac" && e != ".mp3") file = audio::readAudioFile(core::ByteSpan(bytes), &findings);
+    Sound sound = file.sound;
+    if (!file.ok || sound.empty()) {
+        const edifon::audio::Decoded d = edifon::audio::decodeMemory(bytes.data(), bytes.size());
+        if (!d.ok) {
+            if (why != nullptr) {
+                if (d.error == edifon::audio::DecodeError::TooLong) *why = "This sound is longer than twenty minutes, which is more than Edifon can hold.";
+                else *why = "This is not a sound that Edifon can read. It opens WAV, AIFF, FLAC and MP3 files.";
+            }
+            if (details != nullptr) {
+                *details = path + "\n";
+                for (const core::Finding& f : findings.all()) *details += f.code + (f.detail.empty() ? "" : ": " + f.detail) + "\n";
+                *details += d.detail + "\n";
+            }
+            return false;
         }
-        return false;
+        sound = d.sound;
     }
     Sample s;
     s.name = platform::stem(path);
-    s.sound = file.sound;
+    s.sound = sound;
     s.sourcePath = path;
     *out = s;
     return true;

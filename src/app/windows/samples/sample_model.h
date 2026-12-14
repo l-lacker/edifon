@@ -179,9 +179,9 @@ bool sampleIsPlayed(const core::Song& song, int index);
 
 // --- files and test sounds ------------------------------------------------------------------------------------------------
 
-// Reads a WAV or AIFF file into a sample. False with a plain English reason and the details.
+// Reads a WAV, AIFF, FLAC or MP3 file into a sample. False with a plain English reason and the details.
 bool loadSoundFile(const std::string& path, core::Sample* out, std::string* why, std::string* details);
-bool isSoundFileName(const std::string& path);  // .wav, .wave, .aif, .aiff, .aifc
+bool isSoundFileName(const std::string& path);  // .wav, .wave, .aif, .aiff, .aifc, .flac, .mp3
 // A few sounds made in code, for looking at the window.
 std::vector<core::Sample> makeTestSounds();
 

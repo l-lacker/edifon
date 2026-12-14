@@ -2,6 +2,7 @@
 # Start here
 start
 firststeps
+make-file
 walk-write
 walk-midi
 walk-sound
@@ -12,6 +13,8 @@ playing
 keyboard
 drums
 tunetools
+tempo
+patternize
 batch
 export
 recovery
@@ -32,6 +35,8 @@ pictures
 inspector
 chipchooser
 settings
+enginesetup
+history
 usinghelp
 # What the words mean
 words-chips

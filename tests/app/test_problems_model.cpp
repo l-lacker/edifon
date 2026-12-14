@@ -117,7 +117,7 @@ TEST_CASE("problems: the light") {
     CHECK(cache.result().errors == 0);
     CHECK(cache.result().warnings == 0);
     CHECK(cache.result().advice == 1);
-    CHECK(lightOf(cache.result()) == Light::Amber);
+    CHECK(lightOf(cache.result()) == Light::Good);  // advice is not a problem: the light stays green
 }
 
 TEST_CASE("problems: the sentence is translated first and its arguments put in after") {

@@ -3505,3 +3505,4 @@ Nothing has changed yet. = Пока ничего не изменено.
 Each change you make is listed here by its name. Click one to take the tune back to it, and a later one to bring it forward again. = Каждое ваше изменение появляется здесь под своим названием. Щёлкните по нему, чтобы вернуть мелодию к нему, а по более позднему, чтобы снова пройти вперёд.
 %d bar = %d такт
 %d bars = тактов: %d
+Nothing is wrong with the tune for its chip, and the list has advice. Click to open it. = Для своего чипа мелодия в порядке, а в списке есть советы. Щёлкните, чтобы открыть его.

@@ -344,7 +344,7 @@ void problemsLight(App& app, bool allowWords) {
     else if (light == problems::Light::Red) { color = t.c.bad; level = 1.0f; }
 
     char words[48] = "";
-    const int count = res.errors + res.warnings + res.advice;
+    const int count = res.errors + res.warnings;  // advice is in the list, not in the count
     // the toolbar says whether there is room for the words (it leaves them out when the window is narrow)
     if (allowWords && (light == problems::Light::Amber || light == problems::Light::Red)) std::snprintf(words, sizeof words, TC("%d {#problem|problems}", {count}).c_str(), count);
     const float textW = words[0] != 0 ? ImGui::CalcTextSize(words).x + px(4.0f) : 0.0f;
@@ -371,7 +371,8 @@ void problemsLight(App& app, bool allowWords) {
     if (!app.haveDocument || light == problems::Light::Off) {
         std::snprintf(tip, sizeof tip, "%s", TR("Open a tune and it is checked for its chip here."));
     } else if (light == problems::Light::Good) {
-        std::snprintf(tip, sizeof tip, "%s", TR("Nothing is wrong with the tune for its chip. Click to open the list."));
+        if (res.advice > 0) std::snprintf(tip, sizeof tip, "%s", TR("Nothing is wrong with the tune for its chip, and the list has advice. Click to open it."));
+        else std::snprintf(tip, sizeof tip, "%s", TR("Nothing is wrong with the tune for its chip. Click to open the list."));
     } else {
         const std::string worst = sentenceOf(*problems::worstIssue(res));
         std::snprintf(tip, sizeof tip, TR("%s Click to see all of them."), worst.c_str());

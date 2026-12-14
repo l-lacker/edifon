@@ -1,0 +1,13 @@
+10 move 161 14
+11 click
+14 move 180 67
+15 click
+30 move 700 220
+31 down
+33 move 800 220
+35 move 740 220
+37 up
+40 move 445 363
+41 click
+46 shot out/tt-ru.png
+48 quit

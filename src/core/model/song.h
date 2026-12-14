@@ -28,8 +28,13 @@ struct Target {
     std::uint8_t fmMode = 0;        // MA-3 and MA-5: 0 = 16 FM voices of 2 or 4 operators, 1 = 32 of 2 operators, 2 = MA-5's 32 FM + 32 wave mode
     std::uint8_t timebaseMs = 4;    // length of one tick of the file's sequence: 4, 5, 10 or 20 ms
     bool compress = false;          // Mobile Standard: write the sequence Huffman-coded (format type 1)
+    // SMAF Phrase (.spf): 1 = level L1, 2 = level L2; 0 = a ringtone. A phrase has 4 channels, 20 ms ticks and its own
+    // rules (core/check, docs/spec/smaf-phrase.md); chip is then the generation it plays on (MA-3 for L1, MA-5 for L2).
+    std::uint8_t phrase = 0;
 
-    bool operator==(const Target& o) const { return chip == o.chip && fmMode == o.fmMode && timebaseMs == o.timebaseMs && compress == o.compress; }
+    bool operator==(const Target& o) const {
+        return chip == o.chip && fmMode == o.fmMode && timebaseMs == o.timebaseMs && compress == o.compress && phrase == o.phrase;
+    }
     bool operator!=(const Target& o) const { return !(*this == o); }
 };
 

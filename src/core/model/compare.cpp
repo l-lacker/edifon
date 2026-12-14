@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "core/gfx/gtr.h"
+#include "core/model/voice.h"
 
 namespace edifon::core {
 
@@ -104,7 +105,8 @@ bool songsEqual(const Song& a, const Song& b) {
 }
 
 // To be replaced by the module that defines each type.
-bool contentEqualVoice(const Voice& a, const Voice& b) { return &a == &b; }
+// Voices compare by every stored parameter and their name (core/model/voice.h).
+bool contentEqualVoice(const Voice& a, const Voice& b) { return a == b; }
 bool contentEqualSample(const Sample& a, const Sample& b) { return &a == &b; }
 bool contentEqualScript(const Script& a, const Script& b) { return &a == &b; }
 bool contentEqualSource(const SourceFile& a, const SourceFile& b) { return &a == &b; }

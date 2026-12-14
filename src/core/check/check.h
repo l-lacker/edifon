@@ -76,6 +76,21 @@ struct CheckOptions {
     bool enabled(const char* code) const;
 };
 
+// The rules of a SMAF Phrase (Target::phrase 1 or 2), in the place of a chip's limits: what docs/spec/smaf-phrase.md
+// says the phrase player and the authoring tools allow. checkSong uses them for a phrase song instead of the chip's.
+struct PhraseProfile {
+    int level = 1;
+    const char* plays = "";          // which phones play it, in plain words
+    int channels = 4;                // each plays one note at a time
+    int voices = 4;                  // voice chunks the player uses; -1 = not known (L2 files hold more)
+    int tickMs = 20;                 // the only time base the player accepts
+    int maxTicks = 16511;            // the longest duration or gate one event can hold
+    long long maxBytes = 256000;     // the converted size the MA-3 and MA-5 tools allow
+    int voiceRamBytes = -1;          // L2: 1792 bytes of voices (FM 2-op 16, FM 4-op 30, PCM 14); -1 = no limit
+    int minLengthMs = 21;            // a phrase must last more than one tick
+};
+PhraseProfile phraseProfile(int level);
+
 // Every issue for the song's own target, most serious first, then by time. Takes about a millisecond for a
 // thousand notes and a few tens of milliseconds for twenty thousand (tests/core/check/test_check_speed.cpp).
 std::vector<Issue> checkSong(const Song& song, const CheckOptions& options = CheckOptions());

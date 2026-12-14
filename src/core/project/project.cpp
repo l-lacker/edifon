@@ -441,6 +441,10 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         song.patterns.push_back(p);
     }
 
+    // A song has at least one pattern (song.h: the editors and openDocument read patterns[0]); a project whose list is
+    // empty or missing gets an empty one, as a new song has.
+    if (song.patterns.empty()) song.patterns.push_back(std::make_shared<Pattern>());
+
     if (partsCut && findings != nullptr)
         findings->warn("project.too_many", "the patterns have more than " + std::to_string(kMaxTotalParts) + " parts together; the patterns after that have fewer");
 

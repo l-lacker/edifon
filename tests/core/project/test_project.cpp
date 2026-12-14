@@ -600,3 +600,13 @@ TEST_CASE("project: unknown keys of many clips are written back") {
     loadProject(ByteSpan(b), nullptr, &back);
     CHECK(back.unknownKeys.size() == 500);
 }
+
+TEST_CASE("project: a project with no patterns gets one, which the editors read") {
+    for (const char* json : {"{\"patterns\": [], \"channels\": [{}]}", "{\"channels\": [{}, {}]}"}) {
+        Findings f;
+        const Song s = loadProject(ByteSpan(projectOf(json)), &f);
+        REQUIRE(s.patterns.size() == 1);
+        REQUIRE(s.patterns[0].get() != nullptr);
+        CHECK(s.patterns[0]->part(0) == nullptr);
+    }
+}

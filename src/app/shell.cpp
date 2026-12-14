@@ -378,7 +378,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
-        ImGui::MenuItem(TR("Convert files..."), nullptr, false, false);
+        if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
@@ -851,11 +851,12 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
+        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

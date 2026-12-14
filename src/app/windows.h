@@ -1,6 +1,9 @@
 // The windows of the workstation. Each lives in its own file under app/windows and draws itself when called once
 // a frame; a window that is closed is not called.
 #pragma once
+#include <string>
+#include <vector>
+
 #include "app/app.h"
 
 namespace edifon::app {
@@ -19,6 +22,10 @@ void eventsWindow(App& app, bool* open);
 void problemsWindow(App& app, bool* open);
 // The Inspector: a ringtone file as it is on disk, with every chunk, field and byte (F12).
 void inspectorWindow(App& app, bool* open);
+// "Convert many files": the same steps for a list of files, written as another kind of file (Tools menu).
+void batchWindow(App& app, bool* open);
+// Offers files dropped from Explorer to the batch window. True when it took them (it is on screen under the mouse).
+bool batchAcceptDrop(const std::vector<std::string>& paths);
 // Offers a dropped file to the Inspector. True when the Inspector is on screen under the mouse and took it (an .mmf).
 bool inspectorAcceptDrop(const std::string& path);
 // The file named by the development switch EDIFON_INSPECT, or "".

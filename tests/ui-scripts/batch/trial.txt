@@ -1,0 +1,12 @@
+3 move 148 14
+4 click
+7 move 180 44
+8 click
+14 move 464 211
+15 click
+18 move 200 307
+19 click
+22 move 1029 737
+23 click
+27 shot build/ui-shots/batch/trial-1-changes.png
+28 quit

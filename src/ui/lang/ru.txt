@@ -3573,3 +3573,5 @@ It becomes a project of about %s. = Получится проект размер
 It becomes a file of another kind. = Получится файл другого вида.
 These things change: = Вот что изменится:
 The tune itself stays as it is. = Сама мелодия останется как есть.
+Make the ringtone now... = Сделать рингтон сразу...
+Open the tune fitted to this chip and go straight to Export, to save the ringtone file = Откройте мелодию, подогнанную под этот чип, и сразу перейдите к экспорту, чтобы сохранить файл рингтона

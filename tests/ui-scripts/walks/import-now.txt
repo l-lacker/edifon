@@ -1,0 +1,6 @@
+# The MIDI import dialog with its second button, then "Make the ringtone now..." (needs EDIFON_IMPORT_DEMO)
+10 shot out/w2-import.png
+12 move 740 690
+14 click
+40 shot out/w2-now.png
+42 quit

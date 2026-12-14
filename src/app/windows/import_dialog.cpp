@@ -279,9 +279,18 @@ void midiImportDialog(App& app) {
 
     // the buttons
     ImGui::Dummy(ImVec2(0, px(6.0f)));
-    const float bw = px(150.0f), bgap = px(6.0f);
-    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - bgap - px(16.0f));
+    const float bw = px(150.0f), bgap = px(6.0f), nowW = px(190.0f);
+    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - bw * 2.0f - nowW - bgap * 2.0f - px(16.0f));
     bool close = false;
+    // For people who only want the file: the tune opens and the Export dialog at once (walks r3-02-ma2)
+    if (button(TR("Make the ringtone now..."), ImVec2(nowW, 0))) {
+        openImportedSong(app, std::move(g.fitted), g.path);
+        app.view.showExport = true;
+        app.view.showProblems = false;  // the Export dialog is on top and says what stops it
+        close = true;
+    }
+    hint(TR("Open the tune fitted to this chip and go straight to Export, to save the ringtone file"));
+    ImGui::SameLine(0, bgap);
     if (primaryButton(TR("Open the tune"), ImVec2(bw, 0)) || dialogEnter()) {
         // the words as chosen here (the tune was read with them, at the default length and letters)
         g.fitted.graphics = g.wordsOut ? nullptr : g.wordsTrack;

@@ -664,6 +664,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ImGui::DestroyContext();
     destroyDevice();
     DestroyWindow(hwnd);
+    edifon::app::shellShutdown();
     UnregisterClassW(wc.lpszClassName, instance);
     return 0;
 }

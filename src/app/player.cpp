@@ -1,0 +1,1110 @@
+// The player. See player.h for the threads and docs/dev/player.md for how it all fits.
+#include "app/player.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+
+#include "app/app.h"
+#include "app/files.h"
+#include "app/player_clock.h"
+#include "app/player_compile.h"
+#include "app/settings.h"
+#include "app/tr.h"
+#include "audio/midi_in.h"
+#include "audio/output.h"
+#include "core/check/check.h"
+#include "engine/client.h"
+#include "engine/locate.h"
+#include "platform/file.h"
+#include "platform/thread.h"
+#include "platform/time.h"
+
+namespace edifon::app {
+
+namespace {
+
+double nowMs() { return (double)platform::monotonicMicros() / 1000.0; }
+
+// Things worth knowing that are not worth a box: written once each to the debugger's output and standard error.
+void note(const std::string& text) {
+    const std::string line = "player: " + text + "\n";
+    OutputDebugStringA(line.c_str());
+    std::fputs(line.c_str(), stderr);
+}
+
+// A thread that runs jobs one after another, and something of its own between them (at least every 20 ms).
+class Worker {
+public:
+    ~Worker() { stop(); }
+    void start(const char* name, std::function<void()> idle) {
+        if (thread_.joinable()) return;
+        thread_.start(
+            [this, idle] {
+                for (;;) {
+                    std::function<void()> job;
+                    if (queue_.waitPop(&job, 20)) {
+                        if (!job) break;  // stop(): every job posted before it has run
+                        job();
+                    }
+                    if (idle) idle();
+                }
+            },
+            name);
+    }
+    void post(std::function<void()> job) {
+        if (job) queue_.push(std::move(job));
+    }
+    // Runs what is queued, then ends the thread.
+    void stop() {
+        if (!thread_.joinable()) return;
+        queue_.push(std::function<void()>());
+        thread_.join();
+        queue_.clear();
+    }
+    bool running() const { return thread_.joinable(); }
+
+private:
+    platform::Thread thread_;
+    platform::Queue<std::function<void()>> queue_;
+};
+
+std::string format(const char* f, const char* a, const char* b = "") {
+    char text[1024];
+    std::snprintf(text, sizeof text, f, a, b);
+    return text;
+}
+
+// What the workers tell the main thread.
+struct WorkerEvent {
+    enum Type { Started, Failed, Problem, Restarted } type = Started;
+    std::uint64_t generation = 0;
+    engine::Client* client = nullptr;
+    std::uint16_t flush = 0;
+    double offsetMs = 0.0;      // add to the engine's position to get the position in what is played
+    bool preview = false;
+    std::string key;            // Problem: which problem, so that it is shown once
+    std::function<app::Problem()> problem;  // Problem: made on the main thread, where translations belong
+    std::shared_ptr<const core::Song> played;  // Started: what plays, as songAsPlayed made it
+    double switchMs = 0.0;      // Started: from the job's start to the new sound being ready
+    bool recompile = false;     // Started: after an edit while playing
+    bool loopWholeAfter = false; // Started: a cut file plays once; at its end, start the whole from the beginning
+};
+
+// What a play job is asked to do.
+struct PlayJob {
+    std::uint64_t generation = 0;
+    core::Song song;
+    bool songMode = false;
+    int pattern = 0;
+    core::Tick fromTick = 0;
+    bool followCurrent = false;  // start where the sound being heard is now (a recompile)
+    int passes = 0;
+    double requestedAt = 0.0;
+    std::uint64_t serial = 0;    // a job with a newer one queued behind it is skipped
+    std::shared_ptr<const core::Song> played;
+};
+
+const int kChipMa5 = 0, kChipMa7 = 1;
+
+engine::Chip chipOf(int index) { return index == kChipMa7 ? engine::Chip::Ma7 : engine::Chip::Ma5; }
+
+}  // namespace
+
+struct Player::Impl {
+    // ---- the main thread ----
+    bool playing = false;
+    bool previewing = false;
+    core::Tick stoppedAt = 0;   // the position while stopped
+    core::Tick startedAt = 0;   // where play was last started
+    core::Tick heardTick = 0;   // the position while playing, updated each frame
+    bool songMode = false;
+    int pattern = 0;
+    bool thenLoopWhole = false; // MA-7 pattern mode started inside the pattern: loop the whole pattern after this pass
+    int passes = 0;
+    std::uint64_t generation = 0;
+    std::uint64_t serial = 0;
+    std::atomic<std::uint64_t> latestSerial{0};  // of the newest job posted: older play jobs still queued are skipped
+    std::atomic<bool> quitting{false};          // shutdown: long jobs give up
+    // a new start, a stop or a preview: events of what was before are ignored from now on (not after an edit)
+    void bump() {
+        generation++;
+        supersede();
+    }
+    // every job queued so far is out of date
+    void supersede() { latestSerial.store(++serial); }
+    struct Expect {
+        bool valid = false;
+        std::uint64_t generation = 0;
+        engine::Client* client = nullptr;
+        std::uint16_t flush = 0;
+        double offsetMs = 0.0;
+        bool sawPlaying = false;
+        double since = 0.0;      // when the start was accepted
+    } expect;
+    PositionClock clock;
+    RecompileGate gate;
+    core::TimeMap time;          // of what is playing
+    core::Song played;           // what is playing, for counting the notes sounding
+    std::uint64_t playedRevision = 0;
+    LevelMeter left, right;
+    Meters meters;
+    std::string statusLine;
+    std::string deviceOverride;
+    std::vector<std::string> problemsShown;
+    std::vector<app::Problem> pendingProblems;
+    std::unique_ptr<audio::MidiInput> midiIn;
+    std::string midiInId;
+    bool midiInFailed = false;
+    double lastFrameMs = 0.0;
+    platform::Queue<WorkerEvent> events;
+    std::uint32_t recompiles = 0;
+    double lastSwitchMs = 0.0, lastStartMs = 0.0;
+    double playPressedAt = 0.0;
+
+    // ---- the sound device's callback ----
+    std::atomic<engine::Client*> playClient{nullptr};
+    std::atomic<engine::Client*> liveClient{nullptr};
+    std::atomic<int> inCallback{0};
+    std::atomic<std::uint64_t> framesOut{0}, loudFrames{0};
+    std::atomic<std::uint32_t> silentRun{0}, longestSilence{0};
+    std::atomic<int> measureSilence{0};
+    std::atomic<int> latencyMs{0};      // of the device, set by the play worker
+    std::int16_t mixBuffer[4096 * 2];
+
+    // ---- the play worker ----
+    Worker playWorker;
+    audio::Output output;
+    bool outputOpen = false;
+    std::string outputDevice;
+    engine::Client hosts[2][2];  // [chip][slot]
+    int activeChip = -1, activeSlot = -1;
+    bool haveLastJob = false;
+    PlayJob lastJob;             // to start again after a host died
+    double lastJobOffsetMs = 0.0;
+    std::uint64_t restartGeneration = 0;
+    int restarts = 0;            // of the host, for lastJob's generation
+
+    // ---- the live worker ----
+    Worker liveWorker;
+    engine::Client live;
+    bool liveStarted = false;
+    struct LiveChannel {
+        bool valid = false;
+        core::VoiceRef voice;
+        int songVoice = -1;
+        int volume = -1, pan = -1;
+    } liveChannels[16];
+    bool songVoiceNoted = false;
+
+    void post(const WorkerEvent& e) { events.push(e); }
+    void problem(const std::string& key, std::function<app::Problem()> make) {
+        WorkerEvent e;
+        e.type = WorkerEvent::Problem;
+        e.key = key;
+        e.problem = std::move(make);
+        post(e);
+    }
+    void failed(std::uint64_t forGeneration, bool preview) {
+        stopSound();  // also what played before, when this was to replace it
+        WorkerEvent e;
+        e.type = WorkerEvent::Failed;
+        e.generation = forGeneration;
+        e.preview = preview;
+        post(e);
+    }
+
+    // waits until the device's callback is not inside a read: after this, a client it no longer points at is free
+    void waitCallback() {
+        for (int i = 0; i < 200 && inCallback.load() != 0; i++) platform::sleepMs(0);
+        for (int i = 0; i < 100 && inCallback.load() != 0; i++) platform::sleepMs(1);
+    }
+
+    void mix(std::int16_t* out, std::uint32_t frames);
+
+    // play worker
+    bool ensureOutput(const std::string& device, int bufferMs);
+    engine::Client* ensureHost(int chip, int slot);
+    void runPlay(PlayJob job);
+    bool runSeamless(const PlayJob& job, int chip, double t0);
+    void runPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, const std::string& name);
+    void stopSound();
+    void playIdle();
+    void closePlay();
+
+    // live worker
+    bool ensureLive();
+    void liveIdle();
+    void closeLive();
+
+    // main
+    std::string deviceId() const;
+    void ensureWorkers();
+    void startPlay(core::Tick fromTick, bool followCurrent);
+    void handleEvents();
+};
+
+// ---- the callback -------------------------------------------------------------------------------------------------
+
+void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
+    inCallback.store(1);
+    engine::Client* p = playClient.load();
+    engine::Client* l = liveClient.load();
+    if (p != nullptr) p->read(out, frames);
+    else std::memset(out, 0, (std::size_t)frames * 4);
+    if (l != nullptr) {
+        std::uint32_t done = 0;
+        while (done < frames) {
+            std::uint32_t n = frames - done;
+            if (n > 4096) n = 4096;
+            l->read(mixBuffer, n);
+            std::int16_t* o = out + done * 2;
+            for (std::uint32_t i = 0; i < n * 2; i++) {
+                const int v = (int)o[i] + (int)mixBuffer[i];
+                o[i] = (std::int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+            }
+            done += n;
+        }
+    }
+    inCallback.store(0);
+    std::uint64_t loud = 0;
+    std::uint32_t run = silentRun.load(std::memory_order_relaxed), longest = longestSilence.load(std::memory_order_relaxed);
+    for (std::uint32_t i = 0; i < frames; i++) {
+        const int a = out[2 * i] < 0 ? -out[2 * i] : out[2 * i];
+        const int b = out[2 * i + 1] < 0 ? -out[2 * i + 1] : out[2 * i + 1];
+        if (a > 100 || b > 100) {
+            loud++;
+            run = 0;
+        } else if (measureSilence.load(std::memory_order_relaxed) != 0) {
+            run++;
+            if (run > longest) longest = run;
+        }
+    }
+    silentRun.store(run, std::memory_order_relaxed);
+    longestSilence.store(longest, std::memory_order_relaxed);
+    framesOut.fetch_add(frames, std::memory_order_relaxed);
+    loudFrames.fetch_add(loud, std::memory_order_relaxed);
+}
+
+// ---- the play worker ----------------------------------------------------------------------------------------------
+
+bool Player::Impl::ensureOutput(const std::string& device, int bufferMs) {
+    if (outputOpen && device == outputDevice) return true;
+    if (outputOpen) {
+        output.stop();
+        output.close();
+        outputOpen = false;
+    }
+    output.setCallback([this](std::int16_t* pcm, std::uint32_t frames) { mix(pcm, frames); });
+    audio::OutputOptions o;
+    o.deviceId = device;
+    o.bufferMs = (std::uint32_t)(bufferMs < 10 ? 10 : (bufferMs > 500 ? 500 : bufferMs));
+    std::string error;
+    if (!output.open(o, &error) || !output.start(&error)) {
+        problem("device", [error] {
+            app::Problem p;
+            p.title = TR("Edifon could not open a sound device.");
+            p.text = TR("Check that a sound device is connected and enabled, or choose another one in Settings, Sound.");
+            p.details = error;
+            return p;
+        });
+        return false;
+    }
+    outputOpen = true;
+    outputDevice = device;
+    latencyMs.store((int)(output.latencyMs() + 0.5));
+    return true;
+}
+
+engine::Client* Player::Impl::ensureHost(int chip, int slot) {
+    engine::Client& c = hosts[chip][slot];
+    if (c.started() && c.alive()) return &c;
+    if (playClient.load() == &c) {  // a dead host the device still points at: let go of it before it is restarted
+        playClient.store(nullptr);
+        waitCallback();
+    }
+    std::string error;
+    engine::ClientOptions o;
+    if (c.start(chipOf(chip), o, &error)) return &c;
+    const char* name = chip == kChipMa7 ? "MA-7" : "MA-5";
+    std::string searched;
+    if (engine::findEngineFolder(chipOf(chip), &searched).empty()) {
+        const engine::Chip which = chipOf(chip);
+        const std::string dll = engine::chipDllName(which), middleware = engine::middlewareDllName(which), folder = engine::chipName(which);
+        const std::string details = "searched: " + searched + "\n" + error;
+        problem(std::string("missing-") + name, [name, dll, middleware, folder, details] {
+            app::Problem p;
+            p.title = format(TR("The %s engine is missing, so Edifon cannot play this tune."), name);
+            p.text = format(TR("Edifon plays through Yamaha's own emulator, the files %s and %s."), dll.c_str(), middleware.c_str()) + " " +
+                     format(TR("Put them into the folder engines\\%s beside edifon.exe, or into %%EDIFON_ENGINES_DIR%%\\%s."), folder.c_str(), folder.c_str());
+            p.details = details;
+            return p;
+        });
+    } else {
+        problem(std::string("start-") + name, [name, error] {
+            app::Problem p;
+            p.title = format(TR("The %s engine did not start."), name);
+            p.text = TR("Edifon will try again the next time something is played.");
+            p.details = error;
+            return p;
+        });
+    }
+    return nullptr;
+}
+
+void Player::Impl::stopSound() {
+    engine::Client* p = playClient.load();
+    playClient.store(nullptr);
+    waitCallback();
+    if (p != nullptr && p->started()) p->stop();
+    activeChip = activeSlot = -1;
+}
+
+// An edit while playing, without a gap: a second host starts the new version a little before where the sound will
+// be in marginMs, renders ahead as fast as it can up to that point (so that notes begun shortly before it sound,
+// which a seek alone would drop, spec 5.4), and the device's callback is switched to it at the moment the first host
+// reaches that point. False when that cannot be done (near the end, at a loop, a host that fails); the caller then
+// starts the new version where the sound is now, with the short gap of a seek.
+bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
+    const double marginMs = 300.0, prerollMs = 2000.0;
+    engine::Client* old = playClient.load();
+    if (old == nullptr || !haveLastJob || activeChip != chip) return false;
+    const core::TimeMap oldTime = lastJob.song.time;
+    const engine::PlayStatus os = old->status(false);
+    if (!os.valid) return false;
+    const PlaybackProgram whole = compileForPlayback(job.song, job.songMode, job.pattern, 0);
+    const core::TimeMap& newTime = whole.song.time;
+    const core::Tick target = oldTime.msToTicks(os.positionMs + lastJobOffsetMs + marginMs);
+    if (target >= whole.length) return false;  // the end, or the turn of a loop, is near
+    const double targetMs = newTime.ticksToMs(target);
+    double startMs = targetMs - prerollMs;
+    if (startMs < 0.0) startMs = 0.0;
+    const bool cut = chip == kChipMa7;  // the MA-7 cannot seek in a MIDI file: its file begins at the start instead
+    const PlaybackProgram program = cut ? compileForPlayback(job.song, job.songMode, job.pattern, newTime.msToTicks(startMs)) : whole;
+    const double offsetMs = cut ? newTime.ticksToMs(program.fromTick) : 0.0;
+    // a cut file must not loop its tail: once through, and the main thread starts the whole again at its end
+    const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
+    const int slot = 1 - activeSlot;
+    engine::Client* c = ensureHost(chip, slot);
+    if (c == nullptr || !c->load(core::ByteSpan(program.bytes)).ok) return false;
+    if (c->render(loopWholeAfter ? 1 : job.passes, cut ? -1 : (int)(startMs + 0.5)) != 0) return false;
+    // ahead as fast as the host renders, up to the target
+    engine::BlockRecord b;
+    double newPos = startMs;
+    while (newPos < targetMs - 10.0) {
+        if (quitting.load() || !c->readBlock(&b, 2000)) return false;
+        newPos = b.positionMs + offsetMs;
+    }
+    // where the sound being taken is now, in milliseconds of the new version
+    auto oldNow = [&] { return newTime.ticksToMs(oldTime.msToTicks(old->status(false).positionMs + lastJobOffsetMs)); };
+    // wait for it to reach the target; if it went past while rendering ahead, catch up with it
+    const double deadline = nowMs() + 3000.0;
+    while (oldNow() < targetMs - 10.0 && old->alive() && nowMs() < deadline && !quitting.load()) platform::sleepMs(1);
+    for (int i = 0; i < 1000 && newPos < oldNow() - 10.0; i++) {
+        if (quitting.load() || !c->readBlock(&b, 2000)) return false;
+        newPos = b.positionMs + offsetMs;
+    }
+    if (c->switchToPlay() != 0) return false;
+    playClient.store(c);
+    waitCallback();
+    old->stop();
+    activeChip = chip;
+    activeSlot = slot;
+    lastJob = job;
+    lastJobOffsetMs = offsetMs;
+    WorkerEvent e;
+    e.type = WorkerEvent::Started;
+    e.generation = job.generation;
+    e.client = c;
+    e.flush = c->lastFlushCount();
+    e.offsetMs = offsetMs;
+    e.switchMs = nowMs() - t0;
+    e.recompile = true;
+    e.loopWholeAfter = loopWholeAfter;
+    e.played = job.played;
+    post(e);
+    return true;
+}
+
+void Player::Impl::runPlay(PlayJob job) {
+    if (job.serial != latestSerial.load() || quitting.load()) return;  // a later press or edit replaced it while it waited
+    if (!outputOpen) {  // no sound device (a problem was shown): nothing to play to; the next play tries the device again
+        failed(job.generation, false);
+        return;
+    }
+    const double t0 = nowMs();
+    const int chip = job.song.target.chip == core::Chip::MA7 ? kChipMa7 : kChipMa5;
+    if (job.followCurrent && runSeamless(job, chip, t0)) return;
+    // otherwise an edit goes on from where the sound is now: the position after the block the device is taking
+    if (job.followCurrent) {
+        engine::Client* p = playClient.load();
+        if (p != nullptr && haveLastJob) {
+            const engine::PlayStatus s = p->status(false);
+            double ms = s.positionMs + lastJobOffsetMs;
+            // the MA-7's file is cut here and cannot be seeked later: allow for the compile and the load (about 30 ms)
+            if (chip == kChipMa7) ms += 30.0;
+            job.fromTick = lastJob.song.time.msToTicks(ms);
+        }
+    }
+    // the MA-5 seeks inside the file; the MA-7's MIDI player cannot (spec 4.6 and section 12), so its file is cut
+    const bool cut = chip == kChipMa7;
+    PlaybackProgram program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0);
+    double offsetMs = cut ? program.song.time.ticksToMs(program.fromTick) : 0.0;
+    double seekMs = cut ? 0.0 : program.song.time.ticksToMs(job.fromTick < program.length ? job.fromTick : 0);
+    int slot = 0;
+    const bool seamless = activeChip == chip && playClient.load() != nullptr;
+    if (seamless) slot = 1 - activeSlot;
+    else if (playClient.load() != nullptr) stopSound();
+    engine::Client* c = ensureHost(chip, slot);
+    if (c == nullptr) {
+        failed(job.generation, false);
+        return;
+    }
+    const engine::LoadResult r = c->load(core::ByteSpan(program.bytes));
+    if (!r.ok) {
+        char details[400];
+        std::snprintf(details, sizeof details, "code %d (stage %d, Yamaha's code %d): %s", engine::loadErrorNumber(r), r.stage, r.code, r.message.c_str());
+        const char* name = chip == kChipMa7 ? "MA-7" : "MA-5";
+        const std::string d = details;
+        problem("refused", [name, d] {
+            app::Problem p;
+            p.title = format(TR("The %s engine refused the tune."), name);
+            p.text = TR("This is a fault of Edifon's playback, not of the tune. Please report it with the details below.");
+            p.details = d;
+            return p;
+        });
+        failed(job.generation, false);
+        return;
+    }
+    const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
+    int pr = c->play(loopWholeAfter ? 1 : job.passes, seekMs > 0.0 ? (int)(seekMs + 0.5) : -1);
+    if (pr != 0) {
+        const std::string d = "code " + std::to_string(pr) + ": " + c->lastError();
+        problem("start", [d] {
+            app::Problem p;
+            p.title = TR("The engine would not start the tune.");
+            p.text = TR("Please report it with the details below.");
+            p.details = d;
+            return p;
+        });
+        failed(job.generation, false);
+        return;
+    }
+    // wait for the first blocks, so the switch does not leave the device a moment of silence
+    for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
+    engine::Client* old = playClient.load();
+    playClient.store(c);
+    if (old != nullptr && old != c) {
+        waitCallback();
+        old->stop();
+    }
+    activeChip = chip;
+    activeSlot = slot;
+    lastJob = job;
+    haveLastJob = true;
+    lastJobOffsetMs = offsetMs;
+    WorkerEvent e;
+    e.type = WorkerEvent::Started;
+    e.generation = job.generation;
+    e.client = c;
+    e.flush = c->lastFlushCount();
+    e.offsetMs = offsetMs;
+    e.switchMs = nowMs() - (job.followCurrent ? t0 : job.requestedAt);
+    e.recompile = job.followCurrent;
+    e.loopWholeAfter = loopWholeAfter;
+    e.played = job.played;
+    post(e);
+    // the other host of this chip takes the next edit: start it now, while the sound plays, so that an edit does not
+    // wait for a host to start
+    if (!hosts[chip][1 - slot].started()) {
+        engine::Client* spare = &hosts[chip][1 - slot];
+        playWorker.post([this, chip, spare] {
+            const int s = (int)(spare - &hosts[chip][0]);
+            if (!quitting.load() && playClient.load() != spare && !spare->started()) ensureHost(chip, s);
+        });
+    }
+}
+
+void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, const std::string& name) {
+    if (jobSerial != latestSerial.load() || quitting.load()) return;
+    stopSound();
+    if (!outputOpen) {
+        failed(forGeneration, true);
+        return;
+    }
+    std::vector<std::uint8_t> bytes;
+    std::string readError;
+    if (!platform::readFile(name, &bytes, &readError, 16ull * 1024 * 1024)) {
+        note("cannot preview " + name + ": " + readError);  // the browser says why a file cannot be read
+        failed(forGeneration, true);
+        return;
+    }
+    engine::Client* c5 = ensureHost(kChipMa5, 0);
+    engine::LoadResult r5, r7;
+    engine::Client* c = nullptr;
+    if (c5 != nullptr) {
+        r5 = c5->load(core::ByteSpan(bytes));
+        if (r5.ok) c = c5;
+    }
+    int chip = kChipMa5;
+    if (c == nullptr) {
+        engine::Client* c7 = ensureHost(kChipMa7, 0);
+        if (c7 != nullptr) {
+            r7 = c7->load(core::ByteSpan(bytes));
+            if (r7.ok) {
+                c = c7;
+                chip = kChipMa7;
+            }
+        }
+    }
+    if (c == nullptr || c->play(1) != 0) {
+        char details[600];
+        std::snprintf(details, sizeof details, "%s: MA-5 code %d (%s); MA-7 code %d (%s)", name.c_str(), engine::loadErrorNumber(r5), r5.message.c_str(),
+                      engine::loadErrorNumber(r7), r7.message.c_str());
+        const std::string d = details;
+        problem("preview:" + name, [d] {
+            app::Problem p;
+            p.title = TR("Neither engine plays this file.");
+            p.text = TR("It may be damaged, or of a kind Yamaha's emulators do not take.");
+            p.details = d;
+            return p;
+        });
+        failed(forGeneration, true);
+        return;
+    }
+    for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
+    playClient.store(c);
+    activeChip = chip;
+    activeSlot = 0;
+    haveLastJob = false;
+    WorkerEvent e;
+    e.type = WorkerEvent::Started;
+    e.generation = forGeneration;
+    e.client = c;
+    e.flush = c->lastFlushCount();
+    e.preview = true;
+    post(e);
+}
+
+void Player::Impl::playIdle() {
+    if (outputOpen) output.poll();
+    engine::Client* p = playClient.load();
+    if (p == nullptr || p->alive()) return;
+    // the host of what is playing died: start it again and go on from where the sound was
+    const engine::PlayStatus s = p->status(false);
+    playClient.store(nullptr);
+    waitCallback();
+    activeChip = activeSlot = -1;
+    if (!haveLastJob) return;  // a preview: let it end
+    if (restartGeneration != lastJob.generation) {
+        restartGeneration = lastJob.generation;
+        restarts = 0;
+    }
+    if (++restarts > 3) {
+        // the engine dies on this tune every time: stop instead of starting it again and again
+        note("the engine host ended again (" + p->lastError() + "); playing stopped");
+        problem("dies", [] {
+            app::Problem pr;
+            pr.title = TR("The engine stopped again and again on this tune, so playing was stopped.");
+            pr.text = TR("This is a fault of Edifon's playback, not of the tune. Please report it with the details below.");
+            return pr;
+        });
+        failed(lastJob.generation, false);
+        haveLastJob = false;
+        return;
+    }
+    note("the engine host ended (" + p->lastError() + "); starting it again");
+    PlayJob job = lastJob;
+    job.followCurrent = false;
+    job.fromTick = job.song.time.msToTicks(s.positionMs + lastJobOffsetMs);
+    job.requestedAt = nowMs();
+    job.serial = latestSerial.load();  // not replaced by anything queued: that runs after it
+    WorkerEvent e;
+    e.type = WorkerEvent::Restarted;
+    e.generation = job.generation;
+    post(e);
+    runPlay(job);
+}
+
+void Player::Impl::closePlay() {
+    stopSound();
+    if (outputOpen) {
+        output.stop();
+        output.close();
+        outputOpen = false;
+    }
+    for (auto& chip : hosts)
+        for (engine::Client& c : chip) c.shutdown();
+}
+
+// ---- the live worker ----------------------------------------------------------------------------------------------
+
+bool Player::Impl::ensureLive() {
+    if (liveStarted && live.alive()) return true;
+    liveClient.store(nullptr);
+    waitCallback();
+    liveStarted = false;
+    for (LiveChannel& c : liveChannels) c = LiveChannel();
+    std::string error;
+    engine::ClientOptions o;
+    o.leadBlocks = 3;  // keys are heard sooner with less rendered ahead; the live host has little else to do
+    // Live notes always use the MA-5 engine: the MA-7's live MIDI is not verified (docs/spec/engine-dll-api.md 4.6),
+    // so an MA-7 tune's keys sound with MA-5 voices for now.
+    if (!live.start(engine::Chip::Ma5, o, &error)) {
+        if (engine::findEngineFolder(engine::Chip::Ma5).empty())
+            problem("missing-MA-5", [error] {
+                app::Problem p;
+                p.title = TR("The MA-5 engine is missing, so Edifon cannot sound keys.");
+                p.text = TR("Put Yamaha's M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5 beside edifon.exe.");
+                p.details = error;
+                return p;
+            });
+        return false;
+    }
+    const int r = live.startLive();
+    if (r != 0) {
+        note("live MIDI did not start: code " + std::to_string(r));
+        return false;
+    }
+    liveStarted = true;
+    liveClient.store(&live);
+    return true;
+}
+
+void Player::Impl::liveIdle() {
+    if (liveStarted && !live.alive()) {
+        note("the live engine host ended (" + live.lastError() + "); it starts again with the next key");
+        liveClient.store(nullptr);
+        waitCallback();
+        liveStarted = false;
+    }
+}
+
+void Player::Impl::closeLive() {
+    liveClient.store(nullptr);
+    waitCallback();
+    live.shutdown();
+    liveStarted = false;
+}
+
+// ---- the main thread ----------------------------------------------------------------------------------------------
+
+std::string Player::Impl::deviceId() const {
+    if (!deviceOverride.empty()) return deviceOverride;
+    return settings().audioDevice;
+}
+
+void Player::Impl::ensureWorkers() {
+    if (!playWorker.running()) playWorker.start("player", [this] { playIdle(); });
+    if (!liveWorker.running()) liveWorker.start("live notes", [this] { liveIdle(); });
+    const std::string device = deviceId();
+    const int bufferMs = settings().audioBufferMs;
+    playWorker.post([this, device, bufferMs] { ensureOutput(device, bufferMs); });
+}
+
+void Player::Impl::startPlay(core::Tick fromTick, bool followCurrent) {
+    App& a = app();
+    ensureWorkers();
+    // a new start makes what was before stale; an edit goes on in the same start (its sound takes over when ready)
+    if (followCurrent) supersede();
+    else bump();
+    PlayJob job;
+    job.generation = generation;
+    job.serial = serial;
+    job.song = a.doc.song();
+    job.songMode = songMode;
+    job.pattern = pattern;
+    job.fromTick = fromTick;
+    job.followCurrent = followCurrent;
+    // pattern mode repeats without end; song mode plays once unless the loop switch is on
+    passes = (songMode && !a.view.loop) ? 1 : 0;
+    job.passes = passes;
+    job.requestedAt = nowMs();
+    job.played = std::make_shared<const core::Song>(songAsPlayed(job.song, songMode, pattern));
+    playedRevision = a.doc.revision();
+    gate.compiled(playedRevision);
+    if (!followCurrent) {
+        // what is heard from now on is the new start; after an edit the old sound goes on until the new one is ready
+        played = *job.played;
+        time = played.time;
+        clock.reset(time.ticksToMs(fromTick));
+        expect = Expect();
+        heardTick = fromTick;
+    }
+    playWorker.post([this, job] { runPlay(job); });
+}
+
+void Player::Impl::handleEvents() {
+    WorkerEvent e;
+    while (events.tryPop(&e)) {
+        if (e.type == WorkerEvent::Problem) {
+            const app::Problem p = e.problem();
+            note(p.title + (p.details.empty() ? std::string() : " (" + p.details + ")"));
+            statusLine = p.title;
+            bool shown = false;
+            for (const std::string& k : problemsShown) shown = shown || k == e.key;
+            if (!shown) {
+                problemsShown.push_back(e.key);
+                pendingProblems.push_back(p);
+            }
+            continue;
+        }
+        if (e.generation != generation) continue;
+        if (e.type == WorkerEvent::Failed) {
+            playing = false;
+            previewing = false;
+            expect = Expect();
+        } else if (e.type == WorkerEvent::Started) {
+            statusLine.clear();
+            expect.valid = true;
+            expect.generation = e.generation;
+            expect.client = e.client;
+            expect.flush = e.flush;
+            expect.offsetMs = e.offsetMs;
+            expect.sawPlaying = false;
+            expect.since = nowMs();
+            if (e.recompile && e.played) {
+                // the edited version sounds now: its time map counts from here, and the position goes on from where it was
+                lastSwitchMs = e.switchMs;
+                played = *e.played;
+                time = played.time;
+                clock.reset(time.ticksToMs(heardTick));
+            }
+            thenLoopWhole = e.loopWholeAfter;
+        } else if (e.type == WorkerEvent::Restarted) {
+            statusLine = TR("The engine stopped and was started again.");
+        }
+    }
+}
+
+// ---- Player -------------------------------------------------------------------------------------------------------
+
+Player::Player() : impl_(new Impl) {}
+
+Player::~Player() { shutdown(); }
+
+bool Player::playing() const { return impl_->playing; }
+bool Player::previewing() const { return impl_->previewing; }
+
+void Player::play() {
+    Impl& m = *impl_;
+    App& a = app();
+    if (m.previewing) stopPreview();
+    if (m.playing) return;
+    if (core::songLength(songAsPlayed(a.doc.song(), a.view.songMode, a.view.pattern)) <= 0) return;  // nothing to play
+    m.playing = true;
+    m.songMode = a.view.songMode;
+    m.pattern = a.view.pattern;
+    m.startedAt = m.stoppedAt;
+    m.playPressedAt = nowMs();
+    m.lastStartMs = 0.0;
+    m.startPlay(m.stoppedAt, false);
+}
+
+void Player::pause() {
+    Impl& m = *impl_;
+    if (!m.playing) return;
+    m.stoppedAt = m.heardTick;
+    m.playing = false;
+    m.bump();
+    m.expect = Impl::Expect();
+    m.playWorker.post([&m] { m.stopSound(); });
+}
+
+void Player::stop() {
+    Impl& m = *impl_;
+    if (m.previewing) {
+        stopPreview();  // only the preview: the tune's position stays
+        return;
+    }
+    if (m.playing) {
+        m.playing = false;
+        m.bump();
+        m.expect = Impl::Expect();
+        m.stoppedAt = m.startedAt;
+        m.playWorker.post([&m] { m.stopSound(); });
+    } else {
+        m.stoppedAt = 0;
+        m.startedAt = 0;
+    }
+}
+
+void Player::reset() {
+    Impl& m = *impl_;
+    if (m.previewing) stopPreview();
+    if (m.playing) stop();
+    m.stoppedAt = 0;
+    m.startedAt = 0;
+    m.heardTick = 0;
+    m.statusLine.clear();
+}
+
+core::Tick Player::position() const { return impl_->playing ? impl_->heardTick : impl_->stoppedAt; }
+
+void Player::seek(core::Tick tick) {
+    Impl& m = *impl_;
+    if (tick < 0) tick = 0;
+    if (m.previewing) stopPreview();
+    if (!m.playing) {
+        m.stoppedAt = tick;
+        m.startedAt = tick;
+        return;
+    }
+    m.startedAt = tick;
+    m.startPlay(tick, false);
+}
+
+void Player::noteOn(int channel, int key, int velocity) {
+    Impl& m = *impl_;
+    const core::Song& song = app().doc.song();
+    if (channel < 0 || channel >= (int)song.channels.size() || key < 0 || key > 127) return;
+    m.ensureWorkers();
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    const int midi = channel & 15;
+    core::VoiceRef ref = ch.voice;
+    // a voice of the song goes over as an MA-3 voice message when it can be one
+    const std::vector<std::uint8_t> define = liveVoiceDefinition(song, channel, midi);
+    const bool songVoice = ref.source == core::VoiceRef::Source::Song;
+    const int volume = ch.volume, pan = ch.pan;
+    const bool drums = ch.role == core::ChannelRole::Drums;
+    m.liveWorker.post([&m, midi, ref, define, songVoice, volume, pan, drums, key, velocity, channel] {
+        if (!m.ensureLive()) return;
+        Impl::LiveChannel& lc = m.liveChannels[midi];
+        auto send = [&m](std::initializer_list<int> bytes) {
+            std::uint8_t b[3];
+            std::size_t n = 0;
+            for (int x : bytes) b[n++] = (std::uint8_t)x;
+            m.live.midi(b, n);
+        };
+        const int voiceIndex = songVoice ? ref.voice : -1;
+        if (!lc.valid || lc.voice != ref || lc.songVoice != voiceIndex) {
+            if (songVoice && !define.empty()) {
+                m.live.midi(define.data(), define.size());
+                send({0xB0 | midi, 0, 0x7C});
+                send({0xB0 | midi, 32, 9});
+                send({0xC0 | midi, midi});
+            } else if (songVoice) {
+                if (!m.songVoiceNoted) {
+                    m.songVoiceNoted = true;
+                    note("channel " + std::to_string(channel + 1) + " uses a voice of the song that is not an MA-3 FM voice; keys sound with program 0");
+                }
+                send({0xB0 | midi, 0, drums ? 0x78 : 0x79});
+                send({0xB0 | midi, 32, 0});
+                send({0xC0 | midi, 0});
+            } else if (ref.source == core::VoiceRef::Source::Preset) {
+                send({0xB0 | midi, 0, ref.bankMsb & 0x7F});
+                send({0xB0 | midi, 32, ref.bankLsb & 0x7F});
+                send({0xC0 | midi, ref.program & 0x7F});
+            }
+            lc.valid = true;
+            lc.voice = ref;
+            lc.songVoice = voiceIndex;
+        }
+        if (lc.volume != volume) {
+            send({0xB0 | midi, 7, volume & 0x7F});
+            lc.volume = volume;
+        }
+        if (lc.pan != pan) {
+            send({0xB0 | midi, 10, pan & 0x7F});
+            lc.pan = pan;
+        }
+        send({0x90 | midi, key & 0x7F, velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity)});
+    });
+}
+
+void Player::noteOff(int channel, int key) {
+    Impl& m = *impl_;
+    if (channel < 0 || key < 0 || key > 127 || !m.liveWorker.running()) return;
+    const int midi = channel & 15;
+    m.liveWorker.post([&m, midi, key] {
+        if (!m.liveStarted) return;
+        const std::uint8_t b[3] = {(std::uint8_t)(0x80 | midi), (std::uint8_t)key, 64};
+        m.live.midi(b, 3);
+    });
+}
+
+void Player::allNotesOff() {
+    Impl& m = *impl_;
+    if (!m.liveWorker.running()) return;
+    m.liveWorker.post([&m] {
+        if (!m.liveStarted) return;
+        for (int c = 0; c < 16; c++) {
+            const std::uint8_t off[3] = {(std::uint8_t)(0xB0 | c), 123, 0};    // all notes off
+            const std::uint8_t sound[3] = {(std::uint8_t)(0xB0 | c), 120, 0};  // all sound off
+            m.live.midi(off, 3);
+            m.live.midi(sound, 3);
+        }
+    });
+}
+
+void Player::previewFile(const std::string& path) {
+    Impl& m = *impl_;
+    if (m.playing) pause();
+    m.ensureWorkers();
+    m.previewing = true;
+    m.bump();
+    m.expect = Impl::Expect();
+    m.clock.reset(0.0);
+    const std::uint64_t g = m.generation, serial = m.serial;
+    const std::string name = path;
+    m.playWorker.post([&m, serial, g, name] { m.runPreview(serial, g, name); });  // the file is read there, not here
+}
+
+void Player::stopPreview() {
+    Impl& m = *impl_;
+    if (!m.previewing) return;
+    m.previewing = false;
+    m.bump();
+    m.expect = Impl::Expect();
+    m.playWorker.post([&m] { m.stopSound(); });
+}
+
+void Player::advance(const core::Song& song, bool songMode, int pattern, double seconds) {
+    Impl& m = *impl_;
+    App& a = app();
+    const double now = nowMs();
+    m.handleEvents();
+
+    // MIDI keyboard: plays the selected channel
+    const std::string& wanted = settings().midiInput;
+    if (wanted != m.midiInId) {
+        m.midiIn.reset();
+        m.midiInId = wanted;
+        m.midiInFailed = false;
+        if (!wanted.empty()) {
+            m.midiIn.reset(new audio::MidiInput());
+            std::string error;
+            if (!m.midiIn->open(wanted, &error)) {
+                m.midiInFailed = true;
+                note("the MIDI keyboard could not be opened: " + error);
+                m.midiIn.reset();
+            }
+        }
+    }
+    if (m.midiIn) {
+        std::vector<audio::MidiEvent> in;
+        m.midiIn->drain(&in);
+        for (const audio::MidiEvent& e : in) {
+            if (e.sysex) continue;
+            const int kind = e.status & 0xF0;
+            if (kind == 0x90 && e.data2 > 0) noteOn(a.view.channel, e.data1, e.data2);
+            else if (kind == 0x80 || kind == 0x90) noteOff(a.view.channel, e.data1);
+        }
+    }
+
+    // what is heard
+    engine::PlayStatus st;
+    bool haveStatus = false;
+    if ((m.playing || m.previewing) && m.expect.valid && m.expect.client != nullptr) {
+        st = m.expect.client->status();
+        haveStatus = st.valid && st.flushCount == m.expect.flush;
+    }
+    m.clock.setLatency((double)m.latencyMs.load());
+    if (haveStatus) {
+        m.clock.onStatus(st.blockIndex, st.positionMs + m.expect.offsetMs, now);
+        if (m.lastStartMs == 0.0 && m.playing) m.lastStartMs = now - m.playPressedAt;
+        if (st.playing) m.expect.sawPlaying = true;
+        // the end: playing went off; or it never came on (nothing in the file sounds) within a second and a half
+        else if (m.expect.sawPlaying || now - m.expect.since > 1500.0) {
+            // the sequence ended
+            if (m.previewing) {
+                stopPreview();
+            } else if (m.playing && m.thenLoopWhole) {
+                m.expect = Impl::Expect();
+                m.startPlay(0, false);
+            } else if (m.playing && m.passes == 1) {
+                m.playing = false;
+                m.bump();
+                m.expect = Impl::Expect();
+                m.stoppedAt = m.startedAt;
+                m.playWorker.post([&m] { m.stopSound(); });
+            }
+        }
+    }
+    if (m.playing) m.heardTick = m.time.msToTicks(m.clock.positionMs(now));
+
+    // edits while playing: compile again when the song has been still for a moment or a drag ended
+    if (m.playing && !m.previewing && m.gate.update(a.doc.revision(), a.doc.inGesture(), now)) {
+        m.recompiles++;
+        m.songMode = songMode;
+        m.pattern = pattern;
+        m.startPlay(m.heardTick, true);
+    }
+
+    // meters
+    const bool sounding = haveStatus || m.liveClient.load() != nullptr;
+    engine::PlayStatus heard = st;
+    if (!haveStatus && m.liveClient.load() != nullptr) heard = m.live.status();
+    const double dt = seconds > 0.0 ? seconds : (m.lastFrameMs > 0.0 ? (now - m.lastFrameMs) / 1000.0 : 0.0);
+    m.lastFrameMs = now;
+    const bool clip = sounding && heard.clippedSamples > 0;
+    m.left.update(sounding ? heard.peakLeft / 32768.0 : 0.0, clip && heard.peakLeft >= heard.peakRight, dt);
+    m.right.update(sounding ? heard.peakRight / 32768.0 : 0.0, clip && heard.peakRight >= heard.peakLeft, dt);
+    m.meters.left = m.left.level();
+    m.meters.right = m.right.level();
+    m.meters.clipLeft = m.left.clipped();
+    m.meters.clipRight = m.right.clipped();
+    m.meters.lamp = sounding && heard.lamp;
+    m.meters.motor = sounding && heard.motor;
+    m.meters.voicesMax = voicesAllowed(song);
+    m.meters.voices = m.playing ? core::polyphonyAt(m.played, m.heardTick) : 0;
+}
+
+Player::Meters Player::meters() const { return impl_->meters; }
+
+bool Player::takeProblem(Problem* out) {
+    Impl& m = *impl_;
+    if (m.pendingProblems.empty()) return false;
+    *out = m.pendingProblems.front();
+    m.pendingProblems.erase(m.pendingProblems.begin());
+    return true;
+}
+std::string Player::statusLine() const { return impl_->statusLine; }
+void Player::setDeviceOverride(const std::string& deviceId) { impl_->deviceOverride = deviceId; }
+
+void Player::shutdown() {
+    Impl& m = *impl_;
+    m.quitting.store(true);
+    m.playing = false;
+    m.previewing = false;
+    m.bump();
+    m.expect = Impl::Expect();
+    m.midiIn.reset();
+    if (m.liveWorker.running()) {
+        m.liveWorker.post([&m] { m.closeLive(); });
+        m.liveWorker.stop();
+    }
+    if (m.playWorker.running()) {
+        m.playWorker.post([&m] { m.closePlay(); });
+        m.playWorker.stop();
+    }
+    m.quitting.store(false);
+}
+
+Player::Stats Player::stats() const {
+    const Impl& m = *impl_;
+    Stats s;
+    s.framesOut = m.framesOut.load();
+    s.loudFrames = m.loudFrames.load();
+    s.recompiles = m.recompiles;
+    s.lastSwitchMs = m.lastSwitchMs;
+    s.lastStartMs = m.lastStartMs;
+    s.longestSilenceFrames = m.longestSilence.load();
+    engine::Client* p = m.playClient.load();
+    if (p != nullptr) s.underruns = p->status(false).underruns;
+    return s;
+}
+
+void Player::resetStats() {
+    Impl& m = *impl_;
+    m.framesOut.store(0);
+    m.loudFrames.store(0);
+    m.longestSilence.store(0);
+    m.silentRun.store(0);
+    m.measureSilence.store(1);
+}
+
+}  // namespace edifon::app

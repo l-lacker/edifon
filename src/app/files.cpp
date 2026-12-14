@@ -150,7 +150,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             app.view.channel = (int)i;
             break;
         }
-    app.player.stop();
+    app.player.reset();
     app.haveDocument = true;
     addRecentFile(path);
     saveSettings();

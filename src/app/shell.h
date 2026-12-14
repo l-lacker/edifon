@@ -21,6 +21,9 @@ bool shellWantsFrames();
 // Copies what the shell knows (which windows are open) into the settings, before they are saved.
 void shellStoreSettings();
 
+// Ends what runs in the background (the engine hosts, the sound device). Once, before the program ends.
+void shellShutdown();
+
 // --- the window's frame -------------------------------------------------------------------------------------------
 // Edifon draws its own title bar. The interface tells the frame where the bar may be grabbed, and asks it to
 // minimise, maximise or close; the frame (app/main.cpp) answers what the window's state is.

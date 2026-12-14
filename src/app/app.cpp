@@ -12,17 +12,6 @@ App& app() {
     return instance;
 }
 
-void Player::advance(const core::Song& song, bool songMode, int pattern, double seconds) {
-    if (!playing_) return;
-    const core::Tick length = songMode ? core::songLength(song) : core::patternLength(song, pattern);
-    if (length <= 0) return;
-    const std::int64_t now = song.time.ticksToMicros(position_) + (std::int64_t)((seconds + carry_) * 1e6);
-    carry_ = 0.0;
-    core::Tick next = song.time.microsToTicks(now);
-    if (next >= length) next %= length;  // loop
-    position_ = next;
-}
-
 std::string channelLabel(const core::Song& song, int channel) {
     if (channel >= 0 && channel < (int)song.channels.size() && !song.channels[(std::size_t)channel].name.empty())
         return song.channels[(std::size_t)channel].name;

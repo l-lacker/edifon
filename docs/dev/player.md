@@ -1,0 +1,141 @@
+# The player
+
+How the workstation sounds: src/app/player.h and .cpp, with the parts that need no sound in player_compile and
+player_clock (tested in tests/app/test_player.cpp). The engine hosts it drives are described in engines.md and in
+docs/spec/engine-dll-api.md section 12.
+
+## Threads and hosts
+
+Every public method of Player belongs to the main thread and returns at once. The slow things happen on two worker
+threads (platform::Thread, each with a queue of jobs):
+
+- The play worker owns the sound device (audio::Output) and up to four play hosts: two of the MA-5 engine and two of
+  the MA-7 engine. Two of each, so that an edit can be loaded into one while the other goes on sounding.
+- The live worker owns one more MA-5 host, in live MIDI mode, for keys (piano roll, events list, a MIDI keyboard).
+
+The device's callback mixes the playing host and the live host (with saturation) without locks: each is an atomic
+pointer to an engine::Client. A worker that wants to stop or reuse a client first sets the pointer to null and
+waits until the callback is not inside a read (a flag the callback sets around its reads).
+
+Nothing starts until it is needed: the first play, key or preview starts the workers, the device and the host it
+needs; the second host of a chip starts in the background after the first play. Player::shutdown, called once after
+the window is gone (shellShutdown in main.cpp), runs the jobs still queued (long ones give up), closes the device and
+ends the hosts.
+
+The worker reports to the main thread through a queue of events (started, failed, a problem to show). Each start,
+stop, pause and preview begins a new generation, and events of an older one are ignored. Each job carries a serial:
+a play job with a newer one queued behind it is skipped, so pressing Play, Stop and Play quickly does not start three
+times.
+
+## What is played
+
+compileForPlayback (player_compile.cpp) turns the document into a standard MIDI file with core::exportSmf:
+
+- Pattern mode: the pattern being edited, as one clip, repeated without end.
+- Song mode: the playlist, once; with the Loop switch on the toolbar (View::loop) it starts again at its end.
+- Mute and solo: a muted channel is left out; when any channel is soloed, only soloed channels play (a muted and
+  soloed channel stays silent).
+- The engine follows the target: the MA-7 engine for an MA-7 target, the MA-5 engine for everything else.
+
+Starting inside the tune: the MA-5 loads the whole file and starts at a position in milliseconds. The MA-7's MIDI
+player cannot seek (engine-dll-api.md 4.6), so for the MA-7 the file is cut at the start tick (songStartingAt: the
+clips are cut and moved, the tempo and meter in force there are put at 0). A cut file that should repeat plays once
+and the whole is started again at its end.
+
+## Where the listener is
+
+Every block in the host's ring carries the host's flush count (protocol version 2), and every reply to Start, Stop,
+Seek, StartLive, Unload and Reinit carries the count after the command. The main thread trusts a status only when
+its flush count is the one the worker reported for the current start, so blocks rendered before a seek can never
+move the position.
+
+PositionClock (player_clock.cpp) turns the status of the block the device is taking into a position: the position
+the engine gives for the end of that block, less the block (10 ms) and the device's latency. Between reports it
+moves on with the clock, at most as far as the last report moved (a device takes several blocks at a time). It never
+goes back, except when the sequence starts again (a loop) or the player starts anew. After a start it stays at the
+start point until the sound gets there. The milliseconds become ticks through the time map of what is playing.
+
+Stop: pressed while playing, the position goes back to where play was last started (or last moved by a seek); pressed
+again while stopped, it goes back to the start. This is the common behaviour of sequencers. Pause keeps the position.
+During a preview Stop only ends the preview. Opening a file or starting a new tune goes back to the start.
+
+## Edits while playing
+
+The player compiles again when the document's revision has changed and the song has been still for 250 ms, or at
+once when a gesture (a drag) ends; never during a gesture (RecompileGate). Then the play worker:
+
+1. compiles the edited song and loads it into the other host of the same chip;
+2. lets that host render as fast as it can from 2 seconds before a target 300 ms ahead of what is heard now, so that
+   notes begun shortly before the target sound (a seek alone would drop them, engine-dll-api.md 5.4);
+3. waits until the old host reaches the target, catches up if it went past, and switches the device's pointer.
+
+When that cannot be done (the end of the tune or the turn of a loop is less than 300 ms away, or a host fails), the
+edited song starts where the sound is now, as a seek.
+
+## Keys
+
+noteOn sends, through the live host, the channel's voice (bank select and program for a preset; a voice of the song
+as an MA-3 voice message into user bank 7C/09 at the channel's program; anything else as program 0, said once in the
+log), its volume and pan, then the note. The voice, volume and pan are sent only when they changed. A MIDI keyboard
+(Settings, MIDI input) plays the selected channel. allNotesOff sends all notes off and all sound off on every channel.
+
+The live host is an MA-5 even for an MA-7 target: live MIDI on the MA-7 is not verified yet (engine-dll-api.md 4.6).
+
+## Preview
+
+previewFile reads the file on the play worker, tries the MA-5 engine, then the MA-7 engine for what the MA-5 refuses,
+and plays it once through a play host. Any play action, and stopPreview, ends it.
+
+## Meters
+
+The level meter shows the peaks of the block being heard: it jumps up at once, falls back by 20 dB a second and holds
+the clip lamp for a second. The lamp and motor lights are those of the block being heard. VOICES is the number of
+notes sounding at the position by the song's own count (core::polyphonyAt), over the most the target plays at once
+(core::limitsOf).
+
+## When something is wrong
+
+- No engines folder: the first play shows a box saying where the DLLs belong (engines\ma5 or engines\ma7 beside
+  edifon.exe, or %EDIFON_ENGINES_DIR%\ma5) with the folders searched in its details, and the status bar says it
+  in one sentence. Each kind of problem gets a box once per run.
+- No sound device: a box says so; playing stops.
+- A host that dies while playing is started again and goes on from where the sound was (after three restarts in one
+  start the player stops and says so). A dead live host starts again with the next key.
+- A file the engine refuses: a box with the engine and its code in the details.
+- Hidden runs (--hidden) send the sound to the null device; tests use setDeviceOverride("null:0").
+
+The worker threads write what is worth knowing but not worth a box to the debugger's output and to standard error,
+lines starting with "player:".
+
+## Measured delays
+
+Measured by tests/app/test_player.cpp ("player: the demo song through engine hosts on the null device") on the null
+sound device, which takes blocks in real time. The times are to the moment the device's callback takes the first
+loud frame. A real device adds its latency on top (audio::Output::latencyMs, about the buffer length, 40 ms by
+default); that was not measured, because tests make no sound. MinGW i686 release build, several runs, on a machine
+busy with other builds; the MSVC debug build gives about the same numbers.
+
+| What | Time |
+|---|---|
+| A key, with the live host running | 16 to 59 ms |
+| The first key (the live host and the device start) | 100 to 730 ms (once 12 s on the debug build while the machine was loaded) |
+| Play, with the hosts running | 15 to 150 ms |
+| Play, the first time (the host starts) | 90 to 280 ms |
+| An edit to the changed sound | 250 ms still time, then 290 to 335 ms to switch |
+| The gap at the switch | none: the longest near-silence around an edit was 35 to 61 frames, against 49 in plain playback |
+| An edit on an MA-7 target | 290 to 330 ms to switch, longest near-silence 8 frames |
+
+## What is not yet right
+
+- MA-7 targets: keys sound with MA-5 voices. Starting in the middle and seeking use a cut file, so a note that began
+  before the cut does not sound, and a repeating cut is restarted at its end with a short gap.
+- MA-5 starts and seeks in the middle drop notes that began before that point (the engine's seek; edits avoid it with
+  the render-ahead).
+- An edit less than 300 ms before the end of the tune or the turn of a loop falls back to a seek: a gap (75 ms was
+  measured once) and held notes cut.
+- An edit takes about 0.55 s to be heard: the 250 ms still time and the 300 ms margin of the switch could be smaller.
+- A voice of the song reaches the live host only as an MA-3 FM voice; other kinds of voice play as program 0.
+- Each start and edit copies the song on the main thread (the document's song and songAsPlayed). That is quick for a
+  ringtone but was not measured for very large songs.
+- VOICES counts notes, not the voices the chip actually uses; while keys and the tune both sound, the meters show the
+  tune.

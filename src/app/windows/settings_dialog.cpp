@@ -460,9 +460,7 @@ void foldersPage(float controlsX) {
 void enginesPage(float controlsX) {
     const Theme& t = theme();
     if (!g.engines.done) g.engines = settings_page::scanEngines();
-    wrappedDim(TR("The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so "
-                  "what you hear is what a phone plays. They are Yamaha's files, not part of Edifon, and live in a folder of "
-                  "their own."));
+    wrappedDim(TR("The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so what you hear is what a phone plays. They are Yamaha's files, not part of Edifon, and live in a folder of their own."));
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     section(TR("Folder"));
     rowCaption(TR("In use"), controlsX);

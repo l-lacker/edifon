@@ -94,15 +94,34 @@ const Library& currentLibrary() {
 
 std::string helpTopicFor(const char* windowName) {
     if (windowName == nullptr) return std::string();
+    // the windows and dialogs that have a page. The id is what follows ### in the name Dear ImGui is given (see
+    // WindowTitle in app/tr.h); the two cards without such an id are named by their hidden label.
+    struct Topic {
+        const char* window;
+        const char* page;
+    };
+    static const Topic topics[] = {
+        {"browser", "browser"},         {"channels", "channels"},     {"pianoroll", "pianoroll"},   {"playlist", "playlist"},
+        {"song", "song"},               {"events", "events"},         {"problems", "problems"},     {"voice", "voice"},
+        {"samples", "samples"},         {"removesound", "samples"},   {"speech", "speech"},         {"pictures", "pictures"},
+        {"addwords", "pictures"},       {"addpicture", "pictures"},   {"inspector", "inspector"},   {"batch", "batch"},
+        {"export", "export"},           {"tunetools", "tunetools"},   {"settings", "settings"},     {"midiimport", "walk-midi"},
+        {"soundtune", "walk-sound"},    {"chipchange", "chipchooser"}, {"chipchooser", "chipchooser"}, {"firststeps", "firststeps"},
+        {"help", "start"},  // in the help itself F1 closes it (the shell tests for "start")
+    };
+    std::string id;
     const char* mark = std::strstr(windowName, "###");
-    if (mark == nullptr) return std::string();
-    std::string id(mark + 3);
+    if (mark != nullptr) {
+        id = mark + 3;
+    } else if (std::strncmp(windowName, "##", 2) == 0) {
+        id = windowName + 2;
+    } else {
+        return std::string();
+    }
     const size_t end = id.find_first_of("/ ");
     if (end != std::string::npos) id.resize(end);
-    static const char* const known[] = {"browser", "channels", "pianoroll", "playlist", "song", "events", "problems", "voice", "settings", "help"};
-    for (const char* k : known) {
-        if (id == k) return id == "help" ? "start" : id;
-    }
+    for (const Topic& t : topics)
+        if (id == t.window) return t.page;
     return std::string();
 }
 

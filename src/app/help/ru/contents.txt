@@ -1,10 +1,22 @@
 ; Содержание справки: группа, затем страницы группы по их id.
 # Начало работы
 start
-walk-listen
-walk-midi
+firststeps
 walk-write
+walk-midi
+walk-sound
+walk-listen
 toolbar
+# Что можно сделать
+playing
+keyboard
+drums
+tunetools
+batch
+export
+recovery
+layout
+files
 # Окна
 channels
 pianoroll
@@ -14,11 +26,17 @@ song
 events
 problems
 voice
+samples
+speech
+pictures
+inspector
 chipchooser
 settings
+usinghelp
 # Что значат слова
 words-chips
 words-voices
+words-sound
 words-lamp
 words-time
 words-info
@@ -29,5 +47,8 @@ trouble-sound
 trouble-engines
 trouble-open
 trouble-phone
+trouble-keyboard
+trouble-size
+trouble-where
 # О программе
 about-sound

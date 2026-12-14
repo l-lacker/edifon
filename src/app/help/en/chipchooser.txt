@@ -1,16 +1,24 @@
 @title = The chip chooser
-@keywords = chip, mode, time step, compress, target, ma-1, ma-2, ma-3, ma-5, ma-7
+@keywords = chip, mode, time step, compress, target, ma-1, ma-2, ma-3, ma-5, ma-7, change the chip, report
 
 The chip button in the toolbar shows the chip the tune is written for. Click it to open the chooser.
 
-A tune is written for one chip and plays as that chip plays it. The chooser lists the chips from MA-1 to MA-7, each with one sentence about what it can do; the one in use now is marked. Choosing another makes the tune be written for it. Changing the chip deletes nothing: the notes are checked against the new chip's limits, and the [[problems|Problems window]] shows what no longer fits. MA-1 files can be played and imported but not yet written, so that chip is offered for listening only.
+A tune is written for one chip and plays as that chip plays it. The chooser lists the chips from MA-1 to MA-7, each with one sentence about what it can do; the one in use now is marked. MA-1 files can be played and imported but not yet written, so that chip is offered for listening only.
+
+# Changing the chip
+
+Choosing another chip does not change the tune at once. Edifon first fits the tune to the new chip and, if anything would change, opens a dialog **Change the chip** that lists the changes by kind, with counts and places: voices the chip does not have, notes beyond its polyphony or its keys, controllers it ignores, and the like. **Details** shows the choices as switches you can turn off. Nothing changes until you press **Change the chip**; then it is one undo step ("Change chip to MA-2") that [Ctrl+Z] takes back. **Cancel** keeps the chip as it is. When nothing needs to change the dialog says so.
+
+Changing the mode (below) or the time step is handled the same way.
 
 # What you can set
 
 | Setting | What it does |
 | --- | --- |
 | Mode | for the MA-3 (FM16 or FM32) and the MA-5 (FM16, FM32 or ALL64): how the chip's voices are divided. See [[words-chips]] |
-| Time step | the finest step of time the file can hold: 4, 5, 10 or 20 ms, where the chip allows. A longer step is coarser and a little smaller. 4 ms is the finest. See [[words-time]] |
+| Time step | the finest step of time the file can hold: 4, 5, 10 or 20 ms, where the chip allows. A longer step is coarser and makes the file a little smaller. 4 ms is the finest. See [[words-time]] |
 | Compress the file | writes the notes packed (Mobile Standard). The file gets smaller and sounds the same |
 
-Under each chip the chooser says how many notes it plays at once, how many channels it has and which kinds of voice it knows.
+Under each chip the chooser says how many notes it plays at once, how many channels it has and which kinds of voice it knows. The [[problems|Problems window]] shows what still does not fit afterwards.
+
+> The same chip rows with the same report are in the guided MIDI import; see [[walk-midi]]. Old Yamaha converters moved tunes between generations of chips (for example the MA-1/2 to MA-7 converter); this one switch does that job.

@@ -15,10 +15,30 @@ The Piano roll is where the notes of one channel in one pattern are written. Key
 | Channel | the channel whose notes you edit |
 | Other channels | shows the notes of the other channels faintly behind, or hides them |
 | Lane | what the strip under the grid shows: Velocity, Expression, Modulation or Pitch bend |
+| Tools | a menu of changes to the notes: see the next part |
+
+The tool row also says how many notes are selected ("3 notes selected"), and while you record, what the recording does now.
+
+# The Tools menu
+
+The **Tools** button opens a menu of changes that act on the selected notes, or on every note of the channel when none is selected (the menu says which). A tool with three dots asks for its settings in a small box: **OK** or [Enter] keeps the change, **Cancel** or [Esc] puts the notes back. Each is one undo step.
+
+| Tool | What it does |
+| --- | --- |
+| Quantize [Ctrl+Q] | moves note starts toward the snap grid by a strength: 100 percent puts them on the grid; **Ends too** moves the ends as well |
+| Legato | lengthens every note to the start of the next one |
+| Cut overlaps | shortens notes that last past the start of the next one |
+| Transpose | moves the notes by semitones and octaves; **Keep inside the chip's range** moves notes back by octaves that would leave the keys the chip plays |
+| Velocities | **Scale** by a percent, **Set** one velocity, **Crescendo** from one value at the first note to another at the last, **Randomize** a little (the same seed gives the same result) |
+| Lengths | **Double**, **Halve**, **Set to the snap step**, **Stretch** in time (200 percent makes the notes twice as slow) |
+| Strum | lets the notes of each chord start one after another, a number of ticks apart, as on a guitar; **Downwards** starts from the highest note |
+| Arpeggio | turns each chord into a run of its notes, with a length for each and an order |
+| Chop to the snap step | cuts every note into pieces one snap step long |
+| Flip | plays the notes backwards in time, or turns them upside down in pitch |
 
 # Working with notes
 
-Left button draws and moves; right button erases. Shift and a drag makes copies instead of moving. Click on the piano keys to hear a key. Click on the ruler at the top to move the play position.
+Left button draws and moves; right button erases. Shift and a drag makes copies instead of moving. Click on the piano keys to hear a key; with the typing keyboard on, held keys light on the piano. Click on the ruler at the top to move the play position. Right-click the grid for **Paste here**, **Select all** and **Zoom to fit**.
 
 In the lane under the grid, a velocity lane has one bar for each note: drag across the bars to set how hard the notes are played, 1 to 127. A controller lane draws a curve with the left button and removes points with the right.
 
@@ -31,10 +51,13 @@ The mouse wheel scrolls up and down through the keys. Shift and the wheel, or a 
 | Keys | What they do |
 | --- | --- |
 | [Ctrl+A] | select all the notes |
+| [Ctrl+Q] | open Quantize |
+| [Ctrl+F] | zoom to fit: show all the notes, as large as they fit |
 | [Ctrl+C] [Ctrl+X] [Ctrl+V] | copy, cut and paste notes at the play position |
 | [Ctrl+D] | repeat the selected notes right after themselves |
 | [Delete] or [Backspace] | delete the selected notes |
 | Arrow keys | move the selected notes by a grid step or one key; with [Shift] by a whole octave |
 | [Esc] | clear the selection, or abandon a drag in progress |
+| [Backspace] | in step entry, takes one step back; see [[keyboard]] |
 
 > How many notes a chip can sound at once, and which keys it has, depend on the chip. See [[words-time]] and the [[problems|Problems window]].

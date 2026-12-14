@@ -7,6 +7,8 @@
 #include "app/shell.h"
 #include "app/tr.h"
 #include "core/findings.h"
+#include "core/convert/smf_export.h"
+#include "core/project/project.h"
 #include "core/smf/smf.h"
 #include "imgui.h"
 #include "platform/dialogs.h"
@@ -129,8 +131,12 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             p.text = TR("Open or start a tune first, then drop the recording onto its playlist.");
             break;
         case FileKind::Project:
-            p.title = TR("Project files cannot be opened yet.");
-            p.text = TR("This part of the program is still being built.");
+            song = core::loadProject(core::ByteSpan(bytes), &findings);
+            ok = !findings.hasErrors();
+            if (!ok) {
+                p.title = TR("This project could not be read.");
+                p.text = TR("It may be damaged, cut short, or made by a newer version of Edifon.");
+            }
             break;
         case FileKind::Unknown:
             p.title = TR("Edifon does not know this kind of file.");
@@ -155,6 +161,58 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     addRecentFile(path);
     saveSettings();
     return true;
+}
+
+SaveKind saveKindOf(const std::string& path) {
+    const std::string ext = platform::extension(path);
+    if (ext == ".mid" || ext == ".midi") return SaveKind::Midi;
+    return SaveKind::Project;
+}
+
+bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* problem) {
+    Problem local;
+    Problem& p = problem != nullptr ? *problem : local;
+    p = Problem();
+    core::Findings findings;
+    std::vector<std::uint8_t> bytes;
+    if (kind == SaveKind::Project) bytes = core::saveProject(app.doc.song(), nullptr, &findings);
+    else {
+        const core::smf::File midi = core::exportSmf(app.doc.song(), core::SmfExportOptions(), &findings);
+        bytes = core::smf::write(midi);
+    }
+    std::string error;
+    if (findings.hasErrors() || bytes.empty() || !platform::writeFileAtomic(path, bytes.data(), bytes.size(), &error)) {
+        p.title = TR("The file could not be saved.");
+        p.text = TR("Check that the folder exists, that the disk has room and that the file is not open in another program. The tune is still open here.");
+        p.details = path + "\n" + error + "\n" + findingsText(findings);
+        return false;
+    }
+    app.doc.setPath(path);
+    app.doc.markSaved();
+    addRecentFile(path);
+    saveSettings();
+    return true;
+}
+
+std::string askSavePath(const App& app, SaveKind* kind) {
+    platform::SaveFileOptions o;
+    o.title = TR("Save as");
+    platform::FileFilter project;
+    project.name = TR("Edifon project (*.edifon)");
+    project.pattern = "*.edifon";
+    platform::FileFilter midi;
+    midi.name = TR("MIDI file (*.mid)");
+    midi.pattern = "*.mid";
+    o.filters = {project, midi};
+    o.defaultExtension = "edifon";
+    o.startDir = !settings().projectFolder.empty() ? settings().projectFolder : settings().lastFolder;
+    std::string name = app.doc.path().empty() ? app.doc.song().info.title : platform::stem(app.doc.path());
+    if (name.empty()) name = TR("Untitled");
+    o.initialName = name;
+    std::string path;
+    if (!platform::saveFileDialog(frameNativeWindow(), o, &path) || path.empty()) return std::string();
+    if (kind != nullptr) *kind = saveKindOf(path);
+    return path;
 }
 
 std::string askOpenPath(bool midiOnly) {

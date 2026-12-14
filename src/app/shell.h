@@ -32,6 +32,8 @@ bool frameIsMaximized();
 bool frameIsActive();      // the window has the keyboard focus
 // True once after the user grabbed the title bar: open menus should close, as they would on any click outside.
 bool frameTakeCaptionClick();
+// True once after the user asked to close the window (the cross, Alt+F4, the system menu).
+bool frameTakeCloseRequest();
 // The window's handle (an HWND), for system dialogs that want an owner.
 void* frameNativeWindow();
 // Files dropped on the window since the last call, as UTF-8 paths.

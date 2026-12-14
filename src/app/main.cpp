@@ -80,6 +80,7 @@ bool g_captionClicked = false;
 bool g_windowActive = true;
 float g_frameScale = 1.0f;  // for the width of the resize border
 std::vector<std::string> g_droppedFiles;
+bool g_closeRequested = false;  // the user asked to close the window: the shell decides (unsaved changes)
 
 Options parseOptions() {
     Options o;
@@ -369,6 +370,10 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_NCLBUTTONDOWN:
             if (wParam == HTCAPTION) g_captionClicked = true;
             break;
+        case WM_CLOSE:
+            g_closeRequested = true;
+            g_wakeFrames = 3;
+            return 0;
         case WM_DROPFILES: {
             HDROP drop = (HDROP)wParam;
             const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
@@ -459,6 +464,11 @@ bool frameTakeCaptionClick() {
     return was;
 }
 void* frameNativeWindow() { return g_hwnd; }
+bool frameTakeCloseRequest() {
+    const bool was = g_closeRequested;
+    g_closeRequested = false;
+    return was;
+}
 std::vector<std::string> frameTakeDroppedFiles() {
     std::vector<std::string> files;
     files.swap(g_droppedFiles);

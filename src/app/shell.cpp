@@ -36,8 +36,111 @@ void openPath(App& a, const std::string& path) {
     if (!openDocument(a, path, &problem)) showProblem(problem);
 }
 
+// --- saving -------------------------------------------------------------------------------------------------------
+
+bool saveAs(App& a) {
+    SaveKind kind = SaveKind::Project;
+    const std::string path = askSavePath(a, &kind);
+    if (path.empty()) return false;
+    Problem problem;
+    if (saveDocument(a, path, kind, &problem)) return true;
+    showProblem(problem);
+    return false;
+}
+
+// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
+// back yet, is asked for a name.
+bool saveCurrent(App& a) {
+    const std::string& path = a.doc.path();
+    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
+    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    if (path.empty() || !writable) return saveAs(a);
+    Problem problem;
+    if (saveDocument(a, path, saveKindOf(path), &problem)) return true;
+    showProblem(problem);
+    return false;
+}
+
+// --- things that would lose unsaved changes ---------------------------------------------------------------------
+// New, Open and closing the window first ask what to do with a changed tune.
+
+enum class After { Nothing, Quit, New, Open };
+struct Pending {
+    After after = After::Nothing;
+    std::string path;
+    bool raise = false;
+};
+Pending g_pending;
+bool g_quit = false;
+
+void perform(App& a, After after, const std::string& path) {
+    if (after == After::Quit) g_quit = true;
+    else if (after == After::New) newTune(a);
+    else if (after == After::Open) openPath(a, path);
+}
+
+void attempt(App& a, After after, const std::string& path = std::string()) {
+    if (after == After::Open && path.empty()) return;
+    if (a.haveDocument && a.doc.modified()) {
+        g_pending.after = after;
+        g_pending.path = path;
+        g_pending.raise = true;
+    } else perform(a, after, path);
+}
+
+void unsavedBox(App& a) {
+    const Theme& t = theme();
+    char title[96];
+    std::snprintf(title, sizeof title, "%s###unsaved", TR("Edifon"));
+    if (g_pending.raise) {
+        ImGui::OpenPopup(title);
+        g_pending.raise = false;
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(px(440), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(14)));
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        char text[300];
+        std::snprintf(text, sizeof text, TR("Save the changes to %s?"), a.doc.title().c_str());
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0, px(2)));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(TR("If you do not save, what you changed since the last save is lost."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, px(10)));
+        const float w = px(110);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - (w * 3 + px(6) * 2) - px(16));
+        bool close = false;
+        if (primaryButton(TR("Save"), ImVec2(w, 0))) {
+            close = true;
+            if (saveCurrent(a)) perform(a, g_pending.after, g_pending.path);
+        }
+        hint(TR("Save the tune, then go on"));
+        ImGui::SameLine(0, px(6));
+        if (button(TR("Don't save"), ImVec2(w, 0))) {
+            close = true;
+            perform(a, g_pending.after, g_pending.path);
+        }
+        hint(TR("Go on and lose the changes"));
+        ImGui::SameLine(0, px(6));
+        if (button(TR("Cancel"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+        hint(TR("Go back to the tune"));
+        if (close) {
+            g_pending = Pending();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
+}
+
 void openWithDialog(App& a, bool midiOnly) {
-    openPath(a, askOpenPath(midiOnly));
+    attempt(a, After::Open, askOpenPath(midiOnly));
 }
 
 void togglePlay(App& a) {
@@ -103,21 +206,21 @@ void menuBar(App& a, bool* quit) {
         ImGui::Dummy(ImVec2(px(18.0f), 0));
     }
     if (ImGui::BeginMenu(TR("File"))) {
-        if (ImGui::MenuItem(TR("New"), "Ctrl+N")) newTune(a);
+        if (ImGui::MenuItem(TR("New"), "Ctrl+N")) attempt(a, After::New);
         if (ImGui::MenuItem(TR("Open..."), "Ctrl+O")) openWithDialog(a, false);
         if (ImGui::BeginMenu(TR("Open recent"), !settings().recentFiles.empty())) {
             const std::vector<std::string> recent = settings().recentFiles;
             for (const std::string& path : recent)
-                if (ImGui::MenuItem(path.c_str())) openPath(a, path);
+                if (ImGui::MenuItem(path.c_str())) attempt(a, After::Open, path);
             ImGui::EndMenu();
         }
-        ImGui::MenuItem(TR("Save"), "Ctrl+S", false, false);
-        ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, false);
+        if (ImGui::MenuItem(TR("Save"), "Ctrl+S", false, a.haveDocument)) saveCurrent(a);
+        if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Import MIDI..."))) openWithDialog(a, true);
         ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, false);
         ImGui::Separator();
-        if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) *quit = true;
+        if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) attempt(a, After::Quit);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Edit"))) {
@@ -249,7 +352,7 @@ void toolbar(App& a) {
         hint(TR("Open: load a ringtone, a MIDI file or a project (Ctrl+O)"));
         ImGui::SameLine(0, gap);
         ImGui::BeginDisabled(!have);
-        iconButton("##save", Icon::Save);
+        if (iconButton("##save", Icon::Save)) saveCurrent(a);
         hint(TR("Save the tune (Ctrl+S)"));
         ImGui::EndDisabled();
         ImGui::SameLine(0, gap);
@@ -417,10 +520,12 @@ void shortcuts(App& a) {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
     const bool ctrl = io.KeyCtrl;
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) newTune(a);
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) attempt(a, After::New);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) openWithDialog(a, false);
     if (!a.haveDocument) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) togglePlay(a);
+    if (ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) saveCurrent(a);
+    if (ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) saveAs(a);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, true)) a.doc.undo();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, true)) a.doc.redo();
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) a.view.showPlaylist = !a.view.showPlaylist;
@@ -467,6 +572,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (!options.openPath.empty()) openPath(a, options.openPath);
     }
     bool quit = false;
+    if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);
     if (a.haveDocument) a.player.advance(a.doc.song(), a.view.songMode, a.view.pattern, seconds);
 
@@ -510,23 +616,24 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (choice == StartChoice::New) newTune(a);
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) openWithDialog(a, true);
-        else if (choice == StartChoice::Recent) openPath(a, recentPath);
+        else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty()) openPath(a, dropped[0]);
-        openPath(a, takeOpenRequest());
+        if (!dropped.empty()) attempt(a, After::Open, dropped[0]);
+        attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    unsavedBox(a);
     problemBox();
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         ImGui::GetForegroundDrawList()->AddRect(vp->Pos, vp->Pos + vp->Size, frameIsActive() ? mix(theme().c.outline, theme().c.edgeLight, 0.35f) : theme().c.outline);
     }
-    return !quit;
+    return !quit && !g_quit;
 }
 
 }  // namespace edifon::app

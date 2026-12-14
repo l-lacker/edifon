@@ -806,7 +806,8 @@ void exportDialog(App& app, bool* open) {
         const ImVec2 p = ImGui::GetCursorScreenPos();
         drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + ImGui::GetContentRegionAvail().x, std::floor(p.y + px(4.0f)));
         ImGui::Dummy(ImVec2(0, px(10.0f)));
-        if (g.page == POptions) checksLine(app, &closeDialog);
+        // a tune the exporter refuses gets no green "nothing wrong" line beside the red note (walks r3-06-export)
+        if (g.page == POptions && !(g.kind == KRingtone && g.planValid && !g.plan.ok && g.problemCount == 0)) checksLine(app, &closeDialog);
         else ImGui::Dummy(ImVec2(0, t.rowHeight));
         ImGui::Dummy(ImVec2(0, px(2.0f)));
 

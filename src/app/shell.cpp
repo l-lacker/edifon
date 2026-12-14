@@ -161,16 +161,18 @@ bool saveAs(App& a) {
     return false;
 }
 
-// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
-// back yet, is asked for a name.
+// Saves to the document's own file: a project, a MIDI file, a ringtone or a sound effect. A tune that has none yet, or
+// that came from another kind of file, is asked for a name.
 bool saveCurrent(App& a) {
     const std::string& path = a.doc.path();
-    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
-    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    const std::string ext = platform::extension(path);
+    const bool writable = ext == ".edifon" || saveKindOf(path) != SaveKind::Project;
     if (path.empty() || !writable) return saveAs(a);
     Problem problem;
-    if (saveDocument(a, path, saveKindOf(path), &problem)) {
+    const SaveKind kind = saveKindOf(path);
+    if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -1084,12 +1086,14 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
+        else if (choice == StartChoice::Batch) a.view.showBatch = true;
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
         // the tools that need no tune float over the start page
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (a.view.showBrowser) {
             ImGui::SetNextWindowPos(vp->WorkPos + ImVec2(px(8.0f), px(8.0f)), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(px(300.0f), std::max(px(200.0f), vp->WorkSize.y - px(16.0f))), ImGuiCond_FirstUseEver);
+            // not over the status bar, which is drawn later in the frame and is not yet taken out of the work area (walks r1-01-start)
+            ImGui::SetNextWindowSize(ImVec2(px(300.0f), std::max(px(200.0f), vp->WorkSize.y - px(16.0f) - (theme().rowHeight + px(2.0f)))), ImGuiCond_FirstUseEver);
             browserWindow(a, &a.view.showBrowser);
         }
         if (a.view.showInspector) {

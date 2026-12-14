@@ -1056,6 +1056,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
         bool hovered = false;
         const bool pressed = drumStep("##hit", vel, st, ImVec2(L.stepW, h), color, &hovered);
         if (pressed) {
+            app.view.channel = channel;  // a hit selects the kit, which keeps its grid open (it folds when it is not selected and has notes)
             if (io.KeyShift && vel > 0) {
                 // Shift and a drag up or down: the velocity of this hit
                 g_velocity = VelocityDrag();

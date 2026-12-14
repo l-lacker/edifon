@@ -160,8 +160,13 @@ bool fromJson(const json::Value& in, const std::vector<std::uint8_t>& message, c
     applyValues(&v, params, in.get("values"), false, 0);
     if (hasOperators(kind))
         for (std::size_t op = 0; op < ops.size() && op < 4; op++) applyValues(&v, params, ops.at(op), true, (int)op);
+    // a four-operator algorithm needs its four operators stored
+    if (hasOperators(kind) && algorithmOperators(v.fm.alg) > v.fm.storedOperators) v.fm.storedOperators = (std::uint8_t)algorithmOperators(v.fm.alg);
     v.name = in.get("name").asString();
-    if (!decoded) clampVoice(&v, chip);
+    if (!decoded && !clampVoice(&v, chip)) {
+        if (findings != nullptr) findings->warn("project.voice_not_loaded", where + " is a kind of voice its chip cannot play");
+        return false;
+    }
     *out = v;
     return true;
 }

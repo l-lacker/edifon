@@ -103,6 +103,17 @@ TEST_CASE("project voices: the values win over the message, clamped; without a m
     CHECK(typed.kind == VoiceKind::Fm);
     CHECK(voiceParam(typed, VoiceParam::Ar, 1) == 3);
 
+    // a two-operator voice given a four-operator algorithm by hand stores four operators
+    Voice two = makeVoice(Chip::MA3, VoiceKind::Fm, 2);
+    json::Value t2 = json::parse(voiceToText(two));
+    json::Value v2 = t2.get("values");
+    v2.set("ALG", json::Value::integer(4));
+    t2.set("values", v2);
+    Voice four;
+    REQUIRE(voiceFromText(json::write(t2), &four));
+    CHECK(operatorCount(four) == 4);
+    CHECK(four.fm.storedOperators == 4);
+
     // a message of another kind is not used
     j.set("message", json::Value::string("F0 43"));
     Findings f;
@@ -114,7 +125,8 @@ TEST_CASE("project voices: text that is not a voice is refused and leaves the vo
     Voice keep = makeVoice(Chip::MA3, VoiceKind::Fm);
     keep.name = "Keep";
     const char* bad[] = {"", "hello", "{}", "{\"edifon\": \"song\"}", "{\"edifon\": \"voice\", \"chip\": 4, \"kind\": \"FM\"}",
-                         "{\"edifon\": \"voice\", \"chip\": 5, \"kind\": \"organ\"}", "{\"edifon\": \"voice\", \"chip\": 7, \"kind\": \"raw\"}", "[1, 2"};
+                         "{\"edifon\": \"voice\", \"chip\": 5, \"kind\": \"organ\"}", "{\"edifon\": \"voice\", \"chip\": 7, \"kind\": \"raw\"}", "[1, 2",
+                         "{\"edifon\": \"voice\", \"chip\": 2, \"kind\": \"wave\"}"};
     for (const char* t : bad) {
         Voice v = keep;
         Findings f;

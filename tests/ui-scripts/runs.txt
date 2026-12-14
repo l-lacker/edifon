@@ -150,3 +150,4 @@ walks/road3.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FO
 walks/road3b.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FOLDER={tmp}
 walks/road4.txt : --size 1280x800 ; EDIFON_SOUNDTUNE_DEMO={corpus}\GuitarMan.mp3 ; EDIFON_EXPORT_FOLDER={tmp}
 walks/road5.txt : --size 1280x800 ; EDIFON_BATCH_FILES={mididir}
+walks/import-now.txt : --size 1280x800 ; EDIFON_IMPORT_DEMO={midi} ; EDIFON_EXPORT_FOLDER={tmp}

@@ -96,8 +96,8 @@ void historyWindow(App& app, bool* open) {
     ImGui::BeginDisabled(busy);
     for (const history::Row& r : rows) {
         if (stepRow(r, width)) clicked = r.step;
-        // keep the current step in view when the tune changes
-        if (r.current && g_shownRevision != app.doc.revision()) {
+        // keep the current step in view when the tune changes (after a drag, not at each frame of it)
+        if (r.current && g_shownRevision != app.doc.revision() && !app.doc.inGesture()) {
             g_shownRevision = app.doc.revision();
             ImGui::SetScrollHereY(0.5f);
         }

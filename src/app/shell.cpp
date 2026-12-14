@@ -15,6 +15,7 @@
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 
@@ -745,8 +746,79 @@ void shortcuts(App& a) {
 
 }  // namespace
 
+// Which windows are open, kept in the layout file beside where they are, as an "[Edifon][Shown]" section of its own:
+// a layout without its windows would bring back the places but not the windows.
+struct RememberedWindow {
+    const char* name;
+    bool View::*shown;
+};
+const RememberedWindow kRemembered[] = {
+    {"Browser", &View::showBrowser}, {"Channels", &View::showChannels}, {"PianoRoll", &View::showPianoRoll},
+    {"Playlist", &View::showPlaylist}, {"Voice", &View::showVoice}, {"Song", &View::showSong},
+    {"Events", &View::showEvents}, {"Problems", &View::showProblems}, {"Inspector", &View::showInspector},
+    {"Speech", &View::showSpeech}, {"Samples", &View::showSamples}, {"Pictures", &View::showPictures},
+    {"WindowButtons", &View::showWindowButtons},
+};
+const int kRememberedCount = (int)(sizeof kRemembered / sizeof kRemembered[0]);
+
+struct RememberedState {
+    bool read[kRememberedCount] = {};   // a line was found for the window
+    bool value[kRememberedCount] = {};
+    bool last[kRememberedCount] = {};   // as they were in the last frame, to notice a change
+} g_shown;
+
+void* shownReadOpen(ImGuiContext*, ImGuiSettingsHandler*, const char* name) {
+    return std::strcmp(name, "Shown") == 0 ? (void*)&g_shown : nullptr;
+}
+
+void shownReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line) {
+    const char* eq = std::strchr(line, '=');
+    if (eq == nullptr) return;
+    const std::string name(line, (std::size_t)(eq - line));
+    for (int i = 0; i < kRememberedCount; i++)
+        if (name == kRemembered[i].name) {
+            g_shown.read[i] = true;
+            g_shown.value[i] = eq[1] == '1';
+        }
+}
+
+void shownWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out) {
+    const View& v = app().view;
+    out->appendf("[%s][Shown]\n", handler->TypeName);
+    for (const RememberedWindow& w : kRemembered) out->appendf("%s=%d\n", w.name, (v.*w.shown) ? 1 : 0);
+    out->append("\n");
+}
+
+// Once, at the first frame: the windows as they were when the program last closed.
+void restoreShown(View& v) {
+    for (int i = 0; i < kRememberedCount; i++) {
+        if (g_shown.read[i]) v.*kRemembered[i].shown = g_shown.value[i];
+        g_shown.last[i] = v.*kRemembered[i].shown;  // as found, not a change to save
+    }
+}
+
+// A window opened or closed marks the layout file for saving, as moving a window does.
+void noticeShown(const View& v) {
+    bool changed = false;
+    for (int i = 0; i < kRememberedCount; i++) {
+        const bool now = v.*kRemembered[i].shown;
+        changed = changed || now != g_shown.last[i];
+        g_shown.last[i] = now;
+    }
+    if (changed && !g_layoutPath.empty()) ImGui::MarkIniSettingsDirty();
+}
+
 void shellLoadLayout(const std::string& path) {
     g_layoutPath = path;
+    if (ImGui::FindSettingsHandler("Edifon") == nullptr) {
+        ImGuiSettingsHandler h;
+        h.TypeName = "Edifon";
+        h.TypeHash = ImHashStr("Edifon");
+        h.ReadOpenFn = shownReadOpen;
+        h.ReadLineFn = shownReadLine;
+        h.WriteAllFn = shownWriteAll;
+        ImGui::AddSettingsHandler(&h);
+    }
     std::vector<std::uint8_t> bytes;
     std::string error;
     if (path.empty() || !platform::fileExists(path) || !platform::readFile(path, &bytes, &error, 1u << 20) || bytes.empty()) return;
@@ -793,6 +865,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         a.view.showPianoRoll = settings().showPianoRoll;
         a.view.showPlaylist = settings().showPlaylist;
         a.view.showSong = settings().showSong;
+        restoreShown(a.view);  // the layout file knows them all, when there is one
         if (inspectorDevelopmentPath()[0] != 0) a.view.showInspector = true;
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
@@ -815,6 +888,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
     }
+    noticeShown(a.view);
     bool quit = false;
     if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);

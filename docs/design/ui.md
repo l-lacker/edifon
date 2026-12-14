@@ -68,8 +68,8 @@ The window frame and title bar are Windows' own, so it behaves like every other 
 | Help | F1 | the pages of the program's help, in the interface language: contents, a search with the line around each match, links, Back and Forward. F1 in a window opens that window's page. The pages are plain text under `src/app/help/<language>/`, built into the program; the markup is documented in `src/app/help/help_markup.h` |
 
 Windows dock into the workspace and can be torn off to float. The first layout shows Browser, Channels and Piano
-roll and nothing else. Where every window was is kept in `edifon-layout.ini` beside `edifon.ini` and comes back at
-the next start; View > "Reset the window layout" returns to the first one. A window opened for the first time goes
+roll and nothing else. Where every window was, and which ones were open (with the row of window buttons), is kept
+in `edifon-layout.ini` beside `edifon.ini` and comes back at the next start; View > "Reset the window layout" returns to the first one. A window opened for the first time goes
 to its home: Song with the Browser at the left, Playlist and Voice as tabs beside the Piano roll, Events and Problems
 in a strip under the editors, Inspector and Help floating. When its home is not on screen it floats in the middle.
 

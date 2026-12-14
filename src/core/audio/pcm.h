@@ -78,8 +78,11 @@ void padSilence(Sound& sound, std::size_t frames);
 // on each side) evaluated from a 512-phase table with linear interpolation between phases. The passband is flat to
 // 0.45 of the lower rate and everything above 0.5 of it is attenuated; the measured figures are in the test
 // tests/core/audio/test_pcm.cpp. Outside the sound the input is taken as silence. Loop points are scaled.
+// A result of more than kMaxResampledSamples samples (over 11 minutes of 48 kHz stereo) is refused: the sound comes
+// back empty, at the new rate.
+const std::size_t kMaxResampledSamples = 64u * 1024 * 1024;
 Sound resample(const Sound& sound, std::uint32_t rate);
-// Output frames for an input length: ceil(frames * to / from).
+// Output frames for an input length: ceil(frames * to / from), held to what a size_t can count.
 std::size_t resampledFrames(std::size_t frames, std::uint32_t from, std::uint32_t to);
 
 

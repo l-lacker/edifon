@@ -172,3 +172,33 @@ TEST_CASE("pcm: resampler passband ripple and aliasing") {
     CHECK(worstAlias < -85.0);
     CHECK(worstImage < -85.0);
 }
+
+TEST_CASE("pcm: a resampled sound too long to hold comes back empty instead of overflowing") {
+    // 8 channels at 1000 Hz to 384000 Hz: 1.4 million frames become 537 million, times 8 channels more than a 32-bit
+    // size_t counts. The count used to wrap and the resampler wrote past a small vector.
+    Sound s;
+    s.rate = 1000;
+    s.channels = 8;
+    s.samples.assign((std::size_t)1400000 * 8, 100);
+    const Sound r = resample(s, 384000);
+    CHECK(r.empty());
+    CHECK(r.rate == 384000);
+    CHECK(r.channels == 8);
+    CHECK(resampledFrames((std::size_t)-1, 1000, 384000) == (std::size_t)-1);
+    // a long sound within the limit still resamples
+    Sound ok;
+    ok.rate = 8000;
+    ok.samples.assign(8000, 1000);
+    CHECK(resample(ok, 16000).frames() == 16000);
+}
+
+TEST_CASE("pcm: removeDc on a sound with less than one frame does nothing") {
+    Sound s;
+    s.channels = 2;
+    s.samples = {5};  // half a frame: frames() is 0, empty() is not
+    removeDc(s);
+    CHECK(s.samples.size() == 1);
+    s.channels = -1;
+    removeDc(s);
+    CHECK(s.samples.size() == 1);
+}

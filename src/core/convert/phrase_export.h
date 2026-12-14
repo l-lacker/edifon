@@ -43,6 +43,17 @@ struct PhraseExportOptions {
 
 std::vector<std::uint8_t> exportPhrase(const Song& song, const PhraseExportOptions& options = PhraseExportOptions(), Findings* findings = nullptr);
 
+// What a phrase makes of a song voice (for the checks, which cannot include core/model/voice.h beside core/target.h):
+// whether it can be written (an MA-2 FM voice, or a phrase voice chunk kept as a raw voice), its kind and chip in
+// words, and what it takes of an L2 phrase's voice memory (the L2 manual 3.5.1: FM 2-op 16 bytes, 4-op 30, PCM 14).
+struct PhraseVoiceFacts {
+    bool carried = false;
+    const char* kind = "";
+    Chip chip = Chip::MA3;
+    int memoryBytes = 16;
+};
+PhraseVoiceFacts phraseVoiceFacts(const Voice& voice);
+
 // The phrase key of a MIDI key with an octave shift: octave 0..3 and key 1..12. False when the key cannot be written
 // with that shift.
 bool phraseKey(int midiKey, int shift, int* octave, int* key);

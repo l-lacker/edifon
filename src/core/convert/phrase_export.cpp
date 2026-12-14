@@ -15,6 +15,18 @@
 
 namespace edifon::core {
 
+PhraseVoiceFacts phraseVoiceFacts(const Voice& v) {
+    PhraseVoiceFacts f;
+    f.carried = (v.kind == VoiceKind::Raw && (v.rawType == 0xF0 || v.rawType == 0xF1) && !v.extra.empty()) || (v.kind == VoiceKind::Fm && v.chip == Chip::MA2);
+    f.kind = voiceKindName(v.kind);
+    f.chip = v.chip;
+    if (v.kind == VoiceKind::Raw && v.rawType == 0xF1) f.memoryBytes = 14;
+    else if (v.kind == VoiceKind::Raw) f.memoryBytes = v.extra.size() > 30 ? 30 : 16;  // a 4-op MA-5 EXVO is 40 bytes, a 2-op one 25
+    else if (v.kind == VoiceKind::Wave || v.kind == VoiceKind::AlWave) f.memoryBytes = 14;
+    else f.memoryBytes = operatorCount(v) == 4 ? 30 : 16;
+    return f;
+}
+
 bool phraseKey(int midiKey, int shift, int* octave, int* key) {
     const int rel = midiKey - (shift + 3) * 12;  // 1..48 for octaves 0..3 and keys 1..12
     if (rel < 1 || rel > 48) return false;

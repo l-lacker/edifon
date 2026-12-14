@@ -47,6 +47,8 @@ void voiceWindow(App& app, bool* open);
 void helpWindow(App& app, bool* open);
 // The Speech window: the tune's HV scripts, written, checked, drawn on a time line and started in the tune.
 void speechWindow(App& app, bool* open);
+// The "About this tune" window: what the tune is made of, per channel and as a whole, against what its chip allows (View menu).
+void statsWindow(App& app, bool* open);
 // The Pictures window: what the tune shows on the handset's screen (the graphics track), drawn and edited.
 void picturesWindow(App& app, bool* open);
 

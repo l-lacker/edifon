@@ -63,6 +63,8 @@ void nameVoice(const Song& song, const Channel& c, ChannelStats* out) {
         const char* name = presetName(song.target.chip, v.bankMsb, v.bankLsb, v.program);
         if (name != nullptr) out->voiceName = name;
     }
+    // no name known: what the interface shows for such a voice ("Bank 124/3, program 5")
+    if (out->voiceName.empty()) out->voiceName = voiceLabel(song, v);
 }
 
 // The most notes sounding together: a note sounds from its start up to, not including, its end.

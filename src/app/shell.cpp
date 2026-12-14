@@ -120,11 +120,11 @@ void buildDefaultLayout(ImGuiID dock, const ImGuiViewport* vp) {
 
 // Forgets where the windows were and shows the first layout again, with the windows it starts with.
 void resetLayout(App& a) {
-    static const char* const others[] = {"###song", "###voice", "###events", "###problems", "###inspector", "###help", "###gallery", "###speech", "###samples", "###pictures"};
+    static const char* const others[] = {"###song", "###voice", "###events", "###problems", "###inspector", "###help", "###gallery", "###speech", "###samples", "###pictures", "###stats"};
     for (const char* n : others) ImGui::ClearWindowSettings(n);
     a.view.showBrowser = a.view.showChannels = a.view.showPianoRoll = true;
     a.view.showPlaylist = a.view.showSong = a.view.showVoice = a.view.showEvents = a.view.showProblems = a.view.showInspector = false;
-    a.view.showSpeech = a.view.showSamples = a.view.showPictures = false;
+    a.view.showSpeech = a.view.showSamples = a.view.showPictures = a.view.showStats = false;
     g_layoutDone = false;
     g_resetLayout = true;
 }
@@ -370,6 +370,7 @@ void menuBar(App& a, bool* quit) {
         item(TR("Speech"), nullptr, &a.view.showSpeech, true);
         item(TR("Samples"), nullptr, &a.view.showSamples, true);
         item(TR("Pictures"), nullptr, &a.view.showPictures, true);
+        item(TR("About this tune"), nullptr, &a.view.showStats, true);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -834,7 +835,7 @@ const RememberedWindow kRemembered[] = {
     {"Browser", &View::showBrowser}, {"Channels", &View::showChannels}, {"PianoRoll", &View::showPianoRoll},
     {"Playlist", &View::showPlaylist}, {"Voice", &View::showVoice}, {"Song", &View::showSong},
     {"Events", &View::showEvents}, {"Problems", &View::showProblems}, {"Inspector", &View::showInspector},
-    {"Speech", &View::showSpeech}, {"Samples", &View::showSamples}, {"Pictures", &View::showPictures},
+    {"Speech", &View::showSpeech}, {"Samples", &View::showSamples}, {"Pictures", &View::showPictures}, {"Stats", &View::showStats},
     {"WindowButtons", &View::showWindowButtons},
 };
 const int kRememberedCount = (int)(sizeof kRemembered / sizeof kRemembered[0]);
@@ -967,10 +968,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showStats};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch"};
+                                   "speech", "samples", "pictures", "batch", "stats"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1041,6 +1042,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showPictures) {
             placeOnFirstOpen("###pictures", Home::BesidePianoRoll);
             picturesWindow(a, &a.view.showPictures);
+        }
+        if (a.view.showStats) {
+            placeOnFirstOpen("###stats", Home::Floating);
+            statsWindow(a, &a.view.showStats);
         }
     } else {
         std::string recentPath;

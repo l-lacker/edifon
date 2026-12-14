@@ -29,6 +29,7 @@ voice
 samples
 speech
 pictures
+stats
 inspector
 chipchooser
 settings

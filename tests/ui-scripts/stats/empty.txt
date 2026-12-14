@@ -1,0 +1,2 @@
+10 shot out/stats-empty.png
+12 quit

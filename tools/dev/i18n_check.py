@@ -22,13 +22,49 @@ CALL = re.compile(r'\b(?:TR|T|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"')
 STR = r'"((?:[^"\\]|\\.)*)"'
 # Sentences the core hands to the interface with English keys (core cannot call TR). Each pattern captures the sentence;
 # the interface looks them up with ui::T at run time, so they belong in the language files like every other text.
-CORE_FILES = ('src/core/batch.cpp', 'src/core/convert', 'src/core/model/voice.cpp')
+CORE_FILES = ('src/core/batch.cpp', 'src/core/convert', 'src/core/model/voice.cpp', 'src/core/check',
+              'src/app/windows/problems/problems_model.cpp')
 CORE_PATTERNS = (
     re.compile(r'\b(?:change|add)\(\s*(?:ctx\s*,\s*)?"[a-z0-9_.]+"\s*,\s*' + STR),                 # a Change: code, sentence
     re.compile(r'\b(?:skip|fail)\(\s*r\s*,\s*"[a-z0-9_.]+"\s*,\s*' + STR),                        # a result of the batch runner
     re.compile(r'\.message = ' + STR),
+    re.compile(r'\btranslate\(\s*' + STR + r'\)'),                                            # the problems model translating its own words
+    re.compile(r'\btext = ' + STR + r';'),                                                        # a sentence chosen before add()
+    re.compile(r'\badd\(\s*[^"]*?"check\.[a-z0-9_.]+"\s*,\s*' + STR),                # a problem found by a check
+    re.compile(r'\.fix\.description = ' + STR + r'\s*;'),                                       # what its fix does, when it has no numbers
+    re.compile(r'\.fix\.description = [^;"]*\?\s*' + STR + r'\s*:\s*"'),                       # ... one of two sentences (the first)
+    re.compile(r'\.fix\.description = [^;"]*\?\s*"(?:[^"\\]|\\.)*"\s*:\s*' + STR),               # ... and the second
     re.compile(r'\{P::\w+,\s*G::\w+,\s*"[^"]*",\s*' + STR),                                         # the name of a voice parameter
 )
+
+
+# Files with tables and models whose sentences reach the screen through TR(variable): every sentence-like literal in
+# them counts as a text of the interface. A literal that is not one (a script sample, a font name) goes in NOT_TEXT.
+LITERAL_FILES = (
+    'src/app/windows/samples/sample_model.cpp', 'src/app/windows/speech/speech_model.cpp',
+    'src/app/windows/events/event_list.cpp', 'src/app/windows/voice/voice_catalog.cpp',
+    'src/app/windows/voice/voice_model.h', 'src/app/windows/voice/voice_ui.h', 'src/app/windows/voice/voice_widgets.cpp',
+    'src/app/windows/events.cpp', 'src/app/live_input.cpp', 'src/app/windows/samples.cpp',
+    'src/app/windows/speech.cpp', 'src/app/windows/voice.cpp', 'src/app/windows/problems.cpp',
+    'src/app/windows/tune_tools/tools_model.cpp',
+)
+NOT_TEXT = {'ー', 'Demo ', 'Kick', 'Snare', 'Sweep', 'Long', 'Lead', 'Pad', 'Bell', 'Piano', 'Standard kit',
+            'a clause of N bytes; ...', '%lld %lld/%lld', '%lld/%lld', 'Change ',
+            'Preset: Fretless Bass (bank 0, program 36)', "This tune's own voice: Bell"}
+
+
+def sentence_like(s):
+    if len(s) < 4 or not re.search(r'[A-Za-z]{3}', s):
+        return False
+    if re.match(r'^[A-Z][A-Z0-9_]+$', s):  # the name of an environment variable
+        return False
+    if s in NOT_TEXT or s.startswith(('HV#', '#', '%s##', '%s###')) or '###' in s or '*.' in s:
+        return False
+    if re.match(r'^[a-z0-9_./:\\-]+$', s) or re.match(r'^[0-9A-Z]{8,}$', s):
+        return False
+    if re.match(r'^[%0-9a-zA-Z:. ]*(kHz|lld|%d|%u)[%0-9a-zA-Z:. ]*$', s) and ' ' not in s.strip():
+        return False
+    return s[0].isupper() or s[0] in '(%'
 
 
 def unescape_c(s):
@@ -48,6 +84,17 @@ def source_keys():
                     key = unescape_c(m.group(1))
                     if key:
                         keys.setdefault(key, []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
+    for entry in LITERAL_FILES:
+        path = os.path.join(ROOT, entry)
+        if not os.path.exists(path):
+            continue
+        for m in re.finditer(STR, open(path, encoding='utf-8').read()):
+            try:
+                key = unescape_c(m.group(1))
+            except UnicodeError:
+                continue
+            if sentence_like(key):
+                keys.setdefault(key, []).append(entry)
     for entry in CORE_FILES:
         full = os.path.join(ROOT, entry)
         paths = []

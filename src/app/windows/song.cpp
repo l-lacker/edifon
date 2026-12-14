@@ -171,7 +171,10 @@ bool allTextEmpty(const core::Info& i) {
 void songWindow(App& app, bool* open) {
     if (beginWindow(WindowTitle("Song", "song"), open)) {
         const Theme& t = theme();
-        const core::Song& song = app.doc.song();
+        // A copy held for the frame (cheap: the parts are shared). The master volume knob edits as a gesture, and each
+        // gestureEdit replaces the song in between; a reference to it dangled once the knob had moved twice.
+        const core::Song pinned = app.doc.song();
+        const core::Song& song = pinned;
         updateFacts(app);
 
         // The caption column is as wide as the longest caption in the current language, so that fields line up.
@@ -259,9 +262,15 @@ void songWindow(App& app, bool* open) {
             KnobOptions ko;
             ko.diameterAt100 = 28.0f;
             if (knob("##master", &volume, 0.0f, 127.0f, 100.0f, ko)) {
-                if (!app.doc.inGesture()) app.doc.beginGesture("Change master volume");
                 const int v = static_cast<int>(volume + 0.5f);
-                app.doc.gestureEdit([&](core::Song& s) { s.masterVolume = static_cast<std::uint8_t>(v < 0 ? 0 : (v > 127 ? 127 : v)); });
+                const auto set = [&](core::Song& s) { s.masterVolume = static_cast<std::uint8_t>(v < 0 ? 0 : (v > 127 ? 127 : v)); };
+                if (ImGui::IsItemActive()) {
+                    if (!app.doc.inGesture()) app.doc.beginGesture("Change master volume");
+                    app.doc.gestureEdit(set);
+                } else {
+                    // the wheel: a step of its own, since no release will end a gesture
+                    app.doc.edit("Change master volume", set);
+                }
             }
             if (ImGui::IsItemDeactivated() && app.doc.inGesture()) app.doc.endGesture();
             hint(TR("How loud the whole tune is, from 0 to 127. Drag up or down, or double-click to return to 100."));

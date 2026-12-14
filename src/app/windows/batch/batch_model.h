@@ -60,6 +60,10 @@ struct Plan {
     bool subfolders = true;  // adding a folder takes what is below it
 };
 
+// What the window starts with when no recipe was saved: the thing a beginner comes to do, MIDI files made into
+// ringtones: saved as Ringtone (MMF), fitted to the chip of new tunes (core::Chip as the setting stores it).
+Plan defaultPlan(int newTuneChip);
+
 core::Recipe toRecipe(const Plan& plan);
 Plan planFromRecipe(const core::Recipe& recipe);
 // True when the plan changes nothing in the songs (the files are only converted to another kind).
@@ -85,6 +89,12 @@ struct ResultRow {
     std::string reason;                 // a sentence in the user's language
     std::vector<std::string> changes;   // what was changed, one sentence each
     std::vector<std::string> notes;     // warnings and errors of the readers and writers, as the reader words them
+    // for a trial: what the file is and what it would become
+    core::FileKind inputKind = core::FileKind::Unknown;
+    core::FileKind outputKind = core::FileKind::Unknown;
+    std::uint64_t outputBytes = 0;      // the size of what would be written (0 when unknown)
+    core::Chip outputChip = core::Chip::MA3;
+    bool hasOutputChip = false;         // a ringtone or project is written for a chip: the fit's, or the one a MIDI file is read for
 };
 
 // The sentence of a message with its arguments put in, in the user's language (the English text is the key).

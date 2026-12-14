@@ -261,3 +261,16 @@ TEST_CASE("batch: a SMAF Phrase converted to Ringtone (MMF) is written as a ring
     edifon::core::importSmaf(edifon::core::ByteSpan(out), edifon::core::SmafImportOptions(), &h);
     CHECK_FALSE(h.hasErrors());
 }
+
+TEST_CASE("batch: a window with no saved recipe makes ringtones for the chip of new tunes") {
+    const Plan p = defaultPlan(5);
+    CHECK(p.recipe.outputKind == core::FileKind::Smaf);
+    CHECK(p.fit);
+    CHECK(p.recipe.fitTarget.chip == core::Chip::MA5);
+    const core::Recipe r = toRecipe(p);
+    CHECK(r.fit);
+    CHECK(r.readTarget.chip == core::Chip::MA5);
+    CHECK(defaultPlan(99).recipe.fitTarget.chip == core::Chip::MA3);  // a setting that is none of the chips
+    CHECK_FALSE(p.loudness);
+    CHECK_FALSE(p.tidy);
+}

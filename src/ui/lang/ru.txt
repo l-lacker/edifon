@@ -3506,3 +3506,15 @@ Each change you make is listed here by its name. Click one to take the tune back
 %d bar = %d такт
 %d bars = тактов: %d
 Nothing is wrong with the tune for its chip, and the list has advice. Click to open it. = Для своего чипа мелодия в порядке, а в списке есть советы. Щёлкните, чтобы открыть его.
+
+# Convert many files: what it makes
+Make %u {#ringtone|ringtones} = Сделать %u {#рингтон|рингтона|рингтонов}
+Make %u {#MIDI file|MIDI files} = Сделать %u {#файл MIDI|файла MIDI|файлов MIDI}
+Make %u {#project|projects} = Сделать %u {#проект|проекта|проектов}
+It becomes a ringtone for %s of about %s. = Получится рингтон для %s размером около %s.
+It becomes a ringtone of about %s. = Получится рингтон размером около %s.
+It becomes a MIDI file of about %s. = Получится файл MIDI размером около %s.
+It becomes a project of about %s. = Получится проект размером около %s.
+It becomes a file of another kind. = Получится файл другого вида.
+These things change: = Вот что изменится:
+The tune itself stays as it is. = Сама мелодия останется как есть.

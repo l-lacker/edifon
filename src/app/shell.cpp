@@ -27,6 +27,7 @@
 #include "ui/widgets.h"
 
 #include <cstring>
+#include <cfloat>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -1125,6 +1126,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showBrowser) {
             ImGui::SetNextWindowPos(vp->WorkPos + ImVec2(px(8.0f), px(8.0f)), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSize(ImVec2(px(300.0f), std::max(px(200.0f), vp->WorkSize.y - px(16.0f))), ImGuiCond_FirstUseEver);
+            // never down over the status bar: at the very first frame the work area did not leave room for it yet
+            const ImGuiWindow* placed = ImGui::FindWindowByName("###browser");
+            const float top = placed != nullptr ? std::max(vp->WorkPos.y, placed->Pos.y) : vp->WorkPos.y + px(8.0f);
+            ImGui::SetNextWindowSizeConstraints(ImVec2(px(160.0f), px(120.0f)), ImVec2(FLT_MAX, std::max(px(120.0f), vp->WorkPos.y + vp->WorkSize.y - px(8.0f) - top)));
             browserWindow(a, &a.view.showBrowser);
         }
         if (a.view.showInspector) {

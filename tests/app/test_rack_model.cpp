@@ -321,13 +321,33 @@ TEST_CASE("rack model: a drag paints only the steps that were under the hand, al
 TEST_CASE("rack model: Ctrl+Z during a drag ends the drag without ending a gesture") {
     edifon::app::Document doc;
     doc.reset(makeEmptySong(Target()), std::string());
-    doc.beginGesture("Set drum hits");
+    const std::uint64_t mine = doc.beginGesture("Set drum hits");
     doc.gestureEdit([](Song& s) { addNote(editPart(s, 0, 9), Note{0, 100, 36, 100}); });
-    CHECK(strokeState(true, doc.inGesture()) == Stroke::GoesOn);
-    CHECK(strokeState(false, doc.inGesture()) == Stroke::Released);
+    CHECK(strokeState(true, mine, doc.gestureId()) == Stroke::GoesOn);
+    CHECK(strokeState(false, mine, doc.gestureId()) == Stroke::Released);
     doc.undo();  // what Ctrl+Z does while the button is still held: the gesture is cancelled
     CHECK_FALSE(doc.inGesture());
-    CHECK(strokeState(true, doc.inGesture()) == Stroke::Undone);
-    CHECK(strokeState(false, doc.inGesture()) == Stroke::Undone);
+    CHECK(strokeState(true, mine, doc.gestureId()) == Stroke::Undone);
+    CHECK(strokeState(false, mine, doc.gestureId()) == Stroke::Undone);
     CHECK_FALSE(doc.canUndo());  // nothing was kept of the stroke
 }
+
+TEST_CASE("rack model: a drag that Ctrl+Z ended stays ended when a recording pass begins its own gesture") {
+    // review 6: a live recording pass opens a new "Record notes" gesture in the same frame as the Ctrl+Z that
+    // cancelled the drag's; the drag must not take that gesture for its own and paint into it
+    edifon::app::Document doc;
+    doc.reset(makeEmptySong(Target()), std::string());
+    const std::uint64_t mine = doc.beginGesture("Set steps");
+    doc.gestureEdit([](Song& s) { addNote(editPart(s, 0, 0), Note{0, 100, 60, 100}); });
+    doc.undo();
+    const std::uint64_t recording = doc.beginGesture("Record notes");
+    CHECK(doc.inGesture());
+    CHECK(recording != mine);
+    CHECK(doc.gestureId() == recording);
+    CHECK(strokeState(true, mine, doc.gestureId()) == Stroke::Undone);
+    CHECK(strokeState(false, mine, doc.gestureId()) == Stroke::Undone);  // the recording's gesture is not ended for it
+    CHECK(strokeState(true, recording, doc.gestureId()) == Stroke::GoesOn);
+    // a drag that never began a gesture is never going on
+    CHECK(strokeState(true, 0, 0) == Stroke::Undone);
+}
+

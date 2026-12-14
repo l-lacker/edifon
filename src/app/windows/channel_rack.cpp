@@ -52,6 +52,7 @@ struct StepPaint {
     int steps = 0;
     bool value = false;  // what the drag does to the steps it crosses
     int key = 60;
+    std::uint64_t gesture = 0;  // the document's gesture it began
     int last = -1;       // the step the mouse was over last frame
     int first = -1;      // the first step the rack showed then (-1: not known yet)
     std::vector<int> done;
@@ -72,6 +73,7 @@ struct DrumPaint {
     int button = 0;
     int channel = -1, pattern = -1, key = 0, steps = 0;
     bool value = false;
+    std::uint64_t gesture = 0;  // the document's gesture it began
     int last = -1;
     int first = -1;  // the first step the rack showed at the last frame (-1: not known yet)
     std::vector<int> done;
@@ -83,6 +85,7 @@ struct VelocityDrag {
     int channel = -1, pattern = -1, key = 0, step = 0;
     int start = 100;     // the velocity when the drag began
     float startY = 0.0f;
+    std::uint64_t gesture = 0;  // the document's gesture it began
 };
 
 // A drum sound being heard while its name button is held.
@@ -436,6 +439,7 @@ void paintStep(App& app, int step) {
     const core::Part* part = partOf(app.doc.song(), g_paint.pattern, g_paint.channel);
     const std::vector<bool> on = rack::stepStates(part, g_paint.steps);
     if (on[(std::size_t)step] == g_paint.value) return;  // nothing to change: no undo step either
+    if (app.doc.gestureId() != g_paint.gesture) return;  // not into another gesture
     g_paint.done.push_back(step);
     const StepPaint p = g_paint;
     app.doc.gestureEdit([&p](core::Song& s) {
@@ -454,15 +458,15 @@ void startPaint(App& app, int channel, int pattern, int steps, int button, bool 
     g_paint.value = value;
     g_paint.key = rack::stepKey(app.doc.song(), pattern, channel);
     g_paint.last = step;
-    app.doc.beginGesture(value ? "Set steps" : "Clear steps");
+    g_paint.gesture = app.doc.beginGesture(value ? "Set steps" : "Clear steps");
     paintStep(app, step);
 }
 
 void endPaintIfReleased(App& app) {
     if (!g_paint.active) return;
-    const rack::Stroke s = rack::strokeState(ImGui::IsMouseDown(g_paint.button), app.doc.inGesture());
+    const rack::Stroke s = rack::strokeState(ImGui::IsMouseDown(g_paint.button), g_paint.gesture, app.doc.gestureId());
     if (s == rack::Stroke::GoesOn) return;
-    g_paint.active = false;  // let go, or undone under the hand (Ctrl+Z): then there is no gesture left to end
+    g_paint.active = false;  // let go, or undone under the hand (Ctrl+Z): then its gesture is gone, and another is not ours to end
     if (s == rack::Stroke::Released) app.doc.endGesture();
 }
 
@@ -980,6 +984,7 @@ void paintDrumStep(App& app, int step) {
     if (!g_drum.active || step < 0 || step >= g_drum.steps) return;
     const core::Part* part = partOf(app.doc.song(), g_drum.pattern, g_drum.channel);
     if (!drumStepChanges(part, g_drum.key, step, g_drum.value)) return;
+    if (app.doc.gestureId() != g_drum.gesture) return;  // not into another gesture
     g_drum.done.push_back(step);
     const DrumPaint p = g_drum;
     app.doc.gestureEdit([&p](core::Song& s) {
@@ -990,14 +995,14 @@ void paintDrumStep(App& app, int step) {
 
 void endDrumGestures(App& app) {
     if (g_drum.active) {
-        const rack::Stroke s = rack::strokeState(ImGui::IsMouseDown(g_drum.button), app.doc.inGesture());
+        const rack::Stroke s = rack::strokeState(ImGui::IsMouseDown(g_drum.button), g_drum.gesture, app.doc.gestureId());
         if (s != rack::Stroke::GoesOn) g_drum.active = false;  // let go, or undone under the hand (Ctrl+Z)
         if (s == rack::Stroke::Released) app.doc.endGesture();
     }
-    if (g_velocity.active && !app.doc.inGesture()) g_velocity.active = false;  // undone under the hand
+    if (g_velocity.active && app.doc.gestureId() != g_velocity.gesture) g_velocity.active = false;  // undone under the hand
     if (g_velocity.active && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         g_velocity.active = false;
-        if (app.doc.inGesture()) {
+        {
             const core::Part* part = partOf(app.doc.song(), g_velocity.pattern, g_velocity.channel);
             const std::vector<int> v = rack::stepVelocities(part, g_velocity.key, g_velocity.step + 1);
             if (v[(std::size_t)g_velocity.step] == g_velocity.start) app.doc.cancelGesture();
@@ -1079,7 +1084,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
                 g_velocity.step = st;
                 g_velocity.start = vel;
                 g_velocity.startY = io.MousePos.y;
-                app.doc.beginGesture("Change velocity");
+                g_velocity.gesture = app.doc.beginGesture("Change velocity");
             } else {
                 g_drum = DrumPaint();
                 g_drum.active = true;
@@ -1090,7 +1095,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
                 g_drum.steps = L.total;
                 g_drum.value = vel == 0;  // a click on an empty step sets hits, on a set one clears them
                 g_drum.last = st;
-                app.doc.beginGesture(g_drum.value ? "Set drum hits" : "Clear drum hits");
+                g_drum.gesture = app.doc.beginGesture(g_drum.value ? "Set drum hits" : "Clear drum hits");
                 paintDrumStep(app, st);
             }
         } else if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
@@ -1103,7 +1108,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
             g_drum.steps = L.total;
             g_drum.value = false;
             g_drum.last = st;
-            app.doc.beginGesture("Clear drum hits");
+            g_drum.gesture = app.doc.beginGesture("Clear drum hits");
             paintDrumStep(app, st);
         }
         if (hovered && vel > 0) {
@@ -1146,7 +1151,7 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
     if (g_velocity.active && g_velocity.channel == channel && g_velocity.key == key && g_velocity.pattern == pattern) {
         const int next = rack::nudgeVelocity(g_velocity.start, (int)std::floor((g_velocity.startY - io.MousePos.y) / std::max(1.0f, px(1.0f))));
         const VelocityDrag d = g_velocity;
-        app.doc.gestureEdit([d, next](core::Song& s) { rack::setHitVelocity(core::editPart(s, d.pattern, d.channel), d.key, d.step, next); });
+        if (app.doc.gestureId() == d.gesture) app.doc.gestureEdit([d, next](core::Song& s) { rack::setHitVelocity(core::editPart(s, d.pattern, d.channel), d.key, d.step, next); });
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
     }
     at(L.x0, top);

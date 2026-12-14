@@ -57,11 +57,20 @@ inline void keyName(int key, char* out, std::size_t size) {
     std::snprintf(out, size, "%s%d", names[k], (key - k) / 12);
 }
 
+// Gives "flags" one entry a note: the ones there are kept, new ones are zero. Built whole rather than with resize(),
+// which GCC 16 inlines into a false -Wstringop-overflow when the vector may be empty.
+inline void fitFlags(std::vector<std::uint8_t>& flags, std::size_t count) {
+    if (flags.size() == count) return;
+    std::vector<std::uint8_t> fitted(count, 0);
+    for (std::size_t i = 0; i < flags.size() && i < count; i++) fitted[i] = flags[i];
+    flags.swap(fitted);
+}
+
 inline Notes withFlags(const std::vector<Note>& notes, const std::vector<std::uint8_t>& flags) {
     Notes n;
     n.notes = notes;
     n.flags = flags;
-    n.flags.resize(notes.size(), 0);
+    fitFlags(n.flags, notes.size());
     return n;
 }
 
@@ -152,7 +161,7 @@ inline Hit hitNote(const std::vector<Note>& notes, Tick longest, double tick, in
 // Sets "mask" on every note inside the rectangle of ticks [t0, t1) and keys k0..k1 (both included); the corners
 // may come in any order.
 inline void flagRect(const std::vector<Note>& notes, std::vector<std::uint8_t>& flags, Tick longest, double t0, double t1, int k0, int k1, std::uint8_t mask) {
-    flags.resize(notes.size(), 0);
+    fitFlags(flags, notes.size());
     if (t1 < t0) std::swap(t0, t1);
     if (k1 < k0) std::swap(k0, k1);
     const IndexRange r = candidates(notes, t0, t1, longest);
@@ -165,7 +174,7 @@ inline void flagRect(const std::vector<Note>& notes, std::vector<std::uint8_t>& 
 // Sets "mask" on the notes a stroke from (t0, key coordinate c0) to (t1, c1) passes over, looking at "samples"
 // points along it (at least the two ends).
 inline void flagAlong(const std::vector<Note>& notes, std::vector<std::uint8_t>& flags, Tick longest, double t0, double c0, double t1, double c1, int samples, std::uint8_t mask) {
-    flags.resize(notes.size(), 0);
+    fitFlags(flags, notes.size());
     if (samples < 2) samples = 2;
     if (samples > 4096) samples = 4096;
     for (int s = 0; s < samples; s++) {

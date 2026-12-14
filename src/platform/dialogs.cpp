@@ -7,7 +7,23 @@
 #include <commdlg.h>
 #include <shlobj.h>
 
+#include <cstdio>
+
 namespace edifon::platform {
+
+namespace {
+bool g_refused = false;
+
+bool refused(const char* what, const std::string& title) {
+    if (!g_refused) return false;
+    std::fprintf(stderr, "refused in a hidden run: %s \"%s\"\n", what, title.c_str());
+    std::fflush(stderr);
+    return true;
+}
+}  // namespace
+
+void refuseDialogs(bool refuse) { g_refused = refuse; }
+bool dialogsRefused() { return g_refused; }
 
 namespace detail {
 
@@ -82,6 +98,7 @@ int CALLBACK browseCallback(HWND window, UINT message, LPARAM, LPARAM data) {
 bool openFileDialog(void* owner, const OpenFileOptions& options, std::vector<std::string>* paths) {
     if (!paths) return false;
     paths->clear();
+    if (refused("the Open dialog", options.title)) return false;
     const std::wstring filter = detail::buildFilterString(options.filters);
     const std::wstring title = widen(options.title);
     const std::wstring startDir = widen(options.startDir);
@@ -107,6 +124,7 @@ bool openFileDialog(void* owner, const OpenFileOptions& options, std::vector<std
 bool saveFileDialog(void* owner, const SaveFileOptions& options, std::string* path) {
     if (!path) return false;
     path->clear();
+    if (refused("the Save dialog", options.title)) return false;
     const std::wstring filter = detail::buildFilterString(options.filters);
     const std::wstring title = widen(options.title);
     const std::wstring startDir = widen(options.startDir);
@@ -135,6 +153,7 @@ bool saveFileDialog(void* owner, const SaveFileOptions& options, std::string* pa
 bool chooseFolder(void* owner, const std::string& title, const std::string& startDir, std::string* path) {
     if (!path) return false;
     path->clear();
+    if (refused("the folder chooser", title)) return false;
     // The new-style dialog needs COM in a single-threaded apartment. If the thread is already set up some other
     // way, the dialog still works and we must not undo someone else's initialisation.
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -164,6 +183,7 @@ bool chooseFolder(void* owner, const std::string& title, const std::string& star
 }
 
 bool showMessage(void* owner, MessageKind kind, const std::string& title, const std::string& text) {
+    if (refused("a message box", title)) return false;
     UINT flags = MB_SETFOREGROUND;
     switch (kind) {
         case MessageKind::Information: flags |= MB_OK | MB_ICONINFORMATION; break;

@@ -12,8 +12,6 @@ namespace {
 
 const std::uint8_t kLayoutFlag = 0xF0 | 2 << 2 | 2;
 
-bool isColourTag(std::uint8_t tag) { return tag == 0x10 || tag == 0x11 || tag == 0x14 || tag == 0x15; }
-
 void item(ByteWriter& w, std::uint32_t type, const std::vector<std::uint8_t>& data) {
     w.u8((std::uint8_t)type);
     writeGtrLength(w, (std::uint32_t)data.size());

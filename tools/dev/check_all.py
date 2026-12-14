@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The check before a release: build MSVC debug and the MinGW release preset, put the engines beside both (when the
-reference copies are there), run both test programs and the compatibility audit. One line per step with PASS, FAIL
-or SKIP and the time it took; the full output of each step is in build/check-all/<step>.log.
+reference copies are there), run both test programs and the compatibility audit, and list the interface texts without a Russian translation. One
+line per step with PASS, FAIL, SKIP or NOTE and the time it took; the full output of each step is in build/check-all/<step>.log.
 
 Called by tools/dev/check-all.cmd. Standard library only (the audit itself needs pefile). Exit status 0 when no step
-failed. A skipped step (no engines, no pefile) is not a failure, but it is said.
+failed. A skipped step (no engines, no pefile) is not a failure, but it is said. The Russian check only reports
+(NOTE) until the translation is complete (branch wt/russian); then it should fail like the others.
 """
 import os
 import subprocess
@@ -21,8 +22,8 @@ def bin_dir(preset):
     return os.path.join(ROOT, 'build', preset, 'bin')
 
 
-def run(name, command, cwd=ROOT, skip_codes=()):
-    """Runs one step; returns 'PASS', 'FAIL' or 'SKIP'."""
+def run(name, command, cwd=ROOT, skip_codes=(), report_only=False):
+    """Runs one step; returns 'PASS', 'FAIL', 'SKIP' or, for a step that only reports, 'NOTE'."""
     log = os.path.join(LOGS, name.replace(' ', '-') + '.log')
     start = time.time()
     with open(log, 'w', encoding='utf-8', errors='replace') as fh:
@@ -34,7 +35,7 @@ def run(name, command, cwd=ROOT, skip_codes=()):
             fh.write('could not start: %s\n' % e)
             rc = -1
     took = time.time() - start
-    result = 'PASS' if rc == 0 else ('SKIP' if rc in skip_codes else 'FAIL')
+    result = 'PASS' if rc == 0 else ('SKIP' if rc in skip_codes else ('NOTE' if report_only else 'FAIL'))
     print('%-4s %7.1f s  %s' % (result, took, name))
     if result != 'PASS':
         with open(log, encoding='utf-8', errors='replace') as fh:
@@ -88,10 +89,15 @@ def main():
         print('FAIL     0.0 s  audit: build/%s/programs.txt is missing' % MINGW)
         results.append('FAIL')
 
+    # The Russian texts: reported, not failed, until the translation is complete (branch wt/russian).
+    results.append(run('russian texts', [sys.executable, '-I', os.path.join(tools, 'dev', 'i18n_check.py')],
+                       report_only=True))
+
     failed = results.count('FAIL')
     skipped = results.count('SKIP')
-    print('%s: %d steps, %d failed, %d skipped. Not checked here: a run on a real Windows XP or 7.'
-          % ('FAILED' if failed else 'ALL PASSED', len(results), failed, skipped))
+    noted = results.count('NOTE')
+    print('%s: %d steps, %d failed, %d skipped%s. Not checked here: a run on a real Windows XP or 7.'
+          % ('FAILED' if failed else 'ALL PASSED', len(results), failed, skipped, ', %d to look at' % noted if noted else ''))
     return 1 if failed else 0
 
 

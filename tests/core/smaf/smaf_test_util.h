@@ -1,6 +1,7 @@
 // Helpers to build SMAF bytes by hand in tests, and to find the corpus.
 #pragma once
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -15,21 +16,27 @@ namespace smaftest {
 
 typedef std::vector<std::uint8_t> Bytes;
 
+// The helpers build each vector at its final size: push_back, insert and resize on a vector that may be empty trip
+// false -Wstringop-overflow warnings in GCC 16 when it inlines them (the SSE2 preset most of all).
+
 inline Bytes bytes(std::initializer_list<int> v) {
-    Bytes b;
-    for (int x : v) b.push_back((std::uint8_t)x);
+    Bytes b(v.size());
+    std::size_t i = 0;
+    for (int x : v) b[i++] = (std::uint8_t)x;
     return b;
 }
 
 inline Bytes str(const char* s) { return Bytes(s, s + std::char_traits<char>::length(s)); }
 
-inline Bytes operator+(Bytes a, const Bytes& b) {
-    a.insert(a.end(), b.begin(), b.end());
-    return a;
+inline Bytes operator+(const Bytes& a, const Bytes& b) {
+    Bytes out(a.size() + b.size());
+    std::copy(a.begin(), a.end(), out.begin());
+    std::copy(b.begin(), b.end(), out.begin() + (std::ptrdiff_t)a.size());
+    return out;
 }
 
 inline void be32(Bytes& b, std::uint32_t v) {
-    for (int s = 24; s >= 0; s -= 8) b.push_back((std::uint8_t)(v >> s));
+    b = b + Bytes{(std::uint8_t)(v >> 24), (std::uint8_t)(v >> 16), (std::uint8_t)(v >> 8), (std::uint8_t)v};
 }
 
 inline Bytes chunk(std::uint32_t id, const Bytes& body) {
@@ -49,9 +56,7 @@ inline Bytes file(const Bytes& chunks) {
     be32(b, (std::uint32_t)chunks.size() + 2);
     b = b + chunks;
     const std::uint16_t crc = edifon::core::smaf::crc16(edifon::core::ByteSpan(b));
-    b.push_back((std::uint8_t)(crc >> 8));
-    b.push_back((std::uint8_t)crc);
-    return b;
+    return b + Bytes{(std::uint8_t)(crc >> 8), (std::uint8_t)crc};
 }
 
 inline Bytes cnti(int type, int cls = 0, int code = 1, const Bytes& options = Bytes()) {
@@ -60,9 +65,11 @@ inline Bytes cnti(int type, int cls = 0, int code = 1, const Bytes& options = By
 
 // A score track: header (format, sequence type 0, D = G) with zero channel status, then the sub-chunks.
 inline Bytes mtr(int number, int format, const Bytes& subchunks, int timebase = 2) {
-    Bytes h = bytes({format, 0, timebase, timebase});
     const std::size_t n = format == 0 ? 2 : format == 3 ? 32 : 16;
-    h.resize(h.size() + n, 0);
+    Bytes h(4 + n, 0);
+    h[0] = (std::uint8_t)format;
+    h[2] = (std::uint8_t)timebase;
+    h[3] = (std::uint8_t)timebase;
     return chunk(edifon::core::smaf::chunkId3("MTR", (std::uint8_t)number), h + subchunks);
 }
 

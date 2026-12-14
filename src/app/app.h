@@ -30,6 +30,8 @@ struct View {
     bool showEvents = false;    // the Events window: a channel's events as a list
     bool showProblems = false;  // the Problems window: what the checks found
     bool showVoice = false;     // the Voice window: the selected channel's voice
+    // inspector
+    bool showInspector = false;  // the Inspector window: a ringtone file as it is on disk
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

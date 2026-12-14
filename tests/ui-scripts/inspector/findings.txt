@@ -1,0 +1,7 @@
+4 move 676 499
+5 click
+8 shot build/ui-shots/inspector/findings-1-open.png
+9 move 500 527
+10 click
+13 shot build/ui-shots/inspector/findings-2-selected.png
+14 quit

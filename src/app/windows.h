@@ -17,6 +17,12 @@ void playlistWindow(App& app, bool* open);
 void songWindow(App& app, bool* open);
 void eventsWindow(App& app, bool* open);
 void problemsWindow(App& app, bool* open);
+// The Inspector: a ringtone file as it is on disk, with every chunk, field and byte (F12).
+void inspectorWindow(App& app, bool* open);
+// Offers a dropped file to the Inspector. True when the Inspector is on screen under the mouse and took it (an .mmf).
+bool inspectorAcceptDrop(const std::string& path);
+// The file named by the development switch EDIFON_INSPECT, or "".
+const char* inspectorDevelopmentPath();
 // The Voice window: the voice of the selected channel, chosen from the chip's own or edited.
 void voiceWindow(App& app, bool* open);
 

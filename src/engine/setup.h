@@ -163,15 +163,15 @@ struct InstallResult {
 std::string installRoot(Step* reason = nullptr);
 
 // Copies each pair into <root>\\<engine>\\, checks the copies by hash, and never puts a lesser build over a better
-// one. A build that is not the reference is recorded as accepted by the user (accepted.txt in the engine folder),
-// because the engine host plays only reference builds unless told otherwise.
+// one. A build that is not the reference is recorded as accepted by the user (in the user's registry, consent.h, with
+// both hashes), because the engine host plays only reference builds unless told otherwise.
 InstallResult install(const std::vector<EnginePair>& pairs, const InstallOptions& options);
 
 // Installs from what the user gave: folders (searched with their subfolders) and single files (dropped on a window;
 // the folder of each is looked at for its partner). The best usable pair of each engine is installed.
 InstallResult installFrom(const std::vector<std::string>& paths, const InstallOptions& options);
 
-// True when accepted.txt in the engine folder names the hashes of both files there.
+// True when the user's consent for the engine folder (consent.h) names the hashes of both files there now.
 bool userAccepted(const std::string& engineFolder, const std::string& engine);
 
 // --- what can play now ------------------------------------------------------------------------------------------

@@ -218,7 +218,6 @@ TEST_CASE("engine host: the read marks follow on from block to block") {
     REQUIRE(c.load(core::ByteSpan(data)).ok);
     REQUIRE(c.setLeadBlocks(64) == 0);
     REQUIRE(c.play(1) == 0);
-    for (int i = 0; i < 400 && c.bufferedBlocks() < 60; i++) Sleep(10);  // let the host fill the ring
     std::vector<std::int16_t> pcm(4096 * 2);
     Client::ReadMark marks[32];
     bool have = false;
@@ -226,8 +225,17 @@ TEST_CASE("engine host: the read marks follow on from block to block") {
     int checked = 0, silent = 0;
     for (int round = 0; round < 40; round++) {
         const std::uint32_t frames = 333 + (std::uint32_t)(round * 97) % 900;  // uneven, as a device's periods may be
+        // wait (with a deadline) until the ring holds what this read takes: on a busy machine the host may be behind,
+        // and an empty ring gives silence by design, which is not what this test is about (review 5)
+        const unsigned need = frames / kBlockFrames + 2;
+        for (int i = 0; i < 500 && c.bufferedBlocks() < need; i++) Sleep(10);
+        const bool filled = c.bufferedBlocks() >= need;
         unsigned count = 0;
         c.read(pcm.data(), frames, marks, 32, &count);
+        if (!filled) {  // not counted: the host was behind
+            have = false;
+            continue;
+        }
         REQUIRE(count >= 1);
         for (unsigned k = 0; k < count; k++) {
             const std::uint32_t end = k + 1 < count ? marks[k + 1].frame : frames;
@@ -479,4 +487,33 @@ TEST_CASE("engine host: the pass count is that of the first start after a load")
     CHECK(wrapsAfter(false));
     CHECK_FALSE(wrapsAfter(true));
     CHECK(c.render(256) == kBadArgument);
+}
+
+TEST_CASE("engine host: an engine folder with other DLLs in it is refused") {
+    if (!haveEngine(Chip::Ma5)) return;
+    const std::string from = findEngineFolder(Chip::Ma5);
+    char temp[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    const std::string folder = std::string(temp) + "edifon-test-engine-" + std::to_string(GetCurrentProcessId());
+    REQUIRE(platform::makeDirs(folder, nullptr));
+    for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) {
+        std::vector<std::uint8_t> bytes;
+        REQUIRE(platform::readFile(platform::join(from, name), &bytes, nullptr));
+        REQUIRE(platform::writeFileAtomic(platform::join(folder, name), bytes, nullptr));
+    }
+    const std::uint8_t junk[16] = {0};
+    REQUIRE(platform::writeFileAtomic(platform::join(folder, "winmm.dll"), junk, sizeof junk, nullptr));
+    Client c;
+    ClientOptions o;
+    o.folder = folder;
+    std::string error;
+    CHECK_FALSE(c.start(Chip::Ma5, o, &error));
+    CHECK(error.find("winmm.dll") != std::string::npos);
+    // without it, the same folder plays
+    platform::removeFile(platform::join(folder, "winmm.dll"), nullptr);
+    Client c2;
+    CHECK_MESSAGE(c2.start(Chip::Ma5, o, &error), error);
+    c2.shutdown();
+    for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) platform::removeFile(platform::join(folder, name), nullptr);
+    RemoveDirectoryA(folder.c_str());
 }

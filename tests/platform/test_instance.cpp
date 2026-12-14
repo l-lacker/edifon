@@ -96,3 +96,22 @@ TEST_CASE("instance: other WM_COPYDATA messages are not taken for a path") {
     CHECK(path == "unchanged");
     CHECK_FALSE(readForwardedPath(nullptr, &path));
 }
+
+TEST_CASE("instance: devices and pipes are not taken for a path, long file paths are") {
+    auto read = [](const std::string& text) {
+        COPYDATASTRUCT cd;
+        cd.dwData = 0x504F4445;
+        cd.cbData = (DWORD)text.size();
+        cd.lpData = (void*)text.data();
+        std::string path;
+        return readForwardedPath(&cd, &path);
+    };
+    CHECK_FALSE(read("\\\\.\\COM1"));
+    CHECK_FALSE(read("\\\\.\\pipe\\edifon"));
+    CHECK_FALSE(read("//./PhysicalDrive0"));
+    CHECK_FALSE(read("\\\\?\\GLOBALROOT\\Device\\Null"));
+    CHECK(read("\\\\?\\C:\\Tunes\\song.mmf"));
+    CHECK(read("\\\\?\\UNC\\server\\share\\song.mmf"));
+    CHECK(read("\\\\server\\share\\song.mmf"));
+    CHECK(read("C:\\Tunes\\song.mmf"));
+}

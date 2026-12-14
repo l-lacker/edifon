@@ -95,6 +95,21 @@ TEST_CASE("speech: problems are placed in the text with their numbers") {
     CHECK(c.problems[0].textEnd == (std::uint32_t)longClause.size());
 }
 
+TEST_CASE("speech: a script made to have a problem at every token is laid out once, each problem at its token") {
+    // the fourth review's crafted script: one finding per token, which a lookup per finding made quadratic
+    std::string text = "HV#J";
+    for (int i = 0; i < 4000; i++) text += "V9";
+    const Layout l = layoutScript(text);
+    REQUIRE(l.problems.size() >= 4000);
+    for (std::size_t i = 0; i < l.problems.size(); i += 97) {
+        const Problem& p = l.problems[i];
+        if (p.token < 0 || p.code == "hv.clause_length") continue;  // a clause runs on to its end
+        CHECK(l.tokenBegin[(std::size_t)p.token] == p.textBegin);
+        CHECK(p.textEnd == l.tokenEnd[(std::size_t)p.token]);
+    }
+    CHECK(l.problems.back().textBegin == (std::uint32_t)text.size() - 2);
+}
+
 TEST_CASE("speech: the words of a script, numbers, new scripts and dialects") {
     CHECK(firstWords("HV#JS50V4\xE3\x81\x93\xE3\x82\x93[memo]\r\n\xE3\x81\xAB", 10) == "\xE3\x81\x93\xE3\x82\x93 \xE3\x81\xAB");
     CHECK(firstWords("HV#J\xE3\x81\x82\xE3\x81\x84\xE3\x81\x86", 2) == "\xE3\x81\x82\xE3\x81\x84...");

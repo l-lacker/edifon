@@ -13,6 +13,7 @@
 #include "app/windows.h"
 #include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
+#include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
 #include "imgui.h"
@@ -152,6 +153,7 @@ bool saveAs(App& a) {
     Problem problem;
     if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -416,6 +418,12 @@ void menuBar(App& a, bool* quit) {
                 a.view.tuneTool = i;
                 a.view.showTuneTools = true;
             }
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("Find the patterns..."), nullptr, false, a.haveDocument)) a.view.showPatternize = true;
+        hint(TR("Splits a tune that is one long pattern into the patterns it repeats"));
+        const bool many = a.haveDocument && (a.doc.song().patterns.size() > 1 || a.doc.song().playlist.size() > 1);
+        if (ImGui::MenuItem(TR("Make it one pattern"), nullptr, false, many)) joinIntoOnePattern(a);
+        hint(TR("Joins the whole tune into one long pattern, as one step that Undo takes back"));
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
@@ -760,7 +768,8 @@ void statusBar(App& a) {
         const char* text = currentHint();
         const std::string playerLine = a.player.statusLine();
         if (text[0] != 0) ImGui::TextUnformatted(text);
-        else if (!playerLine.empty()) {
+        else if (a.haveDocument && drawRingtoneNotice(a)) {
+        } else if (!playerLine.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(playerLine.c_str());
             ImGui::PopStyleColor();
@@ -1073,6 +1082,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
+    if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

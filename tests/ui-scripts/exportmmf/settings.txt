@@ -1,0 +1,10 @@
+# The Settings dialog, Ringtones section. It does not press the registering button: that changes the registry.
+5 move 148 14
+8 click
+12 move 160 184
+14 click
+20 move 373 338
+22 click
+28 shot out/exm-settings.png
+30 press escape
+34 quit

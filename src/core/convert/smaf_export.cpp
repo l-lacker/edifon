@@ -1889,6 +1889,11 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     const Bytes gfx = graphicsChunkData(song);
     const bool gfxSame = before != nullptr && !options.reencode && gfx == graphicsChunkData(*before);
     bool gfxPlaced = false;
+    // the graphics track import read: the first GTR chunk, whatever its number (smaf_media.cpp); that one is replaced
+    std::size_t gfxSource = (std::size_t)-1;
+    if (src != nullptr)
+        for (std::size_t i = 0; i < src->file.chunks.size() && gfxSource == (std::size_t)-1; i++)
+            if (src->file.chunks[i].hasPrefix(smaf::id::kGraphicsTrack)) gfxSource = i;
     std::vector<bool> placed(specs.size(), false);
     std::size_t lastScore = out.chunks.size();
     if (src != nullptr) {
@@ -1897,13 +1902,14 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             const smaf::Chunk& c = src->file.chunks[ci2];
             if (c.id == smaf::id::kContents || c.id == smaf::id::kOptional) continue;
             // the graphics track: as it was while the song's pictures write the same, else the song's (none: gone)
-            if (c.hasPrefix(smaf::id::kGraphicsTrack) && c.number() == 0 && !gfxPlaced) {
+            if (ci2 == gfxSource) {
                 gfxPlaced = true;
                 if (gfxSame) {
                     out.chunks.push_back(c);
                     countPart(true);
-                } else if (!gfx.empty()) {
-                    out.chunks.push_back(leaf(smaf::chunkId3("GTR", 0), gfx));
+                } else {
+                    // edited: the song's pictures in the chunk of the same ID; none left: the track goes
+                    if (!gfx.empty()) out.chunks.push_back(leaf(c.id, gfx));
                     countPart(false);
                 }
                 continue;

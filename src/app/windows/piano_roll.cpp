@@ -93,7 +93,8 @@ struct Drag {
 };
 
 struct State {
-    std::map<int, ChannelView> views;  // by channel
+    std::map<int, ChannelView> views;  // by channel, for the tune of generation below
+    std::uint64_t generation = 0;      // the document's generation the views belong to
     std::vector<std::uint8_t> sel;     // one flag per note of the part shown
     int pattern = -1, channel = -1;
     std::uint64_t revision = 0;        // the document's revision after the last change made here
@@ -1372,11 +1373,9 @@ void editor(State& st, Ctx c) {
         const roll::NoteBounds b = roll::noteBounds(*c.notes);
         cv.origin = b.any ? (double)ui::barFloor(c.meter, (double)b.first) : 0.0;
         axes();
-        // the keys of the notes in the first view, not of the whole channel: a channel that goes far up and down
-        // later would otherwise open on the empty keys between (GuitarMan.mmf, channel 8)
-        const roll::NoteBounds seen = roll::noteBoundsIn(*c.notes, (Tick)cv.origin, (Tick)std::ceil(cv.origin + ta.ticksFor(L.grid.GetWidth())));
-        const roll::NoteBounds& keys = seen.any ? seen : b;
-        const double mid = keys.any ? (double)(keys.low + keys.high + 1) * 0.5 : 66.0;
+        // the notes of the first view in the middle: the middle of their range, or where most of them are when the range
+        // is taller than the view (GuitarMan.mmf, channel 8: a low part and a few high notes opened at the edges)
+        const double mid = roll::centreKey(*c.notes, (Tick)cv.origin, (Tick)std::ceil(cv.origin + ta.ticksFor(L.grid.GetWidth())), visibleKeys);
         cv.top = ui::clampTop(mid + visibleKeys * 0.5, visibleKeys);
         axes();
     }
@@ -1663,7 +1662,15 @@ void pianoRollWindow(App& app, bool* open) {
         return;
     }
     if (app.view.channel < 0 || app.view.channel >= (int)song.channels.size()) app.view.channel = 0;
+    // another tune (opened, new, imported): the views of the last one say nothing about it, its channels are centred anew
+    if (st.generation != app.doc.generation()) {
+        st.views.clear();
+        st.generation = app.doc.generation();
+    }
     if (st.pattern != app.view.pattern || st.channel != app.view.channel) {
+        // a channel chosen again shows its notes in the middle, unless its view was scrolled or zoomed by hand
+        auto chosen = st.views.find(app.view.channel);
+        if (chosen != st.views.end() && !chosen->second.touched) chosen->second.placed = false;
         if (st.drag.kind != DragKind::None) abandonDrag(st, app, st.channel);
         st.sel.clear();
         st.pattern = app.view.pattern;

@@ -59,6 +59,12 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", argc >= 4 ? argv[3] : "");
             return 0;
         }
+        if (std::strcmp(argv[1], "--edifon-spew") == 0) {
+            // writes without a pause until it is killed, so that a reader never sees an empty pipe
+            static char block[4096];
+            std::memset(block, 'x', sizeof block);
+            for (;;) std::fwrite(block, 1, sizeof block, stdout);
+        }
         if (std::strcmp(argv[1], "--edifon-cwd") == 0) {
             wchar_t buf[MAX_PATH + 2];
             DWORD n = GetCurrentDirectoryW((DWORD)(sizeof buf / sizeof buf[0]), buf);

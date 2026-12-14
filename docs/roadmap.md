@@ -1,16 +1,16 @@
 # Roadmap
 
-The order things are built in, and where each stands. "Done" means built, merged into main and covered by the test
-program or by pictures taken from hidden runs; where something was only read or assumed, the line says so. The
-state below is of 2026-12-14.
+The order things were built in, and where each stands. "Done" means built, merged into main and covered by the test
+program (1,022 cases on 2026-12-14) or by pictures taken from hidden runs; where something was only read or assumed,
+the line says so.
 
 ## 1. Foundation
 
 Done. Repository, build, the look of the interface, the control set: five themes, a custom title bar, tooltips,
-English and Russian, interface sizes, pictures and scripted input for checking the look without a person.
-Specifications of the format, of the emulator DLLs' interface and of what the old tools did are in `docs/spec` and
-`docs/research`; open questions are listed at the end of each. The platform layer, MIDI files, audio output, MIDI
-input and the song model with undo are done.
+English and Russian, interface sizes, pictures and scripted input for checking the look without a person, drawn by
+Direct3D 9 or, where there is no display, by a software renderer. Specifications of the format, of the emulator
+DLLs' interface and of what the old tools did are in `docs/spec` and `docs/research`; open questions are listed at
+the end of each. The platform layer, MIDI files, audio output, MIDI input and the song model with undo are done.
 
 The toolchain whose output runs on Windows XP is done on paper and by static audit: every program is checked
 against the export lists of the system DLLs of XP SP3 and Windows 7 SP1 (`docs/dev/toolchain.md`). Nothing has been
@@ -20,64 +20,70 @@ run on a real Windows XP or Windows 7 yet.
 
 Done. The engine host runs Yamaha's DLLs in a process of its own and is checked against reference renders. The
 player plays the tune through the file it would be saved as, follows edits while playing, sounds keys played by
-hand, previews files, recorded sounds and speech, shows position, levels, lamp, motor and the size of the file, and
-has a metronome. `edifon-cli render` and the Export dialog write WAV.
+hand, previews files with seek, volume, key and speed, plays recorded sounds, speech and SMAF Phrase files, shows
+position, levels, lamp, motor and the size of the file, and has a metronome. `edifon-cli render` and the Export
+dialog write WAV.
 
-Open: playing SMAF Phrase files (the interface of the DLLs is described, not driven yet); keys played by hand on an
-MA-7 tune use MA-5 voices; a seek into the middle drops notes that began earlier.
+Open: keys played by hand on an MA-7 tune use MA-5 voices (the MA-7's live interface could not be driven); a seek
+into the middle drops notes that began earlier; phrases play on the MA-5 engine only.
 
 ## 3. Files
 
 Done. The SMAF container without loss; sequences of every format type; voices, waves and contents information;
 MIDI files; the project file with voices, samples, speech scripts, pictures and the source ringtone. A ringtone
-opens as a tune and is written back; measured on 1,262 files of the demo collection and Yamaha's tools: every one
-of the 1,221 that are ringtones is saved unchanged as the identical file, and 808 of the 809 the emulators play
-render the same after being decoded and encoded again (`docs/spec/conversion.md`). The Inspector shows a file as it
-is on disk and compares two files.
+opens as a tune, gets its tempo from its notes, and is written back; measured on 1,262 files of the demo collection
+and Yamaha's tools: every one of the 1,221 that are ringtones is saved unchanged as the identical file, also with
+its tempo found, and 808 of the 809 the emulators play render the same after being decoded and encoded again
+(`docs/spec/conversion.md`). Recorded sound, speech and pictures are written from the tune itself; the standard
+voices a tune plays are written into the file as Yamaha's converter did. The Inspector shows a file as it is on
+disk and compares two files.
 
-Open: with the tempo found at opening, an unchanged save is not yet byte for byte the same; recorded sound, speech
-and pictures are copied from the source file but not yet written from the tune's own samples, scripts and pictures;
-preset voices are not yet written into the file from the default voice lists.
+Open: MA-2 drums from a MIDI file are played at their own keys and at full velocity, where Yamaha's converter
+moved each drum to a channel of its own and turned velocity into expression; the MA-7 has no standard voice set
+to write; a ringtone of a few notes cannot have its tempo told.
 
 ## 4. Editing
 
-Done. Channel rack with step and drum grids, piano roll with tools, keys and chords, playlist with a tempo lane,
-event list, undo, recording from the typing keyboard and a MIDI keyboard, step entry. The target chip can be
-changed with a report of what changes; checks run while you work and offer fixes. Recovery copies of unsaved work.
-
-Open: finding the patterns of an imported tune; the tempo dialog for an opened ringtone.
+Done. Channel rack with step and drum grids and a pager for long patterns, piano roll with tools, keys and chords,
+playlist with a tempo lane, event list, undo with a history list, recording from the typing keyboard and a MIDI
+keyboard, step entry. The target chip can be changed with a report of what changes; checks run while you work and
+offer fixes. The patterns of a tune that has none can be found, with the sound proven unchanged. Recovery copies of
+unsaved work.
 
 ## 5. Voices and waves
 
-Done. Editors for FM voices of MA-2, MA-3 and MA-5, for MA-7 FM and wave voices, the filter and pitch envelopes and
-MA-5 AL voices, with Yamaha's presets, voice files and libraries. Samples from WAV, AIFF, FLAC and MP3 with the
-conversions done in the program; "Ringtone from a sound".
+Done. Editors for FM voices of MA-2, MA-3 and MA-5, for MA-7 FM and wave voices, the filter and pitch envelopes,
+MA-5 AL voices and drum kits, with Yamaha's presets, voice files and libraries, also from the Browser. The voices
+of an opened ringtone get the names of the presets they are. Samples from WAV, AIFF, FLAC and MP3 with the
+conversions done in the program; "Ringtone from a sound", measured on the emulators for all four chips.
 
-Open: drum kits cannot be edited; MA-7 presets have no readable settings; imported voices have no names; a few
-fields of the voice layouts are still marked as assumed in `docs/spec/smaf-voices.md`.
+Open: MA-7 presets that play a wave of the tool's wave library and the chips' own ROM sets have no readable
+settings; a few fields of the voice layouts are still marked as assumed in `docs/spec/smaf-voices.md`; voice
+files of OPL sound cards are not read (what it would need is written down in `docs/spec/voice-files.md`).
 
 ## 6. Converters
 
-Done. MIDI to SMAF and SMAF to MIDI for every chip, loudness, cutting and fading, speed, transposing and tidying for
-the open tune and for many files at once, with recipes, in the window and on the command line.
+Done. MIDI to SMAF and SMAF to MIDI for every chip, compared with Yamaha's own conversions of the same tunes
+(`docs/spec/conversion.md` section 7), loudness, cutting and fading, speed, transposing and tidying for the open
+tune and for many files at once, with recipes, in the window and on the command line.
 
-Open: how close a converted MIDI file is to Yamaha's own conversion has not been measured yet. Other ringtone
-formats (i-melody MLD, PMD and the rest that PsmPlayer read) are not read or written; this is a decision, not an
-oversight: Edifon is a workshop for SMAF.
+Other ringtone formats (i-melody MLD, PMD and the rest that PsmPlayer read) are named when met and not read or
+written. This is a decision, not an oversight: Edifon is a workshop for SMAF.
 
 ## 7. Multimedia
 
-Done. Speech scripts with their marks and a Speak button; pictures and words on the phone's screen; SMAF Phrase as a
-tune and back, with its own checks.
+Done. Speech scripts with their marks, spoken by the engine; pictures and words on the phone's screen, words
+tapped in along with the tune or taken from karaoke MIDI files; SMAF Phrase as a tune and back, with its own
+checks, played by the engine.
 
-Open: speech and pictures made in the program are not written into ringtones yet; karaoke timing cannot be edited;
-MA-7 effects and 3D positions are kept as they are in a file and cannot be edited.
+Open: MA-7 effects and 3D positions are kept as they are in a file and cannot be edited; what a real phone shows
+of words written here is assumed from Yamaha's files, not measured (the sound engines ignore graphics).
 
 ## 8. Finish
 
-Done. English and Russian throughout with a glossary, settings, the start page, first steps, the built-in help with
-46 pages in both languages, one running copy, file types, crash reports, a package without Yamaha's files and a
-finder that installs the engines from a Yamaha tool that is on the computer.
+Done. English and Russian throughout with a glossary, settings, the start page with five roads, first steps, the
+built-in help in both languages with F1 on every window, one running copy, file types, crash reports, a package
+without Yamaha's files, and a dialog that finds Yamaha's engines and voice lists on the computer and installs them.
+A beginner's five roads were walked by script twice and what they showed was put right.
 
-Open: the dialog on that finder; a run on real Windows XP and Windows 7 hardware; a last pass of the help and of
-the Russian after the open points above are closed.
+Open: a run on real Windows XP and Windows 7 hardware.

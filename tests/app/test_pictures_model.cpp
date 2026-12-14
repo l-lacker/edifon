@@ -3,6 +3,7 @@
 
 #include "app/windows/pictures/pictures_model.h"
 #include "core/gfx/gtr_edit.h"
+#include "core/gfx/gtr_scene.h"
 #include "core/model/song.h"
 
 using namespace edifon;
@@ -57,6 +58,11 @@ TEST_CASE("pictures: time in the tune and on the track") {
     CHECK(clockText(65432) == "1:05.4");
     CHECK(zoomToFit(120, 130, 400.0f, 300.0f) == 2);
     CHECK(zoomToFit(120, 130, 100.0f, 100.0f) == 1);
+    // a refused header's screen, up to 65535 a side, is drawn at the limit, never allocated whole
+    CHECK(screenSide(65535) == gfx::kMaxScreenSide);
+    CHECK(screenSide(0) == 1);
+    CHECK(screenSide(-7) == 1);
+    CHECK(screenSide(120) == 120);
     CHECK(swatches()[0].colour == 0x00);
     CHECK(swatches()[1].colour == 0xFF);
 }

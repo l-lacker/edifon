@@ -1,6 +1,7 @@
 // What the workspace shows when nothing is open: the four things most people come to do, and recent files.
 #include "app/windows.h"
 
+#include "app/recovery.h"
 #include "app/settings.h"
 #include "app/tr.h"
 #include "imgui.h"
@@ -11,12 +12,126 @@
 #include <cmath>
 
 #include "platform/path.h"
+#include "platform/time.h"
 
+#include <cstdio>
+#include <string>
 namespace edifon::app {
 
 using namespace edifon::ui;
 
-StartChoice startPage(std::string* recentPath) {
+namespace {
+
+std::string g_confirmId;  // the copy that "Throw it away" was pressed for, until the question is answered
+
+std::string timeText(std::int64_t unixMillis) {
+    const platform::LocalTime t = platform::localTimeOf(unixMillis);
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d", t.year, t.month, t.day, t.hour, t.minute);
+    return buf;
+}
+
+float recoveryBlockHeight() {
+    const std::size_t n = recovery::leftovers().size();
+    if (n == 0) return 0.0f;
+    return px(44.0f) + (float)n * (theme().rowHeight * 2.0f + px(14.0f));
+}
+
+// The tunes that a run left behind without saving: one row each, with what to do. Nothing is done here: the choice goes
+// back to the shell, which owns the document.
+void recoveryBlock(float columnW, RecoveryChoice* out) {
+    const Theme& t = theme();
+    const std::vector<recovery::Entry> list = recovery::leftovers();
+    if (list.empty()) return;
+    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::TextUnformatted(TR("Edifon was closed without saving these tunes"));
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + columnW, p.y);
+        ImGui::Dummy(ImVec2(columnW, px(6.0f)));
+    }
+    const float rowH = t.rowHeight * 2.0f + px(8.0f);
+    const float buttonW = px(104.0f);
+    bool askConfirm = false;
+    for (std::size_t i = 0; i < list.size(); i++) {
+        const recovery::Entry& e = list[i];
+        ImGui::PushID((int)i);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(at, ImVec2(at.x + columnW, at.y + rowH), withAlpha(t.c.raised, 0.55f), t.rounding);
+        const float textW = columnW - 2.0f * buttonW - px(30.0f);
+        const std::string title = e.title.empty() ? std::string(TR("Untitled")) : e.title;
+        std::string second;
+        if (e.damaged) second = TR("This copy cannot be read.");
+        else if (!e.originalPath.empty()) {
+            char buf[600];
+            std::snprintf(buf, sizeof buf, TR("Saved as %s"), e.originalPath.c_str());
+            second = buf;
+        } else second = TR("Never saved");
+        dl->PushClipRect(at, ImVec2(at.x + textW + px(8.0f), at.y + rowH), true);
+        const float y1 = at.y + px(4.0f), y2 = y1 + t.rowHeight - px(2.0f);
+        dl->AddText(ImVec2(at.x + px(8.0f), y1), t.c.text, title.c_str());
+        const float titleW = ImGui::CalcTextSize(title.c_str()).x;
+        dl->AddText(ImVec2(at.x + px(8.0f) + titleW + px(12.0f), y1), t.c.textDisabled, timeText(e.savedMillis).c_str());
+        dl->AddText(ImVec2(at.x + px(8.0f), y2), e.damaged ? t.c.bad : t.c.textDim, second.c_str());
+        dl->PopClipRect();
+        const float by = at.y + std::floor((rowH - t.rowHeight) * 0.5f);
+        ImGui::SetCursorScreenPos(ImVec2(at.x + columnW - 2.0f * buttonW - px(10.0f), by));
+        if (!e.damaged) {
+            if (primaryButton(TR("Open it"), ImVec2(buttonW, 0))) {
+                out->what = RecoveryChoice::What::Open;
+                out->id = e.id;
+            }
+            hint(TR("Open the tune as it was when this copy was made. It counts as changed, so Save asks for a place."));
+        } else {
+            ImGui::Dummy(ImVec2(buttonW, t.rowHeight));
+        }
+        ImGui::SetCursorScreenPos(ImVec2(at.x + columnW - buttonW - px(6.0f), by));
+        if (button(TR("Throw it away"), ImVec2(buttonW, 0))) {
+            g_confirmId = e.id;
+            askConfirm = true;
+        }
+        hint(TR("Delete this copy for good. You are asked first."));
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + rowH + px(4.0f)));
+        ImGui::Dummy(ImVec2(columnW, 0));
+        ImGui::PopID();
+    }
+    const char* popup = "###throwrecovery";
+    if (askConfirm) ImGui::OpenPopup(popup);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(px(400.0f), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(14)));
+    char title[96];
+    std::snprintf(title, sizeof title, "%s###throwrecovery", TR("Edifon"));
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::TextUnformatted(TR("Throw this copy away?"));
+        ImGui::PopFont();
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(TR("The tune it holds cannot be brought back."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, px(10)));
+        const float w = px(120);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - (w * 2 + px(6)) - px(16));
+        if (button(TR("Throw it away"), ImVec2(w, 0))) {
+            out->what = RecoveryChoice::What::Discard;
+            out->id = g_confirmId;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine(0, px(6));
+        if (primaryButton(TR("Keep it"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
+    ImGui::Dummy(ImVec2(0, px(8.0f)));
+}
+
+}  // namespace
+
+StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
     const Theme& t = theme();
     StartChoice choice = StartChoice::None;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -29,7 +144,7 @@ StartChoice startPage(std::string* recentPath) {
                                    ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
     if (ImGui::Begin("##start", nullptr, flags)) {
         const float columnW = px(520.0f);
-        const float contentH = px(430.0f);
+        const float contentH = px(430.0f) + recoveryBlockHeight();
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         const float x0 = std::floor((avail.x - columnW) * 0.5f);
         float y0 = std::floor((avail.y - contentH) * 0.42f);
@@ -43,6 +158,7 @@ StartChoice startPage(std::string* recentPath) {
         label(TR("A workshop for the ringtones of Yamaha's MA sound chips."));
         ImGui::Dummy(ImVec2(0, px(10.0f)));
 
+        if (recovery != nullptr) recoveryBlock(columnW, recovery);
         if (actionRow("##open", Icon::Open, TR("Open a ringtone..."), TR("Listen to an MMF file, look inside it, change it."), 520)) choice = StartChoice::Open;
         hint(TR("Open an MMF, a MIDI file or an Edifon project (Ctrl+O)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));

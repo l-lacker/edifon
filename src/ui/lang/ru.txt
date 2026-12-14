@@ -561,3 +561,26 @@ The MA-5 engine is missing, so Edifon cannot sound keys. = Нет движка M
 Put Yamaha's M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5 beside edifon.exe. = Положите файлы Yamaha M5_EmuHw.dll и M5_EmuSmw5.dll в папку engines\\ma5 рядом с edifon.exe.
 The engine stopped and was started again. = Движок остановился и был запущен снова.
 The engine stopped again and again on this tune, so playing was stopped. = Движок снова и снова останавливался на этой мелодии, поэтому воспроизведение остановлено.
+
+# Recovery copies and Revert to saved
+Edifon was closed without saving these tunes = Edifon был закрыт, не сохранив эти мелодии
+Open it = Открыть
+Throw it away = Выбросить
+Keep it = Оставить
+Open the tune as it was when this copy was made. It counts as changed, so Save asks for a place. = Открыть мелодию такой, какой она была при создании копии. Она считается изменённой, поэтому «Сохранить» спросит, куда писать.
+Delete this copy for good. You are asked first. = Удалить эту копию насовсем. Сначала будет вопрос.
+Throw this copy away? = Выбросить эту копию?
+The tune it holds cannot be brought back. = Мелодию из неё потом не вернуть.
+This copy cannot be read. = Эту копию прочитать нельзя.
+Saved as %s = Сохранена как %s
+Never saved = Ни разу не сохранялась
+Revert to saved = Вернуться к сохранённому
+Go back to the saved %s? = Вернуться к сохранённому файлу «%s»?
+The file is read again, and what you changed since the last save is lost. = Файл будет прочитан заново, а всё, что вы изменили после последнего сохранения, пропадёт.
+Go back = Вернуться
+Read the file again and drop the changes = Прочитать файл заново и отбросить изменения
+Keep working on the tune = Продолжить работу над мелодией
+The saved file is not there any more. = Сохранённого файла больше нет.
+The tune stays as it is. = Мелодия остаётся как есть.
+This copy could not be read. = Эту копию не удалось прочитать.
+It may have been cut short when the program stopped. It was not opened. = Возможно, она оборвалась, когда программа остановилась. Копия не открыта.

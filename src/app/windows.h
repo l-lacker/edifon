@@ -10,8 +10,15 @@ namespace edifon::app {
 
 enum class StartChoice { None, Open, ImportMidi, New, Batch, Recent };
 
-// Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file.
-StartChoice startPage(std::string* recentPath);
+// What the user asked of a recovery copy on the start page.
+struct RecoveryChoice {
+    enum class What { None, Open, Discard };
+    What what = What::None;
+    std::string id;
+};
+// Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file; a choice about a
+// recovery copy comes back in *recovery.
+StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery);
 
 void browserWindow(App& app, bool* open);
 void channelRackWindow(App& app, bool* open);

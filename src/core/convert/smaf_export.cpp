@@ -152,6 +152,20 @@ struct Builder {
     bool handy() const { return spec.format == smaf::kFormatHandyPhone; }
     bool ma7() const { return spec.format == smaf::kFormatMa7; }
 
+    // A tick of the source file's song (SourceFile::imported) in steps: the state events and markers import kept are
+    // in its ticks, which an afterImport hook (applyTempo) may have given another map than the song's. Converted
+    // with the song's map they moved, the track no longer matched the file and an unchanged tune was re-encoded.
+    std::int64_t sourceTicks(Tick t) const { return stepsOf(source != nullptr ? source->imported.time : song.time, t); }
+    // Whether a marker of the song is where the source file put it, compared in steps.
+    bool sameMarker(Tick now, Tick was) const {
+        if (now < 0 || was < 0) return now < 0 && was < 0;
+        return stepsOf(song.time, now) == sourceTicks(was);
+    }
+    std::int64_t stepsOf(const TimeMap& map, Tick t) const {
+        const std::int64_t step = (std::int64_t)tbMs * 1000;
+        return (map.ticksToMicros(t) + step / 2) / step;
+    }
+
     std::int64_t ticks(Tick t) {
         const std::int64_t us = song.time.ticksToMicros(t);
         const std::int64_t step = (std::int64_t)tbMs * 1000;
@@ -319,9 +333,9 @@ struct Builder {
             auto writeKept = [&](SourceStateEvent::Field f) {
                 for (const SourceStateEvent& e : kept) {
                     if (e.field != f) continue;
-                    const std::int64_t t = ticks(e.tick);
+                    const std::int64_t t = sourceTicks(e.tick);
                     switch (f) {
-                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsb >= 0 ? ticks(e.bankMsb) : -1, e.bankLsb >= 0 ? ticks(e.bankLsb) : -1); break;
+                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsb >= 0 ? sourceTicks(e.bankMsb) : -1, e.bankLsb >= 0 ? sourceTicks(e.bankLsb) : -1); break;
                         case SourceStateEvent::Volume: push(t, 4, controller(k, 7, e.value)); break;
                         case SourceStateEvent::Pan: push(t, 4, controller(k, 10, e.value)); break;
                         case SourceStateEvent::Expression: push(t, 4, controller(k, 11, e.value)); break;
@@ -528,9 +542,9 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     // that time in front of the event keeps the time.
     if (source != nullptr && spec.source != nullptr && !pro) {
         std::vector<std::pair<std::int64_t, std::int64_t>> targets;  // event, the tick it names
-        if (start > 0 && song.markers.start == source->imported.markers.start)
+        if (start > 0 && b.sameMarker(song.markers.start, source->imported.markers.start))
             targets.push_back(std::make_pair(spec.source->startEvent, (std::int64_t)spec.source->startTick));
-        if (stop >= 0 && song.markers.stop == source->imported.markers.stop)
+        if (stop >= 0 && b.sameMarker(song.markers.stop, source->imported.markers.stop))
             targets.push_back(std::make_pair(spec.source->stopEvent, (std::int64_t)spec.source->stopTick));
         for (const SourceSeek& s : spec.source->seek)
             if (s.phrase)
@@ -594,8 +608,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 if (it.rank == (std::size_t)event) return true;
             return false;
         };
-        if (start > 0 && song.markers.start == source->imported.markers.start && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
-        if (stop >= 0 && song.markers.stop == source->imported.markers.stop && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
+        if (start > 0 && b.sameMarker(song.markers.start, source->imported.markers.start) && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
+        if (stop >= 0 && b.sameMarker(song.markers.stop, source->imported.markers.stop) && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
     }
     bool startDone = start <= 0 || pro || startTarget != -2, stopDone = stop < 0 || pro || stopTarget != -2;
     for (const Item& it : b.items) {

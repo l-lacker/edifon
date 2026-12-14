@@ -67,7 +67,8 @@ TEST_CASE("crash: the report names the version, the exception, the module and th
 // A real crash, in a copy of this test program started with --edifon-crash: the handler must catch it, write the
 // report, run the hook, and end the process.
 TEST_CASE("crash: an access violation and an uncaught C++ exception in a child are reported") {
-    const char* kinds[] = {"access", "throw"};
+    // stack: the stack is gone when the handler runs; two: two threads fault at once (one report, not a cut-off one)
+    const char* kinds[] = {"access", "throw", "stack", "two"};
     for (const char* kind : kinds) {
         INFO(kind);
         const std::string folder = join(tempDir(), "edifon-crash-child-" + std::to_string(GetCurrentProcessId()) + "-" + kind);
@@ -85,7 +86,8 @@ TEST_CASE("crash: an access violation and an uncaught C++ exception in a child a
                 reports++;
                 const std::string text = readText(join(folder, e.name));
                 CHECK(text.find("Edifon crash-test") != std::string::npos);
-                if (std::string(kind) == "access") CHECK(text.find("access violation") != std::string::npos);
+                if (std::string(kind) == "access" || std::string(kind) == "two") CHECK(text.find("access violation") != std::string::npos);
+                else if (std::string(kind) == "stack") CHECK(text.find("stack overflow") != std::string::npos);
                 else CHECK((text.find("std::terminate") != std::string::npos || text.find("C++ exception") != std::string::npos));
             } else if (e.name.size() > 4 && e.name.compare(e.name.size() - 4, 4, ".dmp") == 0) dumps++;
             DeleteFileW(widen(join(folder, e.name)).c_str());

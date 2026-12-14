@@ -59,4 +59,9 @@ bool scriptFromJson(const json::Value& in, std::size_t index, PieceSet* pieces, 
 bool sourceToPieces(const SourceFile& source, PieceSet* pieces, Findings* findings);
 bool sourceFromPieces(PieceSet* pieces, std::shared_ptr<const SourceFile>* out, Findings* findings);
 
+// The graphics track (project_graphics.cpp): one JSON object with its screen size, and its bytes as the piece
+// "graphics", exactly as the GTR chunk holds them.
+bool graphicsToJson(const gfx::GtrTrack& track, json::Value* out, PieceSet* pieces, Findings* findings);
+bool graphicsFromJson(const json::Value& in, PieceSet* pieces, std::shared_ptr<const gfx::GtrTrack>* out, Findings* findings);
+
 }  // namespace edifon::core

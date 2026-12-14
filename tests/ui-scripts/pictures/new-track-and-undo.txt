@@ -1,0 +1,20 @@
+10 move 120 14
+12 click
+16 move 119 255
+18 click
+24 move 320 473
+26 click
+30 text Ringtone
+32 move 442 512
+34 click
+40 shot out/new-words.png
+44 move 393 738
+46 click
+50 move 427 570
+52 click
+58 shot out/new-picture.png
+62 key ctrl down
+63 press z
+64 key ctrl up
+68 shot out/new-undo.png
+72 quit

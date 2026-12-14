@@ -292,6 +292,12 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     if (song.source != nullptr) hasSource = sourceToPieces(*song.source, pieces, findings);
     root.set("source", Value::boolean(hasSource));
 
+    // since version 1.1
+    if (song.graphics != nullptr) {
+        Value g;
+        if (graphicsToJson(*song.graphics, &g, pieces, findings)) root.set("graphics", g);
+    }
+
     applyExtras(&root, "", extrasIndex);
     return root;
 }
@@ -299,7 +305,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
 Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Findings* findings) {
     Reader r{findings};
     Song song;
-    collectExtras(root, "", {"target", "time", "info", "markers", "masterVolume", "channels", "patterns", "playlist", "voices", "samples", "scripts", "source"}, extras);
+    collectExtras(root, "", {"target", "time", "info", "markers", "masterVolume", "channels", "patterns", "playlist", "voices", "samples", "scripts", "source", "graphics"}, extras);
 
     const Value& t = root.get("target");
     if (!t.isNull() && !t.isObject()) r.bad("target", "an object was expected");
@@ -473,6 +479,10 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
     if (root.get("source").asBool()) {
         std::shared_ptr<const SourceFile> s;
         if (sourceFromPieces(pieces, &s, findings)) song.source = s;
+    }
+    if (root.get("graphics").isObject()) {
+        std::shared_ptr<const gfx::GtrTrack> g;
+        if (graphicsFromJson(root.get("graphics"), pieces, &g, findings)) song.graphics = g;
     }
     return song;
 }

@@ -31,5 +31,7 @@ bool contentEqualVoice(const Voice& a, const Voice& b);
 bool contentEqualSample(const Sample& a, const Sample& b);
 bool contentEqualScript(const Script& a, const Script& b);
 bool contentEqualSource(const SourceFile& a, const SourceFile& b);
+// Two graphics tracks are equal when they encode to the same bytes.
+bool contentEqualGraphics(const gfx::GtrTrack& a, const gfx::GtrTrack& b);
 
 }  // namespace edifon::core

@@ -2,6 +2,8 @@
 
 #include <memory>
 
+#include "core/gfx/gtr.h"
+
 namespace edifon::core {
 
 bool operator==(const Channel& a, const Channel& b) {
@@ -93,6 +95,7 @@ std::string describeDifference(const Song& a, const Song& b) {
     if (!(a.markers == b.markers)) return "markers";
     if (a.masterVolume != b.masterVolume) return "master volume";
     if (!samePointers<SourceFile, contentEqualSource>(a.source, b.source)) return "source file";
+    if (!samePointers<gfx::GtrTrack, contentEqualGraphics>(a.graphics, b.graphics)) return "graphics track";
     return std::string();
 }
 
@@ -105,5 +108,7 @@ bool contentEqualVoice(const Voice& a, const Voice& b) { return &a == &b; }
 bool contentEqualSample(const Sample& a, const Sample& b) { return &a == &b; }
 bool contentEqualScript(const Script& a, const Script& b) { return &a == &b; }
 bool contentEqualSource(const SourceFile& a, const SourceFile& b) { return &a == &b; }
+
+bool contentEqualGraphics(const gfx::GtrTrack& a, const gfx::GtrTrack& b) { return gfx::encodeGtr(a) == gfx::encodeGtr(b); }
 
 }  // namespace edifon::core

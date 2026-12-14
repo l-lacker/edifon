@@ -1,5 +1,6 @@
 #include "core/model/edit.h"
 
+#include "core/gfx/gtr.h"
 #include "core/model/script.h"
 #include "core/model/sample.h"
 #include "core/model/voice.h"
@@ -151,6 +152,17 @@ int addSample(Song& song, const Sample& sample) {
 void removeSample(Song& song, int index) {
     if (index < 0 || index >= (int)song.samples.size()) return;
     song.samples.erase(song.samples.begin() + index);
+}
+
+gfx::GtrTrack& editGraphics(Song& song) {
+    auto copy = song.graphics ? std::make_shared<gfx::GtrTrack>(*song.graphics) : std::make_shared<gfx::GtrTrack>();
+    gfx::GtrTrack* raw = copy.get();
+    song.graphics = std::move(copy);
+    return *raw;
+}
+
+void setGraphics(Song& song, std::shared_ptr<const gfx::GtrTrack> track) {
+    song.graphics = std::move(track);
 }
 
 int addPattern(Song& song, const std::string& name) {

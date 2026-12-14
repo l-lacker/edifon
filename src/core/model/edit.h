@@ -67,6 +67,13 @@ int addSample(Song& song, const Sample& sample);
 // Removes a sample. The other samples move up by one place; voices and notes refer to waves by number, not by place.
 void removeSample(Song& song, int index);
 
+// --- graphics -------------------------------------------------------------------------------------------------
+
+// The graphics track that may be written to, cloned first. The song must have one (see setGraphics).
+gfx::GtrTrack& editGraphics(Song& song);
+// Gives the song a graphics track (or takes it away with null).
+void setGraphics(Song& song, std::shared_ptr<const gfx::GtrTrack> track);
+
 // --- patterns and clips -----------------------------------------------------------------------------------------
 
 // Adds an empty pattern and returns its index.

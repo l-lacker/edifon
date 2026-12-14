@@ -8,6 +8,7 @@
 
 #include "app/tr.h"
 #include "ui/draw.h"
+#include "ui/editor.h"
 #include "ui/icons.h"
 #include "ui/theme.h"
 
@@ -33,33 +34,16 @@ Inks inks() {
     k.blackRow = mix(c.lane, c.outline, 0.14f);
     k.rowLine = withAlpha(c.outline, 0.22f);
     k.octaveLine = withAlpha(c.outline, 0.55f);
-    k.barLine = withAlpha(c.outline, 0.95f);
-    k.beatLine = withAlpha(c.outline, 0.50f);
-    k.snapLine = withAlpha(c.outline, 0.24f);
-    k.outside = withAlpha(c.outline, 0.16f);
+    const GridInks g = gridInks();
+    k.barLine = g.barLine;
+    k.beatLine = g.beatLine;
+    k.snapLine = g.snapLine;
+    k.outside = g.outside;
     return k;
 }
 
-// Vertical lines of the time grid inside [x0, x1] from y0 to y1, at the levels the zoom allows.
 void timeLines(ImDrawList* dl, const PaintFrame& f, float x0, float x1, float y0, float y1, float barAlpha) {
-    const Inks k = inks();
-    const GridLevels g = gridLevels(f.time.pxPerTick, f.bar, f.beat, f.snap, (float)px(6.0f));
-    const double t0 = f.time.tickAt(x0), t1 = f.time.tickAt(x1);
-    const float w = 1.0f;
-    auto run = [&](GridTick step, ImU32 col, GridTick skip) {
-        if (step <= 0) return;
-        GridTick t = snapFloor(t0 < 0 ? 0 : t0, step);
-        int guard = 0;
-        for (; (double)t <= t1 && guard < 20000; t += step, guard++) {
-            if (skip > 0 && t % skip == 0) continue;
-            const float x = f.time.xPixel((double)t);
-            if (x < x0 || x >= x1) continue;
-            rectFill(dl, x, y0, x + w, y1, col);
-        }
-    };
-    run(g.snapStep, k.snapLine, g.beatStep > 0 ? g.beatStep : f.bar);
-    run(g.beatStep, k.beatLine, f.bar);
-    run(g.barStep, withAlpha(k.barLine, barAlpha * ((k.barLine >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f), 0);
+    paintTimeLines(dl, f.time, x0, x1, y0, y1, f.bar, f.beat, f.snap, barAlpha);
 }
 
 // A note block: shaded face in the channel's colour, darker for soft notes, an edge, a light line under its top.
@@ -121,49 +105,7 @@ void paintCorner(ImDrawList* dl, const PaintFrame& f) {
 }
 
 void paintRuler(ImDrawList* dl, const PaintFrame& f) {
-    const Theme& t = theme();
-    const ImRect& r = f.L.ruler;
-    dl->PushClipRect(r.Min, r.Max, true);
-    drawShaded(dl, r.Min, r.Max, lighten(t.c.panel, 0.04f), darken(t.c.panel, 0.05f), 0.0f);
-    rectFill(dl, r.Min.x, r.Max.y - 1.0f, r.Max.x, r.Max.y, t.c.outline);
-    // beyond the end of the pattern
-    const float endX = f.time.xPixel((double)f.patternLength);
-    if (endX < r.Max.x) rectFill(dl, std::max(endX, r.Min.x), r.Min.y, r.Max.x, r.Max.y - 1.0f, withAlpha(t.c.outline, 0.18f));
-
-    const GridLevels g = gridLevels(f.time.pxPerTick, f.bar, f.beat, 0, (float)px(5.0f));
-    const double t0 = f.time.tickAt(r.Min.x), t1 = f.time.tickAt(r.Max.x);
-    const float h = r.GetHeight();
-    if (g.beatStep > 0) {
-        GridTick b = snapFloor(t0 < 0 ? 0 : t0, g.beatStep);
-        for (int guard = 0; (double)b <= t1 && guard < 20000; b += g.beatStep, guard++) {
-            if (b % f.bar == 0) continue;
-            const float x = f.time.xPixel((double)b);
-            rectFill(dl, x, r.Max.y - 1.0f - std::floor(h * 0.25f), x + 1.0f, r.Max.y - 1.0f, withAlpha(t.c.textDim, 0.55f));
-        }
-    }
-    ImGui::PushFont(nullptr, t.f.smallSize);
-    const float digitW = ImGui::CalcTextSize("0000").x + px(6.0f);
-    const int every = labelEvery((double)f.bar * f.time.pxPerTick, digitW);
-    const GridTick step = f.bar * every;
-    GridTick b = snapFloor(t0 < 0 ? 0 : t0, step);
-    for (int guard = 0; (double)b <= t1 && guard < 20000; b += step, guard++) {
-        const float x = f.time.xPixel((double)b);
-        rectFill(dl, x, r.Min.y + std::floor(h * 0.35f), x + 1.0f, r.Max.y - 1.0f, withAlpha(t.c.textDim, 0.85f));
-        char num[16];
-        std::snprintf(num, sizeof num, "%d", (int)(b / f.bar) + 1);
-        dl->AddText(ImVec2(x + px(3.0f), std::floor(r.Min.y + (h - ImGui::GetFontSize()) * 0.5f) - 1.0f),
-                    b < f.patternLength ? t.c.text : t.c.textDisabled, num);
-    }
-    ImGui::PopFont();
-    // the play position: a small amber marker
-    const float px0 = f.time.xPixel((double)f.playPos);
-    if (px0 >= r.Min.x - px(6.0f) && px0 <= r.Max.x + px(6.0f)) {
-        const float s = (float)px(5.0f);
-        const ImVec2 a(px0 - s + 0.5f, r.Max.y - s - 1.0f), b2(px0 + s + 0.5f, r.Max.y - s - 1.0f), c(px0 + 0.5f, r.Max.y - 1.0f);
-        dl->AddTriangleFilled(a + ImVec2(0, 1), b2 + ImVec2(0, 1), c + ImVec2(0, 1), t.c.textShade);
-        dl->AddTriangleFilled(a, b2, c, t.c.accent);
-    }
-    dl->PopClipRect();
+    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, f.bar, f.beat, f.patternLength, true, f.playPos);
 }
 
 // --- the keyboard -------------------------------------------------------------------------------------------------

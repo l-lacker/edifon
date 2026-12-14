@@ -534,7 +534,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     for (const Item& it : b.items) end = std::max<std::int64_t>(end, it.tick);
     const std::int64_t minimum = 20 / tbMs + 1;  // the loaders refuse a pass of 20 ms or less
     if (end < minimum) end = minimum;
-    const std::int64_t start = song.markers.start > 0 ? b.ticks(song.markers.start) : 0;
+    // a start marker after the end would put the start point after the end mark (and a negative last duration)
+    const std::int64_t start = std::min<std::int64_t>(song.markers.start > 0 ? b.ticks(song.markers.start) : 0, end);
     const std::int64_t stop = song.markers.stop >= 0 ? std::min<std::int64_t>(b.ticks(song.markers.stop), end) : -1;
 
     // A point or phrase of the source track names a time by the event it points at: the time before that event's
@@ -958,6 +959,20 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         }
         fin.error("convert.smaf.ma1_not_written", "MA-1 files can only be saved unchanged; choose MA-2 or later");
         return Bytes();
+    }
+
+    // A tune longer than a ringtone can sensibly be is refused: at the slowest tempo a note near the end of time is
+    // millions of hours away, and a HandyPhone track bridges every 16,511 steps with a NOP (bad_alloc); durations
+    // past 32 bits wrapped. Two hours is far beyond any ringtone and far inside every field.
+    {
+        Tick last = songLength(song);
+        last = std::max(last, std::max(song.markers.start, song.markers.stop));
+        const std::int64_t kMaxSongMicros = 2LL * 3600 * 1000000;
+        if (song.time.ticksToMicros(last) > kMaxSongMicros) {
+            fin.error("convert.smaf.too_long", "the tune lasts more than two hours; a ringtone cannot be written from it");
+            if (reportOut != nullptr) *reportOut = report;
+            return Bytes();
+        }
     }
 
     std::uint8_t timebase = 0x02;

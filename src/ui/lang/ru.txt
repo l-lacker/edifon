@@ -652,3 +652,12 @@ The best the chip plays. The file is the biggest. = Лучшее, что игр�
 mono = моно
 stereo = стерео
 %d channels = %d каналов
+
+# The channel rack: a long pattern seen through a window of bars
+Show the bars before these = Показать такты перед этими
+BARS OF %d = ТАКТЫ ИЗ %d
+The bars the steps show, of all the bars of the pattern = Такты, которые показывают шаги, из всех тактов паттерна
+Show the bars after these = Показать такты после этих
+Follow = Следить
+Keep the playing bar in view while the tune plays = Держать звучащий такт на виду, пока играет мелодия
+Show %d steps of the pattern at a time = Показывать по %d шагов паттерна

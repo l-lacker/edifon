@@ -30,6 +30,25 @@ int patternSteps(const core::Song& song, int pattern);
 // part fits. More than kMaxSteps steps never fit.
 bool fitsSteps(const core::Part* part, int steps);
 
+// The same without the limit of kMaxSteps: for a long pattern seen through a window of bars.
+bool fitsStepGrid(const core::Part* part, int steps);
+
+// The part of a long pattern the rack's steps show: a window of whole bars. A pattern of at most kMaxSteps steps
+// is shown whole and has no pager.
+struct StepWindow {
+    int total = 0;      // steps of the pattern
+    int first = 0;      // the first step shown
+    int count = 0;      // steps shown
+    int firstBar = 0;   // from 0
+    int bars = 0;       // bars of the pattern
+    int barSteps = 16;  // steps of a bar
+    bool paged = false; // the pattern is longer than the window
+};
+// wantSteps is the rack's Steps choice (16, 32 or 64); firstBar is kept inside the pattern.
+StepWindow stepWindow(int totalSteps, int barSteps, int wantSteps, int firstBar);
+// The first bar that keeps a playing step in view: the window's own when the step is in it, else the step's bar.
+int followBar(const StepWindow& window, int playStep);
+
 // Which steps are lit (only meaningful when fitsSteps is true).
 std::vector<bool> stepStates(const core::Part* part, int steps);
 

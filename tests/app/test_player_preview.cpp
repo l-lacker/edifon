@@ -7,6 +7,7 @@
 #include <string>
 
 #include "app/app.h"
+#include "core/convert/phrase_import.h"
 #include "engine/locate.h"
 #include "platform/file.h"
 #include "platform/time.h"
@@ -172,4 +173,52 @@ TEST_CASE("player preview: a song once from its start, and keys move the meter")
     p.noteOff(0, 72);
     p.shutdown();
     a.haveDocument = false;
+}
+
+TEST_CASE("player preview: a SMAF Phrase file, and a phrase song played as one") {
+    const std::string spf = "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones\\MA-3 middleware test audio\\smaf_phrase\\default\\func\\vol.spf";
+    if (!haveEngines() || !platform::fileExists(spf)) {
+        MESSAGE("the MA-5 engine or the phrase files are not here; phrases not tested");
+        return;
+    }
+    App& a = edifon::app::app();
+    Player& p = a.player;
+    p.setDeviceOverride("null:0");
+    auto waitFor = [&](const std::function<bool()>& cond, int timeoutMs) {
+        const std::int64_t end = platform::monotonicMillis() + timeoutMs;
+        while (!cond() && platform::monotonicMillis() < end) {
+            p.advance(a.doc.song(), a.view.songMode, a.view.pattern, 0.016);
+            platform::sleepMs(5);
+        }
+        return cond();
+    };
+    // the file from the Browser: 8 s, then the end by itself
+    p.resetStats();
+    p.previewFile(spf);
+    REQUIRE(waitFor([&] { return p.previewState().started; }, 15000));
+    CHECK(p.previewState().lengthMs == 8000);
+    CHECK(waitFor([&] { return p.stats().loudFrames > 20000; }, 10000));
+    CHECK(waitFor([&] { return !p.previewing(); }, 15000));
+    CHECK(p.takePreviewEnded());
+
+    // the same phrase opened as a song: played through the phrase interface, not as MIDI
+    std::vector<std::uint8_t> bytes;
+    std::string why;
+    REQUIRE(platform::readFile(spf, &bytes, &why));
+    core::Findings f;
+    core::Song song = core::importPhrase(core::ByteSpan(bytes), &f);
+    REQUIRE(song.target.phrase != 0);
+    a.doc.reset(song, std::string());
+    a.haveDocument = true;
+    a.view.songMode = true;
+    a.view.loop = false;
+    p.resetStats();
+    p.play();
+    REQUIRE(waitFor([&] { return p.position() > 0; }, 15000));
+    CHECK(waitFor([&] { return p.stats().loudFrames > 20000; }, 10000));
+    CHECK(p.statusLine().empty());  // no fallback to MIDI
+    p.stop();
+    p.shutdown();
+    a.haveDocument = false;
+    a.view.songMode = false;
 }

@@ -832,10 +832,10 @@ void Player::Impl::runPlay(PlayJob job) {
         return;
     }
     engine::LoadResult r = c->load(core::ByteSpan(program.bytes));
-    if (!r.ok && program.kind == engine::FileKind::Smaf) {
+    if (!r.ok && program.kind != engine::FileKind::Midi) {
         // the engine refused the SMAF file: the tune still plays, as MIDI with the chip's preset voices
         char why[200];
-        std::snprintf(why, sizeof why, "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
+        std::snprintf(why, sizeof why, program.kind == engine::FileKind::Phrase ? "the %s engine refused the phrase: code %d (%s)" : "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
                       r.message.c_str());
         smafRefused = true;
         program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, false);

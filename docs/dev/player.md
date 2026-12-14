@@ -118,6 +118,15 @@ The live host is an MA-5 even for an MA-7 target: live MIDI on the MA-7 is not v
 previewFile reads the file on the play worker, tries the MA-5 engine, then the MA-7 engine for what the MA-5 refuses,
 and plays it once through a play host. Any play action, and stopPreview, ends it.
 
+## Phrases
+
+A SMAF Phrase (.spf) plays through the MA-5's phrase interface (Phrase_Initialize, _SetData, _Play ..., spec 13.5),
+which the engine host drives like a ringtone: the same blocks, the same position and end. Converter 2 is refused by
+every build, and the MA-7's phrase calls are not driven, so phrases always play on the MA-5 engine (level 1 and level
+2 alike). A file preview of a .spf, a phrase document (the workstation compiles it with core::exportPhrase, silenced
+channels left out) and edifon-cli render all go that way. The phrase interface has no speed or key control: on a
+phrase those controls of a preview do nothing.
+
 ## Previews with a player's controls
 
 previewFile (the Browser) and previewSong (the tune tools' "Hear it") play through a play host with the controls of

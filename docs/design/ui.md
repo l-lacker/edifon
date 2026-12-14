@@ -88,10 +88,12 @@ in a strip under the editors, Inspector and Help floating. When its home is not 
 
 ### The toolbar when the window is narrow
 
-The toolbar never overlaps itself. When the window is too narrow, or the language makes the words wide, it gives way
-in this order: the window buttons lose their names; the displays lose their captions and the problem light its
-words; the level meter becomes short; the meter goes; last the window buttons go (the View menu and the function
-keys still open every window).
+The toolbar never overlaps itself, and the captions of its displays and the names of the window buttons are the last
+things to go: they tell a beginner what things are. When one row cannot hold everything with captions and names, the
+window buttons move to a row of their own under the toolbar, left aligned, with their names (View > Window buttons
+hides that row). Only then does the first row give way, in this order: the level meter becomes short; it goes; the
+problem light loses its words; the chip button shows the chip without its mode, the handset's lamps go and the gaps
+narrow; last, in a window narrower than about 1024 pixels at 100 %, the displays lose their captions.
 
 ## Working
 

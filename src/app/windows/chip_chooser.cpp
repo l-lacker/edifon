@@ -193,10 +193,11 @@ void chipOptions(App& app, float indent) {
 
 }  // namespace
 
-void chipButton(App& app, float widthAt100) {
+void chipButton(App& app, float widthAt100, bool compact) {
     const Theme& t = theme();
     const core::Target target = app.haveDocument ? app.doc.song().target : core::Target();
-    const std::string text = chipLabel(target);
+    // compact: the chip alone ("MA-3"), when the toolbar is short of room; its mode is in the chooser and the hint
+    const std::string text = compact ? std::string(core::chipName(target.chip)) : chipLabel(target);
     const float needed = ImGui::CalcTextSize(text.c_str()).x + px(16.0f) + px(5.0f) + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
     const float width = std::max(px(widthAt100), std::floor(needed));
     if (iconTextButton((text + "##chip").c_str(), Icon::Chip, ImVec2(width, t.rowHeight + px(2)))) {

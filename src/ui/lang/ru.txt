@@ -561,3 +561,10 @@ The MA-5 engine is missing, so Edifon cannot sound keys. = Нет движка M
 Put Yamaha's M5_EmuHw.dll and M5_EmuSmw5.dll into the folder engines\\ma5 beside edifon.exe. = Положите файлы Yamaha M5_EmuHw.dll и M5_EmuSmw5.dll в папку engines\\ma5 рядом с edifon.exe.
 The engine stopped and was started again. = Движок остановился и был запущен снова.
 The engine stopped again and again on this tune, so playing was stopped. = Движок снова и снова останавливался на этой мелодии, поэтому воспроизведение остановлено.
+
+# toolbar in two rows
+Window buttons = Кнопки окон
+Show the row of window buttons under the toolbar when they do not fit beside it = Показывать под панелью инструментов ряд кнопок окон, когда они не помещаются рядом с ней
+Voice = Голос
+%d problem = Проблем: %d
+%d problems = Проблем: %d

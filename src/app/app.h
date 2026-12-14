@@ -28,6 +28,7 @@ struct View {
     Tool playlistTool = Tool::Draw;
     core::Tick playlistSnap = -1;  // ticks; -1 = one bar of the song's meter, 0 = off
 
+    bool showWindowButtons = true;  // the row of window buttons under the toolbar, when they do not fit beside it
     bool showBrowser = true;
     bool showChannels = true;
     bool showPianoRoll = true;

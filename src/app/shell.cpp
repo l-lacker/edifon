@@ -373,6 +373,8 @@ void menuBar(App& a, bool* quit) {
             ImGui::EndMenu();
         }
         ImGui::Separator();
+        ImGui::MenuItem(TR("Window buttons"), nullptr, &a.view.showWindowButtons);
+        hint(TR("Show the row of window buttons under the toolbar when they do not fit beside it"));
         if (ImGui::MenuItem(TR("Reset the window layout"), nullptr, false, a.haveDocument)) resetLayout(a);
         ImGui::MenuItem(TR("Control gallery"), nullptr, &a.view.showGallery);
         ImGui::EndMenu();
@@ -427,36 +429,94 @@ void formatPosition(const App& a, char* out, std::size_t size) {
     std::snprintf(out, size, "%d:%02d.%03d", (int)(ms / 60000), (int)(ms / 1000 % 60), (int)(ms % 1000));
 }
 
-// How much the toolbar leaves out when the window is narrow (or a language makes it wide). Each step gives way to
-// the one before it, so that nothing ever overlaps:
-//   0  everything;  1  the window buttons as pictures without their names;  2  the displays without captions and
-//   the problem count without words;  3  a short level meter;  4  no level meter;  5  no window buttons (the View
-//   menu and the function keys still open the windows).
-// The width each step needs is measured when it is drawn and remembered for the current scale and language.
+// The toolbar in one or two rows. When one row cannot hold everything with its captions and the window buttons with
+// their names, the window buttons move to a second row of their own under the toolbar, with their names, left
+// aligned (View > Window buttons hides that row). Only when the first row still does not fit does it give way, step
+// by step, so that nothing ever overlaps:
+//   0  everything;  1  a short level meter;  2  no level meter;  3  the problem count without words;  4  the chip
+//   button without the chip's mode, the handset's lamps and some air between the groups go;  5  the displays
+//   without captions (only in a window narrower than about 1024 pixels at 100 %).
+// The width of the first row is measured at each step when it is drawn and remembered for the scale and language.
 struct ToolbarFit {
-    int level = 0;
-    float needed[6] = {0, 0, 0, 0, 0, 0};
+    float needed[6] = {0, 0, 0, 0, 0, 0};  // the first row's width without the window buttons, per step (0: not measured)
     float scale = 0.0f;
     std::string language;
 };
 ToolbarFit g_fit;
 
-int toolbarLevel(float avail) {
+void toolbarReset() {
     if (g_fit.scale != theme().scale || g_fit.language != language()) {
         g_fit = ToolbarFit();
         g_fit.scale = theme().scale;
         g_fit.language = language();
     }
+}
+
+int toolbarLevel(float width) {
     int level = 0;
-    while (level < 5 && g_fit.needed[level] > avail) level++;
-    g_fit.level = level;
+    while (level < 5 && g_fit.needed[level] > width) level++;
     return level;
+}
+
+struct WindowButton {
+    const char* name;
+    Icon icon;
+    bool* shown;
+    const char* hintText;
+};
+
+// The width of a window button with its name.
+float windowButtonWidth(const WindowButton& b) {
+    return ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22);
+}
+
+// The latching buttons that show and hide the windows, from the cursor on: with their names, or as pictures.
+void windowButtons(const WindowButton* buttons, int count, bool words) {
+    const Theme& t = theme();
+    const float gap = px(3);
+    for (int i = 0; i < count; i++) {
+        const WindowButton& b = buttons[i];
+        ImGui::PushID(b.name);
+        if (i > 0) ImGui::SameLine(0, gap);
+        if (words) {
+            // a latching button with a picture and the window's name
+            const bool on = *b.shown;
+            bool latched = on;
+            const float w = windowButtonWidth(b);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
+            const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
+            ImDrawList* wdl = ImGui::GetWindowDrawList();
+            drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
+            wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
+        } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+        hint(b.hintText);
+        ImGui::PopID();
+    }
 }
 
 void toolbar(App& a) {
     const Theme& t = theme();
     ImGuiViewport* vp = ImGui::GetMainViewport();
     const float height = t.rowHeight + px(2) + px(8) * 2;
+    // the windows of the workspace: at the right end of the toolbar, or in a row of their own under it
+    const WindowButton buttons[] = {
+        {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)")},
+        {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
+        {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
+        {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
+        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)")},
+        {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
+    };
+    const int buttonCount = (int)(sizeof buttons / sizeof buttons[0]);
+    toolbarReset();
+    float wordsW = 0.0f;
+    for (const WindowButton& b : buttons) wordsW += windowButtonWidth(b) + px(3);
+    const float width = vp->Size.x;
+    const bool oneRow = g_fit.needed[0] > 0.0f && g_fit.needed[0] + px(16) + wordsW <= width;
+    const int level = oneRow ? 0 : toolbarLevel(width);
+    const bool captions = level < 5;
+    const bool compact = level >= 4;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(8), px(8)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -470,8 +530,6 @@ void toolbar(App& a) {
         dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
         const float gap = px(3);
         const bool have = a.haveDocument;
-        const int level = toolbarLevel(ImGui::GetWindowWidth());
-        const bool captions = level < 2;
 
         if (iconButton("##new", Icon::New)) newTune(a);
         hint(TR("New: start an empty tune (Ctrl+N)"));
@@ -525,7 +583,7 @@ void toolbar(App& a) {
         toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
         hint(TR("Song mode: start again at the end instead of stopping"));
 
-        ImGui::SameLine(0, px(10));
+        ImGui::SameLine(0, compact ? px(5) : px(10));
         char pos[32];
         formatPosition(a, pos, sizeof pos);
         lcd("##time", pos, 86, captions ? TR("TIME") : nullptr);
@@ -550,13 +608,13 @@ void toolbar(App& a) {
         s_dragBpm = bpm;
         if (ImGui::IsItemDeactivated() && a.doc.inGesture()) a.doc.endGesture();
         hint(TR("Tempo in beats per minute: drag up or down"));
-        ImGui::SameLine(0, px(10));
+        ImGui::SameLine(0, compact ? px(3) : px(10));
         toolbarDivider();
 
-        ImGui::SameLine(0, px(6));
-        chipButton(a, 78);
+        ImGui::SameLine(0, compact ? px(3) : px(6));
+        chipButton(a, compact ? 56.0f : 78.0f, compact);
         ImGui::SameLine(0, px(4));
-        problemsLight(a, captions);
+        problemsLight(a, level < 3);
         ImGui::SameLine(0, px(6));
         const Player::Meters meters = a.player.meters();
         char voices[24];
@@ -567,68 +625,50 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(4));
         lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
         hint(TR("Size of the finished file"));
-        if (level < 4) {
+        if (level < 2) {
             ImGui::SameLine(0, px(8));
             ImGui::BeginGroup();
             // centred on the height of the buttons
             ImGui::Dummy(ImVec2(0, std::floor((t.rowHeight + px(2) - px(16)) * 0.5f) - ImGui::GetStyle().ItemSpacing.y));
-            meter("##out", meters.left, meters.right, meters.clipLeft, meters.clipRight, ImVec2(level < 3 ? 110.0f : 56.0f, 16));
+            meter("##out", meters.left, meters.right, meters.clipLeft, meters.clipRight, ImVec2(level < 1 ? 110.0f : 56.0f, 16));
             ImGui::EndGroup();
             hint(TR("Output level of the chip. The red lamps light when it clips"));
         }
-        ImGui::SameLine(0, px(8));
-        lamp("##led", t.c.accent, meters.lamp ? 1.0f : 0.0f);
-        hint(TR("The handset's lamp, as this tune drives it"));
-        ImGui::SameLine(0, 0);
-        lamp("##vib", t.c.motor, meters.motor ? 1.0f : 0.0f);
-        hint(TR("The handset's vibration motor, as this tune drives it"));
+        if (!compact) {
+            ImGui::SameLine(0, px(8));
+            lamp("##led", t.c.accent, meters.lamp ? 1.0f : 0.0f);
+            hint(TR("The handset's lamp, as this tune drives it"));
+            ImGui::SameLine(0, 0);
+            lamp("##vib", t.c.motor, meters.motor ? 1.0f : 0.0f);
+            hint(TR("The handset's vibration motor, as this tune drives it"));
+        }
 
-        // the windows of the workspace, by name, at the right end
-        struct WindowButton { const char* name; Icon icon; bool* shown; const char* hintText; };
-        const WindowButton buttons[] = {
-            {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)")},
-            {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
-            {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
-            {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
-            {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)")},
-            {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
-        };
+        // the first row's width at this step; the window buttons at its right end when everything fits in one row
         const float leftEnd = ImGui::GetItemRectMax().x - p0.x;
-        const float avail = ImGui::GetWindowWidth() - leftEnd - px(16);
-        float wordsW = 0.0f;
-        for (const WindowButton& b : buttons) wordsW += ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22) + gap;
-        const bool words = level < 1;  // words when there is room, pictures alone when not
-        const float iconsW = (float)(sizeof buttons / sizeof buttons[0]) * (t.rowHeight + px(2) + gap);
-        const float total = words ? wordsW : iconsW;
-        const bool show = level < 5;
-        g_fit.needed[level] = leftEnd + (show ? px(16) + total : 0.0f) + px(8);
-        if (show && total <= avail) {
-            ImGui::SameLine(ImGui::GetWindowWidth() - total - px(8) + gap);
-            for (const WindowButton& b : buttons) {
-                ImGui::PushID(b.name);
-                if (words) {
-                    // a latching button with a picture and the window's name
-                    const bool on = *b.shown;
-                    if (on) ImGui::PushStyleColor(ImGuiCol_Text, t.c.textBright);
-                    bool latched = on;
-                    const float w = ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22);
-                    const ImVec2 at = ImGui::GetCursorScreenPos();
-                    if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
-                    const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
-                    ImDrawList* wdl = ImGui::GetWindowDrawList();
-                    drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
-                    wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
-                    if (on) ImGui::PopStyleColor();
-                } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
-                hint(b.hintText);
-                ImGui::PopID();
-                ImGui::SameLine(0, gap);
-            }
-            ImGui::NewLine();
+        g_fit.needed[level] = leftEnd + px(8);
+        if (oneRow) {
+            ImGui::SameLine(ImGui::GetWindowWidth() - wordsW - px(8) + px(3));
+            windowButtons(buttons, buttonCount, true);
         }
         ImGui::EndDisabled();
     }
     ImGui::End();
+    // the window buttons in a row of their own, left aligned, with their names while they fit
+    if (!oneRow && a.view.showWindowButtons) {
+        const float rowH = t.rowHeight + px(2) + px(5) * 2;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(8), px(5)));
+        if (ImGui::BeginViewportSideBar("##windowbar", vp, ImGuiDir_Up, rowH, flags)) {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 p0 = ImGui::GetWindowPos(), p1 = p0 + ImGui::GetWindowSize();
+            drawShaded(dl, p0, p1, darken(t.c.panel, 0.02f), darken(t.c.panel, 0.07f), 0.0f);
+            dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
+            ImGui::BeginDisabled(!a.haveDocument);
+            windowButtons(buttons, buttonCount, wordsW <= ImGui::GetWindowWidth() - px(16));
+            ImGui::EndDisabled();
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+    }
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
 }

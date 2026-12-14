@@ -503,7 +503,7 @@ void toolPanel(State& st, const Ctx& c) {
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     switch (pn.kind) {
         case PanelQuantize:
-            number("##strength", &v[0], 0, 100, 0.5f, "%.0f %%", TR("STRENGTH"), TR("How far the starts move: 100 % puts them on the grid"));
+            number("##strength", &v[0], 0, 100, 0.5f, "%.0f %%", TR("STRENGTH"), TR("Drag up or down: at 100% (the most) the starts land on the grid"));
             ImGui::SameLine(0, gap);
             if (choice(TR("Ends too"), pn.flag, TR("Move the ends of the notes to the grid as well"))) pn.flag = !pn.flag;
             break;
@@ -527,7 +527,7 @@ void toolPanel(State& st, const Ctx& c) {
             }
             break;
         }
-        case PanelVelScale: number("##pct", &v[0], 0, 200, 0.5f, "%.0f %%", TR("PERCENT"), TR("100 % keeps the velocities, less makes the notes softer")); break;
+        case PanelVelScale: number("##pct", &v[0], 0, 200, 0.5f, "%.0f %%", TR("PERCENT"), TR("Drag up or down: below 100% (no change) the notes get softer")); break;
         case PanelVelSet: number("##vel", &v[0], 1, 127, 0.5f, "%.0f", TR("VELOCITY"), TR("The velocity every note gets, from 1 to 127")); break;
         case PanelVelRamp:
             number("##from", &v[0], 1, 127, 0.5f, "%.0f", TR("FROM"), TR("The velocity of the first note"));
@@ -539,7 +539,7 @@ void toolPanel(State& st, const Ctx& c) {
             ImGui::SameLine(0, gap);
             number("##seed", &v[1], 1, 999, 0.5f, "%.0f", TR("SEED"), TR("Another seed gives other random numbers; the same seed the same ones"));
             break;
-        case PanelStretch: number("##stretch", &v[0], 25, 400, 1.0f, "%.0f %%", TR("PERCENT"), TR("200 % makes the notes twice as slow, 50 % twice as fast")); break;
+        case PanelStretch: number("##stretch", &v[0], 25, 400, 1.0f, "%.0f %%", TR("PERCENT"), TR("Drag up or down: 200% (twice as slow) or 50% (twice as fast)")); break;
         case PanelStrum:
             number("##delay", &v[0], 1, 240, 0.5f, "%.0f", TR("TICKS"), TR("How much later each next note of a chord starts (480 ticks are a beat)"));
             ImGui::SameLine(0, gap);

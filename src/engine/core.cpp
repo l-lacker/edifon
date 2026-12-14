@@ -186,6 +186,12 @@ struct Core::Impl {
           devctl = nullptr, create = nullptr, loadFn = nullptr, openFn = nullptr, control = nullptr, standby = nullptr,
           seekFn = nullptr, startFn = nullptr, stopFn = nullptr, closeFn = nullptr, unloadFn = nullptr, del = nullptr,
           setEmuPath = nullptr;
+    // the phrase interface of the MA-5 middleware (spec 13.2), all cdecl; optional: a build without it still opens
+    AnyFn phInit = nullptr, phTerm = nullptr, phSetEv = nullptr, phSetData = nullptr, phPlay = nullptr, phStop = nullptr,
+          phSeek = nullptr, phRemove = nullptr, phStatus = nullptr, phPosition = nullptr, phLength = nullptr, phSetVolume = nullptr,
+          phSetPanpot = nullptr, phChecker = nullptr;
+    bool phrase = false;          // the loaded file is a SMAF Phrase, played through Phrase_*
+    bool phraseReady = false;     // Phrase_Initialize was called since the emulator was initialised
     AnyFn mapiInit = nullptr, mapiTerm = nullptr, melLoad = nullptr, melOpenArgInit = nullptr, melOpen = nullptr,
           melControl = nullptr, melStandby = nullptr, melStart = nullptr, melStop = nullptr, melClose = nullptr,
           melUnload = nullptr;
@@ -274,9 +280,43 @@ bool Core::Impl::resolve(std::string* error) {
         getInfo = sym("MaSound_GetEmuInfo");
         setEmuPath = sym("MaSound_SetEmuPath");
     }
+    if (chip == Chip::Ma5) {
+        auto optional = [&](const char* name) { return (AnyFn)GetProcAddress(smw, name); };
+        phInit = optional("Phrase_Initialize");
+        phTerm = optional("Phrase_Terminate");
+        phSetEv = optional("Phrase_SetEvHandler");
+        phSetData = optional("Phrase_SetData");
+        phPlay = optional("Phrase_Play");
+        phStop = optional("Phrase_Stop");
+        phSeek = optional("Phrase_Seek");
+        phRemove = optional("Phrase_RemoveData");
+        phStatus = optional("Phrase_GetStatus");
+        phPosition = optional("Phrase_GetPosition");
+        phLength = optional("Phrase_GetLength");
+        phSetVolume = optional("Phrase_SetVolume");
+        phSetPanpot = optional("Phrase_SetPanpot");
+        phChecker = optional("malib_smafphrase_checker");
+    }
     if (missing > 0 && error) *error = "the middleware DLL lacks " + names;
     return missing == 0;
 }
+
+namespace {
+
+// The phrase sequencer's events (spec 13.2): struct event { int ch; int mode; }; mode -1 at the end of the last
+// pass, -2 at the end of a pass that repeats, 0..15 the user events. Called while the pump runs, on the render thread.
+struct PhraseEvent {
+    int ch;
+    int mode;
+};
+volatile long g_phraseEnded = 0;
+volatile long g_phraseEvents = 0;
+void __cdecl onPhraseEvent(PhraseEvent* e) {
+    g_phraseEvents++;
+    if (e != nullptr && e->mode == -1) g_phraseEnded = 1;
+}
+
+}  // namespace
 
 bool Core::Impl::boot(std::string* error) {
     int r;
@@ -318,6 +358,14 @@ bool Core::Impl::boot(std::string* error) {
 }
 
 void Core::Impl::closeSequence() {
+    if (phrase) {
+        phStop(0);
+        phRemove(0);
+        phrase = false;
+        loaded = false;
+        started = false;
+        return;
+    }
     if (live) {
         stopFn(3, fid, 0);
         closeFn(3, fid, 0);
@@ -350,6 +398,8 @@ void Core::Impl::closeSequence() {
 void Core::Impl::terminate() {
     if (!booted) return;
     closeSequence();
+    if (phraseReady && phTerm != nullptr) phTerm();
+    phraseReady = false;
     term();
     if (chip == Chip::Ma7) mapiTerm();
     emuTerm();
@@ -524,6 +574,49 @@ LoadResult Core::load(core::ByteSpan input) {
     m.passes = 1;
     m.started = false;
 
+    if (res.kind == FileKind::Phrase) {
+        // a SMAF Phrase goes through the phrase interface, not MaSound_Create: converter 2 is refused (spec 13)
+        if (m.chip != Chip::Ma5 || m.phInit == nullptr || m.phSetData == nullptr || m.phPlay == nullptr) {
+            res.code = kNotAvailable;
+            res.message = m.chip == Chip::Ma7 ? "the MA-7 engine's phrase interface is not driven yet" : "this engine build has no phrase interface";
+            return res;
+        }
+        if (m.phChecker != nullptr) {
+            const long c = (long)m.phChecker(input.data, (unsigned long)input.size, nullptr);
+            if (c < 0) {
+                res.stage = 1;
+                res.code = (int)c;
+                res.message = "the phrase was refused by its checker";
+                return res;
+            }
+        }
+        int r = 0;
+        if (!m.phraseReady) {
+            if ((r = m.phInit()) != 0) {
+                res.stage = 2;
+                res.code = r < 0 ? r : -1;
+                res.message = "Phrase_Initialize failed";
+                return res;
+            }
+            m.phraseReady = true;
+            if (m.phSetEv != nullptr) m.phSetEv(&onPhraseEvent);
+        }
+        m.data.assign(input.data, input.data + input.size);  // the DLL reads it while it plays
+        if ((r = m.phSetData(0, m.data.data(), (unsigned long)m.data.size(), 1)) != 0) {
+            res.stage = 3;
+            res.code = r < 0 ? r : -1;
+            res.message = "the phrase was refused at SetData";
+            return res;
+        }
+        if (m.phSetVolume != nullptr) m.phSetVolume(0, 127);
+        if (m.phSetPanpot != nullptr) m.phSetPanpot(0, 64);
+        m.phrase = true;
+        m.loaded = true;
+        res.ok = true;
+        res.lengthMs = m.phLength != nullptr ? (int)(long)m.phLength(0) : 0;
+        return res;
+    }
+
     if (res.kind == FileKind::Midi) {
         std::size_t off = 0, len = 0;
         if (!midiSpan(input, &off, &len)) {
@@ -631,6 +724,14 @@ int Core::start(int passes, int positionMs) {
     if (positionMs < 0) positionMs = m.pendingPosition;
     m.passes = passes;
     int r;
+    if (m.phrase) {
+        g_phraseEnded = 0;
+        if (positionMs > 0 && m.phSeek != nullptr) m.phSeek(0, (long)positionMs);
+        r = m.phPlay(0, passes);
+        m.started = r == 0;
+        m.pendingPosition = 0;
+        return r;
+    }
     if (m.chip == Chip::Ma7 && m.midi) {
         if (positionMs != 0) return kNotAvailable;  // Mapi_Melody_Seek's arguments are not established
         r = m.melCtl(kMelRepeat, passes != 0 ? passes : 1);
@@ -652,6 +753,7 @@ int Core::stop() {
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
     m.started = false;
+    if (m.phrase) return m.phStop(0);
     if (m.chip == Chip::Ma7 && m.midi) return m.melStop(m.mel);
     return m.stopFn(m.func, m.fid, 0);
 }
@@ -662,6 +764,15 @@ int Core::seek(int positionMs) {
     if (!m.loaded) return kNothingLoaded;
     if (positionMs < 0) return kBadArgument;
     if (m.chip == Chip::Ma7 && m.midi) return kNotAvailable;
+    if (m.phrase) {
+        if (m.phSeek == nullptr) return kNotAvailable;
+        if (m.started) {
+            m.phStop(0);
+            return start(m.passes, positionMs);
+        }
+        m.pendingPosition = positionMs;
+        return 0;
+    }
     // Seek works only in the ready state; while playing it is Stop, Seek, Start (spec 5.5)
     const int state = m.ctl(6, nullptr);
     if (state == 4) {
@@ -677,6 +788,7 @@ int Core::setVolume(int volume) {
     if (!m.open) return kNotOpen;
     if (!m.loaded && !m.live) return kNothingLoaded;
     if (volume < 0 || volume > 127) return kBadArgument;
+    if (m.phrase) return m.phSetVolume != nullptr ? m.phSetVolume(0, volume), 0 : kNotAvailable;
     if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelVolume, volume);
     return m.ctlValue(0, volume);
 }
@@ -685,6 +797,7 @@ int Core::setTempo(int percent) {
     Impl& m = *impl_;
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
+    if (m.phrase) return kNotAvailable;  // the phrase interface has no speed control
     // MaSound_Control 1 takes 70..130 % (spec 3.2); nothing else is passed to the DLL
     if (percent < 70) percent = 70;
     if (percent > 130) percent = 130;
@@ -696,6 +809,7 @@ int Core::setKey(int semitones) {
     Impl& m = *impl_;
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
+    if (m.phrase) return kNotAvailable;  // nor a key shift
     // MaSound_Control 2 takes -12..12 semitones (spec 3.2)
     if (semitones < -12) semitones = -12;
     if (semitones > 12) semitones = 12;
@@ -708,6 +822,7 @@ int Core::getLengthMs() {
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
     if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelLength, 0);
+    if (m.phrase) return m.phLength != nullptr ? (int)(long)m.phLength(0) : kNotAvailable;
     return m.ctl(5, nullptr);
 }
 
@@ -800,7 +915,13 @@ void Core::render(std::int16_t* out, BlockStatus* status) {
     st.lamp = (info & 1) != 0;
     st.motor = (info & 2) != 0;
     if (m.loaded || m.live) {
-        if (m.chip == Chip::Ma7 && m.midi) {
+        if (m.phrase) {
+            // 1 no data, 2 ready, 3 playing, 4 ending, 5 paused (+0x10 linked); the end event says so too
+            const int s = m.phStatus != nullptr ? (int)m.phStatus(0) & 0x0F : 0;
+            st.playing = (s == 3 || s == 4) && g_phraseEnded == 0;
+            st.positionMs = m.phPosition != nullptr ? (int)(long)m.phPosition(0) : 0;
+            if (st.positionMs < 0) st.positionMs = 0;  // -1 once it has ended (measured)
+        } else if (m.chip == Chip::Ma7 && m.midi) {
             st.playing = m.melCtl(kMelState, 0) == 4;
             st.positionMs = m.melCtl(kMelPosition, 0);
         } else {

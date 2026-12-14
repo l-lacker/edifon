@@ -394,3 +394,58 @@ TEST_CASE("engine host: the volume control") {
     MESSAGE(text);
     CHECK(rms30 < rms127 * 0.7);
 }
+
+TEST_CASE("engine host: SMAF Phrase files through the MA-5's phrase interface") {
+    if (!haveEngine(Chip::Ma5)) return;
+    const std::string dir = "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones\\MA-3 middleware test audio\\smaf_phrase\\default\\";
+    const char* names[] = {"func\\prog.spf", "func\\vol.spf", "func\\UserEvent.spf", "Voice\\122-0-001.spf"};
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    std::string text;
+    int played = 0;
+    for (const char* name : names) {
+        std::vector<std::uint8_t> data;
+        std::string why;
+        if (!platform::readFile(dir + name, &data, &why)) continue;
+        const LoadResult r = c.load(core::ByteSpan(data));
+        char line[300];
+        if (!r.ok) {
+            std::snprintf(line, sizeof line, "%s: refused, stage %d code %d (%s); ", name, r.stage, r.code, r.message.c_str());
+            text += line;
+            continue;
+        }
+        CHECK(r.kind == FileKind::Phrase);
+        REQUIRE(c.render(1) == 0);
+        BlockRecord b = {};
+        int blocks = 0, loud = 0, lastPos = -1, firstPos = -1, endBlock = -1;
+        for (int i = 0; i < 3000 && c.readBlock(&b, 5000); i++) {
+            blocks++;
+            if (b.peakLeft > 200 || b.peakRight > 200) loud++;
+            if (firstPos < 0) firstPos = b.positionMs;
+            lastPos = b.positionMs;
+            if (!b.playing) {
+                endBlock = i;
+                break;
+            }
+        }
+        std::snprintf(line, sizeof line, "%s: length %d ms, %d blocks to the end (%d), %d loud, position %d..%d; ", name, r.lengthMs, blocks, endBlock, loud,
+                      firstPos, lastPos);
+        text += line;
+        if (loud > 5) played++;
+    }
+    MESSAGE(text);
+    CHECK(played > 0);
+    // a start from inside the phrase (Phrase_Seek before Phrase_Play)
+    std::vector<std::uint8_t> data;
+    std::string why;
+    if (platform::readFile(dir + "func\\prog.spf", &data, &why)) {
+        REQUIRE(c.load(core::ByteSpan(data)).ok);
+        REQUIRE(c.render(1, 5000) == 0);
+        BlockRecord b = {};
+        REQUIRE(c.readBlock(&b, 5000));
+        CHECK(b.positionMs >= 5000);
+        CHECK(b.positionMs < 5200);
+        CHECK(c.setTempo(120) == kNotAvailable);  // a phrase has no speed or key control
+    }
+}

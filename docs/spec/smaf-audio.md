@@ -371,8 +371,15 @@ The negative branch subtracts the truncated positive delta, which equals C's `(s
 as FFmpeg writes it, and differs from an arithmetic shift `>> 3` of a negative product.
 
 Byte order: a mono byte gives the low nibble's sample first, then the high nibble's. One byte = 2 samples; N bytes =
-2N samples; the last byte's high nibble is a real sample (a writer pads an odd sample count with a nibble 0 or 8, both
-of which move the output by at most s*1/8).
+2N samples; the last byte's high nibble is a real sample. A writer with an odd sample count fills it: `core/audio`
+encodes the last sample a second time, which moves the output towards where the signal already is by at most s * 15/8
+(a nibble 0 or 8 would move it by s/8 in a fixed direction; either is valid).
+
+The same codec is WAVE format tag 0x0020 (`WAVE_FORMAT_YAMAHA_ADPCM`, the tag of Yamaha's ADPCM ACM driver of 2005;
+read: FFmpeg `libavformat/riff.c` maps 0x0020 to `AV_CODEC_ID_ADPCM_YAMAHA`, and the ACM driver's manual lists 4-bit
+mono and stereo output at 8 to 48 kHz, `D:/GitHub/edifon-ref/text/ADPCM ACM Driver/Yamaha-ADPCM-ACM-Driver-100-j/Doc/ADPCM_ACM_Driver_Ver1.0.0.txt`).
+That the driver's own files use the same nibble order and one continuous state is assumed, as FFmpeg does; no such
+file was at hand.
 
 Verification (measured):
 
@@ -381,7 +388,7 @@ Verification (measured):
 | WSC-MA2 `CoolGuitar.mmf` decoded against its source `CoolGuitar.wav` (same 8000 Hz, 33,600 samples) | correlation 0.9916, gain 1.001, SNR 18.0 dB (e1.py, e3.py) |
 | same, high nibble first | correlation 0.63: wrong |
 | same, start step 508 or 24576 | correlation 0.986 / 0.958: the start step is 127 |
-| decoded CoolGuitar, upsampled to 48 kHz, against the MA-5 emulator's render of the file (a file that plays one wave alone) | correlation 0.998 to 1.000 in 100 ms windows across the wave; the emulator starts 433 samples (9.0 ms) later; the MA-7 emulator 385 samples (8.0 ms); gain 0.999 at volume 127 (e14.py) |
+| decoded CoolGuitar, upsampled to 48 kHz, against the MA-5 emulator's render of the file (a file that plays one wave alone) | correlation 0.998 to 1.000 in 100 ms windows across the wave; the emulator's output is 433 samples (9.0 ms) later than the wave, the MA-7 emulator's 385 samples (8.0 ms), of which 8 ms is the file's own sequence (two ticks of 4 ms before the wave starts); a wave started at tick 0 comes out 49 to 51 samples (about 1 ms) late (measured later by `tests/core/audio/test_smafwave.cpp`); gain 0.999 at volume 127 (e14.py) |
 | crafted ATR waves, all bytes 0x80 (+15, -15 alternately at s = 127) | emulator stays at 0..13, decoder 0..15, no drift: truncation, not flooring (a floor would drift by -1 per byte) (e2.py) |
 | all bytes 0x08 | emulator -15..0, decoder -15..0 |
 | all bytes 0x7F (step grows to the 24576 clamp) | emulator min -31976 max 14102, decoder -31977 / 14103 |

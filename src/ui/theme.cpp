@@ -43,6 +43,10 @@ Palette slate() {
     p.lcdBack = rgb(0x1A201C);
     p.lcdText = rgb(0xBADB7C);
     p.lcdDim = rgb(0x34432F);
+    p.accentInk = rgb(0xF4B95A);
+    p.gridBar = withAlpha(p.outline, 0.95f);
+    p.gridBeat = withAlpha(p.outline, 0.50f);
+    p.gridFine = withAlpha(p.outline, 0.24f);
     return p;
 }
 
@@ -73,6 +77,10 @@ Palette carbon() {
     p.lcdBack = rgb(0x080A08);
     p.lcdText = rgb(0xBADB7C);
     p.lcdDim = rgb(0x293525);
+    p.accentInk = rgb(0xF4B95A);
+    p.gridBar = withAlpha(p.outline, 0.95f);
+    p.gridBeat = withAlpha(p.outline, 0.60f);
+    p.gridFine = withAlpha(p.outline, 0.30f);
     return p;
 }
 
@@ -102,6 +110,10 @@ Palette graphite() {
     p.lcdBack = rgb(0x161A14);
     p.lcdText = rgb(0xC2E070);
     p.lcdDim = rgb(0x333F28);
+    p.accentInk = rgb(0xF5A650);
+    p.gridBar = withAlpha(p.outline, 0.95f);
+    p.gridBeat = withAlpha(p.outline, 0.50f);
+    p.gridFine = withAlpha(p.outline, 0.24f);
     return p;
 }
 
@@ -131,6 +143,10 @@ Palette olive() {
     p.lcdBack = rgb(0x171D16);
     p.lcdText = rgb(0xC4E37A);
     p.lcdDim = rgb(0x35442E);
+    p.accentInk = rgb(0xF2C25A);
+    p.gridBar = withAlpha(p.outline, 0.95f);
+    p.gridBeat = withAlpha(p.outline, 0.50f);
+    p.gridFine = withAlpha(p.outline, 0.24f);
     return p;
 }
 
@@ -161,6 +177,10 @@ Palette silver() {
     p.lcdBack = rgb(0x1C221E);
     p.lcdText = rgb(0xBADB7C);
     p.lcdDim = rgb(0x34432F);
+    p.accentInk = rgb(0x93520A);
+    p.gridBar = withAlpha(p.outline, 0.62f);
+    p.gridBeat = withAlpha(p.outline, 0.30f);
+    p.gridFine = withAlpha(p.outline, 0.14f);
     return p;
 }
 

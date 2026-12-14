@@ -69,7 +69,12 @@ App& app();
 // A small tune to work on while files cannot be opened yet.
 core::Song makeDemoSong();
 
-// The name a channel shows: its own, or its voice's, or "Channel n".
+// The name a channel shows everywhere: its own, or its voice's (core::voiceLabel), or "Drums" for a drum channel,
+// or "Channel n".
 std::string channelLabel(const core::Song& song, int channel);
+
+// The colour a channel shows everywhere: its own, or the theme's colour for its number (ui::channelColor). As
+// Dear ImGui packs colours (ImU32).
+unsigned int channelInk(const core::Song& song, int channel);
 
 }  // namespace edifon::app

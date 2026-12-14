@@ -30,6 +30,10 @@ void drawLamp(ImDrawList* dl, ImVec2 center, float radius, ImU32 color, float le
 // Text clipped to a rectangle, aligned inside it (0 = left/top, 0.5 = centre, 1 = right/bottom).
 void drawTextIn(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 color, const char* text, ImVec2 align = ImVec2(0.5f, 0.5f), ImFont* font = nullptr);
 
+// Edifon's mark: a slate key with a lit amber note on it, as the application's icon has it (tools/dev/make_icon.py).
+// "lit" false draws the note unlit, for a window that is not active.
+void drawAppMark(ImDrawList* dl, ImVec2 center, float size, bool lit);
+
 // A soft shadow under a floating thing (a menu, a dragged clip).
 void drawShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, float size, float alpha);
 

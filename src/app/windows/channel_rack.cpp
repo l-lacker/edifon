@@ -78,18 +78,13 @@ std::uint32_t toArgb(ImU32 c) {
     return 0xFF000000u | ((c & 0xFF) << 16) | (((c >> 8) & 0xFF) << 8) | ((c >> 16) & 0xFF);
 }
 
+// the same name and colour as every other window gives the channel
 ImU32 rowColor(const core::Song& song, int channel) {
-    const std::uint32_t c = song.channels[(std::size_t)channel].color;
-    return c != 0 ? fromArgb(c) : channelColor(channel);
+    return channelInk(song, channel);
 }
 
 std::string rowLabel(const core::Song& song, int channel) {
-    const core::Channel& ch = song.channels[(std::size_t)channel];
-    if (!ch.name.empty()) return ch.name;
-    if (ch.role == core::ChannelRole::Drums) return TR("Drums");
-    char text[64];
-    std::snprintf(text, sizeof text, TR("Channel %d"), channel + 1);
-    return text;
+    return channelLabel(song, channel);
 }
 
 // The longest start of a text that fits a width, with "..." after it when something was cut.
@@ -189,8 +184,9 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     ImU32 face = t.c.raised;
     ImU32 ink = muted ? t.c.textDim : t.c.text;
     if (selected) {
-        face = mix(t.c.raised, t.c.accent, 0.55f);
-        ink = t.c.textBright;
+        // latched as every latched button: pressed in, a warm face, lit writing
+        face = mix(t.c.raised, t.c.accent, hovered ? 0.26f : 0.18f);
+        ink = t.c.accentInk;
     } else if (hovered) {
         face = t.c.raisedHover;
         ink = t.c.textBright;

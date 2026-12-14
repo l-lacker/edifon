@@ -78,8 +78,10 @@ bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Ico
         face = hovered ? lighten(t.c.accent, 0.10f) : t.c.accent;
         text = t.c.accentText;
     } else if (latched) {
-        face = mix(t.c.raised, t.c.accent, 0.55f);
-        text = t.c.textBright;
+        // latched in and lit: pressed, a warm face and amber writing. Only the main action is a full amber button,
+        // so that it stays the one thing that stands out.
+        face = mix(t.c.raised, t.c.accent, hovered ? 0.26f : 0.18f);
+        text = t.c.accentInk;
     } else if (hovered) {
         face = t.c.raisedHover;
         text = t.c.textBright;
@@ -114,6 +116,12 @@ void hintsNewFrame() {
     g_hintNext[0] = 0;
 }
 
+void surfaceHint(const char* text) {
+    if (text == nullptr || *text == 0) return;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || ImGui::IsItemActive())
+        std::snprintf(g_hintNext, sizeof g_hintNext, "%s", text);
+}
+
 void hint(const char* text) {
     if (text == nullptr || *text == 0) return;
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || ImGui::IsItemActive())
@@ -134,6 +142,10 @@ void hint(const char* text) {
 
 const char* currentHint() {
     return g_hint;
+}
+
+float toolRowHeight() {
+    return theme().rowHeight + px(2.0f);
 }
 
 // --- buttons ------------------------------------------------------------------------------------------------------
@@ -169,10 +181,10 @@ bool iconButton(const char* strId, Icon icon, bool on, ImU32 onColor, float side
     ImDrawList* dl = window->DrawList;
     Fade fade(dl);
     if (onColor == 0) onColor = t.c.accent;
-    const ImU32 face = on ? mix(t.c.raised, onColor, 0.35f) : (hovered ? t.c.raisedHover : t.c.raised);
+    const ImU32 face = on ? mix(t.c.raised, onColor, hovered ? 0.26f : 0.18f) : (hovered ? t.c.raisedHover : t.c.raised);
     drawSurface(dl, bb.Min, bb.Max, (held || on) ? Surface::Pressed : Surface::Raised, face, t.rounding);
     ImGui::RenderNavCursor(bb, id);
-    const ImU32 ink = on ? lighten(onColor, 0.35f) : (hovered ? t.c.textBright : t.c.text);
+    const ImU32 ink = on ? (onColor == t.c.accent ? t.c.accentInk : onColor) : (hovered ? t.c.textBright : t.c.text);
     const ImVec2 c = bb.GetCenter() + (held ? ImVec2(0, 1) : ImVec2(0, 0));
     const float iconSize = px(16.0f);
     drawIcon(dl, icon, c + ImVec2(0, 1), iconSize, t.c.textShade);
@@ -233,7 +245,7 @@ static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool ho
 }
 
 static float lcdHeight() {
-    return theme().rowHeight + px(4.0f);
+    return theme().rowHeight + px(2.0f);  // as high as a tool button, so that a toolbar's row has one height
 }
 
 static ImVec2 lcdSize(const char* text, float widthAt100, const char* caption = nullptr) {

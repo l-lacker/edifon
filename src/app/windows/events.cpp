@@ -23,6 +23,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ui/theme.h"
+#include "ui/editor.h"
 #include "ui/widgets.h"
 
 namespace edifon::app {
@@ -503,7 +504,7 @@ float buttonWidth(const char* text) {
 void addEventButton(const Ctx& c, bool primary) {
     ImGui::PushID(primary ? 1 : 2);
     const char* text = TR("Add event");
-    const bool pressed = primary ? primaryButton(text) : button(text);
+    const bool pressed = primary ? primaryButton(text, ImVec2(0, toolRowHeight())) : button(text, ImVec2(0, toolRowHeight()));
     hint(TR("Adds a note, a controller point or a change of voice at the play position."));
     if (pressed) ImGui::OpenPopup("##addevent");
     if (ImGui::BeginPopup("##addevent")) {
@@ -537,41 +538,43 @@ void toolRow(const Ctx& c) {
     char text[160];
 
     // which channel and pattern are shown
-    before(px(230.0f));
-    ImGui::AlignTextToFramePadding();
-    label(TR("Channel"));
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(px(130.0f));
-    std::snprintf(text, sizeof text, "%d  %s", c.channel + 1, channelLabel(song, c.channel).c_str());
-    if (ImGui::BeginCombo("##channel", text)) {
+    // which channel and pattern are shown: the same choosers as the piano roll's
+    before(ImGui::CalcTextSize(TR("Channel")).x + px(5.0f) + px(150.0f));
+    rowLabel(TR("Channel"));
+    ImGui::SameLine(0, px(5.0f));
+    ImVec2 at;
+    if (chooser("##channelchooser", channelInk(song, c.channel), channelLabel(song, c.channel).c_str(), 150, &at)) ImGui::OpenPopup("##channelmenu");
+    hint(TR("The channel whose events are listed"));
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+    if (ImGui::BeginPopup("##channelmenu")) {
         std::vector<int> list = rack::channelsInUse(song);
         if (std::find(list.begin(), list.end(), c.channel) == list.end()) list.push_back(c.channel);
         std::sort(list.begin(), list.end());
         for (int i : list) {
-            std::snprintf(text, sizeof text, "%d  %s", i + 1, channelLabel(song, i).c_str());
-            if (ImGui::Selectable(text, i == c.channel)) c.app->view.channel = i;
+            ImGui::PushID(i);
+            if (swatchItem("##ch", channelInk(song, i), channelLabel(song, i).c_str(), i == c.channel, false, px(170.0f))) c.app->view.channel = i;
+            ImGui::PopID();
         }
-        ImGui::EndCombo();
+        ImGui::EndPopup();
     }
-    hint(TR("The channel whose events are listed. Only channels that are in use are offered."));
 
-    before(px(190.0f));
-    ImGui::AlignTextToFramePadding();
-    label(TR("Pattern"));
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(px(100.0f));
+    before(ImGui::CalcTextSize(TR("Pattern")).x + px(5.0f) + px(130.0f));
+    rowLabel(TR("Pattern"));
+    ImGui::SameLine(0, px(5.0f));
     const core::Pattern* current = song.pattern(c.pattern);
     std::snprintf(text, sizeof text, "%s", current != nullptr && !current->name.empty() ? current->name.c_str() : "?");
-    if (ImGui::BeginCombo("##pattern", text)) {
+    if (chooser("##patternchooser", 0, text, 130, &at)) ImGui::OpenPopup("##patternmenu");
+    hint(TR("The pattern whose events are listed"));
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+    if (ImGui::BeginPopup("##patternmenu")) {
         for (int i = 0; i < (int)song.patterns.size(); i++) {
             std::snprintf(text, sizeof text, "%s", song.patterns[(std::size_t)i]->name.empty() ? "Pattern" : song.patterns[(std::size_t)i]->name.c_str());
             ImGui::PushID(i);
-            if (ImGui::Selectable(text, i == c.pattern)) c.app->view.pattern = i;
+            if (ImGui::Selectable(text, i == c.pattern, 0, ImVec2(px(150.0f), 0))) c.app->view.pattern = i;
             ImGui::PopID();
         }
-        ImGui::EndCombo();
+        ImGui::EndPopup();
     }
-    hint(TR("The pattern whose events are listed."));
 
     // which kinds of event are listed
     struct KindButton { const char* name; const char* hintText; unsigned bit; };
@@ -584,7 +587,7 @@ void toolRow(const Ctx& c) {
     for (const KindButton& k : kindButtons) {
         before(buttonWidth(k.name));
         bool on = (s.kinds & k.bit) != 0;
-        if (toggleButton(k.name, &on)) {
+        if (toggleButton(k.name, &on, ImVec2(0, toolRowHeight()))) {
             s.kinds = on ? (s.kinds | k.bit) : (s.kinds & ~k.bit);
             s.dirty = true;
         }
@@ -593,20 +596,23 @@ void toolRow(const Ctx& c) {
 
     before(px(170.0f));
     ImGui::SetNextItemWidth(px(150.0f));
+    // as high as the buttons of the row
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, ImGui::GetStyle().FramePadding.y + std::floor(px(2.0f) * 0.5f)));
     if (ImGui::InputTextWithHint("##search", TR("Search by kind or note"), s.query, sizeof s.query)) s.dirty = true;
-    hint(TR("Lists only the events whose kind, controller or note name contains this text, for example note, pan or C#5."));
+    ImGui::PopStyleVar();
+    hint(TR("List only the events whose kind or note contains this text, for example pan or C#5"));
     if (s.query[0] != 0) {
         before(buttonWidth(TR("Clear")));
-        if (button(TR("Clear"))) {
+        if (button(TR("Clear"), ImVec2(0, toolRowHeight()))) {
             s.query[0] = 0;
             s.dirty = true;
         }
-        hint(TR("Removes the search text so that every event of the chosen kinds is listed."));
+        hint(TR("Clear the search and list every event again"));
     }
 
     before(buttonWidth(TR("Follow")));
-    toggleButton(TR("Follow"), &s.follow);
-    hint(TR("Scrolls the list along with the play position while the tune plays."));
+    toggleButton(TR("Follow"), &s.follow, ImVec2(0, toolRowHeight()));
+    hint(TR("Keep the play position in view while the tune plays"));
 
     before(buttonWidth(TR("Add event")));
     addEventButton(c, s.allCount != 0);

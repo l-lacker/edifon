@@ -117,6 +117,31 @@ void drawTextIn(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 color, const char* tex
     if (font != nullptr) ImGui::PopFont();
 }
 
+void drawAppMark(ImDrawList* dl, ImVec2 center, float size, bool lit) {
+    const Palette& c = theme().c;
+    size = std::floor(size);
+    const float u = size / 16.0f;  // the icon is designed on 16 units
+    const ImVec2 a(std::floor(center.x - size * 0.5f), std::floor(center.y - size * 0.5f)), b(a.x + size, a.y + size);
+    auto P = [&](float x, float y) { return ImVec2(a.x + x * u, a.y + y * u); };
+    // the key: fixed slate, whatever the theme, as on the icon
+    const ImU32 outline = IM_COL32(0x15, 0x18, 0x1a, 0xff);
+    const float r = 3.4f * u;
+    dl->AddRectFilled(a, b, outline, r);
+    drawShaded(dl, a + ImVec2(1, 1), b - ImVec2(1, 1), IM_COL32(0x5d, 0x69, 0x72, 0xff), IM_COL32(0x2b, 0x31, 0x36, 0xff), r > 1.0f ? r - 1.0f : 0.0f);
+    dl->AddRectFilled(ImVec2(a.x + r, a.y + 1.0f), ImVec2(b.x - r, a.y + 2.0f), withAlpha(IM_COL32_WHITE, 0.22f));
+    // the note: head, stem and flag
+    const ImU32 ink = lit ? c.accent : mix(IM_COL32(0x5d, 0x69, 0x72, 0xff), IM_COL32(0xd0, 0xd4, 0xd8, 0xff), 0.45f);
+    if (lit) dl->AddCircleFilled(P(7.5f, 9.0f), 4.6f * u, withAlpha(c.accent, 0.16f), 0);
+    dl->AddEllipseFilled(P(5.9f, 11.2f), ImVec2(2.5f * u, 1.9f * u), ink, -0.38f, 0);
+    dl->AddRectFilled(P(7.15f, 3.0f), P(8.45f, 11.3f), ink);
+    dl->PathLineTo(P(7.2f, 3.0f));
+    dl->PathLineTo(P(8.45f, 3.0f));
+    dl->PathLineTo(P(12.6f, 6.0f));
+    dl->PathLineTo(P(12.3f, 8.6f));
+    dl->PathLineTo(P(8.45f, 6.2f));
+    dl->PathFillConvex(ink);
+}
+
 void drawShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, float size, float alpha) {
     const int steps = (int)size;
     for (int i = steps; i >= 1; i--) {

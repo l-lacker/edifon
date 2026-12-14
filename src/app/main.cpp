@@ -19,6 +19,12 @@
 //   --font <name>       segoe or tahoma
 //   --lang <code>       en or ru
 //   --uiscale <s>       the user's interface scale (1 = 100 %)
+//   --windows <list>    show only these windows and dialogs, comma separated (browser, channels, pianoroll,
+//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export)
+//   --new               start with an empty tune open (to look at empty states)
+//   --layout <file>     keep the window layout in this file also in a hidden or scripted run (to test it)
+//   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error
+//                       and quit (to measure what keeps the program awake)
 #include <windows.h>
 
 #include <d3d9.h>
@@ -36,6 +42,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/crash.h"
+#include "platform/path.h"
 #include "platform/time.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
@@ -63,6 +70,10 @@ struct Options {
     std::wstring theme, font, language, script;
     std::wstring openPath;  // a file named on the command line: opened at start
     float userScale = 1.0f;
+    std::wstring windows;
+    bool newTune = false;
+    double idleSeconds = 0.0;
+    std::wstring layoutFile;
 };
 
 IDirect3D9* g_d3d = nullptr;
@@ -103,6 +114,10 @@ Options parseOptions() {
         else if (a == L"--script" && more) o.script = argv[++i];
         else if (!a.empty() && a[0] != L'-') o.openPath = a;
         else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
+        else if (a == L"--windows" && more) o.windows = argv[++i];
+        else if (a == L"--new") o.newTune = true;
+        else if (a == L"--layout" && more) o.layoutFile = argv[++i];
+        else if (a == L"--idle-test" && more) o.idleSeconds = _wtof(argv[++i]);
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
@@ -484,7 +499,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const bool automated = shot || !options.script.empty() || options.hidden;
     if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
     edifon::app::Settings& settings = edifon::app::settings();
-    if (!automated) edifon::app::loadSettings();
+    std::string settingsFile;
+    if (!automated) settingsFile = edifon::app::loadSettings();
 
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof wc);
@@ -493,6 +509,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     wc.lpfnWndProc = wndProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW);
+    // the icon of src/app/edifon.rc, at the sizes the title of the taskbar and Alt+Tab ask for
+    wc.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
+    wc.hIconSm = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     wc.lpszClassName = L"EdifonMainWindow";
     RegisterClassExW(&wc);
 
@@ -549,6 +568,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     io.IniFilename = nullptr;  // settings get their own place later
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(g_device);
+    // where the windows were docked, kept beside edifon.ini (not for pictures and scripts)
+    if (!options.layoutFile.empty()) edifon::app::shellLoadLayout(edifon::platform::narrow(options.layoutFile));
+    else if (!automated && !settingsFile.empty()) edifon::app::shellLoadLayout(edifon::platform::join(edifon::platform::dirName(settingsFile), "edifon-layout.ini"));
 
     if (!options.language.empty()) settings.language = edifon::platform::narrow(options.language);
     edifon::ui::setLanguage(settings.language.c_str());
@@ -567,6 +589,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     shell.showGallery = options.gallery;
     shell.demoSong = options.demo;
     shell.openPath = edifon::platform::narrow(options.openPath);
+    shell.windows = edifon::platform::narrow(options.windows);
+    shell.newTune = options.newTune;
+    const std::int64_t idleStart = edifon::platform::monotonicMicros();
+    int idleFrames = 0;
 
     ScriptState script;
     if (!options.script.empty()) {
@@ -619,6 +645,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         if (!edifon::app::shellFrame(shell, (double)io.DeltaTime)) done = true;
         if (edifon::app::shellWantsFrames()) g_wakeFrames = 2;
         ImGui::EndFrame();
+        edifon::app::shellSaveLayout(false);
 
         g_device->SetRenderState(D3DRS_ZENABLE, FALSE);
         g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -649,6 +676,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             lastPresent = edifon::platform::monotonicMicros();
         }
         if (g_wakeFrames > 0) g_wakeFrames--;
+        if (options.idleSeconds > 0.0) {
+            idleFrames++;
+            if ((double)(edifon::platform::monotonicMicros() - idleStart) > options.idleSeconds * 1e6) {
+                std::fprintf(stderr, "frames %d in %.1f s\n", idleFrames, options.idleSeconds);
+                std::fflush(stderr);
+                done = true;
+            }
+        }
     }
 
     if (!automated) {
@@ -669,6 +704,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         edifon::app::shellStoreSettings();
         edifon::app::saveSettings();
     }
+    edifon::app::shellSaveLayout(true);  // nothing without a layout file
     ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();

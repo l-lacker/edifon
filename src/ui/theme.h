@@ -27,6 +27,11 @@ struct Palette {
     ImU32 accent;       // on, selected, the main action
     ImU32 accentDim;
     ImU32 accentText;   // text on an accent fill
+    ImU32 accentInk;    // the accent as text or a picture on a raised or pressed surface: lit, and readable on the theme
+    // the lines of a time grid in the editors: bars, beats, and the finer snap steps
+    ImU32 gridBar;
+    ImU32 gridBeat;
+    ImU32 gridFine;
     ImU32 good;         // lamp green
     ImU32 bad;          // clipping, errors, recording
     ImU32 warn;

@@ -4,6 +4,9 @@
 #include <cstdio>
 
 #include "core/model/edit.h"
+#include "core/presets.h"
+#include "imgui.h"
+#include "ui/theme.h"
 
 namespace edifon::app {
 
@@ -13,11 +16,24 @@ App& app() {
 }
 
 std::string channelLabel(const core::Song& song, int channel) {
-    if (channel >= 0 && channel < (int)song.channels.size() && !song.channels[(std::size_t)channel].name.empty())
-        return song.channels[(std::size_t)channel].name;
+    if (channel >= 0 && channel < (int)song.channels.size()) {
+        const core::Channel& ch = song.channels[(std::size_t)channel];
+        if (!ch.name.empty()) return ch.name;
+        const std::string voice = core::voiceLabel(song, ch.voice);
+        if (!voice.empty()) return voice;
+        if (ch.role == core::ChannelRole::Drums) return TR("Drums");
+    }
     char buf[32];
     std::snprintf(buf, sizeof buf, TR("Channel %d"), channel + 1);
     return buf;
+}
+
+unsigned int channelInk(const core::Song& song, int channel) {
+    if (channel >= 0 && channel < (int)song.channels.size() && song.channels[(std::size_t)channel].color != 0) {
+        const std::uint32_t c = song.channels[(std::size_t)channel].color;  // 0xAARRGGBB, as the song keeps it
+        return IM_COL32((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
+    }
+    return ui::channelColor(channel);
 }
 
 core::Song makeDemoSong() {

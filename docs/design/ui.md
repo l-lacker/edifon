@@ -68,7 +68,30 @@ The window frame and title bar are Windows' own, so it behaves like every other 
 | Help | F1 | the pages of the program's help, in the interface language: contents, a search with the line around each match, links, Back and Forward. F1 in a window opens that window's page. The pages are plain text under `src/app/help/<language>/`, built into the program; the markup is documented in `src/app/help/help_markup.h` |
 
 Windows dock into the workspace and can be torn off to float. The first layout shows Browser, Channels and Piano
-roll and nothing else.
+roll and nothing else. Where every window was is kept in `edifon-layout.ini` beside `edifon.ini` and comes back at
+the next start; View > "Reset the window layout" returns to the first one. A window opened for the first time goes
+to its home: Song with the Browser at the left, Playlist and Voice as tabs beside the Piano roll, Events and Problems
+in a strip under the editors, Inspector and Help floating. When its home is not on screen it floats in the middle.
+
+### One grammar for every window
+
+- **The tool row** at the top: the tools as picture buttons first (picture buttons appear only here), then the
+  choosers, each with its caption in words before it, then the view's main action, and at the right, in words, what
+  is shown and what is selected ("3 notes selected   Pattern 1, Square Lead"). Every control of a tool row is 24
+  pixels high at 100 % (`ui::toolRowHeight`); the row wraps onto a second line rather than hide a control.
+- **Latched buttons** (a tool in hand, a filter that is on, Pattern or Song) are pressed in with lit amber writing.
+  A full amber button is the main action, and there is at most one in a view.
+- **Empty views** say what to do in one sentence and show the control that does it: an editor puts a raised plate
+  with a picture, the sentence and, where a click in the editor is not itself the answer, the main action in its
+  middle; a list or a panel puts the sentence and the button at its top left.
+- **Channels** have one name and one colour everywhere (`app::channelLabel`, `app::channelInk`).
+
+### The toolbar when the window is narrow
+
+The toolbar never overlaps itself. When the window is too narrow, or the language makes the words wide, it gives way
+in this order: the window buttons lose their names; the displays lose their captions and the problem light its
+words; the level meter becomes short; the meter goes; last the window buttons go (the View menu and the function
+keys still open every window).
 
 ## Working
 
@@ -112,8 +135,10 @@ Values live in `src/ui/theme.cpp`; this is the intent.
   Sixteen muted channel colours.
 - **Type.** Segoe UI at 9 points (Tahoma at 8 on Windows XP), drawn through GDI with the fonts' own hinting.
   Semibold for captions. A monospaced face for bytes. Displays use lit characters on dark glass.
-- **Size.** A control row is 22 pixels at 100 %. Tool buttons are 24. Knobs are 24 to 28, larger only where one
+- **Size.** A control row is 22 pixels at 100 %. Tool buttons, and every control of a tool row, are 24. Knobs are 24 to 28, larger only where one
   knob is the subject. Padding inside windows is 8, between related controls 4 to 6, between groups 12.
+- **The mark.** A slate key with a lit amber note, the program's icon (`tools/dev/make_icon.py`, `src/app/edifon.ico`),
+  drawn in code in the title bar and the About box (`ui::drawAppMark`).
 - **Scale.** Everything is multiplied by the display's scale and the user's interface scale and snapped to whole
   pixels. Icons are drawn from lines, not bitmaps.
 
@@ -125,3 +150,7 @@ Values live in `src/ui/theme.cpp`; this is the intent.
 - Errors say what happened, why, and what to do, in that order, without blame and without codes. The code of the
   emulator goes into the details line for those who want it.
 - Russian is written as Russian, not translated word for word.
+- A hint is one short sentence that says what the thing does, in the imperative where it is something to do ("Drag
+  to move the note", "Show or hide the other channels"), with the shortcut in brackets. It is shown in the hint bar
+  and, after a moment, at the mouse; over a work surface (a grid, a keyboard, a lane) only in the hint bar
+  (`ui::surfaceHint`), so that nothing follows the mouse over the notes.

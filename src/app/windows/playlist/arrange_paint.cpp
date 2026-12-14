@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "app/app.h"
 #include "app/tr.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
@@ -23,9 +24,7 @@ void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
 }
 
 ImU32 channelInkOf(const core::Song& song, int channel) {
-    if (channel >= 0 && channel < (int)song.channels.size() && song.channels[(std::size_t)channel].color != 0)
-        return fromArgb(song.channels[(std::size_t)channel].color);
-    return channelColor(channel);
+    return app::channelInk(song, channel);
 }
 
 // Diagonal lines over a rectangle: the part of a clip where its pattern plays nothing.
@@ -204,7 +203,8 @@ void paintRows(ImDrawList* dl, const PaintFrame& f) {
     for (int row = first; row <= last; row++) {
         const float ya = f.rows.rowTop(row), yb = f.rows.rowBottom(row);
         if (row >= f.rowCount) {
-            rectFill(dl, r.Min.x, ya, r.Max.x, r.Max.y, t.c.inset);
+            // under the last row: shaded, not a hole (the inset colour is near white in the light theme)
+            rectFill(dl, r.Min.x, ya, r.Max.x, r.Max.y, withAlpha(t.c.outline, 0.16f));
             break;
         }
         if (row % 2 == 1) rectFill(dl, r.Min.x, ya, r.Max.x, yb, mix(t.c.lane, t.c.outline, 0.07f));

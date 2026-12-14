@@ -115,9 +115,9 @@ bool editorScrollbar(const char* id, ImVec2 a, ImVec2 b, bool vertical, double* 
 GridInks gridInks() {
     const Palette& c = theme().c;
     GridInks k;
-    k.barLine = withAlpha(c.outline, 0.95f);
-    k.beatLine = withAlpha(c.outline, 0.50f);
-    k.snapLine = withAlpha(c.outline, 0.24f);
+    k.barLine = c.gridBar;
+    k.beatLine = c.gridBeat;
+    k.snapLine = c.gridFine;
     k.outside = withAlpha(c.outline, 0.16f);
     return k;
 }
@@ -163,7 +163,7 @@ void paintTimeLines(ImDrawList* dl, const TimeAxis& axis, float x0, float x1, fl
                     if ((double)t >= a && (t - s.start) % s.bar != 0) line(t, k.beatLine);
         }
     }
-    const ImU32 barCol = withAlpha(k.barLine, barAlpha * 0.95f);
+    const ImU32 barCol = withAlpha(k.barLine, barAlpha * (float)((k.barLine >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f);
     forEachBar(meter, t0, t1, barEvery(meter, t0, axis.pxPerTick, minPx), [&](GridTick t, int) { line(t, barCol); });
 }
 

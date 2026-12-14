@@ -41,6 +41,8 @@ int addEvent(GtrTrack& track, int sequence, std::uint32_t tick, std::uint8_t com
 // Moves an event to another tick; returns its new index in the sequence (-1 when the indices are wrong).
 int moveEvent(GtrTrack& track, int sequence, int event, std::uint32_t tick);
 bool removeEvent(GtrTrack& track, int sequence, int event);
+// Gives an event another body (its command and time stay); false when the indices are wrong.
+bool setEventBody(GtrTrack& track, int sequence, int event, const std::vector<std::uint8_t>& body);
 // Takes out pictures and bitmaps that no event shows any more.
 int removeUnusedPictures(GtrTrack& track);
 

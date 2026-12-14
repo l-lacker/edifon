@@ -1,0 +1,20 @@
+10 move 162 21
+12 click
+16 move 175 410
+18 click
+24 move 415 620
+26 click
+32 text Hap-py birth-day
+40 move 470 662
+42 click
+50 move 757 939
+52 click
+60 shot out/words-scale15-form.png
+62 key escape down
+63 key escape up
+70 move 920 939
+72 click
+100 key enter down
+101 key enter up
+130 shot out/words-scale15-tapping.png
+134 quit

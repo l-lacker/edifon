@@ -59,6 +59,7 @@ Counted words are written so that no plural form is needed: "Ошибок: %d", 
 | stream | поток | streaming PCM: потоковый PCM |
 | speech | речь | script: сценарий; kana, romaji: кана, ромадзи; pinyin: пиньинь |
 | picture, words | картинка, слова | the screen of the handset: экран телефона |
+| words that light up (karaoke) | слова загораются | lit letters, lit background: горящие буквы, горящий фон; tap the words in: отстучать слова; a tap: отметка |
 
 ## Program
 

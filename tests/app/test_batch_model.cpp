@@ -163,6 +163,7 @@ TEST_CASE("batch: a trial changes nothing on disk and lists the changes") {
     const ResultRow row = tryOnFile(dir.file("a.edifon"), toRecipe(p));
     CHECK(row.status == core::FileResult::Status::Done);
     CHECK_FALSE(row.changes.empty());
+    CHECK(row.reason.find("\\") == std::string::npos);  // a name, not a whole path
     CHECK_FALSE(platform::fileExists(dir.file("a.mid")));
     // a file that exists already does not stop a trial
     writeText(dir.file("a.mid"), "old");

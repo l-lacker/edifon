@@ -194,7 +194,11 @@ ResultRow resultRow(const core::FileResult& r) {
     row.input = r.input;
     row.name = platform::baseName(r.input);
     row.output = r.output;
-    row.reason = translatedMessage(r.message, r.args);
+    // a path in a sentence is only the file's name; the whole path is in the row's output
+    std::vector<std::string> shortArgs = r.args;
+    for (std::string& a : shortArgs)
+        if (a.find('\\') != std::string::npos || a.find('/') != std::string::npos) a = platform::baseName(a);
+    row.reason = translatedMessage(r.message, shortArgs);
     for (const core::Change& c : r.changes) row.changes.push_back(translatedMessage(c.message, c.args));
     for (const core::Finding& f : r.findings.all())
         if (f.severity != core::Severity::Note) row.notes.push_back(f.detail);

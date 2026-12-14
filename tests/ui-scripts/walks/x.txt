@@ -1,5 +1,0 @@
-20 shot out/x1.png
-22 move 520 300
-26 click
-36 shot out/x2.png
-38 quit

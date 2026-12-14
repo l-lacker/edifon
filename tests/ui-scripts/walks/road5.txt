@@ -1,0 +1,19 @@
+16 shot out/r5-01-start.png
+20 move 630 523
+22 click
+44 shot out/r5-02-window.png
+48 move 640 500
+50 wheel -10
+58 shot out/r5-03-save-as.png
+62 move 673 569
+64 click
+70 shot out/r5-04-ringtone-kind.png
+74 move 150 264
+76 click
+82 move 968 710
+84 click
+116 shot out/r5-05-trial.png
+120 move 1105 710
+122 click
+164 shot out/r5-06-results.png
+170 quit

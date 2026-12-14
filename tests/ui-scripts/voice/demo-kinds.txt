@@ -1,0 +1,4 @@
+# The editors no menu reaches yet: run once each with EDIFON_VOICE_DEMO=wave, al, raw or ma2 set (and --size 1280x1400).
+5 press f4
+12 shot demo-kind.png
+14 quit

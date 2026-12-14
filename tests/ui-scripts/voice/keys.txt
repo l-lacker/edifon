@@ -1,0 +1,14 @@
+# The keyboard: click into the Voice window, hold the computer's Z and E keys (C4 and E5), then hold a key with the mouse.
+5 press f4
+10 move 900 600
+12 click
+14 key z down
+15 key e down
+18 shot keys-1-computer.png
+20 key z up
+21 key e up
+24 move 330 740
+26 down 0
+28 shot keys-2-mouse.png
+30 up 0
+32 quit

@@ -73,6 +73,8 @@ struct PaintFrame {
     int laneDefault = 0;       // the controller's value before its first point
     int hoverKey = -1;         // the key row under the mouse, on the grid or the keyboard
     int pressedKey = -1;       // a key held on the keyboard
+    const std::uint8_t* liveKeys = nullptr;  // 128 flags: keys held on the typing or MIDI keyboard
+    Tick stepCursor = -1;      // step entry's cursor, -1 when it is off
     int hoverNote = -1;        // the note under the mouse
     bool showPlay = false;
     Tick playPos = 0;

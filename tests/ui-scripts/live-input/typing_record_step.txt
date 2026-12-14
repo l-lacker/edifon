@@ -1,0 +1,40 @@
+# The typing keyboard switched on in the toolbar, Q, E and T held in the piano roll (the keys light); Record (it
+# plays and writes what is played: the held C6 grows); Stop leaves it armed: step entry with W, R, Y and U at the
+# blue cursor, then Backspace. Needs the engines in the build's folder (tools\fetch-engines.cmd).
+3 move 260 50
+4 click
+7 move 272 369
+8 click
+12 key q down
+14 key e down
+16 key t down
+20 move 700 600
+24 shot t1_typing.png
+26 key q up
+26 key e up
+26 key t up
+30 move 233 50
+31 click
+33 move 272 369
+34 click
+50 key q down
+90 shot t2_recording_held.png
+100 key q up
+110 key t down
+130 key t up
+140 key e down
+150 shot t3_recording.png
+160 key e up
+170 move 206 50
+171 click
+180 move 272 369
+181 click
+190 shot t4_armed_stopped.png
+200 press w
+205 press r
+210 press y
+215 press u
+222 shot t5_step_entry.png
+230 press backspace
+236 shot t6_backspace.png
+240 quit

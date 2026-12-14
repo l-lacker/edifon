@@ -70,7 +70,7 @@ TEST_CASE("presets: which chips have built-in voices and which banks") {
             CHECK(kits[i].kit == (int)i);
         }
         CHECK(kits[0].role == BankRole::Preset);
-        CHECK(kits[1].role == (chip == Chip::MA7 ? BankRole::User : BankRole::Preset));
+        CHECK(kits[1].role == BankRole::Preset);
         CHECK(kits[2].role == BankRole::User);
         CHECK(kits[10].role == BankRole::Rom);
         for (const PresetBank& b : banks) CHECK(std::strlen(b.meaning) > 0);
@@ -126,7 +126,8 @@ TEST_CASE("presets: drum kits") {
     CHECK(std::string(drumName(Chip::MA3, 0, 23)).empty());   // the lists call 13..23 "Default": no instrument
     CHECK(std::string(drumName(Chip::MA3, 0, 85)).empty());
     CHECK(std::string(drumName(Chip::MA3, 2, 36)).empty());   // a user kit
-    CHECK(std::string(drumName(Chip::MA7, 1, 36)).empty());
+    CHECK(std::string(drumName(Chip::MA7, 1, 36)) == "Bass Drum H");  // the same Standard kit as kit 0
+    CHECK(std::string(drumName(Chip::MA7, 2, 36)).empty());
     CHECK(std::string(drumName(Chip::MA2, 0, 36)) == "Bass Drum H");
     CHECK(std::string(drumName(Chip::MA2, 1, 24)) == "SeqClick H");
     CHECK(std::string(drumName(Chip::MA2, 1, 28)) == "Brush Swirl H");

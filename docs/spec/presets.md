@@ -89,7 +89,39 @@ The wavetable drums of the preset kits of DefMA3_16.vm3 and DefMA5_16.vm5 use wa
 the snares, 2 for the toms, 3 for Hi-Hat Closed and Hi-Hat Pedal, 4 for Hi-Hat Open, 5 for the ride cymbals and 6 for
 the crash, Chinese and splash cymbals. These are the first seven drums of the MA-7 map, so the names are taken from it.
 
-## 6. Open questions
+## 6. MA-7: the tool's default voice list
+
+ATS-MA7's default.m7p (the same voices in all five copies of the tool, measured) holds 20 banks of 128 voices: melody
+banks 7C/00..09 and drum kits 7D/00 with program 0..9, one voice per key. Measured on the I160-e copy:
+
+| Bank | What it is |
+| --- | --- |
+| 7C/00..05 | the same General MIDI set (06 differs in one voice, SlapBas1): 114 FM voices and 14 wave voices, as the UM's "Normal" voice map (read: UM 1.60 e page 91) types them. GrandPno and BritePno are five key zones on the piano waves 22..25, Trem.Str, Strings1 and Strings2 four zones on the string waves 26..28, MelodTom one zone on wave 2, Seashore, Helicptr and Applause noise; Pizz.Str, Timpani, Orch.Hit, WoodBlok and Syn.Drum play waves of the tool's wave library (RAM waves 120..126) |
+| 7C/07, 08 | variants of that set ("GrandPno2", "GrandPnoDX", ChoirAah2 ...), some on library waves 66..81 |
+| 7C/09 | an all-FM set in the MA-5 manner ("5-GrandPno" ...) |
+| 7D/00 kit 0, 1 | the Standard kit (the same on keys 24..84); library waves for Castanet (127) and Wood Block (126) |
+| 7D/00 kit 2..8 | Room, Rock/Power, Electro, Analog/Techno, Jazz, Brush, Orchestra kits, on library waves 87..119 |
+| 7D/00 kit 9 | an MA-5 style kit, ROM waves only |
+
+Which bank a tune gets (read: MA-7 GL table 4, applied by the tool to a MIDI file): melody bank select 124 or 122 with
+LSB 0..9 stays a bank of the tune (the tool writes the voice); LSB 10 is the chip's ROM set (no voice data); any other
+LSB, MSB 121, or no bank select becomes 124/1, which holds the General MIDI set above. Drums: program 0..9 of 125/0
+are kits of the tune, program 10 the ROM kit, a drum channel without a bank select becomes 125/0/1. So Edifon takes
+7C/00 and kits 0 and 1 as the MA-7 presets (core::defaultVoices), as it takes 124/0 for MA-3 and MA-5; the voices on
+library waves are left out, because the wave is not copied with them.
+
+The chip's ROM set (124/10) has the same 128 General MIDI names and types, all FM but the six voices on ROM waves and
+the three noise voices (read: UM page 91 "Rom"). Its voice images are inside M7_EmuHw.dll from file offset 0x20F8E0;
+11 of the 128 default voices occur there byte for byte and 23 more begin the same, so the ROM set is related to
+default.m7p but not the same (measured); its layout is not decoded.
+
+A voice of several key zones is written into a file as one message 21 per zone, one after another, all with the zone
+flag: byte 3 is 80 + the lowest key, byte 4 the highest; a zone's lowest key is the previous zone's highest plus one
+(measured on the corpus: MA7_Sample.mmf's 7C/01/37 is default.m7p's Strings1 byte for byte; AccidentCafe.mmf's
+GrandPno has default.m7p's five zone keys). Message 23 is written once for each RAM wave a voice plays and not for ROM
+waves (measured). core::VoiceCatalogue::voiceZones gives every zone, and Edifon copies all of them.
+
+## 7. Open questions
 
 1. Whether a file that selects 124/0 without defining the voice plays the preset or the ROM voice (the middleware
    says ROM; smaf-voices.md open question 4). Measure on the emulator.

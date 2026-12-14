@@ -181,7 +181,9 @@ bool namedKit(Chip chip, int kit) {
     // 10 and 11 of fm_temp.vma, and the corpus's drum messages: bank 80 2-op, 81 4-op)
     if (chip == Chip::MA2) return kit == 0 || kit == 1;
     if (ma35(chip)) return kit == 0 || kit == 1 || kit == 10;
-    if (chip == Chip::MA7) return kit == 0 || kit == 10;
+    // MA-7: kits 0 and 1 are the same Standard kit on keys 24..84 in default.m7p (measured), and kit 1 is what the
+    // tool gives a drum channel without a bank select (read: MA-7 GL table 4, "125/0/1")
+    if (chip == Chip::MA7) return kit == 0 || kit == 1 || kit == 10;
     return false;
 }
 
@@ -343,7 +345,7 @@ PresetKind presetKind(const Target& target, int bankMsb, int bankLsb, int progra
 
 PresetKind drumKind(const Target& target, int kit, int key) {
     if (!namedKit(target.chip, kit) || key < kFirstDrum || key > kLastDrum) return PresetKind::Unknown;
-    if (target.chip == Chip::MA7) return kit == 0 ? kMa7DrumNormal[key - kFirstDrum] : kMa7DrumRom[key - kFirstDrum];
+    if (target.chip == Chip::MA7) return kit != 10 ? kMa7DrumNormal[key - kFirstDrum] : kMa7DrumRom[key - kFirstDrum];
     // MA-2 (measured: fm_temp.vma drum bank 10 is 2-op throughout, bank 11 4-op on keys 24..84)
     if (target.chip == Chip::MA2) return kit == 0 ? PresetKind::Fm2Op : PresetKind::Fm4Op;
     if (kit != 1 && ma35PcmDrum(key)) return PresetKind::Pcm;

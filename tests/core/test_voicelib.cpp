@@ -443,3 +443,45 @@ TEST_CASE("voicelib: damaged files in a library never crash") {
         defaultVoices(t, cat);
     }
 }
+
+// MA-7: the tool's default.m7p, where it is on this machine: bank 7C/00 and kits 0 and 1, every zone of a multi-zone
+// voice, without the voices that play a wave of the tool's wave library.
+TEST_CASE("voicelib: the MA-7 default voices keep every zone") {
+    const std::vector<std::string> paths = voicetest::referenceFiles({"default.m7p"});
+    if (paths.empty()) {
+        MESSAGE("default.m7p not found; test skipped");
+        return;
+    }
+    VoiceCatalogue cat(edifon::platform::voiceLibraryFs());
+    cat.scan(edifon::platform::dirName(paths[0]));
+    Target t;
+    t.chip = Chip::MA7;
+    CHECK(std::string(defaultVoiceFile(t)) == "default.m7p");
+    Findings f;
+    const std::vector<Voice> voices = defaultVoices(t, cat, &f);
+    CHECK(!f.hasErrors());
+    REQUIRE(!voices.empty());
+    std::vector<const Voice*> grand;
+    int melody = 0, drums = 0;
+    for (const Voice& v : voices) {
+        CHECK(v.chip == Chip::MA7);
+        CHECK(!((v.kind == VoiceKind::Wave) && !v.wave.rom));
+        if (v.isDrum()) drums++;
+        else melody++;
+        if (!v.isDrum() && v.place.program == 0) grand.push_back(&v);
+        CHECK(!smaf::encodeVoiceMessage(v).empty());
+    }
+    MESSAGE("default.m7p: " << melody << " melody voices and zones, " << drums << " drum voices");
+    // GrandPno: five zones on the waves of the piano, keys as the tool writes them (presets.md)
+    REQUIRE(grand.size() == 5);
+    const int lows[5] = {0x00, 0x35, 0x3A, 0x4E, 0x5E}, highs[5] = {0x34, 0x39, 0x4D, 0x5D, 0x7F};
+    for (int z = 0; z < 5; z++) {
+        CHECK(grand[(std::size_t)z]->name == "GrandPno");
+        CHECK(grand[(std::size_t)z]->place.key == (0x80 | lows[z]));
+        CHECK(grand[(std::size_t)z]->zoneHigh == highs[z]);
+        CHECK(grand[(std::size_t)z]->wave.rom);
+    }
+    // no Pizz.Str (45): it plays a wave of the wave library
+    for (const Voice& v : voices) CHECK(!(!v.isDrum() && v.place.program == 45));
+    CHECK(melody >= 120);
+}

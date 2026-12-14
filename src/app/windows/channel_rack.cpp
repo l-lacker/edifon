@@ -10,6 +10,7 @@
 #include "app/windows/channel_rack/drum_grid.h"
 #include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
+#include "core/presets.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
@@ -114,6 +115,21 @@ ImU32 rowColor(const core::Song& song, int channel) {
 }
 
 std::string rowLabel(const core::Song& song, int channel) {
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    if (ch.name.empty() && ch.role != core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
+        ch.voice.bankLsb == 0) {
+        // No bank chosen: the chip plays the General MIDI order of its preset bank, which core::voiceLabel does not
+        // name yet ("Bank 0/0, program 0"). The name of that preset is what a musician expects here.
+        const core::Chip chip = song.target.chip;
+        const char* name = chip == core::Chip::MA2 ? core::presetName(chip, 122, 0, ch.voice.program) : core::presetName(chip, 124, 0, ch.voice.program);
+        if (name[0] != 0) return name;
+    }
+    if (ch.name.empty() && ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
+        ch.voice.bankLsb == 0) {
+        // a drum channel without a bank plays the kit its program names (kit 0 when there is no such kit)
+        for (const core::PresetBank& k : core::drumKits(song.target.chip))
+            if (k.kit == rack::channelKit(song, channel) && k.role != core::BankRole::User) return k.name;
+    }
     return channelLabel(song, channel);
 }
 
@@ -437,6 +453,12 @@ void openPianoRoll(App& app, int channel) {
     ImGui::SetWindowFocus("###pianoroll");
 }
 
+void openVoice(App& app, int channel) {
+    app.view.channel = channel;
+    app.view.showVoice = true;
+    ImGui::SetWindowFocus("###voice");
+}
+
 bool patternIsSilent(const core::Song& song, int pattern) {
     const core::Pattern* p = song.pattern(pattern);
     if (p == nullptr) return true;
@@ -708,8 +730,8 @@ void miniature(App& app, const Layout& L, int channel, const core::Part* part, I
     const float y0 = top + std::floor((L.rowH - h) * 0.5f);
     at(x0, y0);
     ImGui::InvisibleButton("##notes", ImVec2(std::max(1.0f, x1 - x0), h));
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) openPianoRoll(app, channel);
-    hint(TR("The channel's notes. Click to edit them in the piano roll"));
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) openPianoRoll(app, channel);
+    hint(TR("The channel's notes. Double-click to edit them in the piano roll"));
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a(x0, y0), b(x1, y0 + h);
@@ -1119,12 +1141,12 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     } else {
         const NameButtonResult r = nameButton("##name", name, color, app.view.channel == channel, ch.muted, ImVec2(L.nameW, t.rowHeight));
         if (r.clicked) app.view.channel = channel;
-        if (r.doubleClicked) openPianoRoll(app, channel);
+        if (r.doubleClicked) openVoice(app, channel);
         if (r.rightClicked) {
             g_menuChannel = channel;
             ImGui::OpenPopup(menuId);
         }
-        hint(TR("Click to select, double-click to open in the piano roll, right-click for more"));
+        hint(TR("The channel and its voice. Click to select it, double-click to open its voice, right-click for more"));
     }
 
     // the pattern's notes for this channel
@@ -1146,18 +1168,18 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     bool lampOn = ch.lamp;
     if (lampToggle("##lamp", &lampOn, t.c.accent))
         app.doc.edit("Lamp follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].lamp = !s.channels[(std::size_t)channel].lamp; });
-    hint(TR("Lamp: this channel's notes light the handset's lamp"));
+    hint(TR("Phone lamp: click so that this channel's notes light the phone's lamp"));
     x += L.lampCell;
     at(std::floor(x + (L.motorCell - L.lampW) * 0.5f), mid(t.rowHeight));
     bool motorOn = ch.motor;
     if (lampToggle("##motor", &motorOn, t.c.motor))
         app.doc.edit("Motor follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].motor = !s.channels[(std::size_t)channel].motor; });
-    hint(TR("Motor: this channel's notes run the vibration motor"));
+    hint(TR("Vibration: click so that this channel's notes run the phone's vibration motor"));
     x += L.motorCell;
     at(std::floor(x + (L.playsCell - (px(4.5f) * 2.0f + px(6.0f))) * 0.5f), mid(t.rowHeight));
     const bool sounding = playing && rack::soundingAt(app.doc.song(), app.view.songMode, pattern, channel, playTick);
     lamp("##activity", t.c.good, sounding ? 1.0f : 0.0f);
-    hint(TR("Lights while this channel plays"));
+    hint(TR("Lights while this channel plays a note"));
 
     const bool drumRow = L.grid && isDrumChannel(app.doc.song(), channel);
     if (drumRow) drumArrow(app, L, channel, top);
@@ -1290,7 +1312,7 @@ void channelRackWindow(App& app, bool* open) {
             if (!used.empty() && L.grid && patternIsSilent(app.doc.song(), app.view.pattern)) {
                 ImGui::SameLine(0, px(12.0f));
                 ImGui::AlignTextToFramePadding();
-                label(TR("Click a step to put a note on it."));
+                label(TR("Click a step to put a note on it. Double-click a channel's name to choose its voice."));
             }
         }
     }

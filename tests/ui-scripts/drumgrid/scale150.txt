@@ -1,0 +1,8 @@
+# At 150 percent (run with --scale 1.5 --size 1400x1400): selecting the drum channel opens its grid; scrolled.
+5 move 470 410
+8 click
+14 shot s150-1.png
+16 move 450 450
+18 wheel -3
+24 shot s150-2.png
+26 quit

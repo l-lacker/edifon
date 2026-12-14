@@ -1,0 +1,7 @@
+# Playing: the step that sounds is lit in the drum grid (hidden runs play into the null device).
+5 move 250 277
+8 click
+12 press space
+40 shot play-1.png
+41 press space
+44 quit

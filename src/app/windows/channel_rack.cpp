@@ -115,21 +115,6 @@ ImU32 rowColor(const core::Song& song, int channel) {
 }
 
 std::string rowLabel(const core::Song& song, int channel) {
-    const core::Channel& ch = song.channels[(std::size_t)channel];
-    if (ch.name.empty() && ch.role != core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
-        ch.voice.bankLsb == 0) {
-        // No bank chosen: the chip plays the General MIDI order of its preset bank, which core::voiceLabel does not
-        // name yet ("Bank 0/0, program 0"). The name of that preset is what a musician expects here.
-        const core::Chip chip = song.target.chip;
-        const char* name = chip == core::Chip::MA2 ? core::presetName(chip, 122, 0, ch.voice.program) : core::presetName(chip, 124, 0, ch.voice.program);
-        if (name[0] != 0) return name;
-    }
-    if (ch.name.empty() && ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 &&
-        ch.voice.bankLsb == 0) {
-        // a drum channel without a bank plays the kit its program names (kit 0 when there is no such kit)
-        for (const core::PresetBank& k : core::drumKits(song.target.chip))
-            if (k.kit == rack::channelKit(song, channel) && k.role != core::BankRole::User) return k.name;
-    }
     return channelLabel(song, channel);
 }
 

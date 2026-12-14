@@ -1,0 +1,12 @@
+# An MA-7 preset of five key zones (EDIFON_VOICE_TUNE=ma7:6): zone 3 chosen, then its first change.
+5 press f4
+7 press f6
+9 press f8
+18 shot preset7-1.png
+20 move 283 320
+22 click
+26 shot preset7-2-zone3.png
+28 move 86 535
+30 wheel 1
+34 shot preset7-3-copied.png
+36 quit

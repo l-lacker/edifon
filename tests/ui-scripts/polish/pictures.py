@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 MIDI = r"D:\GitHub\mmf_web_player\Yamaha SMAF demo ringtones\Software\SMAF Sound Decorator\MA-3_MA-5\SMF\BluesyPosition.mid"
-WINDOWS = ["browser", "channels", "pianoroll", "playlist", "voice", "song", "events", "problems", "inspector", "help", "gallery"]
+WINDOWS = ["browser", "channels", "pianoroll", "playlist", "voice", "song", "events", "problems", "inspector", "help", "gallery",
+           "speech", "samples", "pictures"]
 DIALOGS = ["about", "settings", "export"]
 
 

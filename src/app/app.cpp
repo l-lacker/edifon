@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
 #include "imgui.h"
@@ -19,6 +20,12 @@ std::string channelLabel(const core::Song& song, int channel) {
     if (channel >= 0 && channel < (int)song.channels.size()) {
         const core::Channel& ch = song.channels[(std::size_t)channel];
         if (!ch.name.empty()) return ch.name;
+        if (ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 && ch.voice.bankLsb == 0) {
+            // no bank chosen on a drum channel: the chip's preset kit of that number
+            for (const core::PresetBank& k : core::drumKits(song.target.chip))
+                if (k.kit == ch.voice.program) return TR(k.name);
+            return TR("Drums");
+        }
         const std::string voice = core::voiceLabel(song, ch.voice);
         if (!voice.empty()) return voice;
         if (ch.role == core::ChannelRole::Drums) return TR("Drums");
@@ -34,6 +41,20 @@ unsigned int channelInk(const core::Song& song, int channel) {
         return IM_COL32((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 0xFF);
     }
     return ui::channelColor(channel);
+}
+
+core::Song makeStarterSong() {
+    using namespace core;
+    Song s = makeEmptySong(Target());
+    s.time.setTempoBpm(0, 120.0);
+    // Three channels to begin with, so that the first click already makes a sound: a melody, a bass and drums.
+    // "Add a channel" in the rack gives more.
+    rack::addChannel(s, 0, 0);
+    rack::addChannel(s, 0, 1);
+    rack::addChannel(s, 0, 9);
+    s.channels[0].voice = VoiceRef::preset(0, 0, 0);   // a grand piano
+    s.channels[1].voice = VoiceRef::preset(0, 0, 33);  // a fingered bass
+    return s;
 }
 
 core::Song makeDemoSong() {
@@ -68,12 +89,12 @@ core::Song makeDemoSong() {
         put(9, i * q, q / 8, 42, 70);
         put(9, i * q + q / 2, q / 8, 42, 60);
     }
-    s.channels[0].name = "Square Lead";
+    // General MIDI programs of the chip's preset bank; the channels are named after their voices
+    s.channels[0].voice = VoiceRef::preset(0, 0, 80);  // a square lead
     s.channels[0].lamp = true;
-    s.channels[1].name = "Fretless Bass";
-    s.channels[2].name = "Bright Piano";
+    s.channels[1].voice = VoiceRef::preset(0, 0, 35);  // a fretless bass
+    s.channels[2].voice = VoiceRef::preset(0, 0, 1);   // a bright piano
     s.channels[2].volume = 80;
-    s.channels[9].name = "Standard Kit";
     s.channels[9].role = ChannelRole::Drums;
     s.channels[9].followsKey = false;
     s.channels[9].motor = true;

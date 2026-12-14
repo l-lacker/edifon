@@ -68,6 +68,8 @@ App& app();
 
 // A small tune to work on while files cannot be opened yet.
 core::Song makeDemoSong();
+// What "New tune" opens: an empty pattern and three channels ready to play (a melody, a bass, drums).
+core::Song makeStarterSong();
 
 // The name a channel shows everywhere: its own, or its voice's (core::voiceLabel), or "Drums" for a drum channel,
 // or "Channel n".

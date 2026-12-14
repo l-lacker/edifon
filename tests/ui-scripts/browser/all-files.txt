@@ -1,0 +1,6 @@
+3 move 160 138
+4 click
+8 move 600 600
+9 wheel -10
+12 shot build/ui-shots/browser/all-files-1.png
+13 quit

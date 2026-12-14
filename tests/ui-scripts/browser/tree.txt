@@ -1,0 +1,8 @@
+3 shot build/ui-shots/browser/tree-1-start.png
+4 move 90 191
+5 click
+8 shot build/ui-shots/browser/tree-2-nested-open.png
+9 move 100 271
+10 click
+13 shot build/ui-shots/browser/tree-3-selected-status.png
+14 quit

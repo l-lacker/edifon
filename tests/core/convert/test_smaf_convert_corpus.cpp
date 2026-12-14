@@ -172,7 +172,6 @@ TEST_CASE("corpus: SMAF files open as songs and save back unchanged; re-encoded 
         if (song.target.chip == Chip::MA1) continue;
         SmafExportOptions o;
         o.reencode = true;
-        o.defaultVoice = plainVoice;
         Findings h;
         const Bytes fresh = exportSmaf(song, o, &h);
         if (fresh.empty()) {
@@ -280,7 +279,6 @@ TEST_CASE("engine: re-encoded corpus files sound the same as the originals for 1
         }
         SmafExportOptions o;
         o.reencode = true;
-        o.defaultVoice = plainVoice;
         Findings h;
         const Bytes fresh = exportSmaf(song, o, &h);
         if (fresh.empty()) {

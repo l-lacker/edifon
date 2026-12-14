@@ -345,6 +345,48 @@ TEST_CASE("a song from a SMAF file keeps its source file through the project fil
     CHECK(exportSmaf(back) == in);
 }
 
+TEST_CASE("export options: silenced channels, compression, the report") {
+    Target t;
+    t.chip = Chip::MA3;
+    Song s = makeEmptySong(t);
+    for (int c : {0, 1}) {
+        Note n;
+        n.start = 0;
+        n.length = 200;
+        n.key = (std::uint8_t)(60 + c);
+        addNote(editPart(s, 0, c), n);
+    }
+    s.channels[1].muted = true;
+    // by default every channel is written: muting is for listening
+    SmafExportReport r;
+    const Song all = importBytes(exportSmaf(s, SmafExportOptions(), nullptr, &r));
+    CHECK(part0(all, 1).notes.size() == 1);
+    CHECK(r.leftOut.empty());
+    CHECK(r.channels == 2);
+    CHECK(r.limitBytes == 256000);
+    CHECK(!r.parts.empty());
+    // left out on request
+    SmafExportOptions o;
+    o.silenced = SmafExportOptions::Silenced::LeaveOut;
+    const Song some = importBytes(exportSmaf(s, o, nullptr, &r));
+    CHECK(part0(some, 1).notes.empty());
+    CHECK(part0(some, 0).notes.size() == 1);
+    REQUIRE(r.leftOut.size() == 1);
+    CHECK(r.leftOut[0] == 1);
+    // compression asked for by the dialog
+    SmafExportOptions c;
+    c.compress = 1;
+    const Bytes packed = exportSmaf(s, c, nullptr, &r);
+    CHECK(r.compressed);
+    CHECK(importBytes(packed).target.compress);
+    // a new song starts with the master volume, as Yamaha's tools write
+    const smaf::File f = smaf::read(ByteSpan(exportSmaf(s)));
+    const std::vector<smaf::ScoreTrack> tracks = smaf::readScoreTracks(f);
+    REQUIRE(!tracks.empty());
+    REQUIRE(!tracks[0].sequence.events.empty());
+    CHECK(tracks[0].sequence.events[0].kind == smaf::EventKind::Exclusive);
+}
+
 TEST_CASE("what is not SMAF") {
     Findings f;
     importBytes(str("RIFF"), &f);

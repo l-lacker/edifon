@@ -14,6 +14,9 @@
 #include "core/model/voice.h"
 #include "core/smf/smf.h"
 #include "platform/file.h"
+#include "platform/voice_library_fs.h"
+#include "platform/voices_folder.h"
+#include "core/voicelib.h"
 
 namespace {
 
@@ -40,11 +43,22 @@ bool writeOutput(const std::string& path, const std::vector<std::uint8_t>& data)
     return false;
 }
 
-// Until core/presets.h exists: a plain 2-operator FM voice for every preset an MA-2 song plays, so that a converted
-// tune sounds at all. It is not the instrument the program number names.
-bool plainVoice(Chip chip, int, const VoiceRef&, Voice* out) {
-    *out = makeVoice(chip, VoiceKind::Fm, 2);
-    return true;
+// The default voices of the song's chip from the voices folder (docs/dev/voices.md), when the song needs them.
+std::vector<Voice> defaultsFor(const Song& song) {
+    if (!needsDefaultVoices(song)) return std::vector<Voice>();
+    const std::string folder = edifon::platform::voicesFolder();
+    if (folder.empty()) {
+        std::fprintf(stderr, "edifon-cli: no voices folder; tools\\fetch-voices.cmd fills one (or set EDIFON_VOICES_DIR)\n");
+        return std::vector<Voice>();
+    }
+    VoiceCatalogue catalogue(edifon::platform::voiceLibraryFs());
+    Findings quiet;
+    catalogue.scan(folder, &quiet);
+    std::vector<Voice> v = defaultVoices(song.target, catalogue, &quiet);
+    if (v.empty())
+        for (const Finding& x : quiet.all())
+            if (x.severity != Severity::Note) std::fprintf(stderr, "  %s\n", x.detail.c_str());
+    return v;
 }
 
 void printReport(const SmafExportReport& r) {
@@ -108,8 +122,9 @@ int runMidiToSmaf(const std::vector<std::string>& args) {
     SmfImportOptions io;
     io.target = target;
     const Song song = importSmf(smf::read(ByteSpan(data), &f), io, &f);
+    const std::vector<Voice> defaults = defaultsFor(song);
     SmafExportOptions eo;
-    eo.defaultVoice = plainVoice;
+    eo.defaultVoices = &defaults;
     SmafExportReport report;
     const std::vector<std::uint8_t> bytes = exportSmaf(song, eo, &f, &report);
     printFindings(f);

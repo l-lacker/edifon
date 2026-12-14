@@ -5,12 +5,14 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "core/audio/smafwave.h"
 #include "core/convert/smaf_source.h"
 #include "core/model/sample.h"
 #include "core/model/compare.h"
+#include "core/model/edit.h"
 #include "core/smaf/container.h"
 #include "core/smaf/huffman.h"
 #include "core/smaf/sequence.h"
@@ -113,6 +115,7 @@ struct TrackOut {
     std::uint64_t endTick = 0;
     std::uint64_t startTick = 0, stopTick = 0;  // for the Pro chunk
     std::size_t voiceBytes = 0, waveBytes = 0;
+    std::size_t defaultVoices = 0;  // voice definitions taken from the default set
     bool hasStream = false;   // Mobile Standard: the stream waves (Mtsp) of the song's samples
     smaf::Chunk stream;
 };
@@ -221,6 +224,16 @@ Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* 
     m.flags = s.fileHeader.size() == 1 ? s.fileHeader[0] : 0;
     m.samples = f.wave;
     return smaf::encodeWaveMessage(m);
+}
+
+// MA-2: the drum kit a channel plays from the built-in voices, or -1. An MA-2 drum sound is one voice per key (bank
+// 128 + kit, program = the key, as fm_temp.vma numbers them); a channel of the MIDI tools' drum bank (MSB 123) or
+// with the role Drums plays them by a program change before each note of another key.
+int ma2DrumKit(const Channel& ch, const VoiceRef& r) {
+    if (r.source != VoiceRef::Source::Preset) return -1;
+    if (r.bankMsb == 123) return r.bankLsb & 0x7F;
+    if ((r.bankMsb & 0x80) != 0) return r.bankMsb & 0x7F;
+    return ch.role == ChannelRole::Drums ? 0 : -1;
 }
 
 struct Builder {
@@ -393,6 +406,22 @@ struct Builder {
     }
 
     void build() {
+        // A song made here or from a MIDI file gets the master volume Yamaha's tools write first in every Mobile
+        // Standard file (43 79 dd 7F 00 vv); without it the MA-3 plays at its default of 45, 12 dB below Yamaha's
+        // ringtones of the same tune (measured, conversion.md 7). A song from a SMAF keeps what its file had.
+        if (!handy() && song.source == nullptr && spec.first == 0) {
+            bool has = false;
+            for (const FlatChannel& f : flat)
+                for (const RawEvent& r : f.raw)
+                    if (r.bytes.size() == 8 && r.bytes[0] == 0xF0 && r.bytes[1] == 0x43 && r.bytes[2] == 0x79 && r.bytes[4] == 0x7F && r.bytes[5] == 0x00) has = true;
+            if (!has) {
+                Event e;
+                e.kind = EventKind::Exclusive;
+                const std::uint8_t device = song.target.chip == Chip::MA7 ? 0x08 : song.target.chip == Chip::MA5 ? 0x07 : 0x06;
+                e.bytes = {0x43, 0x79, device, 0x7F, 0x00, (std::uint8_t)(song.masterVolume & 0x7F), 0xF7};
+                push(0, 0, e);
+            }
+        }
         for (int k = 0; k < spec.count; k++) {
             const int g = spec.first + k;
             if (g >= (int)song.channels.size() || g >= (int)flat.size()) break;
@@ -432,7 +461,9 @@ struct Builder {
             const bool soundChannel = !handy() && ch.role == ChannelRole::Audio && !(ch.voice.source == VoiceRef::Source::Preset && ch.voice.bankMsb == 0x7D);
             if (was != nullptr && was->voice == ch.voice && keptAny(SourceStateEvent::Voice)) writeKept(SourceStateEvent::Voice);
             else if (soundChannel && !(g % 16 == 9 && ch.voice == def)) addVoice(0, k, VoiceRef::preset(0x7D, 0, 0));
-            else if (!(ch.voice == def)) addVoice(0, k, ch.voice);
+            else if (handy() && ma2DrumKit(ch, ch.voice) >= 0) {
+                // an MA-2 drum channel selects a voice before each key (below)
+            } else if (!(ch.voice == def)) addVoice(0, k, ch.voice);
             if (was != nullptr && was->volume == ch.volume && keptAny(SourceStateEvent::Volume)) writeKept(SourceStateEvent::Volume);
             else if (ch.volume != 100) push(0, 4, controller(k, 7, ch.volume));
             if (was != nullptr && was->pan == ch.pan && keptAny(SourceStateEvent::Pan)) writeKept(SourceStateEvent::Pan);
@@ -461,8 +492,14 @@ struct Builder {
                         o.value = s.value;
                         push((std::int64_t)s.tick, 5, o);
                     }
+            const int drumKit = handy() ? ma2DrumKit(ch, ch.voice) : -1;
+            int lastDrumKey = -1;
             for (const Note& n : f.notes) {
                 const std::int64_t start = ticks(n.start);
+                if (drumKit >= 0 && n.key != lastDrumKey) {
+                    addVoice(start, k, VoiceRef::preset((std::uint8_t)(0x80 + drumKit), 0, n.key));
+                    lastDrumKey = n.key;
+                }
                 std::int64_t gate = ticks(n.start + n.length) - start;
                 if (gate < 1) gate = 1;
                 Event e;
@@ -1055,6 +1092,23 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     Bytes setup;
     std::set<int> written;
     std::set<int> wavesWritten;  // wave IDs of wavetable samples written
+    // a voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's
+    auto defaultAt = [&](int g, const VoiceRef& r, int key, Voice* v) {
+        // MA-2: a MIDI file for the MA-2 tools selects the user banks with MSB 122 (melody) and 123 (drums), LSB the
+        // bank (GL ATS-MA3 L781); the MA-2 file numbers them 0..9 and 128 + kit (smaf-voices.md 3.1)
+        int bank = r.bankMsb;
+        if (handy && (r.bankMsb == 122 || r.bankMsb == 0)) bank = r.bankLsb;
+        if (handy && r.bankMsb == 123) bank = 0x80 + r.bankLsb;
+        if (options.defaultVoices != nullptr)
+            for (const Voice& d : *options.defaultVoices) {
+                const bool drumKit = handy ? (bank & 0x80) != 0 : r.bankMsb == 0x7D;
+                if (d.place.bankMsb != bank || (!handy && d.place.bankLsb != r.bankLsb)) continue;
+                if (handy ? d.place.program != (drumKit ? key : r.program) : (d.place.program != r.program || (drumKit && d.place.key != key))) continue;
+                *v = d;
+                return true;
+            }
+        return options.defaultVoice && options.defaultVoice(song.target.chip, g, r, v);
+    };
     auto voiceMessage = [&](int index) -> Bytes {
         if (index < 0 || index >= (int)song.voices.size() || !song.voices[(std::size_t)index]) return Bytes();
         Voice v = *song.voices[(std::size_t)index];
@@ -1123,22 +1177,28 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         if (handy && src == nullptr) {
             // MA-2 has no voices of its own: every preset a channel plays needs a definition (smaf-voices.md 3.1)
             std::set<std::pair<int, int>> done;
+            std::vector<int> missing;
             int slot = 0;
             for (std::size_t i = 0; i < song.voices.size(); i++)
                 if (song.voices[i]) slot = std::max<int>(slot, song.voices[i]->slot + 1);
             for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
+                if (song.channels[(std::size_t)g].role == ChannelRole::Audio) continue;  // the audio track
                 std::vector<VoiceRef> refs;
-                refs.push_back(song.channels[(std::size_t)g].voice);
-                for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);
+                const Channel& chan = song.channels[(std::size_t)g];
+                const int kit = ma2DrumKit(chan, chan.voice);
+                if (kit >= 0) {
+                    for (const Note& n : flat[(std::size_t)g].notes) refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, n.key));
+                } else {
+                    refs.push_back(chan.voice);
+                    for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);
+                }
                 if (flat[(std::size_t)g].notes.empty()) continue;
                 for (const VoiceRef& r : refs) {
                     if (r.source == VoiceRef::Source::Song) continue;
                     if (!done.insert(std::make_pair((int)r.bankMsb, (int)r.program)).second) continue;
                     Voice v;
-                    if (!options.defaultVoice || !options.defaultVoice(song.target.chip, g, r, &v)) {
-                        fin->error("convert.smaf.no_voice", "channel " + std::to_string(g + 1) + " plays bank " + std::to_string(r.bankMsb) + " program " +
-                                                                std::to_string(r.program) + ", which " + chipName(song.target.chip) +
-                                                                " cannot play without a voice definition, and none was supplied");
+                    if (!defaultAt(g, r, r.program, &v)) {
+                        if (std::find(missing.begin(), missing.end(), g + 1) == missing.end()) missing.push_back(g + 1);
                         continue;
                     }
                     if (slot >= 16) {
@@ -1150,11 +1210,19 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                     v.place.bankLsb = 0;
                     v.place.program = r.program;
                     v.slot = (std::uint8_t)slot++;
+                    out.defaultVoices++;
                     const Bytes msg = smaf::encodeVoiceMessage(v);
                     setup.insert(setup.end(), msg.begin(), msg.end());
                     out.voiceBytes += msg.size();
                     out.hasSetup = true;
                 }
+            }
+            if (!missing.empty()) {
+                std::string list;
+                for (std::size_t i = 0; i < missing.size(); i++) list += (i == 0 ? "" : i + 1 == missing.size() ? " and " : ", ") + std::to_string(missing[i]);
+                fin->error("convert.smaf.no_voice", std::string(missing.size() == 1 ? "Channel " : "Channels ") + list + (missing.size() == 1 ? " plays" : " play") +
+                                                        " a built-in voice, but the " + chipName(song.target.chip) +
+                                                        " has none: the file needs a voice definition for it, and none was supplied");
             }
             if (setup.empty()) {
                 // the loader wants at least one voice in a HandyPhone file (smaf-sequence.md 2.2)
@@ -1165,6 +1233,44 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 setup.insert(setup.end(), msg.begin(), msg.end());
                 out.voiceBytes += msg.size();
                 out.hasSetup = true;
+            }
+        }
+    }
+    if (firstTrack && !handy && src == nullptr && (options.defaultVoices != nullptr || options.defaultVoice)) {
+        // MA-3, MA-5: a channel that plays the file's own banks (melody 7C/00, drum kits 7D/00 programs 0 and 1)
+        // without a voice of the song there gets the default set's voice, as Yamaha's tools gave a new tune
+        // (conversion.md 7); the chip's built-in banks need nothing
+        std::set<std::tuple<int, int, int, int>> done;
+        for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
+            if (flat[(std::size_t)g].notes.empty()) continue;
+            std::vector<VoiceRef> refs;
+            refs.push_back(song.channels[(std::size_t)g].voice);
+            for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);
+            for (const VoiceRef& r : refs) {
+                if (r.source != VoiceRef::Source::Preset || r.bankLsb != 0 || (r.bankMsb != 0x7C && !(r.bankMsb == 0x7D && r.program <= 1))) continue;
+                std::vector<int> keys;
+                if (r.bankMsb == 0x7D) {
+                    for (const Note& n : flat[(std::size_t)g].notes)
+                        if (std::find(keys.begin(), keys.end(), (int)n.key) == keys.end()) keys.push_back(n.key);
+                } else {
+                    keys.push_back(-1);
+                }
+                for (int key : keys) {
+                    if (!done.insert(std::make_tuple((int)r.bankMsb, (int)r.bankLsb, (int)r.program, key)).second) continue;
+                    bool songHas = false;
+                    for (const std::shared_ptr<const Voice>& sv : song.voices)
+                        if (sv && sv->place.bankMsb == r.bankMsb && sv->place.bankLsb == r.bankLsb && sv->place.program == r.program && (key < 0 || sv->place.key == key)) songHas = true;
+                    if (songHas) continue;
+                    Voice v;
+                    if (!defaultAt(g, r, key, &v)) continue;
+                    if (v.chip != song.target.chip && !clampVoice(&v, song.target.chip)) continue;
+                    const Bytes msg = smaf::encodeVoiceMessage(v);
+                    if (msg.empty()) continue;
+                    out.defaultVoices++;
+                    setup.insert(setup.end(), msg.begin(), msg.end());
+                    out.voiceBytes += msg.size();
+                    out.hasSetup = true;
+                }
             }
         }
     }
@@ -1301,7 +1407,68 @@ bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
 
 }  // namespace
 
+bool needsDefaultVoices(const Song& song) {
+    const Chip chip = song.target.chip;
+    if (chip != Chip::MA2 && chip != Chip::MA3 && chip != Chip::MA5) return false;
+    const std::vector<FlatChannel> flat = flatten(song);
+    for (std::size_t g = 0; g < flat.size() && g < song.channels.size(); g++) {
+        if (flat[g].notes.empty() || song.channels[g].role == ChannelRole::Audio) continue;
+        std::vector<VoiceRef> refs(1, song.channels[g].voice);
+        for (const VoiceChange& v : flat[g].voiceChanges) refs.push_back(v.voice);
+        for (const VoiceRef& r : refs) {
+            if (r.source != VoiceRef::Source::Preset) continue;
+            if (chip == Chip::MA2) {
+                if (song.source == nullptr || song.source->generation != smaf::Generation::MA2) return true;  // an MA-2 file brings its own
+                continue;
+            }
+            if (song.source != nullptr && song.source->generation == (chip == Chip::MA3 ? smaf::Generation::MA3 : smaf::Generation::MA5)) continue;  // its file decides
+            if (r.bankLsb != 0 || (r.bankMsb != 0x7C && !(r.bankMsb == 0x7D && r.program <= 1))) continue;
+            bool songHas = false;
+            for (const std::shared_ptr<const Voice>& v : song.voices)
+                if (v && v->place.bankMsb == r.bankMsb && v->place.bankLsb == r.bankLsb && v->place.program == r.program) songHas = true;
+            if (!songHas) return true;
+        }
+    }
+    return false;
+}
+
+// The largest file the chip's guidelines allow (core/target.h, apart: its names clash with the model's voice.h).
+std::uint32_t smafFileSizeLimit(const Target& target);
+
 std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& options, Findings* findings, SmafExportReport* reportOut) {
+    // the choices that change the song itself: silenced channels left out, compression asked for
+    {
+        std::vector<int> silenced;
+        if (options.silenced == SmafExportOptions::Silenced::LeaveOut) {
+            bool solo = false;
+            for (const Channel& c : song.channels) solo = solo || c.solo;
+            for (int i = 0; i < (int)song.channels.size(); i++) {
+                const Channel& c = song.channels[(std::size_t)i];
+                if (c.muted || (solo && !c.solo)) silenced.push_back(i);
+            }
+        }
+        const bool recompress = options.compress >= 0 && song.target.chip == Chip::MA3 && (options.compress != 0) != song.target.compress;
+        if (!silenced.empty() || recompress || options.compress >= 0) {
+            Song adjusted = song;
+            for (int c : silenced)
+                for (int p = 0; p < (int)adjusted.patterns.size(); p++)
+                    if (adjusted.patterns[(std::size_t)p] && adjusted.patterns[(std::size_t)p]->part(c) != nullptr) {
+                        Part& part = editPart(adjusted, p, c);
+                        part.notes.clear();
+                    }
+            if (options.compress >= 0) {
+                if (song.target.chip == Chip::MA3) adjusted.target.compress = options.compress != 0;
+                else if (options.compress != 0 && findings != nullptr)
+                    findings->note("convert.smaf.not_compressed", "only MA-3 files can hold a compressed sequence; it was written uncompressed");
+            }
+            SmafExportOptions rest = options;
+            rest.silenced = SmafExportOptions::Silenced::Write;
+            rest.compress = -1;
+            std::vector<std::uint8_t> bytes = exportSmaf(adjusted, rest, findings, reportOut);
+            if (reportOut != nullptr) reportOut->leftOut = silenced;
+            return bytes;
+        }
+    }
     Findings sink;
     Findings& fin = findings != nullptr ? *findings : sink;
     SmafExportReport report;
@@ -1663,6 +1830,7 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
 
     // what the file is made of
     for (std::size_t i = 0; i < outs.size(); i++) {
+        report.defaultVoices += outs[i].defaultVoices;
         report.voiceBytes += outs[i].voiceBytes;
         report.waveBytes += outs[i].waveBytes;
     }
@@ -1675,6 +1843,30 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     }
     report.keptParts = kept;
     report.encodedParts = encoded;
+    // what the dialog shows
+    for (const smaf::Chunk& c : out.chunks) {
+        bool same = false;
+        if (src != nullptr)
+            for (const smaf::Chunk& s : src->file.chunks)
+                if (s.id == c.id && s == c) same = true;
+        report.parts.push_back(smaf::chunkIdText(c.id) + (same ? ": as it was" : ": written from the song"));
+        if (c.hasPrefix(smaf::id::kScoreTrack)) {
+            if (!c.data.empty() && c.data[0] == smaf::kFormatCompressed) report.compressed = true;
+            if (const smaf::Chunk* su = c.lastChild(smaf::id::kSetup))
+                for (const smaf::SetupMessage& m : smaf::splitSetup(ByteSpan(su->data), c.data.empty() || c.data[0] == smaf::kFormatHandyPhone ? smaf::SetupFormat::HandyPhone : smaf::SetupFormat::MobileStandard)) {
+                    if (m.kind == smaf::SetupKind::Voice) report.voices++;
+                    if (m.kind == smaf::SetupKind::Wave) report.waves++;
+                }
+            if (const smaf::Chunk* sp = c.lastChild(smaf::id::kStreamPcm)) report.waves += sp->children.size();
+        }
+        if (c.hasPrefix(smaf::id::kAudioTrack))
+            for (const smaf::Chunk& w : c.children)
+                if (w.hasPrefix(smaf::chunkId3("Awa", 0))) report.waves++;
+    }
+    for (std::size_t g = 0; g < flat.size(); g++)
+        if (!flat[g].notes.empty()) report.channels++;
+    report.codeType = cntiAbsent ? 0 : ci.codeType;
+    report.limitBytes = smafFileSizeLimit(target);
 
     Bytes bytes;
     if (src != nullptr && encoded == 0 && song.source.get() == src) {

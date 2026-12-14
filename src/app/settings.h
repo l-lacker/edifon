@@ -27,6 +27,7 @@ struct Settings {
     std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
+    bool typingKeyboard = false;           // the letter keys play notes in the piano roll and the channel rack
     // which windows were open
     bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false, showSong = false;
 };

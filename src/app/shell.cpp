@@ -2,6 +2,7 @@
 
 #include "app/app.h"
 #include "app/files.h"
+#include "app/live_input.h"
 #include "app/help/help_pages.h"
 #include "app/settings.h"
 #include "app/tr.h"
@@ -505,6 +506,13 @@ void toolbar(App& a) {
         ImGui::SameLine(0, gap);
         if (iconButton("##stop", Icon::Stop)) a.player.stop();
         hint(TR("Stop and return to where play started; press again for the start"));
+        ImGui::SameLine(0, gap);
+        if (iconButton("##record", Icon::Record, recordArmed(), t.c.bad)) pressRecord(a);
+        hint(recordArmed() ? TR("Recording is armed: what you play is written into the pattern. Click to stop recording")
+                           : TR("Record: plays the pattern and writes what you play on the typing or MIDI keyboard into it"));
+        ImGui::SameLine(0, gap);
+        if (iconButton("##typing", Icon::Keys, typingKeyboardOn())) setTypingKeyboard(!typingKeyboardOn());
+        hint(TR("Typing keyboard: the Z and Q rows play notes in the piano roll and channels; Page Up and Down change the octave"));
         ImGui::SameLine(0, px(8));
         bool pat = !a.view.songMode;
         if (toggleButton(TR("Pattern"), &pat, ImVec2(0, t.rowHeight + px(2)))) a.view.songMode = false;
@@ -771,6 +779,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);
     a.player.advance(a.doc.song(), a.view.songMode, a.view.pattern, seconds);
+    liveInputFrame(a);
     {
         Problem problem;
         while (a.player.takeProblem(&problem)) showProblem(problem);

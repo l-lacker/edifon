@@ -44,7 +44,7 @@ const double kMaxPxPerTick100 = 0.5;
 const float kMinRow100 = 24.0f;
 const float kMaxRow100 = 96.0f;
 
-enum class DragKind { None, Move, Resize, Trim, Paint, Erase, Rect, Pan, Seek, StartMarker, StopMarker, Headers };
+enum class DragKind { None, Move, Resize, Trim, Paint, Erase, Rect, Pan, Seek, StartMarker, StopMarker, Headers, Tempo };
 
 struct Drag {
     DragKind kind = DragKind::None;
@@ -71,6 +71,33 @@ struct Drag {
     int paintRow = 0;
     bool painted = false;
     double viewOrigin = 0.0, viewTop = 0.0;
+    // Tempo: the change in the hand, and whether the drag moves it in time (1) or changes its value (2); 0 until
+    // the mouse has gone far enough to tell
+    Tick tempoTick = 0;
+    double tempoBpm = 120.0;
+    int tempoAxis = 0;
+    int button = 0;  // the mouse button that began the drag
+};
+
+// The small boxes of the tempo lane: typing a tempo, choosing a meter, and the lane's menu.
+struct TempoEdit {
+    bool open = false;
+    bool adding = false;   // a new change (else the one at tick)
+    Tick tick = 0;
+    char text[32] = {0};
+};
+
+struct MeterEdit {
+    bool open = false;
+    Tick tick = 0;
+    int numerator = 4;
+    int denominator = 4;
+};
+
+struct TempoMenu {
+    bool open = false;
+    Tick tick = 0;          // where the right click was, snapped
+    int meter = -1;         // the meter change under it, if any
 };
 
 struct State {
@@ -99,6 +126,12 @@ struct State {
     char patternText[96] = {0};
     bool openPatternRename = false;
     bool focusPianoRoll = false;
+    TempoEdit tempoEdit;
+    MeterEdit meterEdit;
+    TempoMenu tempoMenu;
+    bool openContext = false;  // a right click on empty rows: open their menu
+    Tick contextTick = 0;
+    ImRect rowsRect;           // where the rows were last drawn, for "Zoom to fit"
     // what is worked out once per change of the song
     std::uint64_t cacheRevision = 0;
     Lengths lengths;
@@ -116,7 +149,10 @@ struct Ctx {
     const core::Song* song = nullptr;
     const std::vector<Clip>* clips = nullptr;
     const Lengths* lengths = nullptr;
-    Tick bar = 1920, beat = 480, snap = 1920;
+    Tick bar = 1920, beat = 480;  // at the start of the song
+    Tick snap = 1920;             // the snap step at the start (a bar's length when snapping to bars): for steps
+    ui::MeterGrid meter;          // where the bars are
+    ui::Snapper snapper;          // what placing and dragging snap to
     Tick songLength = 0;
 };
 
@@ -162,9 +198,14 @@ void fillCtx(Ctx& c, App& app, const core::Song& song, const State& st) {
     c.song = &song;
     c.clips = &song.playlist;
     c.lengths = &st.lengths;
-    c.bar = std::max<Tick>(1, song.time.ticksPerBarAt(0));
-    c.beat = std::max<Tick>(1, song.time.ticksPerBeatAt(0));
-    c.snap = app.view.playlistSnap < 0 ? c.bar : app.view.playlistSnap;
+    c.meter.clear();
+    for (const core::MeterChange& m : song.time.meters()) ui::addMeter(c.meter, m.tick, m.numerator, m.denominator);
+    c.bar = std::max<Tick>(1, ui::barLength(c.meter, 0));
+    c.beat = std::max<Tick>(1, ui::beatLength(c.meter, 0));
+    c.snapper.grid = &c.meter;
+    c.snapper.bars = app.view.playlistSnap < 0;
+    c.snapper.step = app.view.playlistSnap < 0 ? 0 : app.view.playlistSnap;
+    c.snap = c.snapper.stepAt(0);
     c.songLength = core::songLength(song);
 }
 
@@ -176,7 +217,9 @@ struct SnapChoice {
     bool bar;
 };
 
-const SnapChoice kSnaps[] = {{"Bar", 1, 1, true}, {"Beat", 1, 1, false}, {"1/2 beat", 1, 2, false}, {"None", 0, 1, false}};
+const SnapChoice kSnaps[] = {{"Bar", 1, 1, true},  {"Beat", 1, 1, false},
+                             {"1/2 beat", 1, 2, false}, {"1/3 beat (triplet)", 1, 3, false},
+                             {"1/4 beat", 1, 4, false}, {"None", 0, 1, false}};
 
 Tick snapValue(const SnapChoice& s, Tick beat) {  // what app.view.playlistSnap holds for the choice
     if (s.bar) return -1;
@@ -298,18 +341,36 @@ void toolRow(State& st, const Ctx& c) {
 
     // what the song is, in words, at the right end when there is room
     char what[96];
-    const int bars = (int)((c.songLength + c.bar - 1) / c.bar);
+    const int bars = c.songLength > 0 ? ui::barNumber(c.meter, (double)(c.songLength - 1)) + 1 : 0;
     const std::int64_t ms = c.song->time.ticksToMicros(c.songLength) / 1000;
     const int seconds = (int)((ms + 500) / 1000);
     if (bars == 1) std::snprintf(what, sizeof what, TR("1 bar, %d:%02d"), seconds / 60, seconds % 60);
     else std::snprintf(what, sizeof what, TR("%d bars, %d:%02d"), bars, seconds / 60, seconds % 60);
+    int selected = 0;
+    for (std::uint8_t f : st.sel)
+        if (f & arrange::kSelected) selected++;
+    char selText[64] = {0};
+    if (selected == 1) std::snprintf(selText, sizeof selText, "%s", TR("1 clip selected"));
+    else if (selected > 1) std::snprintf(selText, sizeof selText, TR("%d clips selected"), selected);
     ImGui::SameLine(0, px(12.0f));
     const float avail = ImGui::GetContentRegionAvail().x;
+    const float sw = selText[0] != 0 ? ImGui::CalcTextSize(selText).x + px(14.0f) : 0.0f;
     const float tw = ImGui::CalcTextSize(what).x;
-    if (tw <= avail) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - tw);
-        rowLabel(what);
-        hint(TR("How long the tune is, in bars and in minutes and seconds"));
+    const bool bothFit = sw + tw <= avail;
+    if (bothFit || (sw > 0.0f && sw <= avail)) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - (bothFit ? sw + tw : sw - px(14.0f)));
+        if (sw > 0.0f) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.text);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(selText);
+            ImGui::PopStyleColor();
+            hint(TR("How many clips are selected; Delete, Ctrl+C and Ctrl+D act on them"));
+            if (bothFit) ImGui::SameLine(0, px(14.0f));
+        }
+        if (bothFit) {
+            rowLabel(what);
+            hint(TR("How long the tune is, in bars and in minutes and seconds"));
+        }
     } else ImGui::NewLine();
     (void)t;
 }
@@ -414,7 +475,7 @@ void startPlace(State& st, const Ctx& c, const Pointer& p) {
         st.drag = Drag();
         return;
     }
-    Tick start = p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap);
+    Tick start = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
     if (start < 0) start = 0;
     Clip clip;
     clip.pattern = app.view.pattern;
@@ -442,6 +503,7 @@ void pressRows(State& st, const Ctx& c, int button, const Pointer& p, float edge
     d.pressRow = p.row;
     d.pressMouse = d.lastMouse = p.mouse;
     d.before = st.sel;
+    d.button = button;
     if (button == ImGuiMouseButton_Middle) {
         d.kind = DragKind::Pan;
         d.viewOrigin = st.origin;
@@ -494,7 +556,7 @@ void pressRows(State& st, const Ctx& c, int button, const Pointer& p, float edge
         d.kind = DragKind::Paint;
         d.work = arrange::withFlags(*c.clips, st.sel);
         d.paintSlot = std::max<Tick>(1, arrange::wholeOf(*c.lengths, app.view.pattern));
-        d.paintAnchor = std::max<Tick>(0, p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap));
+        d.paintAnchor = std::max<Tick>(0, p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick));
         d.paintRow = std::max(0, std::min(arrange::kMaxRow, p.row));
         app.doc.beginGesture("Paint clips");
         d.gesture = true;
@@ -517,7 +579,7 @@ void dragRows(State& st, const Ctx& c, const Pointer& p, const ui::TimeAxis& ta,
         case DragKind::Move: {
             if (!d.moved && !d.isNew) break;
             const Clip& a = d.base.clips[(std::size_t)d.anchor];
-            Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : ui::snapDelta(a.start, raw, c.snap);
+            Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(a.start, raw);
             int dr = (int)std::floor(p.coord) - d.pressRow;
             arrange::clampMove(d.base, arrange::kMoving, &dt, &dr);
             if (d.applied && dt == d.appliedTicks && dr == d.appliedRows) break;
@@ -531,7 +593,7 @@ void dragRows(State& st, const Ctx& c, const Pointer& p, const ui::TimeAxis& ta,
         case DragKind::Resize: {
             if (!d.moved) break;
             const Clip& a = d.base.clips[(std::size_t)d.anchor];
-            const Tick dl = p.alt ? (Tick)std::floor(raw + 0.5) : arrange::snapResizeDelta(a, raw, c.snap, *c.lengths);
+            const Tick dl = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(arrange::clipEnd(a, *c.lengths), raw);
             if (d.applied && dl == d.appliedTicks) break;
             const Clips r = arrange::resizeClips(d.base, arrange::kMoving, dl, *c.lengths, minClipLength(c));
             gestureClips(st, c, r);
@@ -543,7 +605,7 @@ void dragRows(State& st, const Ctx& c, const Pointer& p, const ui::TimeAxis& ta,
         case DragKind::Trim: {
             if (!d.moved) break;
             const Clip& a = d.base.clips[(std::size_t)d.anchor];
-            const Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : ui::snapDelta(a.start, raw, c.snap);
+            const Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(a.start, raw);
             if (d.applied && dt == d.appliedTicks) break;
             const Clips r = arrange::trimClips(d.base, arrange::kMoving, dt, *c.lengths, minClipLength(c));
             gestureClips(st, c, r);
@@ -592,6 +654,11 @@ void releaseRows(State& st, const Ctx& c) {
             else {
                 app.doc.cancelGesture();
                 st.sel = d.before;
+                // a right click that deleted nothing, on empty rows: their menu
+                if (d.kind == DragKind::Erase && d.button == ImGuiMouseButton_Right && !d.moved && d.hitIndex < 0) {
+                    st.openContext = true;
+                    st.contextTick = std::max<Tick>(0, c.snapper.floor(d.pressTick));
+                }
             }
             break;
         case DragKind::Rect:
@@ -627,6 +694,36 @@ const char* rowsHint(const State& st, const Ctx& c, const arrange::ClipHit& hit,
     }
 }
 
+// Shows the whole song, as large as it fits, and the rows in use.
+void zoomToFit(State& st, const Ctx& c) {
+    if (st.rowsRect.GetWidth() < 10.0f || st.rowsRect.GetHeight() < 10.0f) return;
+    const Theme& t = theme();
+    const double to = (double)std::max<Tick>(ui::barCeil(c.meter, (double)c.songLength), c.bar);
+    st.pxPerTick100 = ui::clampD((double)st.rowsRect.GetWidth() / to / (double)t.scale, kMinPxPerTick100, kMaxPxPerTick100);
+    st.origin = 0.0;
+    int used = 1;
+    for (const Clip& clip : *c.clips) used = std::max(used, (int)clip.row + 1);
+    st.rowHeight100 = std::max(kMinRow100, std::min(kMaxRow100, (float)((double)st.rowsRect.GetHeight() / (double)used / (double)t.scale)));
+    st.top = 0.0;
+    st.placed = true;
+}
+
+void rowsMenu(State& st, const Ctx& c) {
+    if (st.openContext) {
+        ImGui::OpenPopup("##rowsmenu");
+        st.openContext = false;
+    }
+    if (!ImGui::BeginPopup("##rowsmenu")) return;
+    if (ImGui::MenuItem(TR("Paste here"), "Ctrl+V", false, !st.clipboard.empty()))
+        commit(st, c, "Paste clips", arrange::pasteAt(arrange::withFlags(*c.clips, st.sel), st.clipboard, st.contextTick, (int)c.song->patterns.size()));
+    hint(TR("Put the copied clips here"));
+    if (ImGui::MenuItem(TR("Select all"), "Ctrl+A", false, !c.clips->empty())) st.sel.assign(c.clips->size(), arrange::kSelected);
+    hint(TR("Select every clip"));
+    if (ImGui::MenuItem(TR("Zoom to fit"), "Ctrl+F")) zoomToFit(st, c);
+    hint(TR("Show the whole tune, as large as it fits"));
+    ImGui::EndPopup();
+}
+
 // --- the keys -----------------------------------------------------------------------------------------------------
 
 void shortcuts(State& st, const Ctx& c) {
@@ -642,6 +739,7 @@ void shortcuts(State& st, const Ctx& c) {
     const Clips cur = arrange::withFlags(*c.clips, st.sel);  // the playlist is short: copying it is cheap
     if (io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_A, false)) st.sel.assign(c.clips->size(), arrange::kSelected);
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) zoomToFit(st, c);
         if (ImGui::IsKeyPressed(ImGuiKey_C, false) && any) st.clipboard = arrange::copyFlagged(cur, arrange::kSelected);
         if (ImGui::IsKeyPressed(ImGuiKey_X, false) && any) {
             st.clipboard = arrange::copyFlagged(cur, arrange::kSelected);
@@ -806,6 +904,120 @@ void rowRename(State& st) {
     ImGui::EndPopup();
 }
 
+// --- the tempo lane's boxes ---------------------------------------------------------------------------------------
+
+void tempoBoxes(State& st, const Ctx& c) {
+    App& app = *c.app;
+    const Theme& t = theme();
+    // the lane's menu
+    if (st.tempoMenu.open) {
+        ImGui::OpenPopup("##tempomenu");
+        st.tempoMenu.open = false;
+    }
+    if (ImGui::BeginPopup("##tempomenu")) {
+        const Tick at = st.tempoMenu.tick;
+        if (ImGui::MenuItem(TR("Add a tempo change here..."))) {
+            st.tempoEdit.open = true;
+            st.tempoEdit.adding = true;
+            st.tempoEdit.tick = at;
+            arrange::tempoText(c.song->time.bpmAt(at), st.tempoEdit.text, sizeof st.tempoEdit.text);
+        }
+        hint(TR("From here on the tune goes at another tempo"));
+        if (ImGui::MenuItem(TR("Change meter here..."))) {
+            st.meterEdit.open = true;
+            st.meterEdit.tick = at;
+            const std::vector<core::MeterChange>& m = c.song->time.meters();
+            int num = 4, den = 4;
+            for (const core::MeterChange& x : m)
+                if (x.tick <= at) {
+                    num = x.numerator;
+                    den = x.denominator;
+                }
+            st.meterEdit.numerator = num;
+            st.meterEdit.denominator = den;
+        }
+        hint(TR("From here on bars have another number of beats; a new bar starts here"));
+        if (st.tempoMenu.meter > 0) {
+            ImGui::Separator();
+            if (ImGui::MenuItem(TR("Remove this meter change"))) {
+                app.doc.edit("Remove meter change", [&](core::Song& s) { s.time.removeMeter(at); });
+                st.revision = app.doc.revision();
+            }
+            hint(TR("The bars go on in the meter before this change"));
+        }
+        ImGui::EndPopup();
+    }
+    // typing a tempo
+    if (st.tempoEdit.open) {
+        ImGui::OpenPopup("##tempoedit");
+        st.tempoEdit.open = false;
+        st.renameFocus = true;
+    }
+    if (ImGui::BeginPopup("##tempoedit")) {
+        label(TR("Tempo in beats per minute"));
+        if (st.renameFocus) {
+            ImGui::SetKeyboardFocusHere();
+            st.renameFocus = false;
+        }
+        ImGui::SetNextItemWidth(px(120.0f));
+        const bool enter = ImGui::InputText("##bpm", st.tempoEdit.text, sizeof st.tempoEdit.text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsScientific);
+        hint(TR("Type the tempo and press Enter, from 20 to 400"));
+        double bpm = 0.0;
+        const bool valid = arrange::parseNumber(st.tempoEdit.text, &bpm) && bpm >= arrange::kMinBpm && bpm <= arrange::kMaxBpm;
+        if (!valid) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.bad);
+            ImGui::TextUnformatted(TR("A number from 20 to 400, please."));
+            ImGui::PopStyleColor();
+        }
+        if (enter && valid) {
+            const Tick at = st.tempoEdit.tick;
+            app.doc.edit(st.tempoEdit.adding ? "Add tempo change" : "Change tempo", [&](core::Song& s) { s.time.setTempoBpm(at, bpm); });
+            st.revision = app.doc.revision();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    // choosing a meter
+    if (st.meterEdit.open) {
+        ImGui::OpenPopup("##meteredit");
+        st.meterEdit.open = false;
+    }
+    if (ImGui::BeginPopup("##meteredit")) {
+        label(TR("Beats in a bar, and what a beat is"));
+        ImGui::SetNextItemWidth(px(90.0f));
+        ImGui::InputInt("##num", &st.meterEdit.numerator, 1, 1);
+        st.meterEdit.numerator = std::max(1, std::min(32, st.meterEdit.numerator));
+        hint(TR("How many beats a bar has"));
+        ImGui::SameLine(0, px(6.0f));
+        static const int dens[] = {2, 4, 8, 16};
+        for (int d : dens) {
+            char text[8];
+            std::snprintf(text, sizeof text, "/%d", d);
+            bool on = st.meterEdit.denominator == d;
+            ImGui::PushID(d);
+            if (toggleButton(text, &on)) st.meterEdit.denominator = d;
+            ImGui::PopID();
+            hint(d == 4 ? TR("A beat is a quarter note") : d == 8 ? TR("A beat is an eighth note") : d == 2 ? TR("A beat is a half note") : TR("A beat is a sixteenth note"));
+            ImGui::SameLine(0, px(2.0f));
+        }
+        ImGui::NewLine();
+        if (primaryButton(TR("OK"))) {
+            const Tick at = st.meterEdit.tick;
+            const int num = st.meterEdit.numerator, den = st.meterEdit.denominator;
+            if (arrange::meterDenominatorOk(den)) {
+                app.doc.edit("Change meter", [&](core::Song& s) { s.time.setMeter(at, num, den); });
+                st.revision = app.doc.revision();
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        hint(TR("Change the meter from here on"));
+        ImGui::SameLine(0, px(6.0f));
+        if (button(TR("Cancel"))) ImGui::CloseCurrentPopup();
+        hint(TR("Leave the meter as it is"));
+        ImGui::EndPopup();
+    }
+}
+
 // --- what an empty playlist says ----------------------------------------------------------------------------------
 
 bool anyNotes(const core::Song& song) {
@@ -861,16 +1073,18 @@ void emptyHelp(State& st, const Ctx& c, const ImRect& rows) {
 // --- the editor ---------------------------------------------------------------------------------------------------
 
 Layout layoutEditor(ImVec2 origin, ImVec2 avail) {
-    const float hw = px(64.0f), rulerH = px(24.0f), laneH = px(16.0f);
+    const float hw = px(64.0f), rulerH = px(24.0f), laneH = px(16.0f), tempoH = px(20.0f);
     const float sb = std::floor(ImGui::GetStyle().ScrollbarSize);
     const float x0 = std::floor(origin.x), y0 = std::floor(origin.y);
     const float x1 = std::floor(origin.x + avail.x), y1 = std::floor(origin.y + avail.y);
     const float gx0 = x0 + hw, gx1 = x1 - sb;
-    const float gy0 = y0 + rulerH;
+    const float gy0 = y0 + rulerH + tempoH;
     const float motorY = y1 - sb - laneH, lampY = motorY - laneH;
     Layout L;
-    L.corner = ImRect(x0, y0, gx0, gy0);
-    L.ruler = ImRect(gx0, y0, gx1, gy0);
+    L.corner = ImRect(x0, y0, gx0, y0 + rulerH);
+    L.ruler = ImRect(gx0, y0, gx1, y0 + rulerH);
+    L.tempoSide = ImRect(x0, y0 + rulerH, gx0, gy0);
+    L.tempo = ImRect(gx0, y0 + rulerH, gx1, gy0);
     L.headers = ImRect(x0, gy0, gx0, lampY);
     L.rows = ImRect(gx0, gy0, gx1, lampY);
     L.vscroll = ImRect(gx1, gy0, x1, lampY);
@@ -894,6 +1108,7 @@ void editor(State& st, Ctx c) {
         return;
     }
     const Layout L = layoutEditor(origin, avail);
+    st.rowsRect = L.rows;
     ui::TimeAxis ta;
     arrange::RowAxis ra;
     auto axes = [&]() {
@@ -954,9 +1169,9 @@ void editor(State& st, Ctx c) {
             }
         }
         if (ImGui::IsItemActive()) {
-            Tick tick = p.alt ? (Tick)std::floor(p.tick) : ui::snapNearest(p.tick, c.snap);
+            Tick tick = p.alt ? (Tick)std::floor(p.tick) : c.snapper.nearest(p.tick);
             if (tick < 0) tick = 0;
-            if (st.drag.kind == DragKind::Seek) app.player.seek(p.alt ? tick : ui::snapFloor(p.tick, c.snap) < 0 ? 0 : ui::snapFloor(p.tick, c.snap));
+            if (st.drag.kind == DragKind::Seek) app.player.seek(p.alt ? tick : std::max<Tick>(0, c.snapper.floor(p.tick)));
             else if (st.drag.kind == DragKind::StartMarker || st.drag.kind == DragKind::StopMarker) {
                 const bool start = st.drag.kind == DragKind::StartMarker;
                 const Tick len = c.songLength;
@@ -987,6 +1202,112 @@ void editor(State& st, Ctx c) {
         else if (near == 2) hint(TR("The stop marker: a phone stops here. Drag it to move it"));
         else if (app.view.songMode) hint(TR("Click or drag to move the play position. A phone plays between the two flags"));
         else hint(TR("Press Song in the toolbar to play the arrangement. A click here does that too"));
+    }
+
+    // the tempo lane: tempo changes as flags, meter changes beside them
+    bool wheelTaken = false;
+    int hotTempo = -1, hotMeter = -1;
+    {
+        arrange::PaintFrame g = f;
+        g.L = L;
+        g.time = ta;
+        g.meter = &c.meter;
+        const std::vector<core::TempoChange>& tempos = c.song->time.tempos();
+        const std::vector<core::MeterChange>& meters = c.song->time.meters();
+        ImGui::SetCursorScreenPos(L.tempo.Min);
+        ImGui::InvisibleButton("##tempo", L.tempo.GetSize(), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+        const bool hovered = ImGui::IsItemHovered();
+        int underTempo = -1, underMeter = -1;
+        if (hovered || ImGui::IsItemActivated()) {
+            for (int i = (int)tempos.size() - 1; i >= 0 && underTempo < 0; i--)
+                if (arrange::tempoMarkRect(g, i).Contains(p.mouse)) underTempo = i;
+            for (int i = (int)meters.size() - 1; i >= 0 && underMeter < 0 && underTempo < 0; i--)
+                if (arrange::meterMarkRect(g, i).Contains(p.mouse)) underMeter = i;
+        }
+        const Tick snapped = std::max<Tick>(0, p.alt ? (Tick)std::floor(p.tick) : c.snapper.nearest(p.tick));
+        if (ImGui::IsItemActivated()) {
+            const int button = GImGui->ActiveIdMouseButton;
+            st.drag = Drag();
+            st.drag.pressMouse = p.mouse;
+            st.drag.pressTick = p.tick;
+            if (button == ImGuiMouseButton_Right) {
+                if (underTempo > 0) {
+                    const Tick at = tempos[(std::size_t)underTempo].tick;
+                    app.doc.edit("Remove tempo change", [&](core::Song& s) { s.time.removeTempo(at); });
+                    st.revision = app.doc.revision();
+                } else {
+                    st.tempoMenu.open = true;
+                    st.tempoMenu.tick = underMeter >= 0 ? meters[(std::size_t)underMeter].tick : snapped;
+                    st.tempoMenu.meter = underMeter;
+                }
+            } else if (ImGui::GetIO().MouseClickedCount[0] >= 2) {
+                // a double click types a value: of the change under the mouse, or of a new one here
+                if (underMeter >= 0) {
+                    st.meterEdit.open = true;
+                    st.meterEdit.tick = meters[(std::size_t)underMeter].tick;
+                    st.meterEdit.numerator = meters[(std::size_t)underMeter].numerator;
+                    st.meterEdit.denominator = meters[(std::size_t)underMeter].denominator;
+                } else {
+                    st.tempoEdit.open = true;
+                    st.tempoEdit.adding = underTempo < 0;
+                    st.tempoEdit.tick = underTempo >= 0 ? tempos[(std::size_t)underTempo].tick : snapped;
+                    arrange::tempoText(c.song->time.bpmAt(st.tempoEdit.tick), st.tempoEdit.text, sizeof st.tempoEdit.text);
+                }
+            } else if (underTempo >= 0) {
+                st.drag.kind = DragKind::Tempo;
+                st.drag.tempoTick = tempos[(std::size_t)underTempo].tick;
+                st.drag.tempoBpm = core::bpmFromMicros(tempos[(std::size_t)underTempo].microsPerQuarter);
+                app.doc.beginGesture("Change tempo");
+                st.drag.gesture = true;
+            }
+        }
+        if (ImGui::IsItemActive() && st.drag.kind == DragKind::Tempo) {
+            Drag& d = st.drag;
+            const float dx = p.mouse.x - d.pressMouse.x, dy = p.mouse.y - d.pressMouse.y;
+            if (d.tempoAxis == 0 && dx * dx + dy * dy >= px(4.0f) * px(4.0f))
+                d.tempoAxis = (std::fabs(dx) > std::fabs(dy) && d.tempoTick > 0) ? 1 : 2;
+            const Tick from = d.tempoTick;
+            const double bpm0 = d.tempoBpm;
+            if (d.tempoAxis == 1) {
+                const Tick to = p.alt ? (Tick)std::floor(d.tempoTick + (p.tick - d.pressTick)) : c.snapper.delta(from, p.tick - d.pressTick) + from;
+                app.doc.gestureEdit([&](core::Song& s) { arrange::moveTempo(s.time, from, to); });
+                d.changed = arrange::clampTempoMove(c.song->time, from, to) != from || d.changed;
+            } else if (d.tempoAxis == 2) {
+                const double step = io.KeyShift ? 0.1 : 0.5;  // beats per minute per pixel
+                double bpm = arrange::clampBpm(bpm0 - (double)dy * step);
+                bpm = io.KeyShift ? std::floor(bpm * 10.0 + 0.5) / 10.0 : std::floor(bpm + 0.5);
+                app.doc.gestureEdit([&](core::Song& s) { s.time.setTempoBpm(from, bpm); });
+                d.changed = true;
+            }
+            st.revision = app.doc.revision();
+        }
+        if (ImGui::IsItemDeactivated()) {
+            if (st.drag.kind == DragKind::Tempo) {
+                if (st.drag.changed) app.doc.endGesture();
+                else app.doc.cancelGesture();
+                st.revision = app.doc.revision();
+            }
+            st.drag = Drag();
+        }
+        // the wheel over a tempo change turns it, a beat per minute a notch
+        if (hovered && underTempo >= 0 && io.MouseWheel != 0.0f && !io.KeyCtrl) {
+            const Tick at = tempos[(std::size_t)underTempo].tick;
+            const double bpm = arrange::clampBpm(std::floor(core::bpmFromMicros(tempos[(std::size_t)underTempo].microsPerQuarter) + 0.5) + (io.MouseWheel > 0.0f ? std::max(1.0, std::floor((double)io.MouseWheel + 0.5)) : std::min(-1.0, std::floor((double)io.MouseWheel + 0.5))));
+            app.doc.edit("Change tempo", [&](core::Song& s) { s.time.setTempoBpm(at, bpm); });
+            st.revision = app.doc.revision();
+            wheelTaken = true;
+        }
+        hotTempo = st.drag.kind == DragKind::Tempo ? -2 : underTempo;
+        hotMeter = underMeter;
+        if (st.drag.kind == DragKind::Tempo) {
+            for (int i = 0; i < (int)tempos.size(); i++)
+                if (tempos[(std::size_t)i].tick == st.drag.tempoTick) hotTempo = i;
+            ImGui::SetMouseCursor(st.drag.tempoAxis == 2 ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_ResizeEW);
+        } else if (underTempo >= 0 || underMeter >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (underTempo == 0) hint(TR("The tempo at the start: drag up or down or turn the wheel to change it, double-click to type it"));
+        else if (underTempo > 0) hint(TR("A tempo change: drag sideways to move it, up or down to change it, right-click removes it"));
+        else if (underMeter >= 0) hint(TR("A change of meter: double-click to change it, right-click for its menu"));
+        else hint(TR("Tempo changes: double-click to add one. A ringtone stores only times, so this tempo is for writing and for MIDI export"));
     }
 
     // the row headers: a double click names a row
@@ -1041,7 +1362,7 @@ void editor(State& st, Ctx c) {
 
     // the wheel, anywhere over the editor
     const ImRect whole(L.corner.Min, L.scrollCorner.Max);
-    if (ImGui::IsWindowHovered() && whole.Contains(p.mouse) && (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f)) {
+    if (!wheelTaken && ImGui::IsWindowHovered() && whole.Contains(p.mouse) && (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f)) {
         const float wy = io.MouseWheel, wx = io.MouseWheelH;
         const float anchorX = std::max(L.rows.Min.x, std::min(p.mouse.x, L.rows.Max.x));
         st.placed = true;
@@ -1102,9 +1423,8 @@ void editor(State& st, Ctx c) {
     f.rowNames = &st.rowNames;
     f.lampSpans = &st.lampSpans;
     f.motorSpans = &st.motorSpans;
-    f.bar = c.bar;
-    f.beat = c.beat;
-    f.snap = c.snap;
+    f.meter = &c.meter;
+    f.snap = c.snapper.bars ? 0 : c.snapper.step;
     f.songLength = c.songLength;
     f.showPlay = app.view.songMode;
     f.playPos = app.player.position();
@@ -1115,15 +1435,18 @@ void editor(State& st, Ctx c) {
     f.rectA = st.drag.pressMouse;
     f.rectB = p.mouse;
     f.hotMarker = hotMarker;
+    f.hotTempo = hotTempo;
+    f.hotMeter = hotMeter;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     arrange::paintRows(dl, f);
     arrange::paintHeaders(dl, f);
-    ui::paintRuler(dl, L.ruler.Min, L.ruler.Max, ta, c.bar, c.beat, c.songLength, app.view.songMode, app.player.position());
+    ui::paintRuler(dl, L.ruler.Min, L.ruler.Max, ta, c.meter, c.songLength, app.view.songMode, app.player.position());
     arrange::paintMarkers(dl, f);
+    arrange::paintTempo(dl, f);
     arrange::paintLanes(dl, f);
     drawShaded(dl, L.corner.Min, L.corner.Max, lighten(t.c.panel, 0.04f), darken(t.c.panel, 0.05f), 0.0f);
     dl->AddRectFilled(ImVec2(L.corner.Min.x, L.corner.Max.y - 1.0f), L.corner.Max, t.c.outline);
-    dl->AddRectFilled(ImVec2(L.vscroll.Min.x, L.ruler.Min.y), ImVec2(L.vscroll.Max.x, L.ruler.Max.y), t.c.panel);
+    dl->AddRectFilled(ImVec2(L.vscroll.Min.x, L.ruler.Min.y), ImVec2(L.vscroll.Max.x, L.tempo.Max.y), t.c.panel);
     dl->AddRectFilled(L.scrollCorner.Min, L.scrollCorner.Max, t.c.panel);
 
     const bool empty = !anyNotes(*c.song) || c.clips->empty();
@@ -1187,6 +1510,15 @@ void playlistWindow(App& app, bool* open) {
     clipMenu(st, c);
     patternRename(st, c);
     rowRename(st);
+    tempoBoxes(st, c);
+    {
+        const core::Song now = app.doc.song();
+        refreshCache(st, now, app.doc.revision());
+        Ctx after;
+        fillCtx(after, app, now, st);
+        if (st.sel.size() != after.clips->size()) st.sel.assign(after.clips->size(), 0);
+        rowsMenu(st, after);
+    }
     ImGui::End();
 }
 

@@ -13,10 +13,10 @@
 23 move 700 620
 24 up
 26 shot pr_lane_2_divider.png
-28 move 880 400
+28 move 967 400
 29 click
 33 shot pr_lane_3_menu.png
-35 move 880 457
+35 move 967 457
 36 click
 40 move 330 715
 41 down

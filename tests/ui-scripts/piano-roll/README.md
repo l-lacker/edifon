@@ -16,4 +16,8 @@ The coordinates assume 1280x800 at scale 1; look.txt also works with `--theme si
 | paint_erase_copy.txt | the Paint tool, deleting with a right-button drag, Shift+drag copies, the Erase tool |
 | channels_play.txt | the channel chooser, the first view of another channel, the keyboard, the view following playback |
 | empty.txt | what an empty channel says, the Draw notes button |
+| tools_transpose.txt | the Tools menu, the Transpose box with its preview, OK |
+| tools_arpeggio_menu.txt | Arpeggio on chords, the menu of empty grid, Ctrl+A and the selection in words |
+| zoom_fit.txt | Zoom to fit from the menu and Ctrl+F |
+| tools_scale150.txt | Ctrl+Q and the Quantize box; with --scale 1.5 the tool row wraps |
 | look.txt | the window at rest, for judging themes and scales |

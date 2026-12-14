@@ -1,0 +1,26 @@
+# The chords of Bright Piano: Tools > Arpeggio... previews a run, Enter keeps it; a right click on empty grid opens
+# its menu; Ctrl+A selects every note ("32 notes selected").
+5 move 707 400
+6 click
+9 move 700 467
+10 click
+14 move 397 400
+15 click
+18 move 420 569
+19 click
+23 move 700 660
+25 shot t7_arp_preview.png
+27 press enter
+30 shot t8_arp_done.png
+32 move 900 520
+33 click 1
+36 shot t9_gridmenu.png
+38 move 930 590
+39 click
+42 move 700 660
+44 shot t10_fit.png
+46 key ctrl down
+47 press a
+48 key ctrl up
+50 shot t11_selected.png
+51 quit

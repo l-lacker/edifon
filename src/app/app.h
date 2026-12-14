@@ -16,7 +16,7 @@ struct View {
     int channel = 0;        // the channel the piano roll and the voice window show
     bool songMode = false;  // play the playlist (true) or the current pattern (false)
     Tool tool = Tool::Draw;
-    core::Tick snap = 120;  // grid step for drawing and moving, in ticks; 0 = off
+    core::Tick snap = 120;  // the piano roll's grid step for drawing and moving, in ticks; -1 = a bar of the meter, 0 = off
 
     // playlist: its own tool and snap, so that switching windows does not change what a click does
     Tool playlistTool = Tool::Draw;

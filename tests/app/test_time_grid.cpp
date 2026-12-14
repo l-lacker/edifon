@@ -102,3 +102,58 @@ TEST_CASE("bar numbers are thinned to fit") {
     CHECK(labelEvery(10.0, 30.0f) == 4);
     CHECK(labelEvery(0.0, 30.0f) >= 1);
 }
+
+TEST_CASE("bars follow meter changes, and a change starts a new bar") {
+    MeterGrid g;
+    addMeter(g, 0, 4, 4);
+    addMeter(g, 3840, 3, 4);   // two bars of 4/4, then 3/4
+    addMeter(g, 6000, 6, 8);   // in the middle of a 3/4 bar (3840 + 1440 = 5280, + 720)
+    REQUIRE(g.size() == 3);
+    CHECK(g[1].firstBar == 2);
+    CHECK(g[2].firstBar == 4);  // bars 2 and 3 of 3/4, the second cut short
+    CHECK(barLength(g, 100.0) == 1920);
+    CHECK(barLength(g, 4000.0) == 1440);
+    CHECK(beatLength(g, 7000.0) == 240);
+    CHECK(barFloor(g, 5000.0) == 3840);
+    CHECK(barFloor(g, 5300.0) == 5280);
+    CHECK(barAfter(g, 5300.0) == 6000);  // cut short by the change
+    CHECK(barNearest(g, 5700.0) == 6000);
+    CHECK(barCeil(g, 3840.0) == 3840);
+    CHECK(barCeil(g, 3841.0) == 5280);
+    CHECK(barNumber(g, 0.0) == 0);
+    CHECK(barNumber(g, 3839.0) == 1);
+    CHECK(barNumber(g, 3840.0) == 2);
+    CHECK(barNumber(g, 6000.0) == 4);
+    CHECK(barNumber(g, 6000.0 + 1440.0) == 5);
+    std::vector<GridTick> lines;
+    forEachBar(g, 0.0, 8000.0, 1, [&](GridTick t, int) { lines.push_back(t); });
+    CHECK(lines == std::vector<GridTick>{0, 1920, 3840, 5280, 6000, 7440});
+    lines.clear();
+    forEachBar(g, 0.0, 8000.0, 2, [&](GridTick t, int) { lines.push_back(t); });
+    CHECK(lines == std::vector<GridTick>{0, 3840, 6000});
+    // an empty grid is 4/4
+    MeterGrid none;
+    CHECK(barFloor(none, 2000.0) == 1920);
+    CHECK(barNumber(none, 4000.0) == 2);
+}
+
+TEST_CASE("the snapper snaps to steps, to bars, or not at all") {
+    MeterGrid g;
+    addMeter(g, 0, 4, 4);
+    addMeter(g, 1920, 3, 4);
+    Snapper bars;
+    bars.grid = &g;
+    bars.bars = true;
+    CHECK(bars.floor(4000.0) == 3360);
+    CHECK(bars.nearest(4000.0) == 3360);
+    CHECK(bars.delta(1920, 1500.0) == 1440);
+    CHECK(bars.stepAt(100.0) == 1920);
+    CHECK(bars.stepAt(2000.0) == 1440);
+    Snapper steps;
+    steps.step = 120;
+    CHECK(steps.floor(250.0) == 240);
+    CHECK(steps.delta(10, 100.0) == 110);
+    Snapper none;
+    CHECK(none.nearest(250.6) == 251);
+    CHECK(none.stepAt(0.0) == 0);
+}

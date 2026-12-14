@@ -65,7 +65,8 @@ struct PaintFrame {
     Tick longest = 0;
     int channel = 0;
     ImU32 color = 0;           // the channel's colour
-    Tick bar = 1920, beat = 480, snap = 0;
+    const ui::MeterGrid* meter = nullptr;  // never null when drawing
+    Tick snap = 0;                          // the step of the faint grid lines; 0 = none
     Tick patternLength = 0;
     bool ghosts = true;
     LaneKind lane = LaneKind::Velocity;

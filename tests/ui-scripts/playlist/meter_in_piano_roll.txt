@@ -1,0 +1,18 @@
+# A meter change at bar 2 made in the playlist, then the piano roll: its ruler and grid follow it. Run with
+# --theme silver too.
+3 press f5
+6 move 385 452
+7 click 1
+10 move 447 488
+11 click
+14 move 509 528
+15 click
+17 move 475 555
+18 click
+21 move 900 650
+22 shot v1_pl_meter.png
+24 move 270 369
+25 click
+28 move 700 600
+30 shot v2_pr_meter.png
+31 quit

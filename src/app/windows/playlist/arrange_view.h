@@ -29,6 +29,7 @@ struct RowAxis {
 struct Layout {
     ImRect corner;      // above the row headers
     ImRect ruler;
+    ImRect tempoSide, tempo;  // the tempo lane under the ruler and its name
     ImRect headers;     // the row numbers and names
     ImRect rows;        // the clips
     ImRect vscroll;
@@ -56,7 +57,8 @@ struct PaintFrame {
     const std::map<int, std::string>* rowNames = nullptr;
     const std::vector<Span>* lampSpans = nullptr;
     const std::vector<Span>* motorSpans = nullptr;
-    Tick bar = 1920, beat = 480, snap = 0;
+    const ui::MeterGrid* meter = nullptr;  // never null when drawing
+    Tick snap = 0;                          // the step of the faint grid lines; 0 = none
     Tick songLength = 0;
     bool showPlay = false;
     Tick playPos = 0;
@@ -66,6 +68,8 @@ struct PaintFrame {
     bool rect = false;
     ImVec2 rectA, rectB;
     int hotMarker = 0;          // 1 start, 2 stop: hovered or dragged
+    int hotTempo = -1;          // the tempo change under the mouse or in the hand
+    int hotMeter = -1;          // the meter change under the mouse
 };
 
 // A pattern's colour: its own, or one by its number.
@@ -80,6 +84,13 @@ ImRect menuArrowRect(const PaintFrame& f, const core::Clip& clip, float edge);
 // Height of a clip's title strip.
 float titleHeight(const PaintFrame& f);
 
+// Where the label of a tempo change (index into song.time.tempos()) or of a meter change is drawn; both are what
+// the mouse grabs.
+ImRect tempoMarkRect(const PaintFrame& f, int index);
+ImRect meterMarkRect(const PaintFrame& f, int index);
+void tempoText(double bpm, char* out, std::size_t size);  // "120" or "97.5"
+
+void paintTempo(ImDrawList* dl, const PaintFrame& f);
 void paintHeaders(ImDrawList* dl, const PaintFrame& f);
 void paintRows(ImDrawList* dl, const PaintFrame& f);
 void paintMarkers(ImDrawList* dl, const PaintFrame& f);

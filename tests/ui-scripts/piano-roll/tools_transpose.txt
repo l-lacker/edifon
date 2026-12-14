@@ -1,0 +1,28 @@
+# Tools > Transpose...: the box opens over the grid, the SEMITONES display dragged up to +3 shows the preview, OK
+# keeps it; then the Tools menu again and the Strum box.
+5 move 397 400
+6 click
+9 move 420 479
+10 click
+14 move 982 533
+15 down
+17 move 982 520
+19 move 982 503
+20 up
+22 move 700 640
+24 shot t3_transpose_preview.png
+26 move 969 597
+27 click
+30 move 700 640
+32 shot t4_transposed.png
+34 move 397 400
+35 click
+38 move 420 506
+40 move 520 506
+42 move 640 548
+43 click
+47 move 700 640
+49 shot t5_crescendo.png
+50 press enter
+53 shot t6_after.png
+54 quit

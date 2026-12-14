@@ -230,3 +230,37 @@ TEST_CASE("the start and stop markers stay in order") {
     setStop(m, 100, 7680);
     CHECK(m.stop == 961);
 }
+
+TEST_CASE("tempo changes move between their neighbours, the first stays") {
+    core::TimeMap m;
+    m.setTempoBpm(1920, 140.0);
+    m.setTempoBpm(3840, 90.0);
+    CHECK(clampTempoMove(m, 1920, -5) == 1);
+    CHECK(clampTempoMove(m, 1920, 100) == 100);
+    CHECK(clampTempoMove(m, 1920, 5000) == 3839);
+    CHECK(clampTempoMove(m, 0, 500) == 0);
+    CHECK(clampTempoMove(m, 777, 500) == 777);  // there is no change at 777
+    CHECK(moveTempo(m, 1920, 960) == 960);
+    REQUIRE(m.tempos().size() == 3);
+    CHECK(m.tempos()[1].tick == 960);
+    CHECK(m.bpmAt(1000) == doctest::Approx(140.0).epsilon(0.001));
+    CHECK(moveTempo(m, 0, 960) == 0);
+    CHECK(clampBpm(5.0) == kMinBpm);
+    CHECK(clampBpm(1000.0) == kMaxBpm);
+    m.setMeter(1920, 3, 4);
+    CHECK(clampMeterMove(m, 1920, 0) == 1);
+}
+
+TEST_CASE("numbers are read as people type them") {
+    double v = 0.0;
+    CHECK(parseNumber(" 120 ", &v));
+    CHECK(v == doctest::Approx(120.0));
+    CHECK(parseNumber("97,5", &v));
+    CHECK(v == doctest::Approx(97.5));
+    CHECK_FALSE(parseNumber("", &v));
+    CHECK_FALSE(parseNumber("12a", &v));
+    CHECK_FALSE(parseNumber("1.2.3", &v));
+    CHECK_FALSE(parseNumber(".", &v));
+    CHECK(meterDenominatorOk(8));
+    CHECK_FALSE(meterDenominatorOk(6));
+}

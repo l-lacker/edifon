@@ -43,7 +43,7 @@ Inks inks() {
 }
 
 void timeLines(ImDrawList* dl, const PaintFrame& f, float x0, float x1, float y0, float y1, float barAlpha) {
-    paintTimeLines(dl, f.time, x0, x1, y0, y1, f.bar, f.beat, f.snap, barAlpha);
+    paintTimeLines(dl, f.time, x0, x1, y0, y1, *f.meter, f.snap, barAlpha);
 }
 
 // A note block: shaded face in the channel's colour, darker for soft notes, an edge, a light line under its top.
@@ -105,7 +105,7 @@ void paintCorner(ImDrawList* dl, const PaintFrame& f) {
 }
 
 void paintRuler(ImDrawList* dl, const PaintFrame& f) {
-    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, f.bar, f.beat, f.patternLength, true, f.playPos);
+    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, *f.meter, f.patternLength, true, f.playPos);
 }
 
 // --- the keyboard -------------------------------------------------------------------------------------------------

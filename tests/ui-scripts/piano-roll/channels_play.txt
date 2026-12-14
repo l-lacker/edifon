@@ -1,9 +1,9 @@
 # The channel chooser, switching to the bass (its view centres on its notes the first time), the keyboard pressed,
 # then playing zoomed in so that the view follows the play position.
-5 move 570 400
+5 move 657 400
 6 click
 10 shot pr_chan_1_menu.png
-12 move 560 449
+12 move 647 449
 13 click
 17 move 270 560
 18 down

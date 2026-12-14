@@ -1,0 +1,16 @@
+# The grid's menu: Zoom to fit; then Ctrl+wheel out and Ctrl+F fits again.
+5 move 900 520
+6 click 1
+9 move 922 577
+10 click
+13 move 700 660
+15 shot t12_fit.png
+17 key ctrl down
+18 wheel -3
+19 key ctrl up
+21 shot t13_zoomedout.png
+23 key ctrl down
+24 press f
+25 key ctrl up
+27 shot t14_ctrlf.png
+28 quit

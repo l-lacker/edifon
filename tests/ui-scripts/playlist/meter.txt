@@ -1,0 +1,32 @@
+# The tempo lane's menu: "Change meter here..." at bar 5, one step down to 3/4, OK; the bars after it follow, and
+# the wheel over the first tempo turns it.
+3 press f5
+6 move 630 452
+7 click 1
+10 move 692 488
+11 click
+14 move 754 528
+15 click
+17 move 720 555
+18 click
+21 move 900 650
+22 shot d1_meter.png
+24 move 470 452
+25 down
+27 move 500 452
+29 move 550 452
+30 up
+32 move 552 452
+33 down
+35 move 552 440
+37 move 552 420
+38 up
+40 move 320 452
+41 wheel 2
+43 move 900 650
+44 shot d2_tempo_moved.png
+46 key ctrl down
+47 press z
+48 key ctrl up
+50 shot d3_undo.png
+51 quit

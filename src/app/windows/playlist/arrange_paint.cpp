@@ -69,6 +69,94 @@ ImRect menuArrowRect(const PaintFrame& f, const core::Clip& clip, float edge) {
     return ImRect(x0 + edge, y0, x0 + edge + w, y0 + titleHeight(f));
 }
 
+// --- the tempo lane ---------------------------------------------------------------------------------------------
+
+void tempoText(double bpm, char* out, std::size_t size) {
+    const double r = std::floor(bpm * 10.0 + 0.5) / 10.0;
+    if (std::fabs(r - std::floor(r + 0.5)) < 0.05) std::snprintf(out, size, "%d", (int)std::floor(r + 0.5));
+    else std::snprintf(out, size, "%.1f", r);
+}
+
+ImRect tempoMarkRect(const PaintFrame& f, int index) {
+    const std::vector<core::TempoChange>& t = f.song->time.tempos();
+    if (index < 0 || index >= (int)t.size()) return ImRect();
+    char text[16];
+    tempoText(core::bpmFromMicros(t[(std::size_t)index].microsPerQuarter), text, sizeof text);
+    ImGui::PushFont(nullptr, theme().f.smallSize);
+    const float w = ImGui::CalcTextSize(text).x;
+    ImGui::PopFont();
+    const float x = f.time.xPixel((double)t[(std::size_t)index].tick);
+    return ImRect(x, f.L.tempo.Min.y + px(2.0f), x + px(10.0f) + w + px(5.0f), f.L.tempo.Max.y - px(2.0f));
+}
+
+ImRect meterMarkRect(const PaintFrame& f, int index) {
+    const std::vector<core::MeterChange>& m = f.song->time.meters();
+    if (index < 0 || index >= (int)m.size()) return ImRect();
+    char text[16];
+    std::snprintf(text, sizeof text, "%d/%d", m[(std::size_t)index].numerator, m[(std::size_t)index].denominator);
+    ImGui::PushFont(nullptr, theme().f.smallSize);
+    const float w = ImGui::CalcTextSize(text).x;
+    ImGui::PopFont();
+    float x = f.time.xPixel((double)m[(std::size_t)index].tick);
+    // beside the tempo change at the same tick, if there is one
+    const std::vector<core::TempoChange>& t = f.song->time.tempos();
+    for (std::size_t i = 0; i < t.size(); i++)
+        if (t[i].tick == m[(std::size_t)index].tick) x = tempoMarkRect(f, (int)i).Max.x + px(3.0f);
+    return ImRect(x, f.L.tempo.Min.y + px(2.0f), x + w + px(10.0f), f.L.tempo.Max.y - px(2.0f));
+}
+
+void paintTempo(ImDrawList* dl, const PaintFrame& f) {
+    const Theme& t = theme();
+    {
+        const ImRect& s = f.L.tempoSide;
+        drawShaded(dl, s.Min, s.Max, lighten(t.c.panel, 0.03f), darken(t.c.panel, 0.05f), 0.0f);
+        rectFill(dl, s.Max.x - 1.0f, s.Min.y, s.Max.x, s.Max.y, t.c.outline);
+        rectFill(dl, s.Min.x, s.Max.y - 1.0f, s.Max.x, s.Max.y, t.c.outline);
+        const float ic = (float)px(12.0f);
+        drawIcon(dl, Icon::Metronome, ImVec2(s.Min.x + px(5.0f) + ic * 0.5f, std::floor(s.GetCenter().y) + 0.5f), ic, t.c.textDim);
+        ImGui::PushFont(nullptr, t.f.smallSize);
+        drawTextIn(dl, ImVec2(s.Min.x + px(9.0f) + ic, s.Min.y), ImVec2(s.Max.x - px(3.0f), s.Max.y - 1.0f), t.c.text, TR("Tempo"), ImVec2(0.0f, 0.5f));
+        ImGui::PopFont();
+    }
+    const ImRect& r = f.L.tempo;
+    dl->PushClipRect(r.Min, r.Max, true);
+    rectFill(dl, r.Min.x, r.Min.y, r.Max.x, r.Max.y, mix(t.c.inset, t.c.lane, 0.45f));
+    paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, *f.meter, 0, 0.5f, false);
+    rectFill(dl, r.Min.x, r.Max.y - 1.0f, r.Max.x, r.Max.y, t.c.outline);
+    const double t1 = f.time.tickAt(r.Max.x);
+    ImGui::PushFont(nullptr, t.f.smallSize);
+    // the meter changes: their numbers on a plate in the dim accent
+    const std::vector<core::MeterChange>& meters = f.song->time.meters();
+    for (int i = 0; i < (int)meters.size(); i++) {
+        if ((double)meters[(std::size_t)i].tick > t1) break;
+        const ImRect m = meterMarkRect(f, i);
+        if (m.Max.x < r.Min.x) continue;
+        char text[16];
+        std::snprintf(text, sizeof text, "%d/%d", meters[(std::size_t)i].numerator, meters[(std::size_t)i].denominator);
+        const ImU32 face = i == f.hotMeter ? lighten(t.c.accentDim, 0.15f) : t.c.accentDim;
+        dl->AddRectFilled(m.Min, m.Max, darken(face, 0.45f), px(2.0f));
+        dl->AddRectFilled(m.Min + ImVec2(1, 1), m.Max - ImVec2(1, 1), face, px(2.0f));
+        drawTextIn(dl, m.Min, m.Max, t.c.accentText, text);
+    }
+    // the tempo changes: a flag on a pole and the beats per minute
+    const std::vector<core::TempoChange>& tempos = f.song->time.tempos();
+    for (int i = 0; i < (int)tempos.size(); i++) {
+        if ((double)tempos[(std::size_t)i].tick > t1) break;
+        const ImRect m = tempoMarkRect(f, i);
+        if (m.Max.x < r.Min.x) continue;
+        const bool hot = i == f.hotTempo;
+        const ImU32 col = hot ? t.c.textBright : t.c.text;
+        rectFill(dl, m.Min.x, r.Min.y + 1.0f, m.Min.x + 1.0f, r.Max.y - 1.0f, col);
+        const float fh = (float)px(7.0f);
+        dl->AddTriangleFilled(ImVec2(m.Min.x + 1.0f, m.Min.y), ImVec2(m.Min.x + px(8.0f), m.Min.y + fh * 0.5f), ImVec2(m.Min.x + 1.0f, m.Min.y + fh), hot ? t.c.accent : col);
+        char text[16];
+        tempoText(core::bpmFromMicros(tempos[(std::size_t)i].microsPerQuarter), text, sizeof text);
+        drawTextIn(dl, ImVec2(m.Min.x + px(10.0f), m.Min.y), m.Max, col, text, ImVec2(0.0f, 0.5f));
+    }
+    ImGui::PopFont();
+    dl->PopClipRect();
+}
+
 // --- the row headers ----------------------------------------------------------------------------------------------
 
 void paintHeaders(ImDrawList* dl, const PaintFrame& f) {
@@ -127,7 +215,7 @@ void paintRows(ImDrawList* dl, const PaintFrame& f) {
     const float endX = f.time.xPixel((double)f.songLength);
     // lighter than in the piano roll: here it is most of the view while a tune is being started
     if (endX < r.Max.x) rectFill(dl, std::max(endX, r.Min.x), r.Min.y, r.Max.x, r.Max.y, withAlpha(t.c.outline, 0.07f));
-    paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, f.bar, f.beat, f.snap, 1.0f);
+    paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, *f.meter, f.snap, 1.0f);
 
     const double t0 = f.time.tickAt(r.Min.x), t1 = f.time.tickAt(r.Max.x);
     const core::Song& song = *f.song;
@@ -288,7 +376,7 @@ void paintLanes(ImDrawList* dl, const PaintFrame& f) {
         ImGui::PopFont();
         dl->PushClipRect(r.Min, r.Max, true);
         rectFill(dl, r.Min.x, r.Min.y, r.Max.x, r.Max.y, mix(t.c.inset, t.c.lane, 0.3f));
-        paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, f.bar, 0, 0, 0.6f);
+        paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, *f.meter, 0, 0.6f, false);
         const double t0 = f.time.tickAt(r.Min.x), t1 = f.time.tickAt(r.Max.x);
         const float ya = r.Min.y + px(2.0f), yb = r.Max.y - px(2.0f);
         for (const Span& s : spans) {

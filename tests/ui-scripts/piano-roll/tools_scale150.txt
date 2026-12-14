@@ -1,0 +1,10 @@
+# Ctrl+Q opens the Quantize box. Run with --scale 1.5 and --theme silver: the tool row wraps instead of hiding its
+# last controls.
+5 move 1000 497
+6 click
+9 key ctrl down
+10 press q
+11 key ctrl up
+15 move 700 700
+17 shot w2.png
+18 quit

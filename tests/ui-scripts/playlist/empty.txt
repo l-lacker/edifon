@@ -3,10 +3,10 @@
 4 press n
 5 key ctrl up
 7 press f5
-10 move 900 690
+10 move 900 710
 12 shot f1_empty.png
 14 move 332 400
 15 click
-18 move 900 690
+18 move 900 710
 20 shot f2_empty_select.png
 21 quit

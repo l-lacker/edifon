@@ -1,5 +1,6 @@
 #include "platform/instance.h"
 
+#include <cctype>
 #include <windows.h>
 
 #include "platform/win32_util.h"
@@ -84,6 +85,16 @@ bool readForwardedPath(const void* copyData, std::string* path) {
     if (text.find('\0') != std::string::npos) return false;
     // only text that survives the trip to UTF-16 and back is a path
     if (narrow(widen(text)) != text) return false;
+    // Not a device or a pipe: any process of the session can send this, and opening \\.\COM1 toggles a serial
+    // port's lines, while a pipe's server may act as Edifon. A file's path, also a long one (\\?\C:\ or
+    // \\?\UNC\), is taken.
+    if (text.size() >= 4 && (text[0] == '\\' || text[0] == '/') && (text[1] == '\\' || text[1] == '/') && (text[2] == '.' || text[2] == '?') &&
+        (text[3] == '\\' || text[3] == '/')) {
+        const std::string rest = text.substr(4);
+        const bool drive = rest.size() >= 3 && std::isalpha((unsigned char)rest[0]) && rest[1] == ':' && (rest[2] == '\\' || rest[2] == '/');
+        const bool unc = text[2] == '?' && rest.size() > 4 && (rest.compare(0, 4, "UNC\\") == 0 || rest.compare(0, 4, "unc\\") == 0);
+        if (!(text[2] == '?' && (drive || unc))) return false;
+    }
     *path = text;
     return true;
 }

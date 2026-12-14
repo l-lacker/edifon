@@ -1,0 +1,4 @@
+10 move 148 14
+11 click
+20 shot build/ui-shots/patterns/menu.png
+22 quit

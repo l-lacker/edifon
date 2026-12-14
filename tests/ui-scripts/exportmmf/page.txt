@@ -1,0 +1,5 @@
+10 key ctrl down
+11 press e
+12 key ctrl up
+24 shot out/exm-page.png
+26 quit

@@ -462,7 +462,7 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // a file opened while this copy runs (from Explorer, say): open it as File, Open would
             std::string path;
             if (!edifon::platform::readForwardedPath((const void*)lParam, &path)) break;
-            if (!path.empty()) edifon::app::requestOpen(path);
+            if (!path.empty()) edifon::app::requestOpenForwarded(path);  // checked off this thread: a share may not answer
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
             SetForegroundWindow(hwnd);
             g_wakeFrames = 3;

@@ -1,6 +1,8 @@
 // Tests of the names "Find the patterns" gives (src/app/windows/patternize/pattern_names.h).
 #include "doctest.h"
 
+#include <algorithm>
+
 #include "app/windows/patternize/pattern_names.h"
 #include "core/model/edit.h"
 
@@ -72,6 +74,16 @@ TEST_CASE("pattern names: parts by letter, intro, ending, bars, drums and the si
     const std::vector<std::string> wn = patternNames(w);
     REQUIRE(wn.size() == 1);
     CHECK(wn[0] == "The whole tune");
+    // sixteen different colours, and the first two are not the two greens (palette numbers 0 and 9)
+    std::vector<int> seen;
+    for (int i = 0; i < 16; i++) {
+        const int c = patternPaletteIndex(i);
+        CHECK(std::find(seen.begin(), seen.end(), c) == seen.end());
+        seen.push_back(c);
+    }
+    CHECK_FALSE((patternPaletteIndex(0) == 0 && patternPaletteIndex(1) == 9));
+    CHECK_FALSE((patternPaletteIndex(1) == 9 && patternPaletteIndex(2) == 0));
+    CHECK(patternPaletteIndex(16) == patternPaletteIndex(0));
     CHECK(letterOf(0) == "A");
     CHECK(letterOf(27) == "B2");
 }

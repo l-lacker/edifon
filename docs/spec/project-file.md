@@ -13,7 +13,7 @@ All numbers are little-endian. The checksum covers every byte before it.
 | --- | --- | --- |
 | 0 | 6 | the ASCII bytes "EDIFON" |
 | 6 | 2 | format major version (now 1) |
-| 8 | 2 | format minor version (now 0) |
+| 8 | 2 | format minor version (now 1; 1.1 added the graphics track) |
 | 10 | 4 | J: length of the JSON part in bytes |
 | 14 | 4 | N: number of binary pieces |
 | 18 | J | the JSON part: UTF-8, one object, written compact with a stable key order |
@@ -51,6 +51,10 @@ Keys, all optional on load (a missing key means the default of the model):
 - voices, samples, scripts: lists, one entry per thing, null for a thing that could not be saved. See "Voices, samples,
   scripts and the source file".
 - source: true when the song has a source file (its bytes are pieces named "source...").
+- graphics (since 1.1): present when the song has a graphics track: an object {width, height} with the screen size,
+  for people reading the file; the track itself is the piece "graphics", the bytes of its GTR chunk exactly as
+  core/gfx encodes them (docs/spec/smaf-graphics.md). A 1.0 reader keeps the key and the piece as unknown and writes
+  them back. A missing or damaged piece gives project.piece_missing or project.graphics_not_loaded and no track.
 
 Ticks are 64-bit integers and are written as exact integers. Strings are UTF-8 with the escapes JSON requires.
 

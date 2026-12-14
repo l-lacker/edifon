@@ -57,6 +57,13 @@ int addScript(Song& song, const Script& script);
 // Removes a script. Its starts (channel pressure points on the speech channel) are left where they are.
 void removeScript(Song& song, int index);
 
+// --- graphics -------------------------------------------------------------------------------------------------
+
+// The graphics track that may be written to, cloned first. The song must have one (see setGraphics).
+gfx::GtrTrack& editGraphics(Song& song);
+// Gives the song a graphics track (or takes it away with null).
+void setGraphics(Song& song, std::shared_ptr<const gfx::GtrTrack> track);
+
 // --- patterns and clips -----------------------------------------------------------------------------------------
 
 // Adds an empty pattern and returns its index.

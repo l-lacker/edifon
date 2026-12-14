@@ -1,5 +1,6 @@
 #include "core/model/edit.h"
 
+#include "core/gfx/gtr.h"
 #include "core/model/script.h"
 #include "core/model/voice.h"
 
@@ -132,6 +133,17 @@ int addScript(Song& song, const Script& script) {
 void removeScript(Song& song, int index) {
     if (index < 0 || index >= (int)song.scripts.size()) return;
     song.scripts.erase(song.scripts.begin() + index);
+}
+
+gfx::GtrTrack& editGraphics(Song& song) {
+    auto copy = song.graphics ? std::make_shared<gfx::GtrTrack>(*song.graphics) : std::make_shared<gfx::GtrTrack>();
+    gfx::GtrTrack* raw = copy.get();
+    song.graphics = std::move(copy);
+    return *raw;
+}
+
+void setGraphics(Song& song, std::shared_ptr<const gfx::GtrTrack> track) {
+    song.graphics = std::move(track);
 }
 
 int addPattern(Song& song, const std::string& name) {

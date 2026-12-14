@@ -198,6 +198,11 @@ struct Markers {
 
 struct SourceFile;  // the file a song was imported from, kept for saving without loss (core/smaf)
 
+// graphics: what the handset's screen shows while the tune plays (core/gfx/gtr.h, the "GTR" chunk of a SMAF file)
+namespace gfx {
+struct GtrTrack;
+}
+
 struct Song {
     Target target;
     TimeMap time;
@@ -211,6 +216,9 @@ struct Song {
     Markers markers;
     std::uint8_t masterVolume = 100;  // 0..127
     std::shared_ptr<const SourceFile> source;
+
+    // graphics: the graphics track, null when the tune shows nothing
+    std::shared_ptr<const gfx::GtrTrack> graphics;
 
     const Pattern* pattern(int index) const;
 };

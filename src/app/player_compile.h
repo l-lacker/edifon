@@ -43,6 +43,18 @@ struct Beat {
 };
 std::vector<Beat> beatsOf(const core::Song& played, core::Tick length);
 
+// The smallest SMAF file that speaks one script of the song, as its speech channel would (the channel's volume,
+// expression and pan; channel 15 when the song has no speech channel): CNTI, one score track (format 2 for an
+// MA-5 target, format 3 for an MA-7 one) whose sequence starts the script at once with a channel pressure event,
+// and the Mthv chunk with the channel, the voice block and the script. A Global (romaji) script is spoken as the
+// kana it stands for, since the engines take only HV#J. Empty bytes when the song has no such script.
+struct SpeechProgram {
+    std::vector<std::uint8_t> bytes;
+    bool ma7 = false;
+    int lengthMs = 0;  // the estimated time of the script, without the tail of silence the file adds
+};
+SpeechProgram speechFile(const core::Song& song, int scriptIndex);
+
 // The most notes the song's target plays at once, 0 when not known.
 int voicesAllowed(const core::Song& song);
 

@@ -542,6 +542,10 @@ What is wrong with the tune for its chip comes here. = Здесь будет с�
 Nothing is wrong with the tune for its chip = С мелодией для её чипа всё в порядке
 
 # Player
+The %s has no voice: only MA-5 and MA-7 phones speak. = У %s нет голоса: говорят только телефоны с MA-5 и MA-7.
+The %s engine is missing: put its files into the folder engines\\%s beside edifon.exe. = Нет движка %s: положите его файлы в папку engines\\%s рядом с edifon.exe.
+The engine would not speak the script. = Движок не стал произносить скрипт.
+This is a fault of Edifon's playback, not of the script. Please report it with the details below. = Это ошибка воспроизведения в Edifon, а не скрипта. Сообщите о ней, приложив подробности ниже.
 Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune. = Метроном: щелчок на каждую долю, пока играет мелодия, выше на первой доле такта. В мелодию он не записывается.
 Loop = Повтор
 Song mode: start again at the end instead of stopping = Режим песни: в конце начинать сначала, а не останавливаться

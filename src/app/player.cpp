@@ -20,6 +20,7 @@
 #include "audio/output.h"
 #include "core/audio/pcm.h"
 #include "core/check/check.h"
+#include "core/target.h"
 #include "engine/client.h"
 #include "engine/locate.h"
 #include "platform/file.h"
@@ -267,6 +268,7 @@ struct Player::Impl {
     void runPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, const std::string& name);
     void stopSound();
     void setBeats(int chip, int slot, const PlaybackProgram& program, double offsetMs);
+    void runSpeech(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const SpeechProgram> program);
     void runSoundPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const core::audio::Sound> sound);
     void playIdle();
     void closePlay();
@@ -484,6 +486,51 @@ void Player::Impl::setBeats(int chip, int slot, const PlaybackProgram& program, 
     // only for a host the callback is not reading (it is switched in after this)
     beats[chip][slot] = beatsOf(program.song, program.length);
     beatOffsetMs[chip][slot] = offsetMs;
+}
+
+void Player::Impl::runSpeech(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const SpeechProgram> program) {
+    if (jobSerial != latestSerial.load() || quitting.load()) return;
+    stopSound();
+    if (!outputOpen) {
+        failed(forGeneration, true);
+        return;
+    }
+    const int chip = program->ma7 ? kChipMa7 : kChipMa5;
+    engine::Client* c = ensureHost(chip, 0);
+    if (c == nullptr) {
+        failed(forGeneration, true);
+        return;
+    }
+    const engine::LoadResult r = c->load(core::ByteSpan(program->bytes));
+    const int pr = r.ok ? c->play(1) : 0;
+    if (!r.ok || pr != 0) {
+        char details[300];
+        std::snprintf(details, sizeof details, "%s: load code %d (%s), play %d", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
+                      r.message.c_str(), pr);
+        const std::string d = details;
+        problem("speech", [d] {
+            app::Problem p;
+            p.title = TR("The engine would not speak the script.");
+            p.text = TR("This is a fault of Edifon's playback, not of the script. Please report it with the details below.");
+            p.details = d;
+            return p;
+        });
+        failed(forGeneration, true);
+        return;
+    }
+    for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
+    beats[chip][0].clear();
+    playClient.store(c);
+    activeChip = chip;
+    activeSlot = 0;
+    haveLastJob = false;
+    WorkerEvent e;
+    e.type = WorkerEvent::Started;
+    e.generation = forGeneration;
+    e.client = c;
+    e.flush = c->lastFlushCount();
+    e.preview = true;
+    post(e);
 }
 
 void Player::Impl::runSoundPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const core::audio::Sound> sound) {
@@ -1156,7 +1203,41 @@ void Player::previewFile(const std::string& path) {
     m.playWorker.post([&m, serial, g, name] { m.runPreview(serial, g, name); });  // the file is read there, not here
 }
 
-void Player::previewScript(int index) { (void)index; }
+bool Player::canSpeak(std::string* why) const {
+    const core::Song& song = app().doc.song();
+    const core::TargetLimits limits = core::limitsOf(song.target);
+    if ((limits.voiceTypes & core::kVoiceHv) == 0) {
+        if (why != nullptr) *why = format(TR("The %s has no voice: only MA-5 and MA-7 phones speak."), core::chipName(song.target.chip));
+        return false;
+    }
+    const engine::Chip chip = song.target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5;
+    if (engine::findEngineFolder(chip).empty()) {
+        if (why != nullptr)
+            *why = format(TR("The %s engine is missing: put its files into the folder engines\\%s beside edifon.exe."),
+                          chip == engine::Chip::Ma7 ? "MA-7" : "MA-5", engine::chipName(chip));
+        return false;
+    }
+    if (why != nullptr) why->clear();
+    return true;
+}
+
+void Player::previewScript(int index) {
+    Impl& m = *impl_;
+    if (m.playing) pause();
+    if (m.previewing) stopPreview();
+    if (!canSpeak(nullptr)) return;
+    SpeechProgram program = speechFile(app().doc.song(), index);  // a script is small: made here
+    if (program.bytes.empty()) return;
+    m.ensureWorkers();
+    m.previewing = true;
+    m.previewKind = Impl::PreviewKind::Script;
+    m.bump();
+    m.expect = Impl::Expect();
+    m.clock.reset(0.0);
+    const std::uint64_t g = m.generation, serial = m.serial;
+    std::shared_ptr<const SpeechProgram> p = std::make_shared<const SpeechProgram>(std::move(program));
+    m.playWorker.post([&m, serial, g, p] { m.runSpeech(serial, g, p); });
+}
 
 void Player::previewSound(const core::audio::Sound& sound) {
     Impl& m = *impl_;

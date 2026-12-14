@@ -57,9 +57,12 @@ public:
     void previewFile(const std::string& path);
     void stopPreview();
     bool previewing() const;
-    // Speaks a script of the song once, as the speech channel would (the Speak button of the Speech window).
-    // TODO: not heard yet.
+    // Speaks a script of the song (index into Song::scripts) once, as the speech channel would: the smallest file
+    // that carries it (speechFile, player_compile.h) through the engine of the target. Does nothing when canSpeak
+    // says no. Every play action ends it.
     void previewScript(int index);
+    // Whether the tune's chip has the voice and its engine is there; else a sentence for the user in *why.
+    bool canSpeak(std::string* why) const;
     // Plays a recorded sound (a sample, or a part of one) once, until it ends or stopPreview: any rate, mono or
     // stereo, converted to the device's rate on the play worker and mixed with the keys. Every play action ends it.
     void previewSound(const core::audio::Sound& sound);

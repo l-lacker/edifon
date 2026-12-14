@@ -1,0 +1,37 @@
+# Colour from the menu, fill and remove on an added channel, keyboard up and down.
+5 move 386 186
+8 click 1
+12 move 420 222
+18 move 600 222
+22 move 644 251
+26 shot colour-1-hover.png
+28 click
+32 move 300 301
+34 click
+38 move 330 330
+40 click
+46 move 386 258
+48 click 1
+52 move 440 438
+56 shot fill-1-menu.png
+58 click
+62 shot fill-2-filled.png
+64 move 386 258
+66 click 1
+70 move 440 480
+72 click
+76 shot clear-1.png
+78 move 386 258
+80 click 1
+84 move 440 507
+88 shot remove-1-menu.png
+90 click
+94 shot remove-2-done.png
+96 move 386 222
+98 click
+100 press up
+104 shot key-1-up.png
+106 press down
+108 press down
+112 shot key-2-down.png
+114 quit

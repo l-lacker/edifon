@@ -1,0 +1,39 @@
+# Knob: drag the volume knob of the first channel up, look at the Edit menu, undo. Then mute and solo.
+5 move 298 150
+8 down 0
+10 move 298 147
+12 move 298 144
+14 move 298 141
+16 move 298 138
+18 move 298 135
+20 move 298 132
+22 move 298 129
+24 move 298 126
+26 move 298 123
+28 move 298 120
+30 shot knob-1-dragging.png
+31 up 0
+34 move 74 14
+36 click
+40 shot knob-2-editmenu.png
+42 press escape
+46 move 600 330
+48 click
+50 key ctrl down
+51 press z
+53 key ctrl up
+56 move 298 150
+60 shot knob-3-undone.png
+64 move 249 186
+66 click
+70 shot mute-1.png
+72 move 249 258
+73 key ctrl down
+75 click
+77 key ctrl up
+80 shot solo-1.png
+82 key ctrl down
+84 click
+86 key ctrl up
+90 shot solo-2-undone.png
+92 quit

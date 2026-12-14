@@ -1,0 +1,21 @@
+# The right-click menu of a channel: open it, open Colour, pick a colour; then rename the channel in place.
+5 move 386 186
+8 click 1
+12 shot menu-1-open.png
+14 move 420 222
+18 move 600 222
+20 shot menu-2-colour.png
+22 move 644 251
+26 shot menu-3-colour-hover.png
+28 click
+34 shot menu-4-coloured.png
+36 move 386 186
+38 click 1
+42 move 410 200
+44 click
+48 text Fretless Bass with a very long name that will not fit
+52 shot rename-1-typing.png
+54 press enter
+58 move 700 330
+60 shot rename-2-done.png
+62 quit

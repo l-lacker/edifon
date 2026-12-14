@@ -100,12 +100,33 @@ TEST_CASE("recovery: copies older than thirty days are removed without a word, n
     rec::writeCopy(dir.path(), entryOf("old", now - 31 * kDay), bytes, nullptr);
     rec::writeCopy(dir.path(), entryOf("edge", now - 29 * kDay), bytes, nullptr);
     rec::writeCopy(dir.path(), entryOf("fresh", now - 1000), bytes, nullptr);
+    // the first scan shows the old copy once (its clock may have been wrong); the next one removes it
+    CHECK(rec::scan(dir.path(), now).size() == 3);
+    CHECK(platform::fileExists(rec::copyPath(dir.path(), "old")));
     const std::vector<rec::Entry> found = rec::scan(dir.path(), now);
     REQUIRE(found.size() == 2);
     CHECK(found[0].id == "fresh");
     CHECK(found[1].id == "edge");
     CHECK(!platform::fileExists(rec::copyPath(dir.path(), "old")));
     CHECK(!platform::fileExists(rec::indexPath(dir.path(), "old")));
+}
+
+TEST_CASE("recovery: a copy dated long ago by a wrong clock is shown before it can be removed, and a damaged date does not overflow") {
+    TempFolder dir;
+    const std::int64_t now = 100 * kDay;
+    const Bytes bytes = core::saveProject(tuneNamed("t"));
+    // written when the clock stood at 1970 and read when it has caught up
+    rec::writeCopy(dir.path(), entryOf("wrong", 1000), bytes, nullptr);
+    std::vector<rec::Entry> found = rec::scan(dir.path(), now);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].id == "wrong");
+    CHECK(platform::fileExists(rec::copyPath(dir.path(), "wrong")));
+    // a hand-edited date at the edge of the integers
+    const std::string text = "[recovery]\nsaved=-9223372036854775808\ntitle=x\n";
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(rec::indexPath(dir.path(), "wrong"), text.data(), text.size(), &error));
+    found = rec::scan(dir.path(), now);
+    CHECK(found.size() == 1);
 }
 
 TEST_CASE("recovery: a copy that cannot be read is listed as damaged, and nothing crashes") {

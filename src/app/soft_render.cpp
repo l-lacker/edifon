@@ -286,8 +286,11 @@ void SoftRenderer::shutdown() {
 }
 
 void SoftRenderer::resize(int width, int height) {
-    if (width < 0) width = 0;
-    if (height < 0) height = 0;
+    // Held to kMaxSide a side and kMaxPixels in all: a size beyond them made the 32-bit product wrap, and the rows
+    // were written far past the buffer (or the allocation failed, and bad_alloc is not caught).
+    width = std::min(std::max(width, 0), kMaxSide);
+    height = std::min(std::max(height, 0), kMaxSide);
+    if (width > 0 && (std::uint64_t)width * (std::uint64_t)height > kMaxPixels) height = (int)(kMaxPixels / (std::uint64_t)width);
     if (width == width_ && height == height_) return;
     width_ = width;
     height_ = height;

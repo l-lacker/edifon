@@ -61,6 +61,12 @@ std::vector<PresetBank> drumKits(Chip chip);
 const char* presetName(Chip chip, int bankMsb, int bankLsb, int program);
 // The name of a drum of a preset or ROM kit ("Bass Drum H"), or "" (a user kit, a key without an instrument).
 const char* drumName(Chip chip, int kit, int key);
+// The name of a built-in (ROM) wave of a chip's wavetable voices, or "" when the chip has no such wave. MA-7: the 29
+// waves 0..28 as the MA-7 ROM Wave Map names them ("Kick", "Piano C2"). MA-3, MA-5: the 7 waves 0..6, named after the
+// drums of the preset kit that play them ("Kick", "Hi-Hat Open"). docs/spec/presets.md 6 gives the sources.
+const char* romWaveName(Chip chip, int wave);
+int romWaveCount(Chip chip);  // 7 on MA-3 and MA-5, 29 on MA-7, 0 otherwise
+
 // For a preset drum key: whether it reacts to key-off, and its exclusive group (keys of one group cut each other
 // off; 0 = none). False when the key has no preset drum.
 bool drumKeyInfo(Chip chip, int kit, int key, bool* reactsToKeyOff, int* exclusiveGroup);

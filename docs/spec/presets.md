@@ -70,7 +70,26 @@ Brass, Reed, Pipe, Synth Lead, Synth Pad, Synth Effects, Ethnic, Percussive, Sou
 program list of en.wikipedia.org/wiki/General_MIDI; the MMA's specification (RP-003) was not reachable and is not in
 the reference set.
 
-## 5. Open questions
+## 5. Built-in waves
+
+The wavetable voices of MA-3, MA-5 and MA-7 play either a wave the file carries or one of the chip's built-in (ROM)
+waves, by number (smaf-voices.md 3.2.4, 3.3.3). `core::romWaveName` names them.
+
+| Wave | MA-3, MA-5 | MA-7 |
+| --- | --- | --- |
+| 0..6 | Kick, Snare, TOM, Hi-Hat Closed, Hi-Hat Open, Ride, Crash | the same |
+| 7..21 | none | Open Rim Shot, Closed Rim Shot, Snare Roll, Hand Clap, Tambourine, Cowbell, Vibraslap, Bongo, Conga Mute, Conga Open, Timbale, Guiro, Cuica Mute, Cuica Open, Shaker |
+| 22..28 | none | Piano C2, Piano E3, Piano G4, Piano E5, Strings G2, Strings G4, Strings C5 |
+
+MA-7 (read): ATS-MA7-SMAF UM 1.60 e, "MA-7 ROM Wave Map", page 93 (text/.../ATS-MA7-SMAF_SMFMulti_UM_160_e.txt line
+8860); the same names, in the same order, are a string resource of MA7VoiceEdit.DLL at file offset 0x10B18C.
+
+MA-3 and MA-5 (measured): no manual names the seven waves (the MA-3 and MA-5 manuals only say the ROM holds seven).
+The wavetable drums of the preset kits of DefMA3_16.vm3 and DefMA5_16.vm5 use wave 0 for Bass Drum L, M and H, 1 for
+the snares, 2 for the toms, 3 for Hi-Hat Closed and Hi-Hat Pedal, 4 for Hi-Hat Open, 5 for the ride cymbals and 6 for
+the crash, Chinese and splash cymbals. These are the first seven drums of the MA-7 map, so the names are taken from it.
+
+## 6. Open questions
 
 1. Whether a file that selects 124/0 without defining the voice plays the preset or the ROM voice (the middleware
    says ROM; smaf-voices.md open question 4). Measure on the emulator.

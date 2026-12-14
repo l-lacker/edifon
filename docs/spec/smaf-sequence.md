@@ -213,6 +213,30 @@ channel), `HVP\x00` (voice), `Mhsc` (scripts). The HV channel's notes and channe
 - The pass must be longer than 20 ms; a sequence of 0 ticks is refused with -22 (measured EMU5).
 - Events are applied per 10 ms block of the synthesizer (read PD `loop.md`, `smaf-score.md`), so times below 10 ms
   are not heard exactly.
+- What else changes the rendered sound, though the events mean the same (measured EMU5, 2026-12-14, on corpus files
+  edited byte for byte and rendered for 15 s; conversion.md section 5 has the cases). A register write sent as an
+  exclusive message (`43 03 90 ...`) before or after a program change on the same tick also renders differently
+  (`LMI-MA2.mmf`, tick 1966), as one would expect:
+  - A level change (expression) on the tick of a channel's first note, after the start point, sounds different from
+    the same change made earlier (`Vib_11.mmf`, MA-2): the engine does not treat a set-up made while playing as
+    instantaneous.
+  - In a file without a start point, moving the bank select from tick 192 to the program change at tick 200, or
+    removing an expression event at tick 385 that sets the default 127, changes the sound of notes at tick 769
+    (`28.mmf` of the MA-3 load test). Replacing that expression event by a control the engine ignores (control 12)
+    at the same tick leaves the sound unchanged. Our reading (assumed): the engine's timing depends on which ticks
+    carry events, so an event that changes nothing still counts.
+  - Before a start point, the times of the set-up events make no difference (all moved to tick 0: same render, MA-2
+    `Vib_11.mmf` and MA-3 `Bi-BluesyPosition.mmf`).
+  - The order of notes that start on the same tick matters when the chip runs out of voices (`Bi-BluesyPosition.mmf`
+    at tick 1563, with long notes held on channel 5); without that pressure (its tick 313, two notes of channel 10 at
+    tick 314) reordering makes no difference.
+  - A `9n` note with velocity 64 and the same note as `8n` where the channel's last velocity is 64 render
+    differently (MA-5 `MyLoveDog_ma5.mmf`, channel 3 at tick 3206 and channel 16 at tick 847, each changed alone;
+    the cause is not known: a different velocity, or the byte form itself). A writer that wants a known sound
+    writes `9n`.
+  - The short (2-byte) and long (3-byte) forms of the same expression value sound the same; so do octave 1 key 12 and
+    octave 2 key 0, and an octave shift to 0 where it is 0 sounds as one to the value 05 that changes nothing
+    (format 0, `Vib_11.mmf`).
 
 ## 4. HandyPhone Standard (format 0): MA-1 and MA-2
 

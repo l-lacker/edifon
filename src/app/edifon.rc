@@ -2,6 +2,9 @@
 
 1 24 "edifon.exe.manifest"
 
+// the application's icon (tools/dev/make_icon.py draws it): the first icon, so Explorer and the taskbar show it
+1 ICON "edifon.ico"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0

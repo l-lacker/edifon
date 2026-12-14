@@ -289,10 +289,8 @@ void menuBar(App& a, bool* quit) {
         dl->AddRectFilledMultiColor(p0, p1, withAlpha(IM_COL32_WHITE, 0.05f), withAlpha(IM_COL32_WHITE, 0.05f), withAlpha(IM_COL32_BLACK, 0.08f), withAlpha(IM_COL32_BLACK, 0.08f));
         dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
         const float h = ImGui::GetWindowSize().y;
-        const float side = px(16.0f);
         const ImVec2 c(p0.x + px(15.0f), std::floor(p0.y + h * 0.5f));
-        drawIcon(dl, Icon::Note, c + ImVec2(0, 1), side, t.c.textShade);
-        drawIcon(dl, Icon::Note, c, side, frameIsActive() ? t.c.accent : t.c.textDisabled);
+        drawAppMark(dl, c, px(18.0f), frameIsActive());
         ImGui::Dummy(ImVec2(px(18.0f), 0));
     }
     if (ImGui::BeginMenu(TR("File"))) {

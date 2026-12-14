@@ -5,6 +5,7 @@
 #include "app/windows.h"
 #include "core/version.h"
 #include "imgui.h"
+#include "ui/draw.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -41,12 +42,22 @@ void aboutBox(bool* open) {
         const float width = px(440.0f);
         ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + width);
 
-        ImGui::PushFont(t.f.bold, ImGui::GetFontSize() * 1.7f);
-        ImGui::TextUnformatted("Edifon");
-        ImGui::PopFont();
+        {
+            // the mark of the program beside its name, as on its icon
+            const float mark = px(40.0f);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            drawAppMark(ImGui::GetWindowDrawList(), ImVec2(at.x + mark * 0.5f, at.y + mark * 0.5f), mark, true);
+            ImGui::Dummy(ImVec2(mark, mark));
+            ImGui::SameLine(0, px(12.0f));
+            ImGui::BeginGroup();
+            ImGui::PushFont(t.f.bold, ImGui::GetFontSize() * 1.7f);
+            ImGui::TextUnformatted("Edifon");
+            ImGui::PopFont();
+        }
         char version[48];
         std::snprintf(version, sizeof version, TR("Version %s"), core::versionString());
         label(version);
+        ImGui::EndGroup();
         ImGui::Dummy(ImVec2(0, px(4.0f)));
         ImGui::TextUnformatted(TR("Edifon is a workstation for Yamaha SMAF and MMF ringtones: it plays them, shows what is inside, lets you write and edit them, and converts them between formats."));
         ImGui::Dummy(ImVec2(0, px(4.0f)));

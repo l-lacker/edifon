@@ -1,0 +1,28 @@
+# Drags the stop flag to bar 4 and the start flag to bar 2, names row 2 "Drums" with a double click, then a double
+# click on a clip opens its pattern in the piano roll.
+3 press f5
+6 move 475 470
+7 click
+10 move 621 432
+11 down
+13 move 600 432
+15 move 548 432
+16 shot e1_stopdrag.png
+17 up
+19 move 309 432
+20 down
+22 move 350 432
+24 move 388 432
+25 up
+27 move 900 690
+28 shot e2_markers.png
+30 move 270 507
+31 dblclick
+36 text Drums
+38 press enter
+41 move 900 690
+42 shot e3_rowname.png
+44 move 400 475
+45 dblclick
+52 shot e4_open_pianoroll.png
+53 quit

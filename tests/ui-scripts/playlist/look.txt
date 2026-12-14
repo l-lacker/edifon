@@ -1,0 +1,5 @@
+# The playlist at rest: run with --theme silver or --scale 1.5 to judge the look.
+3 press f5
+6 move 600 560
+10 shot pl_look.png
+11 quit

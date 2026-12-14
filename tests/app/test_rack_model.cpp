@@ -4,6 +4,7 @@
 // on core alone; it is compiled into the tests by including its source here, once.
 #include "doctest.h"
 
+#include "app/document.h"
 #include "app/windows/channel_rack/rack_model.cpp"
 
 using namespace edifon::core;
@@ -301,4 +302,32 @@ TEST_CASE("rack model: the clip under the play position, for Follow in Song mode
     // a muted clip does not play
     s.playlist[s.playlist.size() - 1].muted = true;
     CHECK(clipUnder(s, 0, 3850).pattern == -1);
+}
+
+TEST_CASE("rack model: a drag paints only the steps that were under the hand, also when the steps shown move") {
+    // the steps between the last and the present one, both included, either way
+    CHECK(strokeSteps(3, 0, 6, 0) == std::vector<int>{3, 4, 5, 6});
+    CHECK(strokeSteps(6, 0, 4, 0) == std::vector<int>{6, 5, 4});
+    CHECK(strokeSteps(5, 0, 5, 0) == std::vector<int>{5});
+    // just begun: the step now
+    CHECK(strokeSteps(-1, -1, 9, 0) == std::vector<int>{9});
+    // Follow (or the pager) moved the window from bar 9 back to bar 1 under a held button: the mouse was over step
+    // 130 of the old window and is over step 2 of the new one; the 127 steps between were never touched
+    CHECK(strokeSteps(130, 128, 2, 0) == std::vector<int>{2});
+    CHECK(strokeSteps(3, 0, 130, 128) == std::vector<int>{130});
+    CHECK(strokeSteps(3, 0, -1, 0).empty());
+}
+
+TEST_CASE("rack model: Ctrl+Z during a drag ends the drag without ending a gesture") {
+    edifon::app::Document doc;
+    doc.reset(makeEmptySong(Target()), std::string());
+    doc.beginGesture("Set drum hits");
+    doc.gestureEdit([](Song& s) { addNote(editPart(s, 0, 9), Note{0, 100, 36, 100}); });
+    CHECK(strokeState(true, doc.inGesture()) == Stroke::GoesOn);
+    CHECK(strokeState(false, doc.inGesture()) == Stroke::Released);
+    doc.undo();  // what Ctrl+Z does while the button is still held: the gesture is cancelled
+    CHECK_FALSE(doc.inGesture());
+    CHECK(strokeState(true, doc.inGesture()) == Stroke::Undone);
+    CHECK(strokeState(false, doc.inGesture()) == Stroke::Undone);
+    CHECK_FALSE(doc.canUndo());  // nothing was kept of the stroke
 }

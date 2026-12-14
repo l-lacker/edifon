@@ -262,6 +262,26 @@ bool soundingAt(const Song& song, bool songMode, int pattern, int channel, Tick 
     return false;
 }
 
+std::vector<int> strokeSteps(int last, int lastFirst, int now, int first) {
+    std::vector<int> out;
+    if (now < 0) return out;
+    if (last < 0 || lastFirst != first) {
+        out.push_back(now);
+        return out;
+    }
+    const int dir = now >= last ? 1 : -1;
+    for (int s = last;; s += dir) {
+        out.push_back(s);
+        if (s == now) break;
+    }
+    return out;
+}
+
+Stroke strokeState(bool mouseDown, bool inGesture) {
+    if (!inGesture) return Stroke::Undone;
+    return mouseDown ? Stroke::GoesOn : Stroke::Released;
+}
+
 PlayedClip clipUnder(const Song& song, int channel, Tick tick) {
     PlayedClip any, withPart;
     for (std::size_t i = 0; i < song.playlist.size(); i++) {

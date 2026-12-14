@@ -76,6 +76,7 @@ struct Drag {
     Tick tempoTick = 0;
     double tempoBpm = 120.0;
     int tempoAxis = 0;
+    int button = 0;  // the mouse button that began the drag
 };
 
 // The small boxes of the tempo lane: typing a tempo, choosing a meter, and the lane's menu.
@@ -128,6 +129,9 @@ struct State {
     TempoEdit tempoEdit;
     MeterEdit meterEdit;
     TempoMenu tempoMenu;
+    bool openContext = false;  // a right click on empty rows: open their menu
+    Tick contextTick = 0;
+    ImRect rowsRect;           // where the rows were last drawn, for "Zoom to fit"
     // what is worked out once per change of the song
     std::uint64_t cacheRevision = 0;
     Lengths lengths;
@@ -342,13 +346,31 @@ void toolRow(State& st, const Ctx& c) {
     const int seconds = (int)((ms + 500) / 1000);
     if (bars == 1) std::snprintf(what, sizeof what, TR("1 bar, %d:%02d"), seconds / 60, seconds % 60);
     else std::snprintf(what, sizeof what, TR("%d bars, %d:%02d"), bars, seconds / 60, seconds % 60);
+    int selected = 0;
+    for (std::uint8_t f : st.sel)
+        if (f & arrange::kSelected) selected++;
+    char selText[64] = {0};
+    if (selected == 1) std::snprintf(selText, sizeof selText, "%s", TR("1 clip selected"));
+    else if (selected > 1) std::snprintf(selText, sizeof selText, TR("%d clips selected"), selected);
     ImGui::SameLine(0, px(12.0f));
     const float avail = ImGui::GetContentRegionAvail().x;
+    const float sw = selText[0] != 0 ? ImGui::CalcTextSize(selText).x + px(14.0f) : 0.0f;
     const float tw = ImGui::CalcTextSize(what).x;
-    if (tw <= avail) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - tw);
-        rowLabel(what);
-        hint(TR("How long the tune is, in bars and in minutes and seconds"));
+    const bool bothFit = sw + tw <= avail;
+    if (bothFit || (sw > 0.0f && sw <= avail)) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - (bothFit ? sw + tw : sw - px(14.0f)));
+        if (sw > 0.0f) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.text);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(selText);
+            ImGui::PopStyleColor();
+            hint(TR("How many clips are selected; Delete, Ctrl+C and Ctrl+D act on them"));
+            if (bothFit) ImGui::SameLine(0, px(14.0f));
+        }
+        if (bothFit) {
+            rowLabel(what);
+            hint(TR("How long the tune is, in bars and in minutes and seconds"));
+        }
     } else ImGui::NewLine();
     (void)t;
 }
@@ -481,6 +503,7 @@ void pressRows(State& st, const Ctx& c, int button, const Pointer& p, float edge
     d.pressRow = p.row;
     d.pressMouse = d.lastMouse = p.mouse;
     d.before = st.sel;
+    d.button = button;
     if (button == ImGuiMouseButton_Middle) {
         d.kind = DragKind::Pan;
         d.viewOrigin = st.origin;
@@ -631,6 +654,11 @@ void releaseRows(State& st, const Ctx& c) {
             else {
                 app.doc.cancelGesture();
                 st.sel = d.before;
+                // a right click that deleted nothing, on empty rows: their menu
+                if (d.kind == DragKind::Erase && d.button == ImGuiMouseButton_Right && !d.moved && d.hitIndex < 0) {
+                    st.openContext = true;
+                    st.contextTick = std::max<Tick>(0, c.snapper.floor(d.pressTick));
+                }
             }
             break;
         case DragKind::Rect:
@@ -666,6 +694,36 @@ const char* rowsHint(const State& st, const Ctx& c, const arrange::ClipHit& hit,
     }
 }
 
+// Shows the whole song, as large as it fits, and the rows in use.
+void zoomToFit(State& st, const Ctx& c) {
+    if (st.rowsRect.GetWidth() < 10.0f || st.rowsRect.GetHeight() < 10.0f) return;
+    const Theme& t = theme();
+    const double to = (double)std::max<Tick>(ui::barCeil(c.meter, (double)c.songLength), c.bar);
+    st.pxPerTick100 = ui::clampD((double)st.rowsRect.GetWidth() / to / (double)t.scale, kMinPxPerTick100, kMaxPxPerTick100);
+    st.origin = 0.0;
+    int used = 1;
+    for (const Clip& clip : *c.clips) used = std::max(used, (int)clip.row + 1);
+    st.rowHeight100 = std::max(kMinRow100, std::min(kMaxRow100, (float)((double)st.rowsRect.GetHeight() / (double)used / (double)t.scale)));
+    st.top = 0.0;
+    st.placed = true;
+}
+
+void rowsMenu(State& st, const Ctx& c) {
+    if (st.openContext) {
+        ImGui::OpenPopup("##rowsmenu");
+        st.openContext = false;
+    }
+    if (!ImGui::BeginPopup("##rowsmenu")) return;
+    if (ImGui::MenuItem(TR("Paste here"), "Ctrl+V", false, !st.clipboard.empty()))
+        commit(st, c, "Paste clips", arrange::pasteAt(arrange::withFlags(*c.clips, st.sel), st.clipboard, st.contextTick, (int)c.song->patterns.size()));
+    hint(TR("Put the copied clips here"));
+    if (ImGui::MenuItem(TR("Select all"), "Ctrl+A", false, !c.clips->empty())) st.sel.assign(c.clips->size(), arrange::kSelected);
+    hint(TR("Select every clip"));
+    if (ImGui::MenuItem(TR("Zoom to fit"), "Ctrl+F")) zoomToFit(st, c);
+    hint(TR("Show the whole tune, as large as it fits"));
+    ImGui::EndPopup();
+}
+
 // --- the keys -----------------------------------------------------------------------------------------------------
 
 void shortcuts(State& st, const Ctx& c) {
@@ -681,6 +739,7 @@ void shortcuts(State& st, const Ctx& c) {
     const Clips cur = arrange::withFlags(*c.clips, st.sel);  // the playlist is short: copying it is cheap
     if (io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_A, false)) st.sel.assign(c.clips->size(), arrange::kSelected);
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) zoomToFit(st, c);
         if (ImGui::IsKeyPressed(ImGuiKey_C, false) && any) st.clipboard = arrange::copyFlagged(cur, arrange::kSelected);
         if (ImGui::IsKeyPressed(ImGuiKey_X, false) && any) {
             st.clipboard = arrange::copyFlagged(cur, arrange::kSelected);
@@ -1049,6 +1108,7 @@ void editor(State& st, Ctx c) {
         return;
     }
     const Layout L = layoutEditor(origin, avail);
+    st.rowsRect = L.rows;
     ui::TimeAxis ta;
     arrange::RowAxis ra;
     auto axes = [&]() {
@@ -1451,6 +1511,14 @@ void playlistWindow(App& app, bool* open) {
     patternRename(st, c);
     rowRename(st);
     tempoBoxes(st, c);
+    {
+        const core::Song now = app.doc.song();
+        refreshCache(st, now, app.doc.revision());
+        Ctx after;
+        fillCtx(after, app, now, st);
+        if (st.sel.size() != after.clips->size()) st.sel.assign(after.clips->size(), 0);
+        rowsMenu(st, after);
+    }
     ImGui::End();
 }
 

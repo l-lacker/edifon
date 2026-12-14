@@ -1,0 +1,19 @@
+# A right click on empty rows opens their menu; then a rectangle selects the clip ("1 clip selected" in the
+# tool row) and Ctrl+F zooms to fit.
+3 press f5
+6 move 700 600
+7 click 1
+10 shot u1_rowsmenu.png
+12 press escape
+14 move 332 400
+15 click
+18 move 480 500
+19 down
+21 move 300 470
+22 up
+24 key ctrl down
+25 press f
+26 key ctrl up
+28 move 700 640
+30 shot u2_fit_selected.png
+31 quit

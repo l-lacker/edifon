@@ -1,0 +1,33 @@
+# The tempo lane: a double click at bar 3 types 90, the flag is dragged to bar 4, then up to change the tempo,
+# the wheel turns the first one, and three undos take it all back.
+3 press f5
+6 move 470 452
+7 dblclick
+12 key ctrl down
+13 press a
+14 key ctrl up
+15 text 90
+17 press enter
+40 move 472 452
+41 down
+43 move 500 452
+45 move 552 452
+46 shot e1_dragging.png
+47 up
+69 move 554 452
+70 down
+72 move 554 440
+74 move 554 420
+75 shot e2_value.png
+76 up
+78 move 320 452
+79 wheel 2
+81 move 900 650
+82 shot e3.png
+84 key ctrl down
+85 press z
+86 press z
+87 press z
+88 key ctrl up
+90 shot e4_undo3.png
+91 quit

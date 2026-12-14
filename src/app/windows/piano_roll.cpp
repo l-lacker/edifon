@@ -11,13 +11,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <vector>
 
 #include "app/tr.h"
 #include "app/windows/piano_roll/roll_model.h"
+#include "app/windows/piano_roll/roll_tools.h"
 #include "app/windows/piano_roll/roll_view.h"
 #include "core/model/edit.h"
+#include "core/target.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
@@ -83,6 +86,7 @@ struct Drag {
     bool painted = false;
     double viewOrigin = 0.0, viewTop = 0.0;
     int sounding = -1;  // the key being heard
+    int button = 0;     // the mouse button that began the drag
 };
 
 struct State {
@@ -98,7 +102,24 @@ struct State {
     Drag drag;
     std::vector<Note> clipboard;       // starts relative to the first note
     const char* gridHint = nullptr;    // the hint of the grid when the drag began, kept while it lasts
+    // the note tool whose settings are open, with a live preview: the song is changed by a gesture as the
+    // settings change, OK keeps it and Cancel takes it back
+    struct Panel {
+        int kind = 0;                  // a PanelKind; 0 = none
+        bool request = false;          // open the box this frame
+        Notes base;                    // the notes as they were when it opened
+        bool applied = false;
+        float values[4] = {0, 0, 0, 0};
+        float shown[4] = {-1, -1, -1, -1};  // the values of the preview on screen
+        int choice = 0, shownChoice = -1;
+        bool flag = false, shownFlag = false;
+    } panel;
+    bool openContext = false;          // a right click on empty grid: open its menu
+    Tick contextTick = 0;
+    ImRect gridRect;                   // where the grid was last drawn, for "Zoom to fit" and the tool box
 };
+
+enum PanelKind { PanelNone, PanelQuantize, PanelTranspose, PanelVelScale, PanelVelSet, PanelVelRamp, PanelVelRandom, PanelStretch, PanelStrum, PanelArpeggio };
 
 State& state() {
     static State s;
@@ -259,6 +280,346 @@ int laneDefault(const Ctx& c, LaneKind lane) {
     }
 }
 
+// --- note tools -------------------------------------------------------------------------------------------------
+
+// The chip's range of keys for this channel, when the documents give one.
+bool chipRange(const Ctx& c, int* lo, int* hi) {
+    const core::TargetLimits limits = core::limitsOf(c.song->target);
+    const bool drums = c.song->channels[(std::size_t)c.channel].role == core::ChannelRole::Drums;
+    *lo = drums ? limits.drumKeyMin : limits.melodyKeyMin;
+    *hi = drums ? limits.drumKeyMax : limits.melodyKeyMax;
+    return *lo != core::kUnknown && *hi != core::kUnknown && *lo <= *hi;
+}
+
+// The step quantize and chop use: the snap, or a quarter beat when there is none.
+Tick toolStep(const Ctx& c) {
+    return c.snap > 0 ? c.snap : std::max<Tick>(1, c.beat / 4);
+}
+
+Tick arpStep(const Ctx& c, int choice) {
+    static const int dens[] = {2, 4, 6, 8};
+    return std::max<Tick>(1, c.beat / dens[choice < 0 || choice > 3 ? 1 : choice]);
+}
+
+const char* panelLabel(int kind) {  // English: the name of the undo step
+    switch (kind) {
+        case PanelQuantize: return "Quantize notes";
+        case PanelTranspose: return "Transpose notes";
+        case PanelVelScale: return "Scale velocities";
+        case PanelVelSet: return "Set velocities";
+        case PanelVelRamp: return "Ramp velocities";
+        case PanelVelRandom: return "Randomize velocities";
+        case PanelStretch: return "Stretch notes";
+        case PanelStrum: return "Strum chords";
+        case PanelArpeggio: return "Arpeggiate chords";
+        default: return "Edit notes";
+    }
+}
+
+Notes applyPanel(const State::Panel& pn, const Ctx& c) {
+    const float* v = pn.values;
+    switch (pn.kind) {
+        case PanelQuantize: return roll::quantize(pn.base, toolStep(c), (int)v[0], pn.flag);
+        case PanelTranspose: {
+            int lo = 0, hi = 127;
+            const bool known = chipRange(c, &lo, &hi);
+            return roll::transpose(pn.base, (int)v[0] + 12 * (int)v[1], pn.flag && known, lo, hi);
+        }
+        case PanelVelScale: return roll::scaleVelocities(pn.base, (int)v[0]);
+        case PanelVelSet: return roll::setVelocities(pn.base, (int)v[0]);
+        case PanelVelRamp: return roll::rampVelocities(pn.base, (int)v[0], (int)v[1]);
+        case PanelVelRandom: return roll::randomizeVelocities(pn.base, (int)v[0], (std::uint32_t)v[1]);
+        case PanelStretch: return roll::stretch(pn.base, (int)v[0]);
+        case PanelStrum: return roll::strum(pn.base, (Tick)v[0], pn.flag);
+        case PanelArpeggio: return roll::arpeggio(pn.base, arpStep(c, pn.choice), (int)v[0] == 1 ? roll::ArpMode::Down : ((int)v[0] == 2 ? roll::ArpMode::UpDown : roll::ArpMode::Up));
+        default: return pn.base;
+    }
+}
+
+// Opens the box of a tool that has settings; the preview starts at once.
+void openTool(State& st, const Ctx& c, int kind) {
+    if (c.notes->empty() || st.drag.kind != DragKind::None) return;
+    State::Panel pn;
+    pn.kind = kind;
+    pn.request = true;
+    pn.base = roll::withFlags(*c.notes, st.sel);
+    float* v = pn.values;
+    switch (kind) {
+        case PanelQuantize: v[0] = 100.0f; break;
+        case PanelTranspose: pn.flag = true; break;
+        case PanelVelScale: v[0] = 80.0f; break;
+        case PanelVelSet: v[0] = 100.0f; break;
+        case PanelVelRamp: v[0] = 40.0f; v[1] = 110.0f; break;
+        case PanelVelRandom: v[0] = 10.0f; v[1] = 1.0f; break;
+        case PanelStretch: v[0] = 200.0f; break;
+        case PanelStrum: v[0] = 20.0f; break;
+        case PanelArpeggio: pn.choice = 1; break;
+        default: break;
+    }
+    st.panel = pn;
+    c.app->doc.beginGesture(panelLabel(kind));
+}
+
+// A tool without settings: one edit at once.
+void runTool(State& st, const Ctx& c, const char* label, Notes (*fn)(const Notes&)) {
+    if (c.notes->empty() || st.drag.kind != DragKind::None) return;
+    commit(st, c, label, fn(roll::withFlags(*c.notes, st.sel)));
+}
+
+Notes doubleLengths(const Notes& n) { return roll::scaleLengths(n, 2, 1); }
+Notes halveLengths(const Notes& n) { return roll::scaleLengths(n, 1, 2); }
+
+void toolsMenu(State& st, const Ctx& c) {
+    if (!ImGui::BeginPopup("##toolsmenu")) return;
+    const bool any = !c.notes->empty();
+    const bool sel = roll::anyFlag(st.sel, roll::kSelected);
+    ImGui::BeginDisabled(!any);
+    if (ImGui::MenuItem(TR("Quantize..."), "Ctrl+Q")) openTool(st, c, PanelQuantize);
+    hint(TR("Move note starts to the snap grid, by a strength"));
+    if (ImGui::MenuItem(TR("Legato"))) runTool(st, c, "Legato", roll::legato);
+    hint(TR("Lengthen every note to the start of the next one"));
+    if (ImGui::MenuItem(TR("Cut overlaps"))) runTool(st, c, "Cut overlaps", roll::cutOverlaps);
+    hint(TR("Shorten notes that last past the start of the next one"));
+    if (ImGui::MenuItem(TR("Transpose..."))) openTool(st, c, PanelTranspose);
+    hint(TR("Move the notes up or down by semitones and octaves"));
+    ImGui::Separator();
+    if (ImGui::BeginMenu(TR("Velocities"))) {
+        if (ImGui::MenuItem(TR("Scale..."))) openTool(st, c, PanelVelScale);
+        hint(TR("Make the notes louder or softer by a percentage"));
+        if (ImGui::MenuItem(TR("Set..."))) openTool(st, c, PanelVelSet);
+        hint(TR("Give the notes one velocity"));
+        if (ImGui::MenuItem(TR("Crescendo..."))) openTool(st, c, PanelVelRamp);
+        hint(TR("Velocities from one value at the first note to another at the last"));
+        if (ImGui::MenuItem(TR("Randomize..."))) openTool(st, c, PanelVelRandom);
+        hint(TR("A little randomness in the velocities, repeatable by its seed"));
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(TR("Lengths"))) {
+        if (ImGui::MenuItem(TR("Double"))) runTool(st, c, "Double lengths", doubleLengths);
+        hint(TR("Make every note twice as long"));
+        if (ImGui::MenuItem(TR("Halve"))) runTool(st, c, "Halve lengths", halveLengths);
+        hint(TR("Make every note half as long"));
+        if (ImGui::MenuItem(TR("Set to the snap step"))) {
+            const Tick step = toolStep(c);
+            if (any && st.drag.kind == DragKind::None) commit(st, c, "Set lengths", roll::setLengths(roll::withFlags(*c.notes, st.sel), step));
+        }
+        hint(TR("Make every note one snap step long"));
+        if (ImGui::MenuItem(TR("Stretch..."))) openTool(st, c, PanelStretch);
+        hint(TR("Stretch or squeeze the notes in time"));
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem(TR("Strum..."))) openTool(st, c, PanelStrum);
+    hint(TR("Let the notes of each chord start one after another, as on a guitar"));
+    if (ImGui::MenuItem(TR("Arpeggio..."))) openTool(st, c, PanelArpeggio);
+    hint(TR("Turn each chord into a run of its notes"));
+    if (ImGui::MenuItem(TR("Chop to the snap step"))) {
+        const Tick step = toolStep(c);
+        if (any && st.drag.kind == DragKind::None) commit(st, c, "Chop notes", roll::chop(roll::withFlags(*c.notes, st.sel), step));
+    }
+    hint(TR("Cut every note into pieces one snap step long"));
+    if (ImGui::BeginMenu(TR("Flip"))) {
+        if (ImGui::MenuItem(TR("In time"))) runTool(st, c, "Flip in time", roll::flipTime);
+        hint(TR("Play the notes backwards: the first becomes the last"));
+        if (ImGui::MenuItem(TR("In pitch"))) runTool(st, c, "Flip in pitch", roll::flipPitch);
+        hint(TR("Turn the notes upside down: the highest becomes the lowest"));
+        ImGui::EndMenu();
+    }
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    label(sel ? TR("The tools change the selected notes.") : TR("Nothing is selected: the tools change every note."));
+    ImGui::EndPopup();
+}
+
+void finishPanel(State& st, const Ctx& c, bool keep) {
+    State::Panel& pn = st.panel;
+    App& app = *c.app;
+    if (app.doc.inGesture()) {
+        if (keep && pn.applied) app.doc.endGesture();
+        else {
+            app.doc.cancelGesture();
+            st.sel = roll::keepFlags(pn.base.flags, roll::kSelected);
+        }
+    }
+    st.revision = app.doc.revision();
+    pn = State::Panel();
+}
+
+// The box of a tool with settings: a sentence, the settings, OK and Cancel. What the settings do shows in the
+// grid at once.
+void toolPanel(State& st, const Ctx& c) {
+    State::Panel& pn = st.panel;
+    if (pn.kind == PanelNone) return;
+    if (!c.app->doc.inGesture()) {  // undone from outside, or the song was replaced
+        pn = State::Panel();
+        return;
+    }
+    if (pn.request) {
+        ImGui::OpenPopup("##notetool");
+        pn.request = false;
+    }
+    ImGui::SetNextWindowPos(ImVec2(st.gridRect.Max.x - px(10.0f), st.gridRect.Min.y + px(10.0f)), ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 0));  // the grid stays visible: it is the preview
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(12.0f), px(10.0f)));
+    const bool open = ImGui::BeginPopupModal("##notetool", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    if (!open) {
+        finishPanel(st, c, false);
+        return;
+    }
+    float* v = pn.values;
+    const float gap = px(6.0f);
+    auto number = [&](const char* id, float* value, float lo, float hi, float perPixel, const char* fmt, const char* caption, const char* help) {
+        lcdDrag(id, value, lo, hi, perPixel, fmt, 58, caption);
+        *value = std::floor(*value + 0.5f);
+        hint(help);
+    };
+    auto choice = [&](const char* text, bool on, const char* help) {
+        bool b = on;
+        const bool pressed = toggleButton(text, &b);
+        hint(help);
+        return pressed;
+    };
+    const char* title = "";
+    const char* sentence = "";
+    switch (pn.kind) {
+        case PanelQuantize: title = TR("Quantize"); sentence = TR("Moves note starts towards the snap grid."); break;
+        case PanelTranspose: title = TR("Transpose"); sentence = TR("Moves the notes up or down."); break;
+        case PanelVelScale: title = TR("Scale velocities"); sentence = TR("Makes the notes louder or softer."); break;
+        case PanelVelSet: title = TR("Set velocities"); sentence = TR("Gives every note the same velocity."); break;
+        case PanelVelRamp: title = TR("Crescendo"); sentence = TR("From one velocity at the first note to another at the last."); break;
+        case PanelVelRandom: title = TR("Randomize velocities"); sentence = TR("The same seed gives the same result again."); break;
+        case PanelStretch: title = TR("Stretch"); sentence = TR("Stretches the notes in time from the first one."); break;
+        case PanelStrum: title = TR("Strum"); sentence = TR("The notes of each chord start one after another."); break;
+        case PanelArpeggio: title = TR("Arpeggio"); sentence = TR("Each chord becomes a run of its notes."); break;
+        default: break;
+    }
+    section(title);
+    label(sentence);
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+    switch (pn.kind) {
+        case PanelQuantize:
+            number("##strength", &v[0], 0, 100, 0.5f, "%.0f %%", TR("STRENGTH"), TR("How far the starts move: 100 % puts them on the grid"));
+            ImGui::SameLine(0, gap);
+            if (choice(TR("Ends too"), pn.flag, TR("Move the ends of the notes to the grid as well"))) pn.flag = !pn.flag;
+            break;
+        case PanelTranspose: {
+            number("##semis", &v[0], -12, 12, 0.1f, "%+.0f", TR("SEMITONES"), TR("Semitones up (more) or down (less)"));
+            ImGui::SameLine(0, gap);
+            number("##octaves", &v[1], -4, 4, 0.05f, "%+.0f", TR("OCTAVES"), TR("Octaves up (more) or down (less)"));
+            int lo = 0, hi = 127;
+            const bool known = chipRange(c, &lo, &hi);
+            ImGui::BeginDisabled(!known);
+            if (choice(TR("Keep inside the chip's range"), pn.flag && known, known ? TR("Notes that would leave the keys the chip plays are moved back by octaves") : TR("The range of this chip is not known"))) pn.flag = !pn.flag;
+            ImGui::EndDisabled();
+            if (known) {
+                char a[8], b[8], text[64];
+                roll::keyName(lo, a, sizeof a);
+                roll::keyName(hi, b, sizeof b);
+                std::snprintf(text, sizeof text, TR("The chip plays %s to %s."), a, b);
+                ImGui::SameLine(0, gap);
+                ImGui::AlignTextToFramePadding();
+                label(text);
+            }
+            break;
+        }
+        case PanelVelScale: number("##pct", &v[0], 0, 200, 0.5f, "%.0f %%", TR("PERCENT"), TR("100 % keeps the velocities, less makes the notes softer")); break;
+        case PanelVelSet: number("##vel", &v[0], 1, 127, 0.5f, "%.0f", TR("VELOCITY"), TR("The velocity every note gets, from 1 to 127")); break;
+        case PanelVelRamp:
+            number("##from", &v[0], 1, 127, 0.5f, "%.0f", TR("FROM"), TR("The velocity of the first note"));
+            ImGui::SameLine(0, gap);
+            number("##to", &v[1], 1, 127, 0.5f, "%.0f", TR("TO"), TR("The velocity of the last note"));
+            break;
+        case PanelVelRandom:
+            number("##amount", &v[0], 0, 64, 0.25f, "%.0f", TR("AMOUNT"), TR("How far a velocity may move either way"));
+            ImGui::SameLine(0, gap);
+            number("##seed", &v[1], 1, 999, 0.5f, "%.0f", TR("SEED"), TR("Another seed gives other random numbers; the same seed the same ones"));
+            break;
+        case PanelStretch: number("##stretch", &v[0], 25, 400, 1.0f, "%.0f %%", TR("PERCENT"), TR("200 % makes the notes twice as slow, 50 % twice as fast")); break;
+        case PanelStrum:
+            number("##delay", &v[0], 1, 240, 0.5f, "%.0f", TR("TICKS"), TR("How much later each next note of a chord starts (480 ticks are a beat)"));
+            ImGui::SameLine(0, gap);
+            if (choice(TR("Downwards"), pn.flag, TR("Start from the highest note instead of the lowest"))) pn.flag = !pn.flag;
+            break;
+        case PanelArpeggio: {
+            static const char* const steps[] = {"1/2 beat", "1/4 beat", "1/6 beat", "1/8 beat"};
+            for (int i = 0; i < 4; i++) {
+                if (i > 0) ImGui::SameLine(0, px(2.0f));
+                ImGui::PushID(i);
+                if (choice(TR(steps[i]), pn.choice == i, TR("How long each note of the run is"))) pn.choice = i;
+                ImGui::PopID();
+            }
+            static const char* const modes[] = {"Up", "Down", "Up and down"};
+            for (int i = 0; i < 3; i++) {
+                if (i > 0) ImGui::SameLine(0, px(2.0f));
+                ImGui::PushID(10 + i);
+                if (choice(TR(modes[i]), (int)v[0] == i, TR("The order the notes of the chord are played in"))) v[0] = (float)i;
+                ImGui::PopID();
+            }
+            break;
+        }
+        default: break;
+    }
+    // the preview: the song as these settings would make it
+    if (std::memcmp(pn.values, pn.shown, sizeof pn.values) != 0 || pn.choice != pn.shownChoice || pn.flag != pn.shownFlag) {
+        gestureNotes(st, c, applyPanel(pn, c));
+        std::memcpy(pn.shown, pn.values, sizeof pn.values);
+        pn.shownChoice = pn.choice;
+        pn.shownFlag = pn.flag;
+        pn.applied = true;
+    }
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    const bool ok = primaryButton(TR("OK"), ImVec2(px(80.0f), 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+    hint(TR("Keep the change (Enter)"));
+    ImGui::SameLine(0, gap);
+    const bool cancel = button(TR("Cancel"), ImVec2(px(80.0f), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    hint(TR("Put the notes back as they were (Escape)"));
+    if (ok || cancel) {
+        finishPanel(st, c, ok);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+// Fits the notes (or the pattern when it has none) into the grid, in time and in keys.
+void zoomToFit(State& st, const Ctx& c) {
+    if (st.gridRect.GetWidth() < 10.0f || st.gridRect.GetHeight() < 10.0f) return;
+    const Theme& t = theme();
+    ChannelView& cv = st.views[c.channel];
+    const roll::NoteBounds b = roll::noteBounds(*c.notes);
+    double from = 0.0, to = (double)std::max<Tick>(c.patternLength, 1);
+    if (b.any) {
+        from = (double)ui::barFloor(c.meter, (double)b.first);
+        to = (double)std::max<Tick>(ui::barCeil(c.meter, (double)b.last), (Tick)from + 1);
+    }
+    cv.pxPerTick100 = ui::clampD((double)st.gridRect.GetWidth() / (to - from) / (double)t.scale, kMinPxPerTick100, kMaxPxPerTick100);
+    cv.origin = from;
+    const int low = b.any ? b.low - 1 : 54, high = b.any ? b.high + 1 : 78;
+    const double rows = (double)(high - low + 1);
+    cv.rowHeight100 = std::max(kMinRow100, std::min(kMaxRow100, (float)((double)st.gridRect.GetHeight() / rows / (double)t.scale)));
+    const double visible = (double)st.gridRect.GetHeight() / std::max(3.0, (double)px(cv.rowHeight100));
+    cv.top = ui::clampTop((double)(low + high + 1) * 0.5 + visible * 0.5, visible);
+    cv.touched = true;
+    cv.placed = true;
+}
+
+// The menu of a right click on empty grid.
+void gridMenu(State& st, const Ctx& c) {
+    if (st.openContext) {
+        ImGui::OpenPopup("##gridmenu");
+        st.openContext = false;
+    }
+    if (!ImGui::BeginPopup("##gridmenu")) return;
+    if (ImGui::MenuItem(TR("Paste here"), "Ctrl+V", false, !st.clipboard.empty()))
+        commit(st, c, "Paste notes", roll::pasteAt(roll::withFlags(*c.notes, st.sel), st.clipboard, st.contextTick));
+    hint(TR("Put the copied notes here"));
+    if (ImGui::MenuItem(TR("Select all"), "Ctrl+A", false, !c.notes->empty())) st.sel.assign(c.notes->size(), roll::kSelected);
+    hint(TR("Select every note of the channel"));
+    if (ImGui::MenuItem(TR("Zoom to fit"), "Ctrl+F")) zoomToFit(st, c);
+    hint(TR("Show all the notes, as large as they fit"));
+    ImGui::EndPopup();
+}
+
 // --- the tool row -------------------------------------------------------------------------------------------------
 
 void toolRow(State& st, const Ctx& c) {
@@ -278,16 +639,30 @@ void toolRow(State& st, const Ctx& c) {
         {Tool::Erase, Icon::Eraser, "##erase", "Erase (D): click or drag over notes to delete them"},
         {Tool::Select, Icon::Select, "##select", "Select (E): drag a rectangle around notes to select them"},
     };
+    // Starts the next group of the row after a divider, or on a new line when it would not fit: at a large interface
+    // size the row wraps instead of hiding its last controls behind the window's edge.
+    const float pad = ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
+    auto group = [&](float width) {
+        ImGui::SameLine(0, gap);
+        if (ImGui::GetContentRegionAvail().x < px(9.0f) + gap * 2.0f + width) {
+            ImGui::NewLine();
+            return;
+        }
+        toolbarDivider();
+        ImGui::SameLine(0, gap);
+    };
     for (int i = 0; i < 4; i++) {
         if (i > 0) ImGui::SameLine(0, gap);
         if (iconButton(tools[i].id, tools[i].icon, app.view.tool == tools[i].tool)) app.view.tool = tools[i].tool;
         hint(TR(tools[i].hint));
     }
-    ImGui::SameLine(0, gap);
-    toolbarDivider();
+    group(ImGui::CalcTextSize(TR("Tools")).x + px(21.0f) + pad);
+    if (iconTextButton(TR("Tools"), Icon::Sliders, ImVec2(0, h))) ImGui::OpenPopup("##toolsmenu");
+    hint(TR("Quantize, legato, transpose, velocities and more, for the selected notes or all of them"));
+    toolsMenu(st, c);
 
     // snap
-    ImGui::SameLine(0, gap);
+    group(ImGui::CalcTextSize(TR("Snap")).x + px(5.0f) + px(84.0f));
     rowLabel(TR("Snap"));
     ImGui::SameLine(0, px(5.0f));
     const char* snapText = nullptr;
@@ -313,11 +688,8 @@ void toolRow(State& st, const Ctx& c) {
         }
         ImGui::EndPopup();
     }
-    ImGui::SameLine(0, px(8.0f));
-    toolbarDivider();
-
     // channel
-    ImGui::SameLine(0, gap);
+    group(ImGui::CalcTextSize(TR("Channel")).x + px(5.0f) + px(150.0f) + px(6.0f) + ImGui::CalcTextSize(TR("Other channels")).x + pad);
     rowLabel(TR("Channel"));
     ImGui::SameLine(0, px(5.0f));
     const std::string name = channelLabel(*c.song, c.channel);
@@ -345,11 +717,9 @@ void toolRow(State& st, const Ctx& c) {
     ImGui::SameLine(0, px(6.0f));
     toggleButton(TR("Other channels"), &st.ghosts, ImVec2(0, h));
     hint(TR("Show the other channels' notes faintly behind these"));
-    ImGui::SameLine(0, px(8.0f));
-    toolbarDivider();
 
     // the lane
-    ImGui::SameLine(0, gap);
+    group(ImGui::CalcTextSize(TR("Lane")).x + px(5.0f) + px(96.0f));
     rowLabel(TR("Lane"));
     ImGui::SameLine(0, px(5.0f));
     if (chooser("##lanechooser", 0, TR(roll::laneName(st.lane)), 96, &at)) ImGui::OpenPopup("##lanemenu");
@@ -363,16 +733,33 @@ void toolRow(State& st, const Ctx& c) {
         ImGui::EndPopup();
     }
 
-    // what the window shows, in words, at the right end when there is room for it
+    // what is selected and what the window shows, in words, at the right end when there is room for them
+    int selected = 0;
+    for (std::uint8_t f : st.sel)
+        if (f & roll::kSelected) selected++;
+    char selText[64] = {0};
+    if (selected == 1) std::snprintf(selText, sizeof selText, "%s", TR("1 note selected"));
+    else if (selected > 1) std::snprintf(selText, sizeof selText, TR("%d notes selected"), selected);
     char what[160];
     if (!c.pattern->name.empty()) std::snprintf(what, sizeof what, "%s, %s", c.pattern->name.c_str(), name.c_str());
     else std::snprintf(what, sizeof what, TR("Pattern %d, %s"), c.patternIndex + 1, name.c_str());
     ImGui::SameLine(0, px(12.0f));
     const float avail = ImGui::GetContentRegionAvail().x;
+    const float sw = selText[0] != 0 ? ImGui::CalcTextSize(selText).x + px(14.0f) : 0.0f;
     const float tw = ImGui::CalcTextSize(what).x;
-    if (tw <= avail) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - tw);
-        rowLabel(what);
+    const bool bothFit = sw + tw <= avail;
+    if (bothFit || (sw > 0.0f && sw <= avail)) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - (bothFit ? sw + tw : sw - px(14.0f)));
+        if (sw > 0.0f) {
+            // the selection in the text colour: it matters more than the name of what is shown
+            ImGui::PushStyleColor(ImGuiCol_Text, theme().c.text);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(selText);
+            ImGui::PopStyleColor();
+            hint(TR("How many notes are selected; the tools and the keys act on them"));
+            if (bothFit) ImGui::SameLine(0, px(14.0f));
+        }
+        if (bothFit) rowLabel(what);
     } else ImGui::NewLine();
 }
 
@@ -506,6 +893,7 @@ void pressGrid(State& st, const Ctx& c, int button, const Pointer& p, float edge
     d.pressKey = p.key;
     d.pressMouse = d.lastMouse = p.mouse;
     d.before = st.sel;
+    d.button = button;
     if (button == ImGuiMouseButton_Middle) {
         d.kind = DragKind::Pan;
         d.viewOrigin = cv.origin;
@@ -632,6 +1020,11 @@ void releaseGrid(State& st, const Ctx& c) {
             else {
                 app.doc.cancelGesture();
                 st.sel = d.before;
+                // a right click that deleted nothing, on empty grid: the grid's menu
+                if (d.kind == DragKind::Erase && d.button == ImGuiMouseButton_Right && !d.moved && d.hitIndex < 0) {
+                    st.openContext = true;
+                    st.contextTick = std::max<Tick>(0, c.snapper.floor(d.pressTick));
+                }
             }
             break;
         case DragKind::Rect:
@@ -692,6 +1085,8 @@ void shortcuts(State& st, const Ctx& c) {
     };
     if (io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_A, false)) st.sel.assign(c.notes->size(), roll::kSelected);
+        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) openTool(st, c, PanelQuantize);
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) zoomToFit(st, c);
         if (ImGui::IsKeyPressed(ImGuiKey_C, false) && any) st.clipboard = roll::copyFlagged(notes(), roll::kSelected);
         if (ImGui::IsKeyPressed(ImGuiKey_X, false) && any) {
             st.clipboard = roll::copyFlagged(notes(), roll::kSelected);
@@ -802,6 +1197,7 @@ void editor(State& st, Ctx c) {
     const float maxLane = std::floor((avail.y - fixedH) * 0.4f);  // the notes keep most of the height
     laneH = std::max((float)px(kMinLane100), std::min(laneH, maxLane));
     const Layout L = layoutEditor(origin, avail, laneH);
+    st.gridRect = L.grid;
 
     ChannelView& cv = st.views[c.channel];
     ui::TimeAxis ta;
@@ -1132,6 +1528,15 @@ void pianoRollWindow(App& app, bool* open) {
 
     toolRow(st, c);
     editor(st, c);
+    {
+        // the boxes and menus work on the song as it is after the editor's changes
+        const core::Song now = app.doc.song();
+        Ctx after;
+        fillCtx(after, app, now);
+        if (st.sel.size() != after.notes->size()) st.sel.assign(after.notes->size(), 0);
+        toolPanel(st, after);
+        gridMenu(st, after);
+    }
     ImGui::End();
 }
 

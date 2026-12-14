@@ -5,7 +5,7 @@ Run them from the folder the pictures should go to, always hidden, with the demo
 
     edifon.exe --hidden --size 1280x800 --scale 1 --demo --script <file>
 
-The coordinates assume 1280x800 at scale 1 (F5 puts the playlist where the piano roll is); look.txt also works with
+The coordinates assume 1280x800 at scale 1 (F5 puts the playlist where the piano roll is; the rows start under the tempo lane); look.txt also works with
 `--theme silver` and `--scale 1.5`.
 
 | Script | What it checks |
@@ -16,4 +16,8 @@ The coordinates assume 1280x800 at scale 1 (F5 puts the playlist where the piano
 | markers_rows_open.txt | dragging the start and stop flags, naming a row, a double click opening the piano roll |
 | empty.txt | what an empty playlist says |
 | paste_zoom_scroll.txt | copy and paste at the play position, Ctrl+wheel, the wheel |
+| tempo.txt | adding, moving and changing a tempo change, the wheel, undo |
+| meter.txt | a meter change from the tempo lane's menu; the bars follow |
+| meter_in_piano_roll.txt | the piano roll's ruler and grid follow a meter change |
+| menu_fit.txt | the menu of empty rows, the selection in words, Ctrl+F |
 | look.txt | the window at rest, for themes and scales |

@@ -235,7 +235,8 @@ TEST_CASE("tempo changes move between their neighbours, the first stays") {
     core::TimeMap m;
     m.setTempoBpm(1920, 140.0);
     m.setTempoBpm(3840, 90.0);
-    CHECK(clampTempoMove(m, 1920, 100) == 1);
+    CHECK(clampTempoMove(m, 1920, -5) == 1);
+    CHECK(clampTempoMove(m, 1920, 100) == 100);
     CHECK(clampTempoMove(m, 1920, 5000) == 3839);
     CHECK(clampTempoMove(m, 0, 500) == 0);
     CHECK(clampTempoMove(m, 777, 500) == 777);  // there is no change at 777

@@ -1,37 +1,37 @@
 # F5 shows the playlist. Places the pattern twice, moves the first clip a bar on and down three rows, shortens a
 # clip from its right end, trims another from its left, deletes one with the right button, undoes four times.
 3 press f5
-6 move 555 506
+6 move 555 526
 7 click
-10 move 795 550
+10 move 795 570
 11 click
-14 move 900 650
+14 move 900 670
 15 shot b1_placed.png
-18 move 380 470
+18 move 380 490
 19 down
-21 move 450 520
-23 move 600 570
-25 move 700 600
+21 move 450 540
+23 move 600 590
+25 move 700 620
 27 up
-29 move 900 680
+29 move 900 700
 30 shot b2_moved.png
-32 move 702 506
+32 move 702 526
 33 down
-35 move 680 506
-37 move 622 506
+35 move 680 526
+37 move 622 526
 39 up
-41 move 900 680
+41 move 900 700
 42 shot b3_trim_right.png
-44 move 788 550
+44 move 788 570
 45 down
-47 move 820 550
-49 move 868 550
+47 move 820 570
+49 move 868 570
 51 up
-53 move 900 680
+53 move 900 700
 54 shot b4_trim_left.png
-56 move 600 506
+56 move 600 526
 57 click 1
-59 move 900 680
+59 move 900 700
 60 shot b5_deleted.png
 62 key ctrl down
 63 press z

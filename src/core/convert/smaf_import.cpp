@@ -278,7 +278,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                 audio::StreamWaveHeader h;
                 audio::WaveDescription d;
                 if (!audio::parseStreamWaveHeader(ByteSpan(w.data), &h) || !audio::headerToDescription(h, &d)) return false;
-                return audio::waveFramesInBytes(d, w.data.size() - 3) * 50 > d.rate;
+                return (std::uint64_t)audio::waveFramesInBytes(d, w.data.size() - 3) * 50 > d.rate;  // 64 bits: a wave of 86 M frames wrapped
             };
             std::set<int> withPlayable;
             for (const smaf::Chunk& w : sp->children)

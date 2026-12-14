@@ -462,9 +462,27 @@ VoiceRef copyVoicesToSong(Song& song, const std::vector<Voice>& zones, Findings*
     Song probe = song;
     for (const Voice& z : zones)
         if (copyVoiceToSong(probe, z, nullptr).source != VoiceRef::Source::Song) return copyVoiceToSong(probe, z, findings);
+    // A multi-zone voice whose place the song already uses goes to the first user bank where its program is free:
+    // two voices at one place could not both be heard, and their zones would mix (smaf-voices.md 3.3.1).
+    std::vector<Voice> copies = zones;
+    const Chip chip = song.target.chip;
+    const bool layered = chip == Chip::MA3 || chip == Chip::MA5 || chip == Chip::MA7;
+    if (layered && zones.size() > 1 && !zones[0].isDrum()) {
+        auto taken = [&](int lsb) {
+            for (const std::shared_ptr<const Voice>& v : song.voices)
+                if (v && !v->isDrum() && v->place.bankMsb == 0x7C && v->place.bankLsb == lsb && v->place.program == zones[0].place.program) return true;
+            return false;
+        };
+        int lsb = zones[0].place.bankLsb;
+        for (int tryLsb = lsb; taken(lsb) && tryLsb <= 9; tryLsb++) lsb = tryLsb;
+        if (lsb != zones[0].place.bankLsb && !taken(lsb)) {
+            for (Voice& z : copies) z.place.bankLsb = (std::uint8_t)lsb;
+            if (findings != nullptr) findings->note("voicelib.place", "\"" + zones[0].name + "\" goes to bank 124/" + std::to_string(lsb) + ", as its own place is taken");
+        }
+    }
     VoiceRef first = none;
-    for (std::size_t i = 0; i < zones.size(); i++) {
-        const VoiceRef r = copyVoiceToSong(song, zones[i], i == 0 ? findings : nullptr);
+    for (std::size_t i = 0; i < copies.size(); i++) {
+        const VoiceRef r = copyVoiceToSong(song, copies[i], i == 0 ? findings : nullptr, &copies[i].place);
         if (i == 0) first = r;
     }
     return first;

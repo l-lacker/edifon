@@ -8,6 +8,7 @@
 #include "app/windows.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "platform/file.h"
 #include "ui/draw.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
@@ -22,6 +23,94 @@ using namespace edifon::ui;
 namespace {
 
 bool g_layoutDone = false;
+
+// --- the window layout ------------------------------------------------------------------------------------------
+// Dear ImGui keeps where every window is docked or floats; it is saved beside edifon.ini (edifon-layout.ini) when it
+// changes and when the program ends, and read back at the start. A window opened for the first time, of which
+// nothing is known yet, goes to its home: Song with the browser at the left; Voice as a tab beside the piano roll;
+// Events and Problems in a strip under the piano roll; Inspector and Help floating.
+
+std::string g_layoutPath;   // empty: the layout is not kept (pictures, scripts, tests)
+bool g_layoutLoaded = false;
+bool g_resetLayout = false;
+
+enum class Home { Left, BesidePianoRoll, Bottom, Floating };
+
+ImGuiID nodeOfWindow(const char* name) {
+    ImGuiWindow* w = ImGui::FindWindowByName(name);
+    if (w == nullptr) return 0;
+    return w->DockNode != nullptr ? w->DockNode->ID : w->DockId;
+}
+
+// Called right before the window's own code: sends a window that Dear ImGui does not know yet to its home.
+void placeOnFirstOpen(const char* name, Home home) {
+    const ImGuiID id = ImHashStr(name);
+    if (ImGui::FindWindowByID(id) != nullptr || ImGui::FindWindowSettingsByID(id) != nullptr) return;
+    ImGuiID target = 0;
+    switch (home) {
+        case Home::Left:
+            target = nodeOfWindow("###browser");
+            break;
+        case Home::BesidePianoRoll:
+            target = nodeOfWindow("###pianoroll");
+            if (target == 0) target = nodeOfWindow("###playlist");
+            break;
+        case Home::Bottom: {
+            target = nodeOfWindow("###events");
+            if (target == 0) target = nodeOfWindow("###problems");
+            if (target == 0) {
+                // a strip under the editors, made the first time one of these windows opens
+                ImGuiID above = nodeOfWindow("###pianoroll");
+                if (above == 0) above = nodeOfWindow("###playlist");
+                if (above != 0 && ImGui::DockBuilderGetNode(above) != nullptr) {
+                    ImGuiID down = 0, up = 0;
+                    ImGui::DockBuilderSplitNode(above, ImGuiDir_Down, 0.34f, &down, &up);
+                    target = down;
+                }
+            }
+            break;
+        }
+        case Home::Floating: {
+            const ImGuiViewport* vp = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(std::floor(vp->WorkSize.x * 0.6f), std::floor(vp->WorkSize.y * 0.7f)), ImGuiCond_FirstUseEver);
+            return;
+        }
+    }
+    if (target != 0) ImGui::SetNextWindowDockID(target, ImGuiCond_FirstUseEver);
+    else {
+        // its home is not on screen (the editors are closed): it floats in the middle, large enough to work in
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(std::floor(vp->WorkSize.x * 0.6f), std::floor(vp->WorkSize.y * 0.6f)), ImGuiCond_FirstUseEver);
+    }
+}
+
+// The layout of a tune opened for the first time: the browser at the left, the channels at the top, the piano roll
+// and the playlist as tabs under them.
+void buildDefaultLayout(ImGuiID dock, const ImGuiViewport* vp) {
+    ImGui::DockBuilderRemoveNode(dock);
+    ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
+    ImGuiID left = 0, rest = 0, top = 0, bottom = 0;
+    ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, 0.18f, &left, &rest);
+    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Up, 0.36f, &top, &bottom);
+    ImGui::DockBuilderDockWindow("###browser", left);
+    ImGui::DockBuilderDockWindow("###channels", top);
+    ImGui::DockBuilderDockWindow("###pianoroll", bottom);
+    ImGui::DockBuilderDockWindow("###playlist", bottom);
+    ImGui::DockBuilderFinish(dock);
+}
+
+// Forgets where the windows were and shows the first layout again, with the windows it starts with.
+void resetLayout(App& a) {
+    static const char* const others[] = {"###song", "###voice", "###events", "###problems", "###inspector", "###help", "###gallery"};
+    for (const char* n : others) ImGui::ClearWindowSettings(n);
+    a.view.showBrowser = a.view.showChannels = a.view.showPianoRoll = true;
+    a.view.showPlaylist = a.view.showSong = a.view.showVoice = a.view.showEvents = a.view.showProblems = a.view.showInspector = false;
+    g_layoutDone = false;
+    g_resetLayout = true;
+}
 
 void newTune(App& a) {
     a.doc.reset(core::makeEmptySong(core::Target()), std::string());
@@ -277,6 +366,7 @@ void menuBar(App& a, bool* quit) {
             ImGui::EndMenu();
         }
         ImGui::Separator();
+        if (ImGui::MenuItem(TR("Reset the window layout"), nullptr, false, a.haveDocument)) resetLayout(a);
         ImGui::MenuItem(TR("Control gallery"), nullptr, &a.view.showGallery);
         ImGui::EndMenu();
     }
@@ -589,6 +679,24 @@ void shortcuts(App& a) {
 
 }  // namespace
 
+void shellLoadLayout(const std::string& path) {
+    g_layoutPath = path;
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (path.empty() || !platform::fileExists(path) || !platform::readFile(path, &bytes, &error, 1u << 20) || bytes.empty()) return;
+    ImGui::LoadIniSettingsFromMemory((const char*)bytes.data(), bytes.size());
+    g_layoutLoaded = true;
+}
+
+void shellSaveLayout(bool now) {
+    if (g_layoutPath.empty()) return;
+    if (!now && !ImGui::GetIO().WantSaveIniSettings) return;
+    std::size_t size = 0;
+    const char* text = ImGui::SaveIniSettingsToMemory(&size);  // also clears WantSaveIniSettings
+    std::string error;
+    platform::writeFileAtomic(g_layoutPath, text, size, &error);  // a layout that cannot be written is not worth a message
+}
+
 void shellStoreSettings() {
     const App& a = app();
     Settings& s = settings();
@@ -646,33 +754,40 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         const ImGuiID dock = ImGui::GetID("EdifonWorkspace");
         if (!g_layoutDone) {
             g_layoutDone = true;
-            ImGui::DockBuilderRemoveNode(dock);
-            ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
-            ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
-            ImGuiID left = 0, rest = 0, top = 0, bottom = 0;
-            ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, 0.18f, &left, &rest);
-            ImGui::DockBuilderSplitNode(rest, ImGuiDir_Up, 0.36f, &top, &bottom);
-            ImGui::DockBuilderDockWindow("###browser", left);
-            ImGui::DockBuilderDockWindow("###channels", top);
-            ImGui::DockBuilderDockWindow("###pianoroll", bottom);
-            ImGui::DockBuilderDockWindow("###playlist", bottom);
-            ImGui::DockBuilderDockWindow("###song", left);
-            ImGui::DockBuilderDockWindow("###events", bottom);
-            ImGui::DockBuilderDockWindow("###problems", bottom);
-            ImGui::DockBuilderDockWindow("###voice", bottom);
-            ImGui::DockBuilderDockWindow("###inspector", bottom);
-            ImGui::DockBuilderFinish(dock);
+            // a layout read from the file stands as it was left; a first start or a reset builds the first one
+            if (!g_layoutLoaded || g_resetLayout || ImGui::DockBuilderGetNode(dock) == nullptr) buildDefaultLayout(dock, vp);
+            g_resetLayout = false;
         }
+        // windows opened for the first time go to their homes (placeOnFirstOpen, right before each window's code)
+        const bool placeProblems = a.view.showProblems && ImGui::FindWindowByName("###problems") == nullptr;
         ImGui::DockSpaceOverViewport(dock, vp);
         if (a.view.showBrowser) browserWindow(a, &a.view.showBrowser);
         if (a.view.showChannels) channelRackWindow(a, &a.view.showChannels);
-        if (a.view.showPlaylist) playlistWindow(a, &a.view.showPlaylist);
+        if (a.view.showPlaylist) {
+            if (nodeOfWindow("###playlist") == 0) placeOnFirstOpen("###playlist", Home::BesidePianoRoll);
+            playlistWindow(a, &a.view.showPlaylist);
+        }
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
-        if (a.view.showSong) songWindow(a, &a.view.showSong);
-        if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
-        if (a.view.showProblems) problemsWindow(a, &a.view.showProblems);
-        if (a.view.showVoice) voiceWindow(a, &a.view.showVoice);
-        if (a.view.showInspector) inspectorWindow(a, &a.view.showInspector);
+        if (a.view.showSong) {
+            placeOnFirstOpen("###song", Home::Left);
+            songWindow(a, &a.view.showSong);
+        }
+        if (a.view.showEvents) {
+            placeOnFirstOpen("###events", Home::Bottom);
+            eventsWindow(a, &a.view.showEvents);
+        }
+        if (a.view.showProblems) {
+            if (placeProblems) placeOnFirstOpen("###problems", Home::Bottom);
+            problemsWindow(a, &a.view.showProblems);
+        }
+        if (a.view.showVoice) {
+            placeOnFirstOpen("###voice", Home::BesidePianoRoll);
+            voiceWindow(a, &a.view.showVoice);
+        }
+        if (a.view.showInspector) {
+            placeOnFirstOpen("###inspector", Home::Floating);
+            inspectorWindow(a, &a.view.showInspector);
+        }
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);

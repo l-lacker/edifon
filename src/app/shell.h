@@ -20,6 +20,11 @@ bool shellFrame(const ShellOptions& options, double seconds);
 // True while something moves by itself (playback): the frame loop must not sleep.
 bool shellWantsFrames();
 
+// The window layout: read from a file at the start (after Dear ImGui's context exists), written when it changed
+// (every few seconds at most) or, with "now", at once. Without a path the layout is not kept.
+void shellLoadLayout(const std::string& path);
+void shellSaveLayout(bool now);
+
 // Copies what the shell knows (which windows are open) into the settings, before they are saved.
 void shellStoreSettings();
 

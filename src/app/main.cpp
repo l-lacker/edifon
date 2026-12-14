@@ -41,6 +41,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/crash.h"
+#include "platform/path.h"
 #include "platform/time.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
@@ -495,7 +496,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const bool automated = shot || !options.script.empty() || options.hidden;
     if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
     edifon::app::Settings& settings = edifon::app::settings();
-    if (!automated) edifon::app::loadSettings();
+    std::string settingsFile;
+    if (!automated) settingsFile = edifon::app::loadSettings();
 
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof wc);
@@ -560,6 +562,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     io.IniFilename = nullptr;  // settings get their own place later
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(g_device);
+    // where the windows were docked, kept beside edifon.ini (not for pictures and scripts)
+    if (!automated && !settingsFile.empty()) edifon::app::shellLoadLayout(edifon::platform::join(edifon::platform::dirName(settingsFile), "edifon-layout.ini"));
 
     if (!options.language.empty()) settings.language = edifon::platform::narrow(options.language);
     edifon::ui::setLanguage(settings.language.c_str());
@@ -634,6 +638,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         if (!edifon::app::shellFrame(shell, (double)io.DeltaTime)) done = true;
         if (edifon::app::shellWantsFrames()) g_wakeFrames = 2;
         ImGui::EndFrame();
+        edifon::app::shellSaveLayout(false);
 
         g_device->SetRenderState(D3DRS_ZENABLE, FALSE);
         g_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -691,6 +696,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         settings.language = edifon::ui::language();
         edifon::app::shellStoreSettings();
         edifon::app::saveSettings();
+        edifon::app::shellSaveLayout(true);
     }
     ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();

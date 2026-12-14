@@ -796,13 +796,13 @@ void drawDetail(State& s, float width, float height) {
     const Theme& t = theme();
     const ins::Detail& d = s.detail;
     ImGui::BeginGroup();
-    ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(d.title.c_str());
-    ImGui::PopFont();
     const char* copy = TR("Copy as text");
     const float bw = ImGui::CalcTextSize(copy).x + px(20.0f);
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + px(10.0f), ImGui::GetCursorPosX() + width - bw - ImGui::GetStyle().WindowPadding.x - ImGui::CalcTextSize(d.title.c_str()).x - px(4.0f)));
+    ImGui::PushFont(t.f.bold, 0.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(fitText(d.title, std::max(px(60.0f), width - bw - px(24.0f))).c_str());
+    ImGui::PopFont();
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + px(10.0f), ImGui::GetCursorStartPos().x + width - bw - px(4.0f)));
     if (button(copy, ImVec2(bw, 0))) ImGui::SetClipboardText(ins::nodeAsText(d).c_str());
     hint(TR("Copy this chunk's table to the clipboard as text"));
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
@@ -1166,7 +1166,7 @@ void drawEmpty(State& s, App& app) {
     }
     ImGui::Dummy(ImVec2(0, px(8.0f)));
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextUnformatted(TR("You can also drop an .mmf file onto this window."));
+    ImGui::TextUnformatted(TR("You can also drop an .mmf or .spf file onto this window."));
     ImGui::PopStyleColor();
 }
 

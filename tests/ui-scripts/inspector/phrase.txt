@@ -1,0 +1,7 @@
+4 move 400 330
+5 click
+9 shot build/ui-shots/inspector/phrase-1-voices.png
+10 move 400 350
+11 click
+14 shot build/ui-shots/inspector/phrase-2-events.png
+15 quit

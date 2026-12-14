@@ -279,9 +279,9 @@ std::string chunkName(ChunkId cid) {
     if (chunkPrefix(cid) == id::kAudioWave) { std::snprintf(buf, sizeof buf, TR("Audio wave %d"), n); return buf; }
     if (chunkPrefix(cid) == id::kProfile) return TR("Play range");
     if (chunkPrefix(cid) == id::kDataChannel) {
+        if (n == 0xFF) return TR("Data channel (binary)");
         const char* c = codeTypeName((std::uint8_t)n);
         if (c != nullptr) { std::snprintf(buf, sizeof buf, TR("Data channel (%s)"), c); return buf; }
-        if (n == 0xFF) return TR("Data channel (binary)");
         return TR("Data channel");
     }
     if (cid == chunkId('M', 'h', 'v', 's')) return TR("HV setup");

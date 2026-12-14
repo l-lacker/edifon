@@ -1,0 +1,16 @@
+@title = Convert many files
+@keywords = batch, recipe, folder, convert, fit, many, files, steps
+
+Tools > **Convert files** opens a window that applies the same steps to many files, a folder at a time. It works also when no tune is open.
+
+1. Add files with **Add files**, or a folder with **Add a folder** (a tick decides whether its subfolders go too). You can also drop files from Explorer or from the browser. A file of a kind that cannot be read is greyed with the reason; the **Delete** key removes the chosen file.
+2. In the middle, tick the steps you want: **Fit to a chip** (choose the chip and the mode), **Change loudness**, **Cut and fade**, **Change speed**, **Transpose** and **Tidy up**. Each has its settings, as in [[tunetools]]. A MIDI file is read for the chip it is fitted to, otherwise for the MA-3.
+3. Under **Save as** choose the kind of file, whether to save beside the original or in one folder, a name pattern (with an example that follows as you type) and what to do when the file exists: skip, replace or add a number.
+4. **Try on one file** runs the steps on the chosen file, or the first, without writing, and lists what it would change.
+5. **Convert N files** runs on its own, with a progress bar, the name of the file being worked on and a Cancel button. The results list puts failures first; click a row to see the reason, the changes and where the output went. **Open the output folder** opens it.
+
+One bad file never stops the run. A file ends as done, skipped or failed.
+
+**Recipes.** **Save recipe** and **Load recipe** keep the steps and settings as a small text file. The last recipe is kept for you and comes back when you open the window again.
+
+> Reading and writing ringtones (MMF) in the batch is still being built; today it handles MIDI files and what the list shows as readable. The steps are done in a fixed order with the fit first, so a transpose or a fade after it is not fitted again. Loudness uses a scale inferred from Yamaha's converter, and no step has been compared with the output of the old tools.

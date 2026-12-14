@@ -1,7 +1,42 @@
 @title = Voice
-@keywords = instrument, fm, operator, wavetable, editor
-; REVISE: the Voice window is only a placeholder on main. Write it when voices can be chosen and edited.
+@keywords = instrument, preset, library, fm, operator, wavetable, editor, make it my own, compare, keep, al
 
-The Voice window will show the voice of the selected channel: the instrument it plays. It will let you choose one of the chip's own voices or one from a library, and edit it: the operators of an FM voice with their envelopes drawn, the sample and loop of a wavetable voice, and a keyboard to try it. Press [F4] to show or hide it.
+The Voice window shows the voice of the selected channel, the instrument it plays, and lets you choose another or edit one that belongs to the tune. Press [F4] to show or hide it, or double-click a channel's name.
 
-Today the window is empty and says that the voice of the selected channel comes here. See [[words-voices]] for what the kinds of voice are.
+# Choosing a voice
+
+At the top you see which channel and what its voice is: a preset of the chip with its bank and program, or "This tune's own voice". **Choose a voice** opens a list. At the left are groups: the chip's banks and drum kits by their names, with the General MIDI families as captions; then the tune's own voices; then one group for each file of Yamaha's voice libraries. A click chooses the voice and plays a note, and the list stays open so that you can try the next one. The search box finds a voice by part of its name in every group.
+
+A library voice is copied into the tune when you choose it; one the chip cannot play is refused with a sentence, and one made for another chip says it was adapted. Library voices are offered on melody channels only; a drum channel plays a whole kit.
+
+**Voice libraries** are Yamaha's voice files, which Edifon does not carry. When none are found the window says where it looked; see [[trouble-where]]. They are read in the background, so the list fills as files are read.
+
+# The tune's own voices
+
+A preset is built into the chip and cannot be changed. **Make it my own** copies the preset, with its settings when Yamaha's default voice list has them, into the tune, and gives the copy to the channel; for an FM voice you can choose 2 or 4 operators (4 is richer but leaves fewer notes at once). **Duplicate** makes a second voice from this one. Double-click the voice's name to rename it. The window says when other channels use the same voice; a change then changes them too.
+
+# Editing an FM voice
+
+The editor is built from the chip's own parameters, so each chip has its own controls. For an FM voice you see:
+
+| Part | What it does |
+| --- | --- |
+| Algorithm | how the operators are joined; the lit boxes are heard, the others shape the sound |
+| Each operator | an envelope you can draw by dragging its points (attack, decay, sustain, fade, release, level), the pitch multiply and detune, feedback, modulation (vibrato, tremolo, depth), key scaling, waveform, and what happens when the key is released |
+| The whole voice | LFO speed, octave, pan, and for a drum voice its key |
+
+Click the keys at the bottom to try the voice; with the window active, Z to M and Q to U play two octaves from middle C. **Velocity** sets how hard the keys are struck. **Keep** remembers the voice as it is; **Compare** (held) shows it as it was, so that you hear what you changed.
+
+; REVISE: the MA-7 voice editor is being extended in parallel; revise this table when that is in main.
+
+# What you cannot edit yet
+
+| Kind | Why |
+| --- | --- |
+| A preset | built into the chip: make it your own first |
+| A drum kit | a kit is many voices, one for each key; editing them comes later |
+| A wavetable voice | the sample editor comes later; the wave plays as the file has it. Make one from a recording in [[samples]] |
+| An AL filter voice (MA-5) | kept as it is; what each value does is partly assumed |
+| An MA-7 voice | kept as the file stores it, byte for byte; its sound cannot be edited yet |
+
+> See [[words-voices]] for what FM, operators and wavetable voices are.

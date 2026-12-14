@@ -21,6 +21,10 @@ Yamaha's own tools refused to save a file that broke the rules of its chip, with
 
 An **error** means a file in that state would not play or that Yamaha's tool would refuse to write it. A **warning** means it plays, but not as you wrote it, or a rule of the guidelines is broken. **Advice** is for your information. Where Yamaha's documents disagree with each other, Edifon takes the stricter reading and shows it as a warning, never as an error, until it has been tried on the emulator.
 
+# To see what is in the file
+
+If a phone still refuses a ringtone, look inside the file with the [[inspector]]. It shows every chunk, its checksum, and what the reader found odd, in plain words, and it can compare your file with one that the phone accepts.
+
 # Still try it on a phone
 
 Phones differ. A real handset may have another maker's variant of the chip, a different volume balance, and its own limits. The checks follow what Yamaha wrote; Edifon cannot know your phone.

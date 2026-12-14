@@ -1,0 +1,83 @@
+# Russian translation of the interface. Format: see src/ui/i18n.h.
+# The English text is the key; keep the printf conversions (%s, %d) of a key in its translation.
+# Words as a Russian music program would say them, not word for word.
+@name = Русский
+
+# Main menu
+File = Файл
+New = Создать
+Open... = Открыть...
+Save = Сохранить
+Save as... = Сохранить как...
+Import MIDI... = Импорт MIDI...
+Export... = Экспорт...
+Exit = Выход
+Edit = Правка
+Undo = Отменить
+Redo = Повторить
+View = Вид
+Browser = Обозреватель
+Channels = Каналы
+Piano roll = Пиано-ролл
+Control gallery = Галерея элементов
+Tools = Сервис
+Convert files... = Преобразование файлов...
+Help = Справка
+About Edifon = О программе Edifon
+
+# Toolbar hints
+New: start an empty tune = Создать: пустая мелодия
+Open: load a ringtone, a MIDI file or a project = Открыть: рингтон, файл MIDI или проект
+Save the tune = Сохранить мелодию
+Undo the last change = Отменить последнее изменение
+Play or pause (Space) = Воспроизведение и пауза (Пробел)
+Stop and return to the start = Остановить и вернуться к началу
+Record notes from a MIDI keyboard = Записывать ноты с MIDI-клавиатуры
+Repeat the tune or the selected range = Повторять мелодию или выделенный участок
+Pattern = Паттерн
+Song = Песня
+Play the pattern being edited = Играть редактируемый паттерн
+Play the whole tune as arranged in the playlist = Играть всю мелодию, как она собрана в плейлисте
+Position in the tune: minutes, seconds, milliseconds = Позиция в мелодии: минуты, секунды, миллисекунды
+Tempo in beats per minute: drag up or down, or double-click to type = Темп в ударах в минуту: потяните вверх или вниз, либо щёлкните дважды и введите число
+The sound chip this tune is written for. Click to choose another = Звуковой чип, для которого написана мелодия. Щёлкните, чтобы выбрать другой
+Voices sounding now, and the most this chip can play at once = Сколько голосов звучит сейчас и сколько чип может играть одновременно
+Size of the finished file = Размер готового файла
+Output level of the chip. The red lamps light when it clips = Выходной уровень чипа. Красные лампы горят при перегрузке
+The handset's lamp, as this tune drives it = Лампа телефона, как её включает эта мелодия
+The handset's vibration motor, as this tune drives it = Вибромотор телефона, как его включает эта мелодия
+
+# Status bar
+Point at anything to see what it does. = Наведите курсор на любой элемент, и здесь появится подсказка.
+
+# Browser window
+Voices = Голоса
+Built into the chip = Встроены в чип
+My voices = Мои голоса
+Files = Файлы
+Samples = Сэмплы
+
+# Channels window
+Channel on or muted = Канал включён или выключен
+Pan: left or right = Панорама: влево или вправо
+Channel volume = Громкость канала
+The channel's voice. Click to open its settings, right-click for more = Тембр канала. Щёлкните, чтобы открыть его настройки, правая кнопка мыши покажет остальное
+
+# Piano roll window
+The piano roll comes here. = Здесь будет пиано-ролл.
+
+# Control gallery
+Buttons = Кнопки
+Cancel = Отмена
+Export = Экспорт
+Open file... = Открыть файл...
+Disabled = Недоступна
+Lamps and displays = Лампы и индикаторы
+Knobs and faders = Ручки и фейдеры
+Steps = Шаги
+Fields = Поля
+Name = Название
+Chip = Чип
+Lamp follows this channel = Лампа следует за этим каналом
+A label in the dim colour. Text samples: = Подпись приглушённым цветом. Образцы текста:
+Channel colours = Цвета каналов

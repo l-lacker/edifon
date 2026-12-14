@@ -1,0 +1,9 @@
+20 move 389 348
+21 click
+24 move 900 455
+25 click
+30 shot out/soundtune-huge-b.png
+32 move 797 185
+33 click
+38 shot out/soundtune-huge-ma2.png
+40 quit

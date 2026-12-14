@@ -1,6 +1,6 @@
 10 move 160 22
 11 click
-14 move 180 352
+14 move 180 377
 15 click
 30 shot out/samples-look15.png
 32 quit

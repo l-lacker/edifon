@@ -8,7 +8,7 @@
 
 namespace edifon::app {
 
-enum class StartChoice { None, Open, ImportMidi, New, Batch, Recent };
+enum class StartChoice { None, Open, ImportMidi, SoundTune, New, Batch, Recent };
 
 // Fills the workspace when nothing is open. Returns what the user chose; for Recent, *recentPath is the file.
 StartChoice startPage(std::string* recentPath);

@@ -3,7 +3,8 @@
 // units have to agree on them.
 //
 // Only the three Windows backends (WASAPI, DirectSound, WinMM) and the null backend (used by the tests) are built.
-// Nothing of decoding, encoding, sound generation, the engine, the node graph or the resource manager is needed.
+// Decoding is on (decode.h reads WAV, FLAC and MP3 files with it); encoding, sound generation, the engine, the node graph
+// and the resource manager are not needed.
 #pragma once
 
 #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
@@ -11,7 +12,6 @@
 #define MA_ENABLE_DSOUND
 #define MA_ENABLE_WINMM
 #define MA_ENABLE_NULL
-#define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION
 #define MA_NO_RESOURCE_MANAGER

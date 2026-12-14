@@ -29,7 +29,7 @@ StartChoice startPage(std::string* recentPath) {
                                    ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
     if (ImGui::Begin("##start", nullptr, flags)) {
         const float columnW = px(520.0f);
-        const float contentH = px(430.0f);
+        const float contentH = px(480.0f);
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         const float x0 = std::floor((avail.x - columnW) * 0.5f);
         float y0 = std::floor((avail.y - contentH) * 0.42f);
@@ -48,6 +48,9 @@ StartChoice startPage(std::string* recentPath) {
         ImGui::Dummy(ImVec2(0, px(1.0f)));
         if (actionRow("##midi", Icon::Note, TR("Turn a MIDI file into a ringtone..."), TR("Choose the phone's chip, pick the voices, save an MMF."), 520)) choice = StartChoice::ImportMidi;
         hint(TR("Import a Standard MIDI File and fit it to a chip"));
+        ImGui::Dummy(ImVec2(0, px(1.0f)));
+        if (actionRow("##sound", Icon::Wave, TR("Make a ringtone from a sound..."), TR("A recording or a song as a file: keep the part you like, pick the chip, make a tune."), 520)) choice = StartChoice::SoundTune;
+        hint(TR("Turn a WAV, FLAC or MP3 file into a ringtone"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
         if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), TR("Start with an empty pattern and the chip's own voices."), 520)) choice = StartChoice::New;
         hint(TR("Start an empty tune (Ctrl+N)"));

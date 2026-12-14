@@ -8,8 +8,9 @@
 // that would not sound the same is refused.
 //
 // The rules:
-//   - Bars follow the song's meter from tick 0 (TimeMap::tickOfBar). An upbeat is not detected: a tune that starts
-//     with a pickup in a bar of its own keeps that bar as a section of its own.
+//   - Bars follow the song's meter from tick 0 (TimeMap::tickOfBar). The sections need not start at the first bar:
+//     an upbeat or an intro of a bar or three before the first section is a section of its own, and of the possible
+//     starts the one that explains most of the tune is taken.
 //   - A section is compared across all its channels at once (one pattern holds every channel of its bars), or, with
 //     splitDrums, across the drum channels and across the other channels apart.
 //   - Two sections are the same when every channel with something in them has the same notes, controller points,
@@ -32,6 +33,7 @@ namespace edifon::core {
 
 struct PatternizeOptions {
     int sectionBars = 0;      // 1, 2, 4 or 8; 0 = find the length that explains most of the tune with the fewest patterns
+                              // (the least bars held in patterns plus clips placed)
     bool splitDrums = false;  // drum channels in patterns of their own
     bool joinUnique = true;   // runs of sections that occur only once become one pattern
     int smallestBars = 1;     // when finding the length: the shortest section to try
@@ -42,6 +44,8 @@ struct PatternBlock {
     Tick start = 0, end = 0;
     int pattern = 0;   // index into the result's patterns
     int group = 0;     // 0 the tune (or, with splitDrums, the melody channels), 1 the drum channels
+    int bar = 1;       // its first bar, from 1
+    int bars = 1;      // how many bars it covers
 };
 
 struct PatternizeResult {
@@ -49,6 +53,7 @@ struct PatternizeResult {
     std::string problem;        // English, why nothing was made
     Song song;                  // the tune built of patterns
     int sectionBars = 0;        // the section length used
+    int firstBars = 0;          // the bars before the first full section (an upbeat or an intro), a section of their own
     int bars = 0;               // bars of the tune
     int patterns = 0;           // patterns made (the empty one for the tune's end not counted)
     int sections = 0;           // sections with something in them

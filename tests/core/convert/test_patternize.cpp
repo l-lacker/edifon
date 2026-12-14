@@ -59,6 +59,8 @@ TEST_CASE("patternize: repeated sections become one pattern each, and the tune s
     CHECK(r.blocks[0].pattern != r.blocks[1].pattern);
     CHECK(r.blocks[2].pattern != r.blocks[1].pattern);
     CHECK(r.patternFirstBar[(std::size_t)r.blocks[1].pattern] == 3);
+    CHECK(r.blocks[2].bar == 5);
+    CHECK(r.blocks[2].bars == 2);
     CHECK(r.patternUses[(std::size_t)r.blocks[1].pattern] == 2);
     CHECK(songLength(r.song) == songLength(s));
     CHECK_FALSE(r.describe().empty());
@@ -78,6 +80,26 @@ TEST_CASE("patternize: finding the section length picks the one that explains mo
     CHECK(r.patterns == 1);
     CHECK(r.repeatedSections == 4);
     CHECK(r.repeatedShare == doctest::Approx(1.0));
+}
+
+TEST_CASE("patternize: an intro of one bar before the repeats moves the sections' start") {
+    Song s = makeEmptySong(Target());
+    put(s, 0, 0, 400, 50);  // the intro
+    for (int bar = 1; bar < 13; bar++) {
+        const int k = (bar - 1) % 4;  // a four bar phrase three times
+        for (int i = 0; i < 4; i++) put(s, 0, bar * kBar + i * 480, 400, 60 + k * 2 + i);
+    }
+    const PatternizeResult r = patternize(s);
+    REQUIRE(r.ok);
+    CHECK(soundsTheSame(s, r.song));
+    CHECK(r.sectionBars == 4);
+    CHECK(r.firstBars == 1);
+    CHECK(r.patterns == 2);
+    CHECK(r.repeatedSections == 3);
+    REQUIRE(r.blocks.size() == 4);
+    CHECK(r.blocks[0].bars == 1);
+    CHECK(r.blocks[1].bar == 2);
+    CHECK(r.blocks[1].bars == 4);
 }
 
 TEST_CASE("patternize: the state in force at a section's start keeps otherwise equal sections apart") {
@@ -137,6 +159,10 @@ TEST_CASE("patternize: drums in patterns of their own share more") {
     REQUIRE(joined.ok);
     CHECK(soundsTheSame(s, joined.song));
     CHECK(joined.patterns == 2);  // the four unique melody bars are one pattern
+    bool longBlock = false;
+    for (const PatternBlock& b : joined.blocks)
+        if (b.group == 0 && b.bar == 1 && b.bars == 4) longBlock = true;
+    CHECK(longBlock);
 }
 
 TEST_CASE("patternize: a meter change, silence before and after, and an empty tune") {

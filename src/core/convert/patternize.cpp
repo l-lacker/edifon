@@ -125,19 +125,24 @@ void stateAt(std::string& s, const FlatChannel& c, Tick from) {
 struct Section {
     Tick start = 0, end = 0;
     int bar = 1;              // from 1
+    int bars = 1;
     bool content = false;
     std::string events;       // what it plays, relative to its start
     std::string state;        // what is in force at its start
 };
 
-// The sections of one group of channels for a section length.
-std::vector<Section> sectionsOf(const Song& song, const Flat& f, const std::vector<int>& channels, int length, int bars) {
+// The sections of one group of channels for a section length; with a phase, the first phase bars are a section of
+// their own and the others start after them.
+std::vector<Section> sectionsOf(const Song& song, const Flat& f, const std::vector<int>& channels, int length, int phase, int bars) {
     std::vector<Section> out;
-    for (int bar = 1; bar <= bars; bar += length) {
+    for (int bar = 1; bar <= bars;) {
+        const int next = phase > 0 && bar == 1 ? 1 + phase : bar + length;
         Section s;
         s.bar = bar;
         s.start = song.time.tickOfBar(bar);
-        s.end = song.time.tickOfBar(std::min(bar + length, bars + 1));
+        s.end = song.time.tickOfBar(std::min(next, bars + 1));
+        s.bars = std::min(next, bars + 1) - bar;
+        bar = next;
         if (s.end <= s.start) continue;
         for (int ch : channels) {
             const FlatChannel& c = f.ch[(std::size_t)ch];
@@ -153,17 +158,36 @@ std::vector<Section> sectionsOf(const Song& song, const Flat& f, const std::vect
     return out;
 }
 
-// How well a section length explains the tune: sections with content per distinct pattern.
-double scoreOf(const std::vector<std::vector<Section>>& groups) {
-    int sections = 0;
-    std::map<std::string, int> distinct;
-    for (std::size_t g = 0; g < groups.size(); g++)
+// What a way of cutting costs, the less the better, counted as the final result would be: four for every bar the
+// patterns hold and one for every clip placed (sections that play once and are joined make one clip). A cut that
+// finds long repeats holds few bars in few clips; a cut into single bars that happen to repeat pays for its many
+// clips, and one that misses the repeats pays for the bars it holds twice. A bar saved is worth four clips: so a
+// short repeat is still found, and among cuts that save the same the one with fewer, longer patterns wins.
+int costOf(const std::vector<std::vector<Section>>& groups, bool joinUnique) {
+    int cost = 0;
+    for (std::size_t g = 0; g < groups.size(); g++) {
+        std::map<std::string, int> uses;
+        for (const Section& s : groups[g])
+            if (s.content) uses[s.state + '\x01' + s.events]++;
+        std::map<std::string, bool> held;
+        Tick lastUniqueEnd = -1;
         for (const Section& s : groups[g]) {
             if (!s.content) continue;
-            sections++;
-            distinct[std::to_string(g) + s.state + '\x01' + s.events]++;
+            const std::string key = s.state + '\x01' + s.events;
+            const bool unique = uses[key] == 1;
+            if (unique && joinUnique && lastUniqueEnd == s.start) {
+                // the run goes on: no clip of its own
+            } else {
+                cost += 1;
+            }
+            lastUniqueEnd = unique ? s.end : -1;
+            if (!held[key]) {
+                held[key] = true;
+                cost += 4 * s.bars;
+            }
         }
-    return distinct.empty() ? 0.0 : (double)sections / (double)distinct.size();
+    }
+    return cost;
 }
 
 // Copies what the channels play in [from, to) into a new pattern, shifted to start at 0.
@@ -275,23 +299,28 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
     std::vector<std::vector<int>> groups(options.splitDrums ? 2 : 1);
     for (int ch = 0; ch < (int)f.ch.size(); ch++) groups[options.splitDrums && isDrum(song, ch) ? 1 : 0].push_back(ch);
 
-    // the section length: given, or the one with the most sections per distinct pattern (the longer one on a tie)
-    int length = options.sectionBars;
-    if (length <= 0) {
-        double best = -1.0;
+    // the section length and where the sections start: the ones with the most sections per distinct pattern; on a tie
+    // the longer length, and sections from the first bar
+    int length = 0, phase = 0;
+    {
+        int best = 0;
         for (int L : kLengths) {
-            if ((L > bars && L != 1) || L < options.smallestBars) continue;
-            std::vector<std::vector<Section>> all;
-            for (const std::vector<int>& g : groups) all.push_back(sectionsOf(song, f, g, L, bars));
-            const double score = scoreOf(all);
-            if (score >= best - 1e-9) {
-                best = score;
-                length = L;
+            if (options.sectionBars > 0 ? L != options.sectionBars : ((L > bars && L != 1) || L < options.smallestBars)) continue;
+            for (int ph = 0; ph < L && ph < bars; ph++) {
+                std::vector<std::vector<Section>> all;
+                for (const std::vector<int>& g : groups) all.push_back(sectionsOf(song, f, g, L, ph, bars));
+                const int cost = costOf(all, options.joinUnique);
+                if (length == 0 || cost < best || (ph == 0 && cost <= best)) {
+                    best = cost;
+                    length = L;
+                    phase = ph;
+                }
             }
         }
     }
-    if (length <= 0) length = std::max(1, std::min(options.smallestBars, 8));
+    if (length <= 0) length = options.sectionBars > 0 ? options.sectionBars : std::max(1, std::min(options.smallestBars, 8));
     res.sectionBars = length;
+    res.firstBars = phase;
 
     // the sections and their patterns
     struct Planned {
@@ -300,6 +329,7 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
         int group;
         int key;  // the same key, the same pattern
         const Section* section;
+        int endBar;  // the bar after it
     };
     std::vector<Planned> plan;
     std::map<std::string, int> keys;      // events and state -> key
@@ -308,7 +338,7 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
     std::vector<std::vector<Section>> secs;
     secs.reserve(groups.size());
     for (std::size_t g = 0; g < groups.size(); g++) {
-        secs.push_back(sectionsOf(song, f, groups[g], length, bars));
+        secs.push_back(sectionsOf(song, f, groups[g], length, phase, bars));
         for (const Section& s : secs.back()) {
             if (!s.content) continue;
             const std::string full = std::to_string(g) + s.state + '\x01' + s.events;
@@ -319,7 +349,7 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
                 eventKeys[std::to_string(g) + s.events]++;
             }
             uses[key]++;
-            plan.push_back(Planned{s.start, s.end, s.bar, (int)g, key, &s});
+            plan.push_back(Planned{s.start, s.end, s.bar, (int)g, key, &s, phase > 0 && s.bar == 1 ? 1 + phase : std::min(s.bar + length, bars + 1)});
         }
     }
     // sections whose events another section has too, but with another state at the start
@@ -347,6 +377,7 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
             Planned& last = blocks.back();
             if (last.group == p.group && last.end == p.start && uses.count(last.key) == 0) {
                 last.end = p.end;  // a run of unique sections goes on
+                last.endBar = p.endBar;
                 continue;
             }
         }
@@ -381,7 +412,7 @@ PatternizeResult patternize(const Song& song, const PatternizeOptions& options) 
             index = it->second;
         }
         res.patternUses[(std::size_t)index]++;
-        res.blocks.push_back(PatternBlock{b.start, b.end, index, b.group});
+        res.blocks.push_back(PatternBlock{b.start, b.end, index, b.group, b.bar, b.endBar - b.bar});
     }
     res.patterns = (int)out.patterns.size();
     // one row per pattern; a clip that would overlap the one before it on its row (a note held over its end makes

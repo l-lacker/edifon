@@ -116,7 +116,7 @@ std::vector<core::Voice> defaultsFor(const core::Song& song, std::string* folder
 
 }  // namespace
 
-bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written) {
+bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written, int codeType) {
     core::Findings local;
     core::Findings& f = findings != nullptr ? *findings : local;
     core::SmafExportReport report;
@@ -124,6 +124,7 @@ bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, cor
     const std::vector<core::Voice> defaults = defaultsFor(song, &folder);
     core::SmafExportOptions options;
     options.defaultVoices = &defaults;
+    options.codeType = codeType;
     core::Findings exported;
     *bytes = core::exportSmaf(song, options, &exported, &report);
     if (exported.has("convert.smaf.no_voice") && defaults.empty()) {
@@ -141,6 +142,9 @@ bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, cor
     if (written != nullptr) {
         written->bytes = bytes->size();
         written->identical = report.identical;
+        written->sequenceBytes = report.sequenceBytes;
+        written->voiceBytes = report.voiceBytes;
+        written->waveBytes = report.waveBytes;
     }
     return !bytes->empty() && !f.hasErrors();
 }

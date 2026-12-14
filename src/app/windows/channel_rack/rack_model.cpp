@@ -277,8 +277,8 @@ std::vector<int> strokeSteps(int last, int lastFirst, int now, int first) {
     return out;
 }
 
-Stroke strokeState(bool mouseDown, bool inGesture) {
-    if (!inGesture) return Stroke::Undone;
+Stroke strokeState(bool mouseDown, std::uint64_t mine, std::uint64_t now) {
+    if (mine == 0 || now != mine) return Stroke::Undone;
     return mouseDown ? Stroke::GoesOn : Stroke::Released;
 }
 

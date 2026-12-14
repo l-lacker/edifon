@@ -2,6 +2,7 @@
 // channels are in use, whether a channel's part in a pattern can be shown as steps, and the edits the rack makes
 // (toggling and filling steps, muting and soloing, adding and removing a channel). Nothing here knows Dear ImGui.
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -57,9 +58,11 @@ int followBar(const StepWindow& window, int playStep);
 std::vector<int> strokeSteps(int last, int lastFirst, int now, int first);
 
 // Whether a drag along the steps goes on: it ends when its button is let go, and it is over without a word when the
-// document's gesture ended under it (Ctrl+Z during the drag cancels the gesture).
+// gesture it began ended under it (Ctrl+Z during the drag cancels the gesture), also when another began since.
 enum class Stroke { GoesOn, Released, Undone };
-Stroke strokeState(bool mouseDown, bool inGesture);
+// mine is the number of the gesture the drag began (Document::beginGesture), now the gesture running now
+// (Document::gestureId): another gesture begun since (a recording pass after Ctrl+Z) is not the drag's.
+Stroke strokeState(bool mouseDown, std::uint64_t mine, std::uint64_t now);
 
 // Which steps are lit (only meaningful when fitsSteps is true).
 std::vector<bool> stepStates(const core::Part* part, int steps);

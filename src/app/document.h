@@ -29,11 +29,14 @@ public:
 
     // A change made by dragging: many small edits that undo as one. Between begin and end, every gestureEdit
     // starts again from the song as it was at begin.
-    void beginGesture(const char* label);
+    // beginGesture returns the gesture's number, which gestureId() gives while it lasts (0 when no gesture runs):
+    // a drag that began one can tell that it ended under it (Undo) even when another one began since.
+    std::uint64_t beginGesture(const char* label);
     void gestureEdit(const std::function<void(core::Song&)>& change);
     void endGesture();
     void cancelGesture();
     bool inGesture() const { return gesture_; }
+    std::uint64_t gestureId() const { return gesture_ ? gestureSerial_ : 0; }
 
     bool canUndo() const { return index_ > 0 || (gesture_ && gestureChanged_); }
     bool canRedo() const { return index_ + 1 < (int)history_.size(); }
@@ -89,6 +92,7 @@ private:
     std::string gestureLabel_;
     bool gesture_ = false;
     bool gestureChanged_ = false;
+    std::uint64_t gestureSerial_ = 0;  // counts the gestures begun
     std::uint64_t revision_ = 1;
     std::string path_;
     std::string suggestedPath_;

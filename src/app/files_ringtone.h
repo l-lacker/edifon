@@ -27,10 +27,12 @@ void forgetVoiceNameIndex();
 struct RingtoneWritten {
     std::size_t bytes = 0;
     bool identical = false;  // the file is the one the song was opened from, byte for byte
+    std::size_t sequenceBytes = 0, voiceBytes = 0, waveBytes = 0;  // what the parts of the file take (the export page shows them)
 };
 
 // A song as a ringtone (.mmf).
-bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written = nullptr);
+// codeType: the character code of the texts (SmafExportOptions::codeType), -1 to let the writer choose.
+bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written = nullptr, int codeType = -1);
 // A song as a phrase (.spf). original: the file it was opened from, when that is known.
 bool writePhrase(const core::Song& song, const std::vector<std::uint8_t>* original, std::vector<std::uint8_t>* bytes, core::Findings* findings);
 

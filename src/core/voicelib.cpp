@@ -96,6 +96,7 @@ void VoiceCatalogue::scan(const std::string& root, Findings* findings, const Sca
     int folders = 0;
     bool stopped = false;
     while (!stack.empty()) {
+        if (limits.cancelled && limits.cancelled()) break;
         const Folder folder = stack.back();
         stack.pop_back();
         if (++folders > limits.maxFolders) {
@@ -109,6 +110,11 @@ void VoiceCatalogue::scan(const std::string& root, Findings* findings, const Sca
         }
         for (const LibraryEntry& e : entries) {
             if (e.name.empty() || e.name == "." || e.name == "..") continue;
+            if (e.isDir && e.link) continue;  // a junction may lead back above itself
+            if (limits.cancelled && limits.cancelled()) {
+                stack.clear();
+                break;
+            }
             const std::string path = folder.path.empty() ? e.name : folder.path + "/" + e.name;
             if (e.isDir) {
                 if (folder.depth + 1 > limits.maxDepth) {

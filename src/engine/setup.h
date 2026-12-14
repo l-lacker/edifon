@@ -119,6 +119,8 @@ public:
     Finder& operator=(const Finder&) = delete;
     bool start(const FindOptions& options);  // false while a search runs
     void cancel();
+    // cancel(), then wait for the worker to end: before the program's statics are destroyed
+    void stop();
     bool running() const;
     FindProgress progress() const;
     // The result once running() is false (empty before).

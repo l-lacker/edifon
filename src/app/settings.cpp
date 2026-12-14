@@ -68,6 +68,7 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.set("sound", "device", s.audioDevice);
     ini.setInt("sound", "buffer", s.audioBufferMs);
     ini.set("midi", "input", s.midiInput);
+    ini.setBool("sound", "metronome", s.metronome);
     ini.eraseSection("recent");
     for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
         char key[16];
@@ -124,6 +125,7 @@ std::string loadSettings(const std::string& path) {
         if (s.audioBufferMs < 10) s.audioBufferMs = 10;
         if (s.audioBufferMs > 500) s.audioBufferMs = 500;
         s.midiInput = g_ini.getString("midi", "input");
+        s.metronome = g_ini.getBool("sound", "metronome", false);
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];
             std::snprintf(key, sizeof key, "file%d", i);

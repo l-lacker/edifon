@@ -542,6 +542,7 @@ What is wrong with the tune for its chip comes here. = Здесь будет с�
 Nothing is wrong with the tune for its chip = С мелодией для её чипа всё в порядке
 
 # Player
+Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune. = Метроном: щелчок на каждую долю, пока играет мелодия, выше на первой доле такта. В мелодию он не записывается.
 Loop = Повтор
 Song mode: start again at the end instead of stopping = Режим песни: в конце начинать сначала, а не останавливаться
 Edifon could not open a sound device. = Edifon не смог открыть звуковое устройство.

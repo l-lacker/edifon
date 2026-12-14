@@ -516,6 +516,10 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(4));
         toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
         hint(TR("Song mode: start again at the end instead of stopping"));
+        ImGui::SameLine(0, px(4));
+        if (iconButton("##metronome", Icon::Metronome, settings().metronome)) settings().metronome = !settings().metronome;
+        hint(TR("Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune."));
+        a.player.setMetronome(settings().metronome);
 
         ImGui::SameLine(0, px(10));
         char pos[32];

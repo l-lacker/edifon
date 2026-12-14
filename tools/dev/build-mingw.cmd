@@ -12,6 +12,9 @@ where cmake >nul 2>nul || call :vstools
 where ninja >nul 2>nul || call :vstools
 where cmake >nul 2>nul || (echo CMake was not found on PATH or in Visual Studio. Install CMake or add it to PATH. & exit /b 1)
 where ninja >nul 2>nul || (echo Ninja was not found on PATH or in Visual Studio. Install Ninja or add it to PATH. & exit /b 1)
+rem Several builds often run side by side on one machine (one per worktree): keep each one modest
+rem unless the caller asks for more.
+if "%CMAKE_BUILD_PARALLEL_LEVEL%"=="" set CMAKE_BUILD_PARALLEL_LEVEL=4
 cd /d "%~dp0..\.."
 if not exist build\%PRESET%\build.ninja (cmake --preset %PRESET% || exit /b 1)
 if "%2"=="" (cmake --build --preset %PRESET%) else (cmake --build --preset %PRESET% --target %2)

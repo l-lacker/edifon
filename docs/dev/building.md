@@ -1,6 +1,7 @@
 # Building
 
-Edifon is a 32-bit x86 program. Two toolchains build it:
+Edifon is three 32-bit x86 programs, `edifon.exe` (the workstation), `edifon-engine.exe` (the engine host that loads
+Yamaha's DLLs) and `edifon-cli.exe`, plus the test program `edifon_tests.exe`. Two toolchains build them:
 
 | Preset | Compiler | Output runs on | Use |
 | --- | --- | --- | --- |
@@ -29,10 +30,41 @@ there; getting it is described in [toolchain.md](toolchain.md). CMake and Ninja 
 from Visual Studio. Output is in `build/mingw-i686-release/bin`. The build has no warnings under `-Wall -Wextra`;
 keep it that way.
 
+## The check before a release
+
+    tools\dev\check-all.cmd
+
+builds `msvc-x86-debug` and `mingw-i686-release`, copies the engines beside both (`tools\fetch-engines.cmd`), runs
+both test programs and the compatibility audit of every MinGW program, and prints one line per step:
+
+    Edifon check, 2026-12-14 05:38
+    PASS    12.8 s  build msvc-x86-debug
+    PASS   165.5 s  build mingw-i686-release
+    PASS     2.9 s  engines into msvc-x86-debug
+    PASS     1.2 s  engines into mingw-i686-release
+    PASS    66.8 s  tests msvc-x86-debug
+    PASS    13.1 s  tests mingw-i686-release
+    PASS    12.0 s  audit mingw-i686-release (4 programs, XP SP3 and Windows 7 SP1)
+    ALL PASSED: 7 steps, 0 failed, 0 skipped. Not checked here: a run on a real Windows XP or 7.
+
+A failed or skipped step shows the end of its output; all of it is in `build\check-all\<step>.log`. The engines step
+is SKIP, not FAIL, when the reference copies are not on the machine (the engine tests then skip themselves too), and
+the audit is SKIP without `pefile`. Exit status 0 when nothing failed. It needs Python 3 (`EDIFON_PYTHON`, the
+edifon-ref venv, or `python` on PATH); the logic is in `tools\dev\check_all.py`. Times vary a lot when other builds
+run on the same machine.
+
 ## Tests
 
     cd build\msvc-x86-debug
     ctest --output-on-failure
+
+The engine tests drive real host processes and need Yamaha's DLLs beside the test program; without them they say so
+and skip:
+
+    tools\fetch-engines.cmd build\msvc-x86-debug\bin
+    tools\fetch-engines.cmd build\mingw-i686-release\bin
+
+`EDIFON_LONG_TESTS=1` runs the long lists (all reference tones, the full corpora, the timing measurements).
 
 In the MinGW presets ctest runs two tests: `unit` (the doctest program) and `compat-audit`, which checks every program
 the build produced against the system DLLs of Windows XP SP3 and Windows 7 SP1 and fails on any import those systems
@@ -53,7 +85,7 @@ fails or cannot run), then assembles `dist\Edifon-<version>\` and zips it to `di
 
 | In the package | From |
 | --- | --- |
-| `edifon.exe`, `edifon-cli.exe` and every later program | the build's own list of executables (`programs.txt`), without the test program |
+| `edifon.exe`, `edifon-engine.exe`, `edifon-cli.exe` | the build's own list of executables (`programs.txt`), without the test program |
 | `engines\ma5\*.dll`, `engines\ma7\*.dll` | the files `tools\engines.manifest` lists, taken from `EDIFON_ENGINES_DIR` (default `D:\GitHub\edifon-ref\engines`) in its `<source folder>\` or `ma5\`/`ma7\` layout, only with the manifest's SHA-256; an engine is copied only when both of its files match, otherwise the package says it has none (see [engines.md](engines.md)) |
 | `licences\` | the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
 | `README.txt` | a few lines for the user, written by `tools\dev\package.py` |
@@ -65,7 +97,8 @@ the repository. Which builds are the reference pairs, and why, is in `docs/spec/
 
     build\msvc-x86-debug\bin\edifon.exe --shot out.png --hidden --size 1280x800 --scale 1 --gallery
 
-draws a few frames into a hidden window and saves the picture. `--scale 1.5` and `--scale 2` show the larger
+draws a few frames into a hidden window and saves the picture. Always pass `--hidden` in unattended runs: without it
+the window opens on the desktop of whoever works at the machine. `--scale 1.5` and `--scale 2` show the larger
 interface scales; `--mouse x,y` puts the mouse somewhere to see hover states and hints.
 
 ## Sources

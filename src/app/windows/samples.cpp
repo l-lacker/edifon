@@ -403,7 +403,7 @@ void listPane(App& app, float width, float height) {
             ImGui::TableSetColumnIndex(1);
             ImGui::TextUnformatted(lengthText(*smp).c_str());
             ImGui::TableSetColumnIndex(2);
-            ImGui::TextUnformatted(sm::formatRate(smp->sound.rate).c_str());
+            ImGui::TextUnformatted(sm::formatRate(smp->sound.rate, T).c_str());
             ImGui::TableSetColumnIndex(3);
             ImGui::TextUnformatted(cache.plan.ok ? exporting::formatSize(cache.plan.bytes).c_str() : "-");
             ImGui::PopID();
@@ -515,7 +515,7 @@ void detailPane(App& app, int index, float width, float height) {
     ImGui::TextUnformatted(copy.name.c_str());
     ImGui::PopFont();
     char facts[200];
-    std::snprintf(facts, sizeof facts, TC("%s, 16-bit, %s, %s, %d {#frame|frames}", {(long long)sound.frames()}).c_str(), sm::formatRate(sound.rate).c_str(), sm::channelsText(sound.channels, T).c_str(), lengthText(copy).c_str(), (int)sound.frames());
+    std::snprintf(facts, sizeof facts, TC("%s, 16-bit, %s, %s, %d {#frame|frames}", {(long long)sound.frames()}).c_str(), sm::formatRate(sound.rate, T).c_str(), sm::channelsText(sound.channels, T).c_str(), lengthText(copy).c_str(), (int)sound.frames());
     label(facts);
     if (!copy.sourcePath.empty()) {
         ImGui::SameLine(0, px(10.0f));

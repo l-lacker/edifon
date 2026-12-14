@@ -104,7 +104,7 @@ void stepCaption(const char* number, const char* text) {
 
 std::string numbersText(const st::QualityInfo& q) {
     char buf[160];
-    std::snprintf(buf, sizeof buf, TR("%s, %s, 4-bit ADPCM, %s a second"), sm::formatRate(q.rate).c_str(), sm::channelsText(q.channels, T).c_str(),
+    std::snprintf(buf, sizeof buf, TR("%s, %s, 4-bit ADPCM, %s a second"), sm::formatRate(q.rate, T).c_str(), sm::channelsText(q.channels, T).c_str(),
                   exporting::formatSize((std::uint64_t)q.bytesPerSecond).c_str());
     return buf;
 }
@@ -283,7 +283,7 @@ void soundTuneDialog(App& app) {
     refreshSummary();
 
     char text[400];
-    std::snprintf(text, sizeof text, TR("%s: %s, %s, %s"), platform::baseName(g.path).c_str(), sm::formatSeconds(g.source.seconds(), T).c_str(), sm::formatRate(g.source.rate).c_str(),
+    std::snprintf(text, sizeof text, TR("%s: %s, %s, %s"), platform::baseName(g.path).c_str(), sm::formatSeconds(g.source.seconds(), T).c_str(), sm::formatRate(g.source.rate, T).c_str(),
                   sm::channelsText(g.source.channels, T).c_str());
     ImGui::PushFont(t.f.bold, 0.0f);
     ImGui::TextUnformatted(text);

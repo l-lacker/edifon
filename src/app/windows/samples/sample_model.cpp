@@ -243,10 +243,10 @@ std::string rulerLabel(double seconds, double step) {
 
 // --- saying numbers ----------------------------------------------------------------------------------------------------
 
-std::string formatRate(std::uint32_t hz) {
+std::string formatRate(std::uint32_t hz, Translate tr) {
     char buf[32];
-    if (hz % 1000 == 0) std::snprintf(buf, sizeof buf, "%u kHz", hz / 1000);
-    else std::snprintf(buf, sizeof buf, "%g kHz", hz / 1000.0);
+    if (hz % 1000 == 0) std::snprintf(buf, sizeof buf, tr("%u kHz"), hz / 1000);
+    else std::snprintf(buf, sizeof buf, tr("%g kHz"), hz / 1000.0);
     return buf;
 }
 
@@ -524,7 +524,7 @@ std::string planSentence(const Plan& plan, Translate tr) {
     if (!plan.ok) return tr("This sound cannot be made into a wave for this chip.");
     const char* coding = plan.coding == audio::WaveCoding::Adpcm4 ? "ADPCM" : tr("8-bit PCM");
     char buf[200];
-    std::snprintf(buf, sizeof buf, plan.converted ? tr("Will be converted to %s %s %s, %s") : tr("Will be stored as %s %s %s, %s"), formatRate(plan.rate).c_str(),
+    std::snprintf(buf, sizeof buf, plan.converted ? tr("Will be converted to %s %s %s, %s") : tr("Will be stored as %s %s %s, %s"), formatRate(plan.rate, tr).c_str(),
                   channelsText(plan.channels, tr).c_str(), coding, exporting::formatSize(plan.bytes).c_str());
     return buf;
 }

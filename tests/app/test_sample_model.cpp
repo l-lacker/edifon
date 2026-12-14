@@ -2,6 +2,7 @@
 // the chip will make of a sound, the numbers and keys that start a sound, and putting a sound into the tune.
 #include "doctest.h"
 
+#include <cstring>
 #include <cmath>
 #include <cstdlib>
 
@@ -199,6 +200,8 @@ TEST_CASE("samples: numbers are said plainly") {
     CHECK(formatRate(11025) == "11.025 kHz");
     CHECK(formatRate(44100) == "44.1 kHz");
     CHECK(formatRate(22050) == "22.05 kHz");
+    // the unit goes through the translation, as the Russian "кГц"
+    CHECK(formatRate(44100, [](const char* s) -> const char* { return std::strcmp(s, "%g kHz") == 0 ? "%g kHz!" : s; }) == "44.1 kHz!");
     CHECK(formatSeconds(0.25) == "0.25 s");
     CHECK(formatSeconds(12.34) == "12.3 s");
     CHECK(formatSeconds(125.0) == "2:05");

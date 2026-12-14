@@ -380,6 +380,11 @@ std::string voiceLabel(const Song& song, const VoiceRef& voice) {
     }
     const char* name = presetName(chip, voice.bankMsb, voice.bankLsb, voice.program);
     if (name[0] != 0) return name;
+    if (voice.bankMsb == 0 && voice.bankLsb == 0) {
+        // no bank chosen (a MIDI file, a new channel): the chip plays the General MIDI order of its preset bank
+        name = chip == Chip::MA2 ? presetName(chip, 122, 0, voice.program) : presetName(chip, 124, 0, voice.program);
+        if (name[0] != 0) return name;
+    }
     std::snprintf(buf, sizeof buf, "Bank %d/%d, program %d", voice.bankMsb, voice.bankLsb, voice.program);
     return buf;
 }

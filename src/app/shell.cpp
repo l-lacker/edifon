@@ -117,7 +117,7 @@ void resetLayout(App& a) {
 }
 
 void newTune(App& a) {
-    a.doc.reset(core::makeEmptySong(core::Target()), std::string());
+    a.doc.reset(makeStarterSong(), std::string());
     a.view.pattern = 0;
     a.view.channel = 0;
     a.player.reset();

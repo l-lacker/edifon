@@ -149,6 +149,7 @@ struct Player::Impl {
     bool previewPaused = false;
     bool previewEnded = false;   // the last preview ended by itself (takePreviewEnded)
     bool previewCanSeek = false;
+    bool previewSeekPending = false;  // a seek or loop change is on its way: statuses are of the old place until Moved
     bool previewCanChangeSpeed = true;
     int previewLengthMs = 0;
     double previewPosMs = 0.0;
@@ -172,6 +173,7 @@ struct Player::Impl {
     void bump() {
         generation++;
         supersede();
+        previewEnded = false;  // a new start or a stop: "ended by itself" was about what came before
     }
     // every job queued so far is out of date
     void supersede() { latestSerial.store(++serial); }
@@ -215,12 +217,13 @@ struct Player::Impl {
         return true;
     }
     bool engineReady(engine::Chip chip);
+    void restartPreviewAt(int ms, bool reload = false);
     // main thread: a new preview of a file or a song begins
     void beginPreview(PreviewKind kind, const std::string& name) {
         previewing = true;
         previewKind = kind;
         previewPaused = false;
-        previewEnded = false;
+        previewSeekPending = false;
         previewCanSeek = false;
         previewLengthMs = 0;
         previewPosMs = 0.0;
@@ -316,8 +319,10 @@ struct Player::Impl {
 
     // play worker: a preview's host while it is paused (the callback does not read it; its ring keeps what it rendered)
     engine::Client* pausedClient = nullptr;
+    std::shared_ptr<const std::vector<std::uint8_t>> previewBytes;  // what the preview's host loaded, to load it again
     void runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const std::vector<std::uint8_t>> bytes,
-                         const std::string& name, int onlyChip, PreviewControls controls);
+                         const std::string& name, int onlyChip, PreviewControls controls,
+                         std::shared_ptr<const std::vector<std::uint8_t>> fallback = nullptr, std::string fallbackWhy = std::string());
     engine::Client* previewHost(std::uint64_t forGeneration);
     void postMoved(std::uint64_t forGeneration, engine::Client* c, double positionMs);
     // play worker: the start the device plays now, to end it when its host or the device fails
@@ -945,7 +950,8 @@ void Player::Impl::postMoved(std::uint64_t forGeneration, engine::Client* c, dou
 // A file or a compiled song played once (or looped) through a play host: the MA-5 first, the MA-7 for what it
 // refuses, or only the engine onlyChip says. The controls are set before the sound starts.
 void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const std::vector<std::uint8_t>> bytes,
-                                   const std::string& name, int onlyChip, PreviewControls controls) {
+                                   const std::string& name, int onlyChip, PreviewControls controls,
+                                   std::shared_ptr<const std::vector<std::uint8_t>> fallback, std::string fallbackWhy) {
     if (jobSerial != latestSerial.load() || quitting.load()) return;
     stopSound();
     if (!outputOpen || !bytes) {
@@ -972,6 +978,18 @@ void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGen
             }
         }
     }
+    if (c == nullptr && fallback) {
+        // the engine refused the compiled song: as MIDI, which it plays with the chip's preset voices
+        engine::Client* f = ensureHost(onlyChip == kChipMa7 ? kChipMa7 : kChipMa5, 0);
+        if (f != nullptr && f->load(core::ByteSpan(*fallback)).ok) {
+            c = f;
+            chip = onlyChip == kChipMa7 ? kChipMa7 : kChipMa5;
+            bytes = fallback;
+            if (fallbackWhy.empty()) fallbackWhy = "the engine refused the compiled song";
+        }
+    } else {
+        fallbackWhy.clear();
+    }
     const engine::FileKind kind = engine::detectFileKind(core::ByteSpan(*bytes));
     if (c != nullptr) {
         // the player's own controls, as the engine takes them (spec 3.2), before the first block is rendered
@@ -996,6 +1014,7 @@ void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGen
     }
     for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
     beats[chip][0].clear();  // no metronome over a preview
+    previewBytes = bytes;
     playClient.store(c);
     activeChip = chip;
     activeSlot = 0;
@@ -1009,6 +1028,7 @@ void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGen
     e.lengthMs = c->lengthMs();
     e.canSeek = !(chip == kChipMa7 && kind == engine::FileKind::Midi);  // the MA-7's MIDI player cannot seek (spec 4.6)
     e.canChangeSpeed = kind != engine::FileKind::Phrase;                // the phrase interface has no speed or key (spec 13.5)
+    e.fallback = fallbackWhy;
     post(e);
 }
 
@@ -1237,6 +1257,7 @@ void Player::Impl::handleEvents() {
                 previewCanChangeSpeed = e.canChangeSpeed;
             }
         } else if (e.type == WorkerEvent::Moved) {
+            previewSeekPending = false;
             // a seek or a change of loop: the engine flushed, the sound goes on from the new place
             expect.flush = e.flush;
             expect.sawPlaying = false;
@@ -1549,18 +1570,24 @@ void Player::previewSong(const core::Song& song) {
     Impl& m = *impl_;
     if (m.playing) pause();
     if (m.previewing) stopPreview();
-    const bool ma7 = song.target.chip == core::Chip::MA7;
+    const bool ma7 = song.target.chip == core::Chip::MA7 && song.target.phrase == 0;  // a phrase plays on the MA-5
     if (!m.engineReady(ma7 ? engine::Chip::Ma7 : engine::Chip::Ma5)) return;
     m.ensureWorkers();
     m.beginPreview(Impl::PreviewKind::Song, song.info.title);
     const std::uint64_t g = m.generation, serial = m.serial;
     std::shared_ptr<const core::Song> copy = std::make_shared<const core::Song>(song);
-    m.playWorker.post([&m, serial, g, copy, ma7] {
+    PreviewControls controls = m.previewControls;
+    controls.loop = false;  // once from its start
+    m.playWorker.post([&m, serial, g, copy, controls] {
         if (serial != m.latestSerial.load()) return;
-        // compiled here as the tune is for playing (SMAF when the exporter is there), the whole song once
+        // compiled here as the tune is for playing (SMAF, or a phrase, when that can be), the whole song once
         PlaybackProgram program = compileForPlayback(*copy, true, 0, 0);
+        const int chip = program.ma7 ? kChipMa7 : kChipMa5;
+        std::shared_ptr<const std::vector<std::uint8_t>> fallback;
+        if (program.kind != engine::FileKind::Midi)
+            fallback = std::make_shared<const std::vector<std::uint8_t>>(compileForPlayback(*copy, true, 0, 0, false).bytes);
         std::shared_ptr<const std::vector<std::uint8_t>> bytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(program.bytes));
-        m.runPreviewBytes(serial, g, bytes, copy->info.title, ma7 ? kChipMa7 : kChipMa5, PreviewControls());
+        m.runPreviewBytes(serial, g, bytes, copy->info.title, chip, controls, fallback, program.fallback);
     });
 }
 
@@ -1581,7 +1608,7 @@ Player::PreviewState Player::previewState() const {
     p.volume = m.previewControls.volume;
     p.key = m.previewControls.key;
     p.tempo = m.previewControls.tempo;
-    p.loop = m.previewControls.loop;
+    p.loop = m.previewControls.loop && m.previewKind != Impl::PreviewKind::Song;  // a song preview plays once
     p.name = p.active ? m.previewName : std::string();
     return p;
 }
@@ -1595,14 +1622,42 @@ bool Player::takePreviewEnded() {
 void Player::previewSeek(int positionMs) {
     Impl& m = *impl_;
     if (!previewState().canSeek) return;
-    const int ms = positionMs < 0 ? 0 : (m.previewLengthMs > 0 && positionMs > m.previewLengthMs ? m.previewLengthMs : positionMs);
+    // not at the very end: the engine refuses to start there
+    const int last = m.previewLengthMs > 20 ? m.previewLengthMs - 20 : 0;
+    const int ms = positionMs < 0 ? 0 : (m.previewLengthMs > 0 && positionMs > last ? last : positionMs);
     m.previewPosMs = ms;  // shown at once; the sound follows when the engine has rendered it
     m.clock.reset((double)ms);
     m.expect.sawPlaying = false;
-    const std::uint64_t g = m.generation;
-    m.playWorker.post([&m, g, ms] {
+    m.previewSeekPending = true;
+    m.restartPreviewAt(ms);
+}
+
+void Player::Impl::restartPreviewAt(int ms, bool reload) {
+    // stop and start again from the position: the same whether the engine is playing, paused (the mixer not reading
+    // it) or at its end (a seek alone would not start it again). The engine keeps the pass count of the first start
+    // after a load (measured: a later start with another count plays one pass), so a change of loop loads again.
+    const std::uint64_t g = generation;
+    const bool loop = previewControls.loop && previewKind == PreviewKind::File;
+    const PreviewControls controls = previewControls;
+    Impl& m = *this;
+    playWorker.post([&m, g, ms, loop, reload, controls] {
         engine::Client* c = m.previewHost(g);
-        if (c != nullptr && c->seek(ms) == 0) m.postMoved(g, c, (double)ms);
+        if (c == nullptr) return;
+        c->stop();
+        if (reload && m.previewBytes) {
+            if (!c->load(core::ByteSpan(*m.previewBytes)).ok) {
+                m.failed(g, true);
+                return;
+            }
+            if (controls.volume != 127) c->setVolume(controls.volume);
+            if (controls.tempo != 100) c->setTempo(controls.tempo);
+            if (controls.key != 0) c->setKey(controls.key);
+        }
+        if (c->play(loop ? 0 : 1, ms) != 0) {
+            m.failed(g, true);  // the engine would not start there: the preview ends
+            return;
+        }
+        m.postMoved(g, c, (double)ms);
     });
 }
 
@@ -1621,6 +1676,7 @@ void Player::previewPause(bool paused) {
         });
     } else {
         m.clock.reset(m.previewPosMs);
+        m.expect.since = nowMs();  // the first block after the pause is the next one to come
         m.playWorker.post([&m, g] {
             engine::Client* c = m.pausedClient;
             m.pausedClient = nullptr;
@@ -1672,15 +1728,9 @@ void Player::setPreviewLoop(bool loop) {
     if (m.previewControls.loop == loop) return;
     m.previewControls.loop = loop;
     if (!previewState().active || !m.previewCanSeek) return;  // where the engine cannot seek, from the next file on
-    const std::uint64_t g = m.generation;
-    const double at = m.previewPosMs;
     // the engine counts passes from its start: started again where the sound is, endless or once
-    m.playWorker.post([&m, g, loop, at] {
-        engine::Client* c = m.previewHost(g);
-        if (c == nullptr) return;
-        const int ms = (int)(at + 0.5);
-        if (c->play(loop ? 0 : 1, ms) == 0) m.postMoved(g, c, (double)ms);
-    });
+    m.previewSeekPending = true;
+    m.restartPreviewAt((int)(m.previewPosMs + 0.5), true);
 }
 
 bool Player::canSpeak(std::string* why) const {
@@ -1758,6 +1808,7 @@ void Player::stopPreview() {
     m.previewKind = Impl::PreviewKind::None;
     m.soundStarted = false;
     m.previewPaused = false;
+    m.previewSeekPending = false;
     m.bump();
     m.expect = Impl::Expect();
     m.playWorker.post([&m] { m.stopSound(); });
@@ -1778,7 +1829,9 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
         haveStatus = st.valid && st.flushCount == m.expect.flush;
     }
     m.clock.setLatency((double)m.latencyMs.load());
-    if ((m.playing || m.previewing) && m.expect.valid && !haveStatus && now - m.expect.since > 8000.0) {
+    if (m.previewSeekPending) haveStatus = false;  // blocks from before the seek: their position is not the new one
+    if ((m.playing || m.previewing) && m.expect.valid && !haveStatus && !m.previewPaused && m.previewKind != Impl::PreviewKind::Sound &&
+        now - m.expect.since > 8000.0) {
         // started, but the device never took a block of it (a device that stopped without saying so)
         note("no block of the start was taken by the sound device in 8 s; playing stopped");
         m.statusLine = TR("No sound came from the sound device, so playing stopped.");
@@ -1797,14 +1850,15 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
         if (m.lastStartMs == 0.0 && m.playing) m.lastStartMs = now - m.playPressedAt;
         if (st.playing) m.expect.sawPlaying = true;
         // the end: playing went off; or it never came on (nothing in the file sounds) within a second and a half
-        else if (m.expect.sawPlaying || now - m.expect.since > 1500.0) {
+        else if ((m.expect.sawPlaying || now - m.expect.since > 1500.0) && !m.previewPaused) {
             // the sequence ended
             if (m.previewing) {
                 // a file or a song came to its end by itself: a player's strip may start the next one
                 if (m.previewKind == Impl::PreviewKind::File || m.previewKind == Impl::PreviewKind::Song) {
+                    const bool file = m.previewKind == Impl::PreviewKind::File;
                     m.previewPosMs = m.previewLengthMs;
                     stopPreview();
-                    m.previewEnded = true;
+                    m.previewEnded = file;  // for the Browser's strip: the next file
                 } else {
                     stopPreview();
                 }

@@ -576,7 +576,8 @@ LoadResult Core::load(core::ByteSpan input) {
 
     if (res.kind == FileKind::Phrase) {
         // a SMAF Phrase goes through the phrase interface, not MaSound_Create: converter 2 is refused (spec 13)
-        if (m.chip != Chip::Ma5 || m.phInit == nullptr || m.phSetData == nullptr || m.phPlay == nullptr) {
+        if (m.chip != Chip::Ma5 || m.phInit == nullptr || m.phSetData == nullptr || m.phPlay == nullptr || m.phStop == nullptr ||
+            m.phRemove == nullptr || m.phStatus == nullptr) {
             res.code = kNotAvailable;
             res.message = m.chip == Chip::Ma7 ? "the MA-7 engine's phrase interface is not driven yet" : "this engine build has no phrase interface";
             return res;
@@ -720,13 +721,17 @@ int Core::start(int passes, int positionMs) {
     Impl& m = *impl_;
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
-    if (passes < 0 || passes > 32767 || positionMs < -1) return kBadArgument;
+    // MaSound_Start takes 0 (endless) to 255 passes (measured: 256 is refused with -2)
+    if (passes < 0 || passes > 255 || positionMs < -1) return kBadArgument;
     if (positionMs < 0) positionMs = m.pendingPosition;
     m.passes = passes;
     int r;
     if (m.phrase) {
-        g_phraseEnded = 0;
-        if (positionMs > 0 && m.phSeek != nullptr) m.phSeek(0, (long)positionMs);
+        // a start while playing restarts: stop first (the sequencer refuses Play while it plays)
+        const int state = (int)m.phStatus(0) & 0x0F;
+        if (state == 3 || state == 4 || state == 5) m.phStop(0);
+        if (m.phSeek != nullptr) m.phSeek(0, (long)positionMs);
+        else if (positionMs > 0) return kNotAvailable;
         r = m.phPlay(0, passes);
         m.started = r == 0;
         m.pendingPosition = 0;
@@ -740,6 +745,8 @@ int Core::start(int passes, int positionMs) {
         m.started = r == 0;
         return r;
     }
+    // Seek and Start are refused while the sequence plays (spec 5.5): a start then is a restart
+    if (m.started && m.ctl(6, nullptr) == 4) m.stopFn(m.func, m.fid, 0);
     if (m.chip == Chip::Ma7) m.ctlValue(0x1b, passes);  // the MA-7 reads the pass count here (spec 5.6)
     r = m.seekFn(m.func, m.fid, positionMs, 0, 0);
     if (r == 0) r = m.startFn(m.func, m.fid, passes, 0);
@@ -918,7 +925,7 @@ void Core::render(std::int16_t* out, BlockStatus* status) {
         if (m.phrase) {
             // 1 no data, 2 ready, 3 playing, 4 ending, 5 paused (+0x10 linked); the end event says so too
             const int s = m.phStatus != nullptr ? (int)m.phStatus(0) & 0x0F : 0;
-            st.playing = (s == 3 || s == 4) && g_phraseEnded == 0;
+            st.playing = s == 3 || s == 4;  // the status alone: an end event of a stop may come after a restart
             st.positionMs = m.phPosition != nullptr ? (int)(long)m.phPosition(0) : 0;
             if (st.positionMs < 0) st.positionMs = 0;  // -1 once it has ended (measured)
         } else if (m.chip == Chip::Ma7 && m.midi) {

@@ -659,7 +659,12 @@ reference does (the harness sets both). On both chips, GuitarMan (32 s), 110 s r
 
 GET_POSITION returns to 0 at each repeat. The end of a sequence is seen as GET_STATE changing from 4 to 3 (polled
 after each block, as the reference renderer does) or as event 127 through the callback; both happen in the same
-block. After the end the MA-5 is silent; the MA-7 continues with the release (and for SMF a constant -20, polyfon).
+block.
+
+The pass count is fixed by the first MaSound_Start after a load (measured on the MA-5 through the engine host,
+`tests/engine/test_engine_host.cpp`): once a sequence was started for one pass, a later Start, after a Stop or by a seek,
+with 0, 100 or 255 passes plays one pass and ends; after a fresh load the same Start repeats. MaSound_Start takes 0
+to 255 passes (256 returns -2). A host that changes the count must load the file again. After the end the MA-5 is silent; the MA-7 continues with the release (and for SMF a constant -20, polyfon).
 
 ### 5.7 Generate call sizes
 

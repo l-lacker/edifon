@@ -449,3 +449,34 @@ TEST_CASE("engine host: SMAF Phrase files through the MA-5's phrase interface") 
         CHECK(c.setTempo(120) == kNotAvailable);  // a phrase has no speed or key control
     }
 }
+
+TEST_CASE("engine host: the pass count is that of the first start after a load") {
+    // measured: started once for one pass, a later start (by seek, or stop and start, with 0 or 255 passes) plays one
+    // pass only; after a fresh load the same start repeats. MaSound_Start takes 0 to 255 passes.
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) return;
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    auto wrapsAfter = [&](bool onePassFirst) {
+        REQUIRE(c.load(core::ByteSpan(data)).ok);
+        BlockRecord b = {};
+        if (onePassFirst) {
+            REQUIRE(c.render(1) == 0);
+            for (int i = 0; i < 20; i++) c.readBlock(&b, 5000);
+            c.stop();
+        }
+        REQUIRE(c.render(0, 30500) == 0);
+        int last = 0;
+        for (int i = 0; i < 400 && c.readBlock(&b, 5000); i++) {
+            if (b.positionMs < last - 1000) return true;
+            last = b.positionMs;
+            if (!b.playing) return false;
+        }
+        return false;
+    };
+    CHECK(wrapsAfter(false));
+    CHECK_FALSE(wrapsAfter(true));
+    CHECK(c.render(256) == kBadArgument);
+}

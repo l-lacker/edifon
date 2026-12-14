@@ -121,10 +121,25 @@ TEST_CASE("player preview: a file with the controls of a player") {
     CHECK(p.takePreviewEnded());
     CHECK_FALSE(p.takePreviewEnded());
 
-    // looped: no end, the position comes round again
-    p.setPreviewLoop(true);
+    // paused, then moved: it stays paused there, and goes on from there
     p.previewFile(file);
-    REQUIRE(waitFor([&] { return p.previewState().started; }, 15000));
+    REQUIRE(waitFor([&] { return p.previewState().started && p.previewState().positionMs > 300; }, 15000));
+    p.previewPause(true);
+    p.previewSeek(10000);
+    frames(9000);  // longer than the 8 s after which a start that never sounds is ended
+    CHECK(p.previewing());
+    CHECK(p.previewState().paused);
+    CHECK(p.previewState().positionMs == 10000);
+    p.previewPause(false);
+    CHECK(waitFor([&] { return p.previewState().positionMs > 10300; }, 10000));
+    CHECK(p.previewState().positionMs < 13000);
+
+    // looped, switched on while it plays: it keeps playing, and at the end the position comes round again
+    p.setPreviewLoop(true);
+    {
+        const int at = p.previewState().positionMs;
+        CHECK(waitFor([&] { return p.previewState().positionMs > at + 500; }, 10000));
+    }
     p.previewSeek(p.previewState().lengthMs - 1500);
     CHECK(waitFor([&] { return p.previewState().positionMs > 0 && p.previewState().positionMs < 3000 && p.previewState().lengthMs > 0; }, 15000));
     CHECK(p.previewing());
@@ -165,7 +180,7 @@ TEST_CASE("player preview: a song once from its start, and keys move the meter")
     CHECK(p.previewing());
     CHECK(waitFor([&] { return p.stats().loudFrames > 10000; }, 15000));
     CHECK(waitFor([&] { return !p.previewing(); }, 30000));  // the demo's playlist, once
-    CHECK(p.takePreviewEnded());
+    CHECK_FALSE(p.takePreviewEnded());  // "ended" is for the Browser's files, not for "Hear it"
 
     // a key alone, nothing playing: the meter shows it
     p.noteOn(0, 72, 110);

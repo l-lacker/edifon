@@ -139,8 +139,10 @@ a player, for a strip of buttons (previewState, takePreviewEnded and the setters
 - Volume (0..127, the engine starts at 127), key (-12..12 semitones) and speed (70..130 %) go to the engine's own
   controls (spec 3.2), clamped there; they are heard after the blocks already rendered, about 60 ms. They stay from one
   file to the next, as on a player; previewSong uses the plain settings.
-- Loop on plays endless passes, without a gap at the turn. Changed while a file plays, the engine starts again where
-  the sound is with the new count (a short jump, as a seek); where it cannot seek, the change counts from the next file.
+- Loop on plays endless passes, without a gap at the turn. Changed while a file plays, the file is loaded again (the
+  engine keeps the pass count of its first start after a load, spec 5.6) and starts where the sound was (a short jump,
+  as a seek); where it cannot seek, the change counts from the next file.
+- A seek, and a pause and resume, never stop the preview on their own; a seek the engine refuses ends it.
 - takePreviewEnded is true once after a preview came to its end by itself, never after a stop: the strip starts the
   next file then.
 - The lamp and motor of the block heard are in previewState, and on the toolbar as for the tune.

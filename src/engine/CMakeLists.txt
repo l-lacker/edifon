@@ -1,2 +1,36 @@
-edifon_module(edifon_engine)
-target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core)
+# The engine library (core, protocol, client) and the engine host program edifon-engine.exe, which lives in host/.
+file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+list(FILTER sources EXCLUDE REGEX "/host/")
+add_library(edifon_engine STATIC ${sources})
+target_include_directories(edifon_engine PUBLIC "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(edifon_engine PRIVATE ${EDIFON_WARNINGS})
+# version: GetFileVersionInfo for the DLLs' versions (Windows 2000 and later)
+target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core version)
+
+# tools/engines.manifest is compiled in, so that a program checks DLLs against the list it was built with.
+set(_manifest "${CMAKE_SOURCE_DIR}/tools/engines.manifest")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_manifest}")
+file(READ "${_manifest}" EDIFON_MANIFEST_TEXT)
+set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(WRITE "${_generated}/engines_manifest.inc.tmp" "const char kManifestText[] = R\"edifon(${EDIFON_MANIFEST_TEXT})edifon\";\n")
+file(COPY_FILE "${_generated}/engines_manifest.inc.tmp" "${_generated}/engines_manifest.inc" ONLY_IF_DIFFERENT)
+target_include_directories(edifon_engine PRIVATE "${_generated}")
+
+file(GLOB host_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/host/*.h")
+add_executable(edifon-engine ${host_sources})
+target_include_directories(edifon-engine PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(edifon-engine PRIVATE ${EDIFON_WARNINGS})
+target_link_libraries(edifon-engine PRIVATE edifon_engine edifon_core edifon_platform)
+if(COMMAND edifon_compat_audit)
+  edifon_compat_audit(edifon-engine)
+endif()
+
+# The programs that start hosts need the host program beside them when they run.
+function(edifon_engine_dependants)
+  foreach(t edifon_tests edifon-cli edifon)
+    if(TARGET ${t})
+      add_dependencies(${t} edifon-engine)
+    endif()
+  endforeach()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL edifon_engine_dependants)

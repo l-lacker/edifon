@@ -12,7 +12,12 @@ Why these builds, and how the twelve builds Yamaha shipped differ, is measured i
 [../spec/engine-dll-api.md](../spec/engine-dll-api.md), section 10. They are the builds Polyfon and the MMF web
 player are made from, so the three programs play a tune alike.
 
-`tools/engines.manifest` names the files and their SHA-256. The programs look for them in a folder `engines`
-beside the executable (`engines/ma5`, `engines/ma7`), or where the environment variable `EDIFON_ENGINES_DIR`
-points. `tools/fetch-engines` fills that folder of a build from a local copy of the unpacked tools and refuses
-files whose hash is not in the manifest.
+`tools/engines.manifest` names the files and their SHA-256; the list is compiled into the programs, and the engine
+host refuses a DLL whose hash is not in it. The programs look for the files in a folder `engines` beside the
+executable (`engines/ma5`, `engines/ma7`), then in `%EDIFON_ENGINES_DIR%\ma5` and `\ma7`.
+
+    tools\fetch-engines.cmd build\msvc-x86-debug\bin
+
+fills the folder of a build from a local copy of the unpacked tools (`%EDIFON_ENGINES_SRC%`, by default
+`D:\GitHub\edifon-ref\engines`) and removes any file whose hash is not the manifest's. `edifon-cli engines` shows
+what a build finds. The engine tests skip themselves with a message when the engines are missing.

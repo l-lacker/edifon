@@ -1,0 +1,92 @@
+# Expected output of the reference renderers (polyfon's render-ma5.exe and render-ma7.exe, built from the same
+# DLL builds by recompilation; see docs/spec/engine-dll-api.md section 9) for tones of the demo corpus
+# (D:/GitHub/mmf_web_player/Yamaha SMAF demo ringtones, or %EDIFON_CORPUS_DIR%).
+#
+# set engine seconds path | rc blocks songBlocks lengthMs checksum lampBlocks motorBlocks   (or load=<code>)
+# seconds 0: the whole tone and its release tail, as the renderer does without --seconds.
+# The .mid lines come from the engine-api harness that drives the original DLLs directly (edifon-ref/scratch/engine-api,
+# spec section 9): the render-ma5.exe and render-ma7.exe at hand predate MIDI support and refuse every MIDI file (-2016).
+short ma5 2 MA-3 middleware test audio/smaf/etc/keycon/14.mmf | 0 200 200 21600 b6edf0c5402f3a62 0 0
+short ma5 2 MA-3 middleware test audio/smaf/LedVib/Led_4-7.mmf | 0 200 200 7716 d065da5d7699b09a 29 0
+short ma5 2 MA-3 middleware test audio/smaf_audio/ma-3/01.WaveformType/15000Hz.mmf | 0 200 200 3500 53b94dc500000000 0 0
+short ma5 2 MA-3 middleware test audio/smaf_audio/ma-3/05.Chunk ID/chunk11.mmf | 0 200 200 7000 f8995f7590cd99c2 144 0
+short ma5 2 SMAF Entertainment/02kaguya.mmf | 0 200 200 376532 5db5f81a7b04204b 0 24
+short ma5 2 StreamStreeeo.mmf | 0 200 200 32000 aa240ec9737bdc2b 0 0
+short ma5 2 SCAS/Osechi-Q-SB.mmf | load=-2017
+short ma5 2 GuitarMan.mmf | 0 200 200 32000 2f997f8219703578 50 50
+short ma5 2 Software/ATS-MA3/Music_sample.MID | 0 200 200 18928 7515a1055680c150 0 0
+short ma7 2 Dave Bristow/TheWholeEnchilada.mmf | 0 200 200 36000 c920a1dcc24e5ed3 0 0
+short ma7 2 MA-3 middleware test audio/smaf_audio/ma-3/01.WaveformType/15000Hz.mmf | 0 200 200 3500 53b94dc500000000 0 0
+short ma7 2 Software/ATS-MA3/Wavetable_sample.MID | 0 200 200 10003 e40ae7ad0b2a78fe 0 0
+long ma5 0 MA-3 middleware test audio/smaf/Play/Audio/Tb_05ms_a.mmf | 0 1001 1001 10000 61a7f90d2c181706 0 0
+long ma5 0 MA-3 middleware test audio/smaf/etc/keycon/04.mmf | 0 297 297 2968 61e8cb7d9c347d06 0 0
+long ma5 0 MA-3 middleware test audio/smaf/LedVib/Led_adpcm.mmf | 0 1536 1536 15360 9b401163f66c6c87 310 0
+long ma5 0 MA-3 middleware test audio/smaf/Play/Audio/Tb_10ms_a.mmf | 0 1001 1001 10000 61a7f90d2c181706 0 0
+long ma5 0 MA-3 middleware test audio/smaf/Play/Score/Tb_04ms.mmf | 0 1536 1536 15360 59d872019d54462c 0 0
+long ma5 0 MA-3 middleware test audio/smaf_phrase/Ma2/4OP/Smaf/122-0-002.mmf | 0 1238 1238 12376 3a50dd29bfa90a8e 0 0
+long ma5 0 MA-3 middleware test audio/smaf_phrase/Ma2/func/Smaf/exvoice.mmf | 0 653 653 6520 6c1744f1da6cfa6a 0 0
+long ma5 0 Software/SMAFMaker/5minutes2.mmf | 0 481 481 4800 83f3e20dfe77ed6c 372 474
+long ma5 0 MA-3 middleware test audio/smaf_audio/ma-3/06.Chunk Size/size20.mmf | 0 701 701 7000 925fd719e91c30ec 144 144
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test/stream/8000Hz.mmf | 0 351 351 3500 0a87c8211f8496b2 0 0
+long ma5 0 Dave Bristow/FilterTones.mmf | 0 1067 1067 10668 ff819465ca7e977a 376 0
+long ma5 0 MA-3 middleware test audio/smaf_ma3/error/Ma3_Multi_Chunk/multi09.mmf | 0 701 701 7000 ed2fc0811827ea48 291 291
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test2/no_compress/0900_nc.mmf | 0 421 421 4200 b9f5f41deb769088 155 155
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test/note/compress/36.mmf | 0 330 330 3268 d1e08f81a1eed49c 12 12
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test/note/no_compress/21.mmf | 0 328 328 3268 34ef5ec972c9a3ea 12 12
+long ma5 0 MA-3 middleware test audio/smaf_ma3/play/Ma3_Control/Hold.mmf | 0 1800 1800 18000 a126ec2605914b9f 384 192
+long ma5 0 MachineWoman.mmf | 0 2400 2400 24000 c99fb94069b87239 920 710
+long ma5 0 Software/VLW-MA3/Erhu.mmf | 0 3617 3617 36172 5db4869526175b14 2526 0
+long ma5 0 SCAS/Yukidaruma-Q-KD.mmf | 0 3200 3200 32000 14a93c05a7bbfa71 0 0
+long ma5 0 SMAF Entertainment/HVALTelephone2_SMAFHV.mmf | 0 2050 2050 20500 ea11646111634b6e 1802 506
+long ma5 0 SMAF Entertainment/Yukidaruma-Q.mmf | 0 3200 3200 32000 14a93c05a7bbfa71 0 0
+long ma5 0 SCAS/Osechi-Q-KD.mmf | 0 2887 2887 28872 01e92c8dfc85ec94 0 0
+long ma5 0 SMAF Entertainment/HVALMail1_SMAFHV.mmf | 0 2400 2400 24000 5cfd0729d665c3c5 2150 867
+long ma5 0 Software/Ringtone Settings (MA-7 Android app)/aa24319gm6.mmf | 0 1436 1436 14360 ed583424c54c180d 538 96
+long ma5 0 Software/Ringtone Settings (MA-7 Android app)/ab02394gm5.mmf | 0 4430 4430 44304 f81818ffe7b5d889 3001 0
+long ma5 0 World/China/RefreshingBreeze.mmf | 0 4364 4364 43636 cd02d83c4fb9b864 3644 2850
+long ma5 0 GuitarMan.mmf | 0 3200 3200 32000 b4c9d00d266c0624 1319 1319
+long ma5 0 SMAF Entertainment/YAMAHAALHVBass_SMAFHV.mmf | 0 2400 2400 24000 ba2c377928b16e4b 1897 867
+long ma5 0 Software/Ringtone Settings (MA-7 Android app)/aa24143gm6.mmf | 0 1526 1526 15256 35554e45f1a01358 907 123
+long ma5 0 Software/Ringtone Settings (MA-7 Android app)/ab02361gm5.mmf | 0 3692 3692 36920 0ec5257a5057f349 2960 0
+long ma5 0 Software/Ringtone Settings (MA-7 Android app)/ab02420gm5.mmf | 0 3429 3429 34284 d692892db47f63a4 3237 0
+long ma5 0 World/etc/AfricanDragonDance.mmf | 0 3355 3355 33552 20985de10c0debf0 2805 2805
+long ma5 0 World/Latin/SambaSoul1984.mmf | 0 2619 2619 26184 48710bdf0d4e5cb3 1199 2003
+long ma5 0 Yasushi.K/MA5/08_ZIGEUNER/08_ZIGEUNER.mmf | 0 3771 3771 37712 a99297a81f9e3ad2 910 1060
+long ma5 0 MA-3 middleware test audio/smaf_audio/ma-3/06.Chunk Size/size12.mmf | 0 900 900 9000 97835459eb88bee2 291 291
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test/note/compress/07.mmf | 0 327 327 3268 d83641913ee57574 11 11
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test/note/no_compress/09.mmf | 0 327 327 3268 19ba152df5354838 11 11
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test2/compress/1400_c.mmf | 0 267 267 2660 076a1ae10f35c96a 156 156
+long ma5 0 MA-3 middleware test audio/smaf_ma3/load_test2/no_compress/4000_nc.mmf | 0 322 322 3215 f6a8deedd08abfd2 154 154
+long ma5 0 Software/ATS-MA3/StreamPCM_sample.mmf | 0 481 481 4800 2c59adba2d7e5132 0 0
+long ma5 0 MA-3 middleware test audio/smaf/error/Audio/Er_Seq_none_a.mmf | load=-2022
+long ma5 0 MA-3 middleware test audio/smaf_ma3/error/Ma3_Chunk_Size/size03.mmf | load=-2016
+long ma5 0 SCAS/Osechi-Q-SB.mmf | load=-2017
+long ma5 0 SCAS/GrandfathersClock-QQ-UTF8EN.mmf | load=-2017
+long ma5 0 SCAS/Blossom-Q-UTF8EN.mmf | load=-2017
+long ma5 0 MA-3 middleware test audio/smaf_phrase/Ma2/demo/Phrase/game4.mmf | load=-2018
+long ma5 0 Dave Bristow/J-Walk.mid | 0 3705 3705 37051 53a3e4b8f1f5e39a 0 0
+long ma5 0 Software/ATS-MA2/Funky_DEMO.MID | 0 1200 1200 12000 c3ce606affc62045 0 0
+long ma7 0 Dave Bristow/TheWholeEnchilada.mmf | 0 3900 3600 36000 4be6a2a7b7732e90 0 0
+long ma7 0 SCAS/AccidentCafe7-Q-UTF8EN.mmf | 0 2932 2632 26320 cca9e5f7b2261054 0 0
+long ma7 0 SCAS/Blossom-Q-UTF8EN.mmf | 0 5684 5384 53844 83e3c7ac6ecdd442 0 0
+long ma7 0 Software/Ringtone Settings (MA-7 Android app)/AB00221GM7.MMF | 0 4730 4430 44304 a6f0bb9ccf0c7f3d 0 0
+long ma7 0 Software/Ringtone Settings (MA-7 Android app)/AB03957GM7.MMF | 0 4414 4114 41140 f76a984a4e8701d9 0 0
+long ma7 0 D:/GitHub/edifon-ref/yamaha/SMAF Authoring Tool/ATS-MA7-SMAF/ATS-MA7-SMAF-S160-e/Sample/SMAF-MA7/MA7_Sample.mmf | 0 2075 1964 19636 150216559ecaeb41 0 0
+long ma7 0 MA-3 middleware test audio/smaf/Play/Type/Type4_4op_a.mmf | 0 1536 1536 15360 9ad4216679fa61f7 0 0
+long ma7 0 MA-3 middleware test audio/smaf/Play/Audio/Tb_10ms_a.mmf | 0 1000 1000 10000 b7214ced7c24cf00 0 0
+long ma7 0 MA-3 middleware test audio/smaf_phrase/Ma2/func/Smaf/exvoice.mmf | 0 652 652 6520 ee901e05477a0a6c 0 0
+long ma7 0 MA-3 middleware test audio/smaf_audio/ma-3/09.Option/info00.mmf | 0 700 700 7000 6df87ec11446fc4c 0 0
+long ma7 0 MA-3 middleware test audio/smaf_ma3/error/Ma3_Chunk_ID/chunk05.mmf | 0 700 700 7000 6df87ec11446fc4c 0 0
+long ma7 0 MA-3 middleware test audio/smaf_ma3/load_test/note/no_compress/05.mmf | 0 327 327 3268 644d2a7d28d0dc3a 0 0
+long ma7 0 SMAF Tips/MA033.mmf | 0 2051 2051 20512 306c87fe1c0c11d7 0 0
+long ma7 0 SMAF Entertainment/HVALMail2_SMAFHV.mmf | 0 2050 2050 20500 f3c312a3476662a7 0 0
+long ma7 0 World/etc/Miyabi.mmf | 0 4000 4000 40000 c097811b1d28f70f 0 0
+long ma7 0 SMAF Entertainment/BossaBossaNo8.mmf | 0 2648 2648 26480 4d4bf2788b38b9a6 0 0
+long ma7 0 Software/VLP-MA5/ElectricKit.mmf | 0 4384 4384 43844 7aa67fca9f7579b2 0 0
+long ma7 0 SMAF Entertainment/YAMAHAALHVBass_SMAFHV.mmf | 0 2400 2400 24000 63e78ed441351272 0 0
+long ma7 0 Software/Ringtone Settings (MA-7 Android app)/ab02420gm5.mmf | 0 3428 3428 34284 f155f80bdbc228cf 0 0
+long ma7 0 Yasushi.K/MA5/02_JapaneseAnime/02_JapaneseAnime.mmf | 0 4308 4308 43080 f9d7d2f214069308 0 0
+long ma7 0 MA-3 middleware test audio/smaf_ma3/load_test/note/compress/29.mmf | 0 327 327 3268 d812acdd4ec446ee 0 0
+long ma7 0 MA-3 middleware test audio/smaf_ma3/play/Ma3_Other/Option.mmf | 0 50 50 496 85b5ec2995328ffa 0 0
+long ma7 0 Software/ATS-MA3/Wavetable_sample.MID | 0 1301 1001 10003 08dd23e928fae734 0 0
+long ma7 0 Software/SMAF Sound Decorator/MA-3_MA-5/SMF/BluesyPosition.mid | 0 3580 3280 32804 68625c6fd3a37cce 0 0

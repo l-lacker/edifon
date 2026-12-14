@@ -1,0 +1,766 @@
+// The DLL driver. Everything here follows docs/spec/engine-dll-api.md; section numbers in the comments refer to it.
+#include "engine/core.h"
+
+#include <windows.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "engine/sha256.h"
+#include "platform/file.h"
+#include "platform/path.h"
+#include "platform/win32_util.h"
+
+namespace edifon::engine {
+
+const char* chipName(Chip chip) { return chip == Chip::Ma7 ? "ma7" : "ma5"; }
+
+bool chipFromName(const std::string& name, Chip* chip) {
+    if (name == "ma5") { *chip = Chip::Ma5; return true; }
+    if (name == "ma7") { *chip = Chip::Ma7; return true; }
+    return false;
+}
+
+namespace {
+
+// Every export of the DLLs is __cdecl and takes 32-bit integers or pointers (spec 1.2), so one variadic type calls
+// them all with the same stack layout.
+typedef int(__cdecl* AnyFn)(...);
+typedef void(__cdecl* PumpFn)();
+
+// ---- the pump (spec 2.4) ---------------------------------------------------------------------------------------
+
+// A byte pattern; 0x100 is a wildcard, -1 ends it.
+const short kWorkerLoop[] = {0x8B, 0x46, 0x08, 0x6A, 0x14, 0x50, 0xFF, 0xD7, 0x3D, 0x02, 0x01, 0x00, 0x00, 0x74, 0x0D,
+                             0x8B, 0x4E, 0x08, 0x51, 0xFF, 0xD3, 0xE8, -1};
+const short kPump5[] = {0xA1, 0x100, 0x100, 0x100, 0x100, 0x85, 0xC0, 0x56, 0x7E, 0x100, 0xBE, 0x100, 0x100, 0x100,
+                        0x100, 0x8B, 0x46, 0xFC, 0xC1, 0xE0, 0x04, 0x8B, 0x80, -1};
+const short kPump5b[] = {0xA1, 0x100, 0x100, 0x100, 0x100, 0x85, 0xC0, 0x56, 0x7E, 0x100, 0xBE, 0x100, 0x100, 0x100,
+                         0x100, 0x90, 0x8B, 0x46, 0xFC, 0xC1, 0xE0, 0x04, 0x8B, 0x80, -1};
+const short kPump7[] = {0x68, 0x100, 0x100, 0x100, 0x100, 0xFF, 0x15, 0x100, 0x100, 0x100, 0x100, 0xA1, 0x100, 0x100,
+                        0x100, 0x100, 0x85, 0xC0, 0x7E, 0x100, 0x56, 0xBE, -1};
+
+// The RVA of the one place in the executable sections where the pattern occurs; 0 when it is absent or ambiguous.
+unsigned findPattern(const unsigned char* base, const short* sig) {
+    const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)base;
+    const IMAGE_NT_HEADERS32* nt = (const IMAGE_NT_HEADERS32*)(base + dos->e_lfanew);
+    const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+    unsigned len = 0, hits = 0, hit = 0;
+    while (sig[len] >= 0) len++;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++, s++) {
+        if (!(s->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        const unsigned char* p = base + s->VirtualAddress;
+        const unsigned size = s->Misc.VirtualSize;
+        for (unsigned at = 0; at + len <= size; at++) {
+            unsigned k = 0;
+            while (k < len && (sig[k] == 0x100 || p[at + k] == (unsigned char)sig[k])) k++;
+            if (k == len) {
+                hits++;
+                hit = s->VirtualAddress + at;
+            }
+        }
+    }
+    return hits == 1 ? hit : 0;
+}
+
+unsigned findPump(const unsigned char* base, Chip chip) {
+    const unsigned loop = findPattern(base, kWorkerLoop);
+    if (loop != 0) {
+        std::int32_t rel;
+        std::memcpy(&rel, base + loop + 22, 4);
+        return (unsigned)((std::int32_t)loop + 21 + 5 + rel);
+    }
+    if (chip == Chip::Ma7) return findPattern(base, kPump7);
+    const unsigned r = findPattern(base, kPump5);
+    return r != 0 ? r : findPattern(base, kPump5b);
+}
+
+// ---- the SetEvent guard (spec 2.3) -----------------------------------------------------------------------------
+
+void* patchImport(void* module, const char* dll, const char* name, void* hook) {
+    unsigned char* base = (unsigned char*)module;
+    IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY* dd = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dd->VirtualAddress) return nullptr;
+    for (IMAGE_IMPORT_DESCRIPTOR* d = (IMAGE_IMPORT_DESCRIPTOR*)(base + dd->VirtualAddress); d->Name; d++) {
+        if (lstrcmpiA((const char*)(base + d->Name), dll) != 0) continue;
+        IMAGE_THUNK_DATA32* names = (IMAGE_THUNK_DATA32*)(base + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+        IMAGE_THUNK_DATA32* addrs = (IMAGE_THUNK_DATA32*)(base + d->FirstThunk);
+        for (; names->u1.AddressOfData; names++, addrs++) {
+            if (IMAGE_SNAP_BY_ORDINAL32(names->u1.Ordinal)) continue;
+            if (std::strcmp((const char*)((IMAGE_IMPORT_BY_NAME*)(base + names->u1.AddressOfData))->Name, name) != 0) continue;
+            DWORD old;
+            void* original = (void*)(std::uintptr_t)addrs->u1.Function;
+            if (!VirtualProtect(&addrs->u1.Function, 4, PAGE_READWRITE, &old)) return nullptr;
+            addrs->u1.Function = (DWORD)(std::uintptr_t)hook;
+            VirtualProtect(&addrs->u1.Function, 4, old, &old);
+            return original;
+        }
+    }
+    return nullptr;
+}
+
+// The middleware's worker thread runs the pump too when the chip's interrupt sets its event inside Generate; on
+// builds before 2.1.0.1 the two race on a queue without a lock. While Generate runs on the rendering thread, the
+// middleware's SetEvent calls are swallowed, so the worker never wakes and the pump runs only where we call it.
+volatile DWORD g_generateThread = 0;
+BOOL(WINAPI* g_realSetEvent)(HANDLE) = nullptr;
+volatile LONG g_swallowed = 0;
+
+BOOL WINAPI guardedSetEvent(HANDLE e) {
+    if (g_generateThread == GetCurrentThreadId()) {
+        InterlockedIncrement(&g_swallowed);
+        return TRUE;
+    }
+    return g_realSetEvent(e);
+}
+
+// ---- files -----------------------------------------------------------------------------------------------------
+
+std::string fileVersion(const std::wstring& path) {
+    DWORD ignored = 0;
+    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
+    if (size == 0) return std::string();
+    std::vector<unsigned char> buf(size);
+    if (!GetFileVersionInfoW(path.c_str(), 0, size, buf.data())) return std::string();
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT len = 0;
+    if (!VerQueryValueW(buf.data(), L"\\", (void**)&info, &len) || info == nullptr) return std::string();
+    char text[64];
+    std::snprintf(text, sizeof text, "%u.%u.%u.%u", (unsigned)HIWORD(info->dwFileVersionMS), (unsigned)LOWORD(info->dwFileVersionMS),
+                  (unsigned)HIWORD(info->dwFileVersionLS), (unsigned)LOWORD(info->dwFileVersionLS));
+    return text;
+}
+
+// MaSound_SetEmuPath takes a path in the ANSI code page. A folder whose name that code page cannot spell is given by
+// its short (8.3) name.
+bool ansiPath(const std::wstring& wide, std::string* out) {
+    BOOL lossy = FALSE;
+    int n = WideCharToMultiByte(CP_ACP, 0, wide.c_str(), -1, nullptr, 0, nullptr, &lossy);
+    if (n > 0 && !lossy) {
+        std::string s((std::size_t)n, '\0');
+        WideCharToMultiByte(CP_ACP, 0, wide.c_str(), -1, &s[0], n, nullptr, nullptr);
+        s.resize((std::size_t)n - 1);
+        *out = s;
+        return true;
+    }
+    wchar_t shortPath[MAX_PATH];
+    const DWORD m = GetShortPathNameW(wide.c_str(), shortPath, MAX_PATH);
+    if (m == 0 || m >= MAX_PATH) return false;
+    lossy = FALSE;
+    n = WideCharToMultiByte(CP_ACP, 0, shortPath, -1, nullptr, 0, nullptr, &lossy);
+    if (n <= 0 || lossy) return false;
+    std::string s((std::size_t)n, '\0');
+    WideCharToMultiByte(CP_ACP, 0, shortPath, -1, &s[0], n, nullptr, nullptr);
+    s.resize((std::size_t)n - 1);
+    *out = s;
+    return true;
+}
+
+// Mapi_Melody_Control commands for an SMF on the MA-7 (polyfon docs/engine.md, measured there).
+const std::uint32_t kMelState = 0x00100006u, kMelLength = 0x10100005u, kMelTempo = 0x11110029u, kMelPosition = 0x1111002bu,
+                    kMelVolume = 0x1111002cu, kMelKey = 0x11110030u, kMelRepeat = 0x11110034u;
+
+}  // namespace
+
+struct Core::Impl {
+    Chip chip = Chip::Ma5;
+    bool open = false;
+    std::string folder;
+    OpenOptions options;
+    std::vector<DllInfo> dlls;
+    HMODULE smw = nullptr;
+    unsigned pumpRva = 0;
+    PumpFn pump = nullptr;
+
+    AnyFn emuInit = nullptr, emuTerm = nullptr, generate = nullptr, getInfo = nullptr, init = nullptr, term = nullptr,
+          devctl = nullptr, create = nullptr, loadFn = nullptr, openFn = nullptr, control = nullptr, standby = nullptr,
+          seekFn = nullptr, startFn = nullptr, stopFn = nullptr, closeFn = nullptr, unloadFn = nullptr, del = nullptr,
+          setEmuPath = nullptr;
+    AnyFn mapiInit = nullptr, mapiTerm = nullptr, melLoad = nullptr, melOpenArgInit = nullptr, melOpen = nullptr,
+          melControl = nullptr, melStandby = nullptr, melStart = nullptr, melStop = nullptr, melClose = nullptr,
+          melUnload = nullptr;
+
+    bool booted = false;
+    bool dirty = false;     // something was loaded or played since the emulator was initialised
+    bool loaded = false;
+    bool midi = false;      // the loaded file is an SMF
+    bool live = false;
+    int func = 1, fid = 1, mel = 0;
+    int passes = 1;
+    int pendingPosition = 0;
+    bool started = false;
+    std::vector<std::uint8_t> data;
+
+    unsigned char storage[4096];
+    std::uint32_t cfg[16];
+    int vars[4];
+    unsigned char melArg[64];
+    std::vector<std::int32_t> bufL, bufR;  // big enough for the 32-bit samples of the MA-7
+    void* bufs[2];
+
+    int ctl(int number, void* param) { return control(func, fid, number, param, 0); }
+    int ctlValue(int number, int value) {
+        vars[0] = value;
+        vars[1] = 0;
+        return control(func, fid, number, vars, 0);
+    }
+    int melCtl(std::uint32_t cmd, int value) {
+        vars[0] = value;
+        vars[1] = 0;
+        return melControl(mel, cmd, vars);
+    }
+
+    bool resolve(std::string* error);
+    bool boot(std::string* error);
+    void terminate();
+    void closeSequence();
+};
+
+bool Core::Impl::resolve(std::string* error) {
+    int missing = 0;
+    std::string names;
+    auto sym = [&](const char* name) -> AnyFn {
+        AnyFn f = (AnyFn)GetProcAddress(smw, name);
+        if (f == nullptr) {
+            missing++;
+            names += std::string(names.empty() ? "" : ", ") + name;
+        }
+        return f;
+    };
+    init = sym("MaSound_Initialize");
+    term = sym("MaSound_Terminate");
+    devctl = sym("MaSound_DeviceControl");
+    create = sym("MaSound_Create");
+    loadFn = sym("MaSound_Load");
+    openFn = sym("MaSound_Open");
+    control = sym("MaSound_Control");
+    standby = sym("MaSound_Standby");
+    seekFn = sym("MaSound_Seek");
+    startFn = sym("MaSound_Start");
+    stopFn = sym("MaSound_Stop");
+    closeFn = sym("MaSound_Close");
+    unloadFn = sym("MaSound_Unload");
+    del = sym("MaSound_Delete");
+    if (chip == Chip::Ma7) {
+        emuInit = sym("Mapi_EmuInitialize");
+        emuTerm = sym("Mapi_EmuTerminate");
+        generate = sym("Mapi_EmuGenerate");
+        getInfo = sym("Mapi_EmuGetInfo");
+        mapiInit = sym("Mapi_Initialize");
+        mapiTerm = sym("Mapi_Terminate");
+        melLoad = sym("Mapi_Melody_Load");
+        melOpenArgInit = sym("Mapi_Melody_OpenArgInit");
+        melOpen = sym("Mapi_Melody_Open");
+        melControl = sym("Mapi_Melody_Control");
+        melStandby = sym("Mapi_Melody_Standby");
+        melStart = sym("Mapi_Melody_Start");
+        melStop = sym("Mapi_Melody_Stop");
+        melClose = sym("Mapi_Melody_Close");
+        melUnload = sym("Mapi_Melody_Unload");
+    } else {
+        emuInit = sym("MaSound_EmuInitialize");
+        emuTerm = sym("MaSound_EmuTerminate");
+        generate = sym("MaSound_Generate");
+        getInfo = sym("MaSound_GetEmuInfo");
+        setEmuPath = sym("MaSound_SetEmuPath");
+    }
+    if (missing > 0 && error) *error = "the middleware DLL lacks " + names;
+    return missing == 0;
+}
+
+bool Core::Impl::boot(std::string* error) {
+    int r;
+    if (chip == Chip::Ma7) {
+        // cfg: +4 rate, +8 back-end (0: offline), +12 user (spec 1.7)
+        std::memset(cfg, 0, sizeof cfg);
+        cfg[1] = kSampleRate;
+        if ((r = emuInit(0, cfg, 0, 0, 0, 0)) != 0) {
+            if (error) *error = "Mapi_EmuInitialize failed with " + std::to_string(r) + " (is SMAFMMS7EMU.dll beside the DLLs? It must not be)";
+            return false;
+        }
+        if ((r = mapiInit()) != 0) {
+            if (error) *error = "Mapi_Initialize failed with " + std::to_string(r);
+            emuTerm();
+            return false;
+        }
+    } else {
+        // (rate, USER, back-end 0: offline, driven by MaSound_Generate) (spec 1.6)
+        if ((r = emuInit(kSampleRate, options.user, 0)) != 0) {
+            if (error) *error = "MaSound_EmuInitialize failed with " + std::to_string(r);
+            return false;
+        }
+    }
+    std::memset(storage, 0, sizeof storage);
+    if ((r = init(0, storage, 0)) != 0) {
+        if (error) *error = "MaSound_Initialize failed with " + std::to_string(r);
+        if (chip == Chip::Ma7) mapiTerm();
+        emuTerm();
+        return false;
+    }
+    devctl(0x0d, 0, 0, 0);  // initialise the hardware
+    devctl(5, 2, 0, 0);     // the lamp follows the sequence
+    devctl(6, 0, 0, 0);
+    devctl(8, 2, 0, 0);     // the motor follows the sequence
+    devctl(9, 0, 0, 0);
+    booted = true;
+    dirty = false;
+    return true;
+}
+
+void Core::Impl::closeSequence() {
+    if (live) {
+        stopFn(3, fid, 0);
+        closeFn(3, fid, 0);
+        unloadFn(3, fid, 0);
+        del(3);
+        live = false;
+        func = 1;
+        fid = 1;
+        return;
+    }
+    if (!loaded) return;
+    if (chip == Chip::Ma7 && midi) {
+        melStop(mel);
+        melClose(mel);
+        melUnload(mel);
+        mel = 0;
+    } else {
+        stopFn(func, fid, 0);
+        closeFn(func, fid, 0);
+        unloadFn(func, fid, 0);
+        del(func);
+    }
+    loaded = false;
+    midi = false;
+    started = false;
+    func = 1;
+    fid = 1;
+}
+
+void Core::Impl::terminate() {
+    if (!booted) return;
+    closeSequence();
+    term();
+    if (chip == Chip::Ma7) mapiTerm();
+    emuTerm();
+    booted = false;
+}
+
+Core::Core() : impl_(new Impl) {
+    impl_->bufL.assign(65536, 0);
+    impl_->bufR.assign(65536, 0);
+    impl_->bufs[0] = impl_->bufL.data();
+    impl_->bufs[1] = impl_->bufR.data();
+}
+
+Core::~Core() {
+    // The DLLs stay loaded until the process ends: freeing them was never measured without EmuTerminate first, and
+    // the host process is short-lived anyway.
+    if (impl_->open) impl_->terminate();
+    delete impl_;
+}
+
+bool Core::isOpen() const { return impl_->open; }
+Chip Core::chip() const { return impl_->chip; }
+const std::vector<DllInfo>& Core::dlls() const { return impl_->dlls; }
+unsigned Core::pumpRva() const { return impl_->pumpRva; }
+unsigned Core::swallowedEvents() { return (unsigned)g_swallowed; }
+bool Core::loaded() const { return impl_->loaded; }
+bool Core::liveActive() const { return impl_->live; }
+
+bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& options, std::string* error) {
+    Impl& m = *impl_;
+    if (m.open) {
+        if (error) *error = "an engine is already open in this process";
+        return false;
+    }
+    m.chip = chip;
+    m.options = options;
+    m.folder = platform::absolutePath(folderIn);
+    const char* hwName = chip == Chip::Ma7 ? "M7_EmuHw.dll" : "M5_EmuHw.dll";
+    const char* smwName = chip == Chip::Ma7 ? "M7_EmuSmw7.dll" : "M5_EmuSmw5.dll";
+    const std::vector<ManifestEntry>& manifest = options.manifest != nullptr ? *options.manifest : builtinManifest();
+
+    m.dlls.clear();
+    for (const char* name : {hwName, smwName}) {
+        const std::string path = platform::join(m.folder, name);
+        std::vector<std::uint8_t> bytes;
+        std::string readError;
+        if (!platform::readFile(path, &bytes, &readError, 64ull * 1024 * 1024)) {
+            if (error) *error = std::string(name) + " could not be read in " + m.folder + ": " + readError;
+            return false;
+        }
+        DllInfo info;
+        info.file = name;
+        info.sha256 = sha256Hex(bytes.data(), bytes.size());
+        info.version = fileVersion(platform::toWidePath(path));
+        for (const ManifestEntry& e : manifest)
+            if (e.engine == chipName(chip) && lstrcmpiA(e.file.c_str(), name) == 0 && e.sha256 == info.sha256) info.inManifest = true;
+        m.dlls.push_back(info);
+        if (!info.inManifest && !options.acceptUnknown) {
+            if (error)
+                *error = std::string(name) + " in " + m.folder + " is not a build Edifon knows (version " +
+                         (info.version.empty() ? "unknown" : info.version) + ", SHA-256 " + info.sha256 +
+                         "). Run tools\\fetch-engines.cmd, or accept unknown builds.";
+            return false;
+        }
+    }
+
+    const std::wstring wfolder = platform::toWidePath(m.folder);
+    if (chip == Chip::Ma7) {
+        // M7_EmuHw.dll finds itself by its bare name, so its folder must be on the search path (spec 1.7)
+        SetCurrentDirectoryW(platform::widen(m.folder).c_str());
+    }
+    const std::wstring smwPath = platform::toWidePath(platform::join(m.folder, smwName));
+    m.smw = LoadLibraryExW(smwPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (m.smw == nullptr) {
+        if (error) *error = std::string(smwName) + " did not load (error " + std::to_string(GetLastError()) + ")";
+        return false;
+    }
+    if (!m.resolve(error)) return false;
+    if (chip == Chip::Ma5) {
+        // the chip DLL by its full path, not by the search order (spec 1.6, point 5)
+        std::string ansi;
+        if (!ansiPath(platform::widen(platform::join(m.folder, hwName)), &ansi)) {
+            if (error) *error = "the engine folder's path cannot be written in this system's code page: " + m.folder;
+            return false;
+        }
+        m.setEmuPath(ansi.c_str());
+    }
+    m.pumpRva = findPump((const unsigned char*)m.smw, chip);
+    if (m.pumpRva == 0) {
+        if (error) *error = std::string("the sequencer pump was not found in ") + smwName;
+        return false;
+    }
+    m.pump = (PumpFn)((unsigned char*)m.smw + m.pumpRva);
+    void* original = patchImport(m.smw, "KERNEL32.dll", "SetEvent", (void*)guardedSetEvent);
+    if (original == nullptr) {
+        if (error) *error = std::string(smwName) + " does not import SetEvent, so its worker thread cannot be held";
+        return false;
+    }
+    if (original != (void*)guardedSetEvent) g_realSetEvent = (BOOL(WINAPI*)(HANDLE))original;
+    if (!m.boot(error)) return false;
+    m.open = true;
+    return true;
+}
+
+bool Core::reinit(std::string* error) {
+    Impl& m = *impl_;
+    if (!m.open) {
+        if (error) *error = "no engine is open";
+        return false;
+    }
+    m.terminate();
+    if (!m.boot(error)) {
+        m.open = false;
+        return false;
+    }
+    return true;
+}
+
+LoadResult Core::load(core::ByteSpan input) {
+    Impl& m = *impl_;
+    LoadResult res;
+    res.kind = detectFileKind(input);
+    if (!m.open) {
+        res.code = kNotOpen;
+        res.message = "the engine is not running";
+        return res;
+    }
+    if (m.dirty || m.loaded || m.live) {
+        std::string error;
+        if (!reinit(&error)) {
+            res.code = kNotOpen;
+            res.message = "the engine could not be initialised again: " + error;
+            return res;
+        }
+    }
+    m.dirty = true;
+    m.pendingPosition = 0;
+    m.passes = 1;
+    m.started = false;
+
+    if (res.kind == FileKind::Midi) {
+        std::size_t off = 0, len = 0;
+        if (!midiSpan(input, &off, &len)) {
+            res.stage = 2;
+            res.code = -24;  // MASMW_ERROR_UNSUPPORTED, as the reference renderer reports it
+            res.message = "a RIFF file without a MIDI data chunk";
+            return res;
+        }
+        m.data.assign(input.data + off, input.data + off + len);
+        if (m.chip == Chip::Ma5 && mipMutesAllChannels(core::ByteSpan(m.data.data(), m.data.size()))) {
+            res.stage = 2;
+            res.code = -3;  // MASMW_ERROR_RESOURCE_OVER, as the reference renderer reports it
+            res.message = "every channel of this SP-MIDI file needs more than 16 voices; the MA-5 would play it in silence";
+            return res;
+        }
+        int r;
+        if (m.chip == Chip::Ma7) {
+            r = m.melLoad(m.data.data(), (unsigned)m.data.size(), 4, 0);
+            if (r <= 0) {
+                res.stage = 2;
+                res.code = r < 0 ? r : -1;
+                res.message = "the MA-7 refused the MIDI file";
+                return res;
+            }
+            m.mel = r;
+            m.loaded = m.midi = true;
+            std::memset(m.melArg, 0, sizeof m.melArg);
+            m.melOpenArgInit(m.melArg);
+            r = m.melOpen(m.mel, m.melArg);
+            if (r < 0) {
+                m.closeSequence();
+                res.stage = 3;
+                res.code = r;
+                res.message = "the MA-7 could not open the MIDI file";
+                return res;
+            }
+            res.ok = true;
+            res.lengthMs = m.melCtl(kMelLength, 0);
+            return res;
+        }
+        m.func = 5;
+        r = m.create(5);
+        if (r != 5) {
+            res.stage = 1;
+            res.code = r < 0 ? r : -1;
+            res.message = "the MA-5 has no MIDI converter";
+            m.func = 1;
+            return res;
+        }
+    } else {
+        m.data.assign(input.data, input.data + input.size);
+        m.func = 1;
+        const int r = m.create(1);
+        if (r != 1) {
+            res.stage = 1;
+            res.code = r < 0 ? r : -1;
+            res.message = "the SMAF converter could not be created";
+            return res;
+        }
+    }
+    int r = m.loadFn(m.func, m.data.data(), (unsigned)m.data.size(), 1, nullptr, nullptr);
+    if (r < 1) {
+        m.del(m.func);
+        res.stage = 2;
+        res.code = r < 0 ? r : -1;
+        res.message = "the file was refused at load";
+        m.func = 1;
+        return res;
+    }
+    m.fid = r;
+    m.loaded = true;
+    m.midi = res.kind == FileKind::Midi;
+    if ((r = m.openFn(m.func, m.fid, 0, 0)) != 0) {
+        m.closeSequence();
+        res.stage = 3;
+        res.code = r < 0 ? r : -1;
+        res.message = "the file was refused at open";
+        return res;
+    }
+    if ((r = m.standby(m.func, m.fid, 0)) != 0) {
+        m.closeSequence();
+        res.stage = 4;
+        res.code = r < 0 ? r : -1;
+        res.message = "the file was refused at standby";
+        return res;
+    }
+    m.ctlValue(0, 127);
+    m.ctlValue(2, 0);
+    m.ctlValue(1, 100);
+    res.ok = true;
+    res.lengthMs = m.ctl(5, nullptr);
+    return res;
+}
+
+void Core::unload() {
+    Impl& m = *impl_;
+    if (m.open) m.closeSequence();
+}
+
+int Core::start(int passes, int positionMs) {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded) return kNothingLoaded;
+    if (passes < 0 || passes > 32767 || positionMs < -1) return kBadArgument;
+    if (positionMs < 0) positionMs = m.pendingPosition;
+    m.passes = passes;
+    int r;
+    if (m.chip == Chip::Ma7 && m.midi) {
+        if (positionMs != 0) return kNotAvailable;  // Mapi_Melody_Seek's arguments are not established
+        r = m.melCtl(kMelRepeat, passes != 0 ? passes : 1);
+        if (r == 0) r = m.melStandby(m.mel, 0, 0);
+        if (r == 0) r = m.melStart(m.mel);
+        m.started = r == 0;
+        return r;
+    }
+    if (m.chip == Chip::Ma7) m.ctlValue(0x1b, passes);  // the MA-7 reads the pass count here (spec 5.6)
+    r = m.seekFn(m.func, m.fid, positionMs, 0, 0);
+    if (r == 0) r = m.startFn(m.func, m.fid, passes, 0);
+    m.started = r == 0;
+    m.pendingPosition = 0;
+    return r;
+}
+
+int Core::stop() {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded) return kNothingLoaded;
+    m.started = false;
+    if (m.chip == Chip::Ma7 && m.midi) return m.melStop(m.mel);
+    return m.stopFn(m.func, m.fid, 0);
+}
+
+int Core::seek(int positionMs) {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded) return kNothingLoaded;
+    if (positionMs < 0) return kBadArgument;
+    if (m.chip == Chip::Ma7 && m.midi) return kNotAvailable;
+    // Seek works only in the ready state; while playing it is Stop, Seek, Start (spec 5.5)
+    const int state = m.ctl(6, nullptr);
+    if (state == 4) {
+        m.stopFn(m.func, m.fid, 0);
+        return start(m.passes, positionMs);
+    }
+    m.pendingPosition = positionMs;
+    return 0;
+}
+
+int Core::setVolume(int volume) {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded && !m.live) return kNothingLoaded;
+    if (volume < 0 || volume > 127) return kBadArgument;
+    if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelVolume, volume);
+    return m.ctlValue(0, volume);
+}
+
+int Core::setTempo(int percent) {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded) return kNothingLoaded;
+    if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelTempo, percent);
+    return m.ctlValue(1, percent);
+}
+
+int Core::setKey(int semitones) {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded) return kNothingLoaded;
+    if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelKey, semitones);
+    return m.ctlValue(2, semitones);
+}
+
+int Core::getLengthMs() {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.loaded) return kNothingLoaded;
+    if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelLength, 0);
+    return m.ctl(5, nullptr);
+}
+
+int Core::startLive() {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (m.chip != Chip::Ma5) return kNotAvailable;  // spec 4.6: the MA-7 path is not verified
+    if (m.live) return 0;
+    if (m.loaded) return kWrongState;  // a file sequence and a realtime one cannot be open together (spec 4.4)
+    if (m.dirty) {
+        std::string error;
+        if (!reinit(&error)) return kNotOpen;
+    }
+    m.dirty = true;
+    int r = m.create(3);
+    if (r != 3) return r < 0 ? r : -1;
+    r = m.loadFn(3, nullptr, 0, 0, nullptr, nullptr);
+    if (r < 1) {
+        m.del(3);
+        return r < 0 ? r : -1;
+    }
+    m.func = 3;
+    m.fid = r;
+    m.live = true;
+    if ((r = m.openFn(3, m.fid, 0, 0)) != 0 || (r = m.standby(3, m.fid, 0)) != 0) {
+        m.closeSequence();
+        return r < 0 ? r : -1;
+    }
+    m.ctlValue(0, 127);
+    r = m.startFn(3, m.fid, 0, 0);
+    if (r != 0) m.closeSequence();
+    return r;
+}
+
+int Core::midiMessage(const std::uint8_t* bytes, std::size_t size) {
+    Impl& m = *impl_;
+    if (!m.open) return kNotOpen;
+    if (!m.live) return m.chip == Chip::Ma7 ? kNotAvailable : kWrongState;
+    if (bytes == nullptr || size == 0 || size > 65536) return kBadArgument;
+    if (size <= 3) {
+        // short messages are packed little-endian into a dword (spec 4.1)
+        std::uint32_t packed = 0;
+        for (std::size_t i = 0; i < size; i++) packed |= (std::uint32_t)bytes[i] << (8 * i);
+        return m.control(3, m.fid, 7, &packed, 0);
+    }
+    struct {
+        const std::uint8_t* msg;
+        unsigned long size;
+    } message = {bytes, (unsigned long)size};
+    return m.control(3, m.fid, 8, &message, 0);
+}
+
+void Core::render(std::int16_t* out, BlockStatus* status) {
+    Impl& m = *impl_;
+    BlockStatus st;
+    if (!m.open) {
+        std::memset(out, 0, kBlockFrames * 4);
+        if (status) *status = st;
+        return;
+    }
+    g_generateThread = GetCurrentThreadId();
+    if (m.chip == Chip::Ma7) m.generate(m.bufs, kBlockFrames);
+    else m.generate(m.bufL.data(), m.bufR.data(), kBlockFrames);
+    g_generateThread = 0;
+    m.pump();
+    int peakL = 0, peakR = 0;
+    unsigned rails = 0;
+    for (unsigned k = 0; k < kBlockFrames; k++) {
+        int l, r;
+        if (m.chip == Chip::Ma7) {
+            l = m.bufL[k];
+            r = m.bufR[k];
+            l = l > 32767 ? 32767 : (l < -32768 ? -32768 : l);
+            r = r > 32767 ? 32767 : (r < -32768 ? -32768 : r);
+        } else {
+            l = ((const std::int16_t*)m.bufL.data())[k];
+            r = ((const std::int16_t*)m.bufR.data())[k];
+        }
+        out[2 * k] = (std::int16_t)l;
+        out[2 * k + 1] = (std::int16_t)r;
+        const int al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+        if (al > peakL) peakL = al;
+        if (ar > peakR) peakR = ar;
+        rails += (al >= 32766) + (ar >= 32766);
+    }
+    st.peakLeft = (std::int16_t)(peakL > 32767 ? 32767 : peakL);
+    st.peakRight = (std::int16_t)(peakR > 32767 ? 32767 : peakR);
+    st.railSamples = (std::uint16_t)rails;
+    const int info = m.getInfo(4);
+    st.lamp = (info & 1) != 0;
+    st.motor = (info & 2) != 0;
+    if (m.loaded || m.live) {
+        if (m.chip == Chip::Ma7 && m.midi) {
+            st.playing = m.melCtl(kMelState, 0) == 4;
+            st.positionMs = m.melCtl(kMelPosition, 0);
+        } else {
+            st.playing = m.ctl(6, nullptr) == 4;
+            st.positionMs = m.ctl(4, nullptr);
+        }
+    }
+    if (status) *status = st;
+}
+
+}  // namespace edifon::engine

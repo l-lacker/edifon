@@ -13,6 +13,8 @@
 //    A channel that starts on another voice gets a voice select at the start.
 //  - Lanes: volume (the short form when the table has the value), pan, pitch bend, modulation (the short form, the
 //    nearest depth), the pitch bend range (the exclusive 43 04 02); other lanes are left out.
+//  - A channel's starting volume, pan and bend range are written at the start when they differ from the player's
+//    (100, 64, 2).
 //  - Raw events: FF 1n user events, 00 ss [vv] controls and F0 exclusives are written back (see phrase_import.h).
 //  - CNTI: class 0x00, type 0xF0, copy status and count 0 (no restriction); an L1 file carries the song's Info as
 //    options (ST, AN, SW, WW, AW, CR, CA, VN, CN, MI, CD, UD) in Shift-JIS when it can, else UTF-8.

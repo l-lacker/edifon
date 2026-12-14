@@ -207,6 +207,20 @@ std::vector<std::uint8_t> exportPhrase(const Song& song, const PhraseExportOptio
         const std::uint8_t ch = (std::uint8_t)(c << 6);
         // a channel that does not start on voice 0
         if (song.channels[(std::size_t)c].voice != slots[0]) items.push_back(Item{0, 0, seq++, {0x00, (std::uint8_t)(ch | 0x30), (std::uint8_t)slotOf(song.channels[(std::size_t)c].voice)}});
+        // the channel's starting volume, pan and bend range where they differ from the player's (100, 64, 2) and no
+        // point of the lane sets them at the start already
+        {
+            const Channel& chan = song.channels[(std::size_t)c];
+            auto lanePointAt0 = [&](ControlId id) {
+                for (const ControlLane& l : fc.lanes)
+                    if (l.control == id && !l.points.empty() && l.points.front().tick <= 0) return true;
+                return false;
+            };
+            if (chan.volume != 100 && !lanePointAt0(kControlVolume)) items.push_back(Item{0, 1, seq++, {0x00, (std::uint8_t)(ch | 0x3B), (std::uint8_t)(chan.volume & 0x7F)}});
+            if (chan.pan != 64 && !lanePointAt0(kControlPan)) items.push_back(Item{0, 1, seq++, {0x00, (std::uint8_t)(ch | 0x3A), (std::uint8_t)(chan.pan & 0x7F)}});
+            if (chan.bendRange != 2 && !lanePointAt0(kControlBendRange))
+                items.push_back(Item{0, 1, seq++, {0xFF, 0xF0, 0x06, 0x43, 0x04, 0x02, (std::uint8_t)c, (std::uint8_t)std::min<int>(24, chan.bendRange), 0xF7}});
+        }
         for (const VoiceChange& vc : fc.voiceChanges) items.push_back(Item{tickOf(vc.tick), 0, seq++, {0x00, (std::uint8_t)(ch | 0x30), (std::uint8_t)(slotOf(vc.voice) & 0x7F)}});
         for (const ControlLane& lane : fc.lanes) {
             for (const ControlPoint& p : lane.points) {

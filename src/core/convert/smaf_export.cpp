@@ -248,10 +248,8 @@ Bytes fileWaveMessage(const Sample& s, Chip chip) {
     return smaf::encodeWaveMessage(m);
 }
 
-// A wavetable wave message for a sample (message 03; MA-7: 23), or empty.
-Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* dropped) {
-    const audio::WaveTarget t = chip == Chip::MA3 ? audio::WaveTarget::WavetableMa3 : audio::WaveTarget::WavetableMa5;
-    const audio::FittedWave f = fitSample(s, t, tbMs, 0, fin);
+// A wavetable wave message for a sample encoded again (message 03; MA-7: 23), or empty when it could not be.
+Bytes waveMessage(const Sample& s, Chip chip, const audio::FittedWave& f, Dropped* dropped) {
     if (!f.ok) {
         dropped->add("sounds that could not be encoded for the chip");
         return Bytes();
@@ -262,6 +260,37 @@ Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* 
     m.flags = s.fileHeader.size() == 1 ? s.fileHeader[0] : 0;
     m.samples = f.wave;
     return smaf::encodeWaveMessage(m);
+}
+
+// A wavetable voice that plays a wave encoded again takes what the encoding made of it: the rate (Fs, scaled as the
+// wave was resampled, so that a voice tuned apart stays apart), the format (MODE) and the loop and end points (LP,
+// EP), which must lie in the new wave or the chip plays whatever memory follows it. The points come from the sample's
+// loop where the user edited the loop, or where the voice's points were the loop import read (sample.h: the first
+// voice's LP and EP); otherwise the voice's own points follow the rate and stay inside the wave.
+void fitWaveVoice(Voice* v, const Sample& s, const audio::FittedWave& f, const std::vector<audio::Loop>* importedLoops) {
+    if (!f.ok) return;
+    const std::uint32_t was = s.sound.rate, now = f.description.rate;
+    auto scaled = [&](std::uint32_t p) { return was != 0 && now != was ? (std::uint32_t)(((std::uint64_t)p * now + was / 2) / was) : p; };
+    const std::uint32_t fs = scaled(v->wave.fs);
+    v->wave.fs = (std::uint16_t)std::max<std::uint32_t>(1, std::min<std::uint32_t>(65535, fs));
+    v->wave.mode = audio::codingToWavetableMode(f.description.coding);
+    const std::size_t frames = f.result.frames();
+    if (frames == 0) return;
+    const bool loopEdited = importedLoops == nullptr || *importedLoops != s.sound.loops;
+    const bool wasTheLoop = importedLoops != nullptr && !importedLoops->empty() && (*importedLoops)[0].start == v->wave.loop && (*importedLoops)[0].end == v->wave.end;
+    std::uint32_t lp, ep;
+    if (!f.result.loops.empty() && (loopEdited || wasTheLoop)) {
+        lp = f.result.loops[0].start;
+        ep = f.result.loops[0].end;
+    } else {
+        lp = scaled(v->wave.loop);
+        ep = scaled(v->wave.end);
+    }
+    const std::uint32_t top = (std::uint32_t)std::min<std::size_t>(frames, 65535);  // Yamaha's files end a wave at EP = its length
+    ep = std::min(ep, top);
+    lp = std::min(lp, ep);
+    v->wave.loop = (std::uint16_t)lp;
+    v->wave.end = (std::uint16_t)ep;
 }
 
 // MA-2: the drum kit a channel plays from the built-in voices, or -1. An MA-2 drum sound is one voice per key (bank
@@ -1221,12 +1250,36 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     std::set<int> wavesWritten;  // wave IDs of wavetable samples written
     // a voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's
     auto defaultAt = [&](int g, const VoiceRef& r, int key, Voice* v) { return defaultVoiceAt(song, options, handy, g, r, key, v); };
+    // the wavetable waves encoded again (edited ones), once each, by wave ID: their messages and the voices that play
+    // them are written from the same encoding
+    const audio::WaveTarget wavetable = wavetableTarget(song.target.chip);
+    std::map<int, audio::FittedWave> refits;
+    auto waveSample = [&](int id) -> std::shared_ptr<const Sample> {
+        for (const std::shared_ptr<const Sample>& s : song.samples)
+            if (s && s->use == Sample::Use::VoiceWave && s->waveNumber == id) return s;
+        return nullptr;
+    };
+    auto refitOf = [&](const Sample& s) -> const audio::FittedWave& {
+        auto it = refits.find(s.waveNumber);
+        if (it == refits.end()) it = refits.emplace(s.waveNumber, fitSample(s, wavetable, tbMs, 0, fin)).first;
+        return it->second;
+    };
     auto voiceMessage = [&](int index) -> Bytes {
         if (index < 0 || index >= (int)song.voices.size() || !song.voices[(std::size_t)index]) return Bytes();
         Voice v = *song.voices[(std::size_t)index];
         if (v.chip != song.target.chip && !clampVoice(&v, song.target.chip)) {
             dropped->add("voices that cannot be fitted to the chip");
             return Bytes();
+        }
+        if ((v.kind == VoiceKind::Wave || v.kind == VoiceKind::AlWave) && !v.wave.rom) {
+            const std::shared_ptr<const Sample> s = waveSample(v.wave.waveId);
+            if (s && !sampleUnedited(s, source, wavetable)) {
+                const std::vector<audio::Loop>* importedLoops = nullptr;
+                if (source != nullptr)
+                    for (const std::shared_ptr<const Sample>& p : source->imported.samples)
+                        if (p && p->use == Sample::Use::VoiceWave && p->waveNumber == s->waveNumber) importedLoops = &p->sound.loops;
+                fitWaveVoice(&v, *s, refitOf(*s), importedLoops);
+            }
         }
         return smaf::encodeVoiceMessage(v);
     };
@@ -1251,8 +1304,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                     wavesWritten.insert(id);
                     // this message's bytes only for the very sample it gave; another sample of the ID (the one it
                     // gave was removed) is written from its own bytes or encoded again
-                    const bool unedited = sampleUnedited(s, source, wavetableTarget(song.target.chip));
-                    const Bytes msg = unedited && s.get() == was ? m.bytes : unedited ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+                    const bool unedited = sampleUnedited(s, source, wavetable);
+                    const Bytes msg = unedited && s.get() == was ? m.bytes : unedited ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, refitOf(*s), dropped);
                     setup.insert(setup.end(), msg.begin(), msg.end());
                     out.waveBytes += msg.size();
                 }
@@ -1271,7 +1324,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         for (const std::shared_ptr<const Sample>& s : song.samples) {
             if (!s || s->use != Sample::Use::VoiceWave || wavesWritten.count(s->waveNumber)) continue;
             wavesWritten.insert(s->waveNumber);
-            const Bytes msg = sampleUnedited(s, source, wavetableTarget(song.target.chip)) ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+            const Bytes msg = sampleUnedited(s, source, wavetable) ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, refitOf(*s), dropped);
             if (msg.empty()) continue;
             setup.insert(setup.end(), msg.begin(), msg.end());
             out.waveBytes += msg.size();

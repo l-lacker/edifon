@@ -501,6 +501,119 @@ TEST_CASE("review 6, 11: a wave ID given to another sound takes that sound's byt
     CHECK(waves == 1);
 }
 
+TEST_CASE("review 6, 8: the voices of a wavetable wave encoded again get its rate, format and points") {
+    Target t;
+    t.chip = edifon::core::Chip::MA5;
+    Song s = makeEmptySong(t);
+    Sample w;
+    w.name = "Wave";
+    w.sound.rate = 8000;
+    for (int i = 0; i < 8000; i++) w.sound.samples.push_back((std::int16_t)((i / 4) % 2 == 0 ? 6000 : -6000));
+    w.use = Sample::Use::VoiceWave;
+    w.waveNumber = 0;
+    w.coding = audio::WaveCoding::Adpcm4;
+    w.rate = 8000;
+    addSample(s, w);
+    // two voices of the wave with their own points
+    for (int k = 0; k < 2; k++) {
+        Voice v = makeVoice(edifon::core::Chip::MA5, VoiceKind::Wave);
+        v.place.bankMsb = 0x7C;
+        v.place.bankLsb = 1;
+        v.place.program = (std::uint8_t)k;
+        v.wave.rom = false;
+        v.wave.waveId = 0;
+        v.wave.fs = (std::uint16_t)(k == 0 ? 8000 : 12000);
+        v.wave.mode = 0;
+        v.wave.loop = (std::uint16_t)(k == 0 ? 2000 : 100);
+        v.wave.end = (std::uint16_t)(k == 0 ? 7999 : 3000);
+        const int index = addVoice(s, v);
+        s.channels[(std::size_t)k].voice = VoiceRef::song(index);
+        Note n;
+        n.start = 0;
+        n.length = 480;
+        n.key = 60;
+        addNote(editPart(s, 0, k), n);
+    }
+    const Song opened = importSmaf(ByteSpan(exportSmaf(s, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr);
+    int wi = -1;
+    for (int i = 0; i < (int)opened.samples.size(); i++)
+        if (opened.samples[(std::size_t)i]->use == Sample::Use::VoiceWave) wi = i;
+    REQUIRE(wi >= 0);
+    // import gives the sample the first voice's loop
+    REQUIRE(opened.samples[(std::size_t)wi]->sound.loops.size() == 1);
+    CHECK(opened.samples[(std::size_t)wi]->sound.loops[0].start == 2000);
+    CHECK(opened.samples[(std::size_t)wi]->sound.loops[0].end == 7999);
+    auto wavesOf = [](const Song& song, std::vector<WaveData>* out, std::size_t* frames) {
+        out->clear();
+        for (const auto& v : song.voices)
+            if (v && v->kind == VoiceKind::Wave) out->push_back(v->wave);
+        for (const auto& x : song.samples)
+            if (x->use == Sample::Use::VoiceWave) *frames = x->sound.frames();
+    };
+    std::vector<WaveData> waves;
+    std::size_t frames = 0;
+    // louder only: the same length, so every voice keeps its own points
+    {
+        Song louder = opened;
+        Sample& e = editSample(louder, wi);
+        for (std::int16_t& v : e.sound.samples) v = (std::int16_t)(v + v / 4);
+        e.fileWave.clear();
+        e.fileHeader.clear();
+        wavesOf(importSmaf(ByteSpan(exportSmaf(louder, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr), &waves, &frames);
+        REQUIRE(waves.size() == 2);
+        CHECK(waves[0].loop == 2000);
+        CHECK(waves[0].end == 7999);
+        CHECK(waves[1].loop == 100);
+        CHECK(waves[1].end == 3000);
+    }
+    // cut to its first 4000 frames: the loop is gone with the cut, and no point lies past the new end
+    {
+        Song cut = opened;
+        Sample& e = editSample(cut, wi);
+        audio::trim(e.sound, 0, 4000);
+        e.fileWave.clear();
+        e.fileHeader.clear();
+        wavesOf(importSmaf(ByteSpan(exportSmaf(cut, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr), &waves, &frames);
+        REQUIRE(waves.size() == 2);
+        CHECK(frames <= 4100);
+        for (const WaveData& d : waves) {
+            CHECK(d.end <= frames);
+            CHECK(d.loop <= d.end);
+        }
+        CHECK(waves[1].loop == 100);
+        CHECK(waves[1].end == 3000);
+    }
+    // a new loop set in the sample: every voice plays it
+    {
+        Song looped = opened;
+        Sample& e = editSample(looped, wi);
+        e.sound.loops.assign(1, audio::Loop{1000, 5000});
+        e.fileWave.clear();
+        e.fileHeader.clear();
+        wavesOf(importSmaf(ByteSpan(exportSmaf(looped, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr), &waves, &frames);
+        REQUIRE(waves.size() == 2);
+        for (const WaveData& d : waves) {
+            CHECK(d.loop == 1000);
+            CHECK(d.end == 5000);
+        }
+    }
+    // asked for 16000 Hz: resampled, so each voice's rate and points double
+    {
+        Song faster = opened;
+        Sample& e = editSample(faster, wi);
+        e.rate = 16000;
+        e.fileWave.clear();
+        e.fileHeader.clear();
+        wavesOf(importSmaf(ByteSpan(exportSmaf(faster, SmafExportOptions(), nullptr)), SmafImportOptions(), nullptr), &waves, &frames);
+        REQUIRE(waves.size() == 2);
+        CHECK(waves[0].fs == 16000);
+        CHECK(waves[1].fs == 24000);
+        CHECK(waves[1].loop == 200);
+        CHECK(waves[1].end == 6000);
+        CHECK(waves[0].end <= frames);
+    }
+}
+
 TEST_CASE("review 6, 7: a graphics track of another number than 0 is the one replaced") {
     const Bytes made = exportSmaf(pictureTune(), SmafExportOptions(), nullptr);
     REQUIRE(!made.empty());

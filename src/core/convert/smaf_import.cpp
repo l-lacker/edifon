@@ -376,6 +376,14 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         }
         Findings wf;
         if (mayDecode(s.fileDescription, s.fileWave.size())) s.sound = audio::decodeWave(ByteSpan(s.fileWave), s.fileDescription, &wf);
+        // the loop of the first voice that plays it (LP to EP), as the sample's loop: edits move it with the sound,
+        // and the exporter gives it back to the voices (smaf_export.cpp fitWaveVoice). Yamaha's files end a wave at
+        // EP up to its length, one past the last frame, which a loop of the sound cannot hold.
+        if (found != voiceOfWave.end() && s.sound.frames() > 0) {
+            const std::uint32_t last = (std::uint32_t)s.sound.frames() - 1;
+            const audio::Loop l{std::min<std::uint32_t>(found->second->wave.loop, last), std::min<std::uint32_t>(found->second->wave.end, last)};
+            if (l.start <= l.end) s.sound.loops.push_back(l);
+        }
         s.coding = s.fileDescription.coding;
         s.rate = s.fileDescription.rate;
         song.samples[pending.first] = std::make_shared<const Sample>(std::move(s));

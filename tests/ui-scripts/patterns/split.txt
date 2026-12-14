@@ -2,10 +2,8 @@
 11 click
 14 move 180 156
 15 click
-20 move 840 650
-21 click
+20 press enter
 30 shot build/ui-shots/patterns/split-dialog.png
-32 move 976 650
-33 click
+32 press escape
 40 shot build/ui-shots/patterns/split-playlist.png
 42 quit

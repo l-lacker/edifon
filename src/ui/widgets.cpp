@@ -78,8 +78,10 @@ bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Ico
         face = hovered ? lighten(t.c.accent, 0.10f) : t.c.accent;
         text = t.c.accentText;
     } else if (latched) {
-        face = mix(t.c.raised, t.c.accent, 0.55f);
-        text = t.c.textBright;
+        // latched in and lit: pressed, a warm face and amber writing. Only the main action is a full amber button,
+        // so that it stays the one thing that stands out.
+        face = mix(t.c.raised, t.c.accent, hovered ? 0.26f : 0.18f);
+        text = t.c.accentInk;
     } else if (hovered) {
         face = t.c.raisedHover;
         text = t.c.textBright;
@@ -169,10 +171,10 @@ bool iconButton(const char* strId, Icon icon, bool on, ImU32 onColor, float side
     ImDrawList* dl = window->DrawList;
     Fade fade(dl);
     if (onColor == 0) onColor = t.c.accent;
-    const ImU32 face = on ? mix(t.c.raised, onColor, 0.35f) : (hovered ? t.c.raisedHover : t.c.raised);
+    const ImU32 face = on ? mix(t.c.raised, onColor, hovered ? 0.26f : 0.18f) : (hovered ? t.c.raisedHover : t.c.raised);
     drawSurface(dl, bb.Min, bb.Max, (held || on) ? Surface::Pressed : Surface::Raised, face, t.rounding);
     ImGui::RenderNavCursor(bb, id);
-    const ImU32 ink = on ? lighten(onColor, 0.35f) : (hovered ? t.c.textBright : t.c.text);
+    const ImU32 ink = on ? (onColor == t.c.accent ? t.c.accentInk : onColor) : (hovered ? t.c.textBright : t.c.text);
     const ImVec2 c = bb.GetCenter() + (held ? ImVec2(0, 1) : ImVec2(0, 0));
     const float iconSize = px(16.0f);
     drawIcon(dl, icon, c + ImVec2(0, 1), iconSize, t.c.textShade);

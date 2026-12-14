@@ -591,7 +591,7 @@ void toolbar(App& a) {
                     const float w = ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22);
                     const ImVec2 at = ImGui::GetCursorScreenPos();
                     if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
-                    const ImU32 ink = on ? t.c.textBright : t.c.text;
+                    const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
                     ImDrawList* wdl = ImGui::GetWindowDrawList();
                     drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
                     wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);

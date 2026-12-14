@@ -204,7 +204,8 @@ void paintRows(ImDrawList* dl, const PaintFrame& f) {
     for (int row = first; row <= last; row++) {
         const float ya = f.rows.rowTop(row), yb = f.rows.rowBottom(row);
         if (row >= f.rowCount) {
-            rectFill(dl, r.Min.x, ya, r.Max.x, r.Max.y, t.c.inset);
+            // under the last row: shaded, not a hole (the inset colour is near white in the light theme)
+            rectFill(dl, r.Min.x, ya, r.Max.x, r.Max.y, withAlpha(t.c.outline, 0.16f));
             break;
         }
         if (row % 2 == 1) rectFill(dl, r.Min.x, ya, r.Max.x, yb, mix(t.c.lane, t.c.outline, 0.07f));

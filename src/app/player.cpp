@@ -172,7 +172,7 @@ struct Player::Impl {
         std::string why;
     };
     platform::Queue<SizeResult> sizeResults;
-    std::uint64_t sizeSeen = 0, sizeAsked = 0;
+    std::uint64_t sizeSeen = 0, sizeAsked = 0, sizeFloor = 0;
     double sizeChangedAt = 0.0;
     bool sizeBusy = false;
     SizeResult size;
@@ -209,7 +209,8 @@ struct Player::Impl {
     std::atomic<std::uint32_t> silentRun{0}, longestSilence{0};
     std::atomic<int> measureSilence{0};
     std::atomic<int> latencyMs{0};      // of the device, set by the play worker
-    std::atomic<std::uint32_t> deviceRate{48000};
+    // the callback's rate: always the output's own format (miniaudio converts to the device's rate after it)
+    static constexpr std::uint32_t kMixRate = 48000;
     std::int16_t mixBuffer[4096 * 2];
 
     // A recorded sound being previewed, at the device's rate: made on the play worker, read by the callback, freed
@@ -243,6 +244,7 @@ struct Player::Impl {
     std::string outputDevice;
     engine::Client hosts[2][2];  // [chip][slot]
     int activeChip = -1, activeSlot = -1;
+    bool smafRefused = false;    // the engine refused this start's SMAF file: its edits compile MIDI at once
     bool haveLastJob = false;
     PlayJob lastJob;             // to start again after a host died
     double lastJobOffsetMs = 0.0;
@@ -344,10 +346,12 @@ void Player::Impl::mixClicks(engine::Client* p, std::int16_t* out, std::uint32_t
         for (unsigned k = 0; k < count && !list.empty(); k++) {
             if (!marks[k].valid) continue;
             const std::uint32_t f0 = marks[k].frame, f1 = k + 1 < count ? marks[k + 1].frame : frames;
-            const double from = marks[k].ms + offset, to = from + (double)(f1 - f0) * 10.0 / (double)engine::kBlockFrames;
+            const double perFrame = marks[k].msPerFrame;
+            if (perFrame <= 0.0) continue;
+            const double from = marks[k].ms + offset, to = from + (double)(f1 - f0) * perFrame;
             auto it = std::lower_bound(list.begin(), list.end(), from, [](const Beat& b, double ms) { return b.ms < ms; });
             for (; it != list.end() && it->ms < to && starts < 8; ++it) {
-                startFrame[starts] = f0 + (std::uint32_t)((it->ms - from) * (double)engine::kBlockFrames / 10.0);
+                startFrame[starts] = f0 + (std::uint32_t)((it->ms - from) / perFrame);
                 startAccent[starts] = it->accent;
                 starts++;
             }
@@ -458,7 +462,6 @@ bool Player::Impl::ensureOutput(const std::string& device, int bufferMs) {
     outputOpen = true;
     outputDevice = device;
     latencyMs.store((int)(output.latencyMs() + 0.5));
-    if (output.format().sampleRate > 0) deviceRate.store(output.format().sampleRate);
     return true;
 }
 
@@ -567,7 +570,7 @@ void Player::Impl::runSoundPreview(std::uint64_t jobSerial, std::uint64_t forGen
         return;
     }
     // to the device's rate here, never in the callback
-    const std::uint32_t rate = deviceRate.load();
+    const std::uint32_t rate = kMixRate;
     std::unique_ptr<SoundPlay> sp(new SoundPlay);
     sp->channels = sound->channels;
     if (sound->rate == rate) {
@@ -606,7 +609,7 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     const core::TimeMap oldTime = lastJob.song.time;
     const engine::PlayStatus os = old->status(false);
     if (!os.valid) return false;
-    const PlaybackProgram whole = compileForPlayback(job.song, job.songMode, job.pattern, 0);
+    const PlaybackProgram whole = compileForPlayback(job.song, job.songMode, job.pattern, 0, !smafRefused);
     const core::TimeMap& newTime = whole.song.time;
     const core::Tick target = oldTime.msToTicks(os.positionMs + lastJobOffsetMs + marginMs);
     if (target >= whole.length) return false;  // the end, or the turn of a loop, is near
@@ -614,7 +617,7 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     double startMs = targetMs - prerollMs;
     if (startMs < 0.0) startMs = 0.0;
     const bool cut = chip == kChipMa7;  // the MA-7 cannot seek in a MIDI file: its file begins at the start instead
-    const PlaybackProgram program = cut ? compileForPlayback(job.song, job.songMode, job.pattern, newTime.msToTicks(startMs)) : whole;
+    const PlaybackProgram program = cut ? compileForPlayback(job.song, job.songMode, job.pattern, newTime.msToTicks(startMs), !smafRefused) : whole;
     const double offsetMs = cut ? newTime.ticksToMs(program.fromTick) : 0.0;
     // a cut file must not loop its tail: once through, and the main thread starts the whole again at its end
     const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
@@ -684,7 +687,8 @@ void Player::Impl::runPlay(PlayJob job) {
     }
     // the MA-5 seeks inside the file; the MA-7's MIDI player cannot (spec 4.6 and section 12), so its file is cut
     const bool cut = chip == kChipMa7;
-    PlaybackProgram program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0);
+    if (!job.followCurrent) smafRefused = false;  // a new start tries SMAF again
+    PlaybackProgram program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, !smafRefused);
     double offsetMs = cut ? program.song.time.ticksToMs(program.fromTick) : 0.0;
     double seekMs = cut ? 0.0 : program.song.time.ticksToMs(job.fromTick < program.length ? job.fromTick : 0);
     int slot = 0;
@@ -702,6 +706,7 @@ void Player::Impl::runPlay(PlayJob job) {
         char why[200];
         std::snprintf(why, sizeof why, "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
                       r.message.c_str());
+        smafRefused = true;
         program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, false);
         program.fallback = why;
         offsetMs = cut ? program.song.time.ticksToMs(program.fromTick) : 0.0;
@@ -787,7 +792,7 @@ void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGenerati
         failed(forGeneration, true);
         return;
     }
-    engine::Client* c5 = ensureHost(kChipMa5, 0);
+    engine::Client* c5 = engine::findEngineFolder(engine::Chip::Ma5).empty() ? nullptr : ensureHost(kChipMa5, 0);
     engine::LoadResult r5, r7;
     engine::Client* c = nullptr;
     if (c5 != nullptr) {
@@ -1066,6 +1071,7 @@ void Player::Impl::updateSize(const App& a, double now) {
     SizeResult r;
     while (sizeResults.tryPop(&r)) {
         sizeBusy = false;
+        if (r.revision < sizeFloor) continue;
         size = r;
         if (!r.known && r.why != sizeWhyNoted) {
             sizeWhyNoted = r.why;
@@ -1147,6 +1153,7 @@ void Player::stop() {
 void Player::reset() {
     Impl& m = *impl_;
     m.size = Impl::SizeResult();  // of the document before: not shown for the new one
+    m.sizeFloor = app().doc.revision();  // nor an answer for it still being made
     if (m.previewing) stopPreview();
     if (m.playing) stop();
     m.stoppedAt = 0;
@@ -1368,7 +1375,7 @@ std::size_t Player::soundPreviewFrames() const {
     // what the device has taken, less what is still in its buffer, as a part of the whole, in frames of the sound
     const double total = (double)m.soundTotal.load();
     if (total <= 0.0) return 0;
-    double taken = (double)m.soundPos.load() - (double)m.latencyMs.load() * (double)m.deviceRate.load() / 1000.0;
+    double taken = (double)m.soundPos.load() - (double)m.latencyMs.load() * (double)m.kMixRate / 1000.0;
     if (taken < 0.0) taken = 0.0;
     if (taken >= total) return m.soundFrames;
     return (std::size_t)(taken / total * (double)m.soundFrames);

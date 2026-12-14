@@ -21,7 +21,7 @@ public:
     // positionMs without remembering the answer (for a const look between frames); never less than the last answer.
     double peekMs(double nowMs) const;
     // The position at a moment that may lie before the last report (a key pressed earlier in the frame): moved back
-    // from the last report by the time between, never before the start; for stamping, not for showing.
+    // from the last report by the time between, never below 0; for stamping, not for showing.
     double atMs(double whenMs) const;
 
 private:

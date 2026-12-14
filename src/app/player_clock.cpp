@@ -57,7 +57,7 @@ double PositionClock::atMs(double whenMs) const {
     double since = whenMs - baseAt_;
     if (since > step_) since = step_;
     const double p = base_ + since;
-    return p < start_ ? start_ : p;
+    return p < 0.0 ? 0.0 : p;  // before the start is fine: a key pressed before a recompile or a loop's turn
 }
 
 bool RecompileGate::update(std::uint64_t revision, bool inGesture, double nowMs) {

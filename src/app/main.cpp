@@ -13,6 +13,8 @@
 //                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
 //                       down, home, end, ctrl, shift, alt)
 //   --hidden            do not show the window
+//                       (a run with --shot, --script or --hidden ends with code 3 and a line on standard error when
+//                       there is no display to draw on: a locked or disconnected session has no Direct3D device)
 //   --gallery           open the control gallery
 //   --demo              start with the demo tune open
 //   --theme <name>      slate, carbon, graphite, olive or silver
@@ -589,6 +591,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
     if (!createDevice(hwnd)) {
         destroyDevice();
+        if (automated) {
+            // nobody is there to read a box; a locked or disconnected session has no Direct3D device to give
+            std::fprintf(stderr, "edifon: Direct3D 9 could not be started (the session may be locked or disconnected); no picture can be taken\n");
+            return 3;
+        }
         MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -643,6 +650,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     bool done = false;
     g_wakeFrames = 3;
     std::int64_t lastPresent = edifon::platform::monotonicMicros();
+    int lostWaits = 0;  // how long the display has been gone, in waits of 10 ms
     while (!done) {
         // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
         if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
@@ -657,7 +665,21 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
         if (g_deviceLost) {
             const HRESULT hr = g_device->TestCooperativeLevel();
-            if (hr == D3DERR_DEVICELOST) { Sleep(10); continue; }
+            if (hr == D3DERR_DEVICELOST) {
+                // The screen is locked, the session disconnected or the display asleep. A person's window waits for
+                // them to come back; a run without a person would wait for ever, so it gives up after five seconds.
+                if (automated && ++lostWaits > 500) {
+                    std::fprintf(stderr, "edifon: the display is not available (the session may be locked or disconnected); no picture can be taken\n");
+                    ImGui_ImplDX9_Shutdown();
+                    ImGui_ImplWin32_Shutdown();
+                    ImGui::DestroyContext();
+                    destroyDevice();
+                    return 3;
+                }
+                Sleep(10);
+                continue;
+            }
+            lostWaits = 0;
             if (hr == D3DERR_DEVICENOTRESET) resetDevice();
             g_deviceLost = false;
         }

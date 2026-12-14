@@ -1,0 +1,6 @@
+10 move 148 14
+11 click
+14 move 180 156
+15 click
+30 shot build/ui-shots/patterns/open.png
+32 quit

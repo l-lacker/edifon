@@ -93,7 +93,9 @@ things to go: they tell a beginner what things are. When one row cannot hold eve
 window buttons move to a row of their own under the toolbar, left aligned, with their names (View > Window buttons
 hides that row). Only then does the first row give way, in this order: the level meter becomes short; it goes; the
 problem light loses its words; the chip button shows the chip without its mode, the handset's lamps go and the gaps
-narrow; last, in a window narrower than about 1024 pixels at 100 %, the displays lose their captions.
+narrow; in a window narrower than about 1024 pixels at 100 % the displays lose their captions; and when even that
+is too wide (a small window at 150 %) the size display, then the voices display, then the problem light go (the
+Problems window still lists everything).
 
 ## Working
 

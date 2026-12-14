@@ -436,10 +436,11 @@ void formatPosition(const App& a, char* out, std::size_t size) {
 // by step, so that nothing ever overlaps:
 //   0  everything;  1  a short level meter;  2  no level meter;  3  the problem count without words;  4  the chip
 //   button without the chip's mode, the handset's lamps and some air between the groups go;  5  the displays
-//   without captions (only in a window narrower than about 1024 pixels at 100 %).
+//   without captions (only in a window narrower than about 1024 pixels at 100 %);  6  no size display;  7  no
+//   voices display either;  8  no problem light (the Problems window, F11, still has it all).
 // The width of the first row is measured at each step when it is drawn and remembered for the scale and language.
 struct ToolbarFit {
-    float needed[6] = {0, 0, 0, 0, 0, 0};  // the first row's width without the window buttons, per step (0: not measured)
+    float needed[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};  // the first row's width without the window buttons, per step (0: not measured)
     float scale = 0.0f;
     std::string language;
 };
@@ -455,7 +456,7 @@ void toolbarReset() {
 
 int toolbarLevel(float width) {
     int level = 0;
-    while (level < 5 && g_fit.needed[level] > width) level++;
+    while (level < 8 && g_fit.needed[level] > width) level++;
     return level;
 }
 
@@ -614,18 +615,24 @@ void toolbar(App& a) {
 
         ImGui::SameLine(0, compact ? px(3) : px(6));
         chipButton(a, compact ? 56.0f : 78.0f, compact);
-        ImGui::SameLine(0, px(4));
-        problemsLight(a, level < 3);
-        ImGui::SameLine(0, px(6));
+        if (level < 8) {
+            ImGui::SameLine(0, px(4));
+            problemsLight(a, level < 3);
+        }
         const Player::Meters meters = a.player.meters();
-        char voices[24];
-        if (meters.voicesMax > 0) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
-        else std::snprintf(voices, sizeof voices, "%d", meters.voices);
-        lcd("##voices", voices, 50, captions ? TR("VOICES") : nullptr);
-        hint(TR("Voices sounding now, and the most this chip can play at once"));
-        ImGui::SameLine(0, px(4));
-        lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
-        hint(TR("Size of the finished file"));
+        if (level < 7) {
+            ImGui::SameLine(0, px(6));
+            char voices[24];
+            if (meters.voicesMax > 0) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
+            else std::snprintf(voices, sizeof voices, "%d", meters.voices);
+            lcd("##voices", voices, 50, captions ? TR("VOICES") : nullptr);
+            hint(TR("Voices sounding now, and the most this chip can play at once"));
+        }
+        if (level < 6) {
+            ImGui::SameLine(0, px(4));
+            lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
+            hint(TR("Size of the finished file"));
+        }
         if (level < 2) {
             ImGui::SameLine(0, px(8));
             ImGui::BeginGroup();

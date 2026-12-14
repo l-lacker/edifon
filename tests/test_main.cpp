@@ -43,6 +43,22 @@ int echoWide() {
     return 0;
 }
 
+// Uses a page of stack a call until the stack is gone (the crash handler must still report).
+volatile int g_keepGoing = 1;
+int overflowStack(int depth) {
+    volatile char page[4096];
+    page[0] = (char)depth;
+    if (g_keepGoing) return overflowStack(depth + 1) + page[0];
+    return page[0];
+}
+
+DWORD WINAPI faultAfter(void* go) {
+    WaitForSingleObject((HANDLE)go, INFINITE);
+    volatile int* nowhere = nullptr;
+    *nowhere = 2;
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -79,6 +95,14 @@ int main(int argc, char** argv) {
                 if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
             });
             if (std::strcmp(argv[3], "throw") == 0) throw std::runtime_error("nobody catches this");
+            if (std::strcmp(argv[3], "stack") == 0) return overflowStack(0);
+            if (std::strcmp(argv[3], "two") == 0) {
+                // two threads fault at about the same moment: one report, the hook, and the process ends
+                HANDLE go = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                HANDLE other = CreateThread(nullptr, 0, faultAfter, go, 0, nullptr);
+                (void)other;
+                SetEvent(go);
+            }
             volatile int* nowhere = nullptr;
             *nowhere = 1;
             return 0;

@@ -1,0 +1,20 @@
+10 move 108 14
+12 click
+16 move 119 276
+18 click
+24 move 321 463
+26 click
+32 text Hap-py birth-day
+40 move 423 511
+42 click
+50 move 283 659
+52 click
+58 text Second
+62 move 423 511
+63 click
+70 shot out/undo-two-rows.png
+74 key ctrl down
+75 press z
+76 key ctrl up
+84 shot out/undo-no-selection.png
+88 quit

@@ -28,5 +28,7 @@ const char* formatName(core::FileKind kind);
 // The hooks of the batch runner with the file functions of the platform module and the registered readers and
 // writers. The callbacks for progress, results and cancelling are left empty for the caller.
 core::BatchHooks batchHooks();
+// What the batch writes for "Ringtone (MMF)": a ringtone, also for a SMAF Phrase song (the file is named .mmf).
+bool writeBatchRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings);
 
 }  // namespace edifon::app

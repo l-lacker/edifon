@@ -560,6 +560,9 @@ void filesPanel(App& a) {
 
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false) && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) s.focusSearch = true;
+    // The rows point at nodes of the tree. A refresh from the menu at the end of the last frame, or new places above,
+    // freed some of those nodes; handleKeys reads the selected row, so the rows are rebuilt before it.
+    if (s.dirty) rebuild(s);
     handleKeys(a, s);
 
     drawToolbar(s);

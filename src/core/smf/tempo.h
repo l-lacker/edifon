@@ -53,7 +53,8 @@ public:
     // share a time, and the last of them is returned.
     std::uint64_t microsToTick(std::uint64_t micros) const;
     std::uint32_t microsPerQuarterAt(std::uint64_t tick) const;
-    // Bar and beat of a tick. A time signature that does not start on a bar boundary starts a new bar.
+    // Bar and beat of a tick. A time signature that does not start on a bar boundary starts a new bar. A bar number
+    // that does not fit 32 bits (one-tick bars late in a long file) is given as 4294967295.
     BarBeat tickToBarBeat(std::uint64_t tick) const;
     // The tick where a bar and beat (both from 1) start; a beat or bar past the end of its segment is extended
     // with the same signature.

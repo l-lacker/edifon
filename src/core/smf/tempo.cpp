@@ -153,7 +153,8 @@ BarBeat TempoMap::tickToBarBeat(std::uint64_t tick) const {
     const std::uint64_t barLen = b.beatTicks * b.beatsPerBar;
     const std::uint64_t inBar = rel % barLen;
     BarBeat r;
-    r.bar = (std::uint32_t)(b.startBar + rel / barLen + 1);
+    // One-tick bars over kMaxTick ticks count past what 32 bits hold; the last bar number stands for all of them.
+    r.bar = (std::uint32_t)std::min<std::uint64_t>(b.startBar + rel / barLen + 1, 0xFFFFFFFFu);
     r.beat = (std::uint32_t)(inBar / b.beatTicks + 1);
     r.tickInBeat = (std::uint32_t)(inBar % b.beatTicks);
     return r;

@@ -37,7 +37,7 @@ def views():
         add("empty-" + w, ["--new", "--windows", w])
     add("browser-voices", ["--demo", "--windows", "browser"], lines=["10 click-item Voices"], at=24)
     add("browser-player", ["--demo", "--windows", "browser,channels"], {"EDIFON_BROWSER_FOLDERS": CORPUS},
-        lines=["8 click-item Yamaha SMAF demo ringtones", "40 click-item GuitarMan.mmf"], at=80)
+        lines=["30 click-item search", "34 text GuitarMan", "44 click-item GuitarMan.mmf"], at=84)
     add("voice-ma7", ["--demo", "--windows", "voice,channels"], {"EDIFON_VOICE_TUNE": "ma7"})
     add("voice-drums", ["--demo", "--windows", "voice,channels"], {"EDIFON_VOICE_TUNE": "ma5:9"})
     add("firststeps", ["--new"], at=20)

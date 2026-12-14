@@ -40,6 +40,7 @@ TEST_CASE("settings: everything written reads back") {
     s.windowWidth = 1000;
     s.windowHeight = 700;
     s.windowMaximized = true;
+    s.lastExportFolder = "D:\\Exports";
     s.showPlaylist = true;
     s.showBrowser = false;
     s.browserFolders = {"C:\\Music", " leading space", "D:\\\xD0\xBC\xD0\xB5\xD0\xBB\xD0\xBE\xD0\xB4\xD0\xB8\xD0\xB8"};
@@ -67,6 +68,7 @@ TEST_CASE("settings: everything written reads back") {
     CHECK(s.recentFiles[1] == "C:\\t\\11.mmf");
     CHECK(s.recentFiles == saved.recentFiles);
     CHECK(s.lastFolder == "C:\\t");
+    CHECK(s.lastExportFolder == "D:\\Exports");
 }
 
 TEST_CASE("settings: comments and keys of others survive, damaged values fall back") {

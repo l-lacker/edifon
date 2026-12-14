@@ -1,0 +1,7 @@
+10 key ctrl down
+11 press e
+12 key ctrl up
+14 move 385 345
+15 click
+30 shot out/export-no-engine.png
+32 quit

@@ -13,6 +13,7 @@
 #include "app/windows.h"
 #include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
+#include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
 #include "imgui.h"
@@ -151,6 +152,7 @@ bool saveAs(App& a) {
     Problem problem;
     if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -690,7 +692,8 @@ void statusBar(App& a) {
         const char* text = currentHint();
         const std::string playerLine = a.player.statusLine();
         if (text[0] != 0) ImGui::TextUnformatted(text);
-        else if (!playerLine.empty()) {
+        else if (a.haveDocument && drawRingtoneNotice(a)) {
+        } else if (!playerLine.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(playerLine.c_str());
             ImGui::PopStyleColor();

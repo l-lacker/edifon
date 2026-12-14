@@ -35,6 +35,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
+#include "platform/crash.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
 #include "ui/theme.h"
@@ -423,6 +424,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const bool shot = !options.shotPath.empty();
     // A run that only takes pictures or plays back a script neither reads nor writes the user's settings.
     const bool automated = shot || !options.script.empty() || options.hidden;
+    if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
     edifon::app::Settings& settings = edifon::app::settings();
     if (!automated) edifon::app::loadSettings();
 

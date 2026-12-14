@@ -44,8 +44,11 @@ std::string barText(const core::Song& song, core::Tick tick) {
 
 }  // namespace
 
-bool Cache::update(const core::Song& song, std::uint64_t revision) {
+bool Cache::update(const core::Song& song, std::uint64_t revision, bool busy) {
     if (valid_ && revision == revision_) return false;
+    // During a drag every mouse move is a new revision, and each update writes the whole tune as a ringtone: the
+    // window keeps what it shows until the gesture ends.
+    if (valid_ && busy) return false;
     core::SmafExportReport report;
     bool haveReport = false;
     if (song.target.phrase == 0) {

@@ -1,0 +1,21 @@
+# Changing the chip of the demo tune to MA-2: the dialog lists what changes; Details turns a policy off and the list
+# follows; Change the chip applies it as one undo step.
+5 move 615 49
+8 click
+14 move 800 260
+16 click
+24 shot change-1-dialog.png
+26 move 375 477
+28 click
+34 shot change-2-details.png
+36 move 347 476
+38 click
+44 shot change-3-voices-off.png
+46 move 347 454
+48 click
+54 move 727 605
+56 click
+62 move 74 14
+64 click
+68 shot change-4-applied.png
+70 quit

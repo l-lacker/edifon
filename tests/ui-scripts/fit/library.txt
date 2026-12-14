@@ -1,0 +1,21 @@
+# The voice chooser with Yamaha's libraries (fill <bin>/voices with tools/fetch-voices.cmd first): open it, wait
+# for the libraries, search for a voice, copy a library voice into the tune, undo.
+5 press f4
+10 move 600 411
+12 click
+18 shot lib-1-open.png
+300 move 990 442
+302 click
+304 text bell
+310 shot lib-2-search.png
+312 move 900 515
+314 click
+320 shot lib-3-copied.png
+322 press escape
+324 press escape
+330 shot lib-4-closed.png
+332 key ctrl down
+333 press z
+335 key ctrl up
+340 shot lib-5-undone.png
+342 quit

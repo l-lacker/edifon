@@ -1,0 +1,13 @@
+# Turning a MIDI file into a ringtone (run with EDIFON_IMPORT_DEMO set to a .mid file): the dialog opens for the file,
+# MA-2 is chosen and the list follows, Details, then Open the tune opens it as a new, untitled tune with the Problems window.
+8 shot import-1-dialog.png
+10 move 520 300
+12 click
+18 shot import-2-ma2.png
+20 move 661 485
+22 click
+26 shot import-3-details.png
+28 move 912 690
+30 click
+40 shot import-4-opened.png
+42 quit

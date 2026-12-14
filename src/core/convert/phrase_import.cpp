@@ -93,6 +93,14 @@ bool songVoice(const PhraseVoice& p, int number, Voice* out) {
 
 }  // namespace
 
+bool isPhraseFile(ByteSpan b) {
+    if (b.size < 16 || std::memcmp(b.data, "MMMD", 4) != 0) return false;
+    if (std::memcmp(b.data + 8, "CNTI", 4) == 0 && b[17] == 0xF0) return true;
+    for (std::size_t i = 8; i + 4 <= b.size; i++)
+        if (std::memcmp(b.data + i, "MMMG", 4) == 0) return true;
+    return false;
+}
+
 Song importPhrase(const phrase::PhraseFile& file, Findings* f) {
     Target target;
     const bool l2 = file.version == 2;

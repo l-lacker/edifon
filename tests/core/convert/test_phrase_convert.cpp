@@ -72,6 +72,8 @@ TEST_CASE("phrase convert: OK.spf as a song") {
         MESSAGE("OK.spf not found; skipped");
         return;
     }
+    CHECK(isPhraseFile(ByteSpan(b)));
+    CHECK_FALSE(isPhraseFile(ByteSpan(std::vector<std::uint8_t>{'M', 'T', 'h', 'd'})));
     Findings f;
     const Song s = importPhrase(ByteSpan(b), &f);
     CHECK(s.target.phrase == 1);

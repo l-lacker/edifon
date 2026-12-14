@@ -35,6 +35,10 @@
 
 namespace edifon::core {
 
+// Whether bytes are a SMAF Phrase file rather than a ringtone: SMAF with CNTI type 0xF0, or with an MMMG chunk. For
+// the places that sniff a file's kind (both are .mmf-like MMMD files).
+bool isPhraseFile(ByteSpan bytes);
+
 Song importPhrase(const phrase::PhraseFile& file, Findings* findings = nullptr);
 // Reads the bytes first (the reader's findings go to findings too).
 Song importPhrase(ByteSpan bytes, Findings* findings = nullptr);

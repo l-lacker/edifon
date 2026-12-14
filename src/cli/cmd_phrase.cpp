@@ -114,12 +114,7 @@ bool channelEvent(const phrase::PhraseEvent& e) {
 }  // namespace
 
 bool isPhraseFile(const std::vector<std::uint8_t>& raw) {
-    if (raw.size() < 16 || raw[0] != 'M' || raw[1] != 'M' || raw[2] != 'M' || raw[3] != 'D') return false;
-    // CNTI first: its type byte; else any MMMG
-    if (raw[8] == 'C' && raw[9] == 'N' && raw[10] == 'T' && raw[11] == 'I' && raw.size() > 17 && raw[17] == 0xF0) return true;
-    for (std::size_t i = 8; i + 4 <= raw.size(); i++)
-        if (raw[i] == 'M' && raw[i + 1] == 'M' && raw[i + 2] == 'M' && raw[i + 3] == 'G') return true;
-    return false;
+    return core::isPhraseFile(ByteSpan(raw));
 }
 
 bool printPhraseInfo(const std::vector<std::uint8_t>& raw) {

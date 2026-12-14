@@ -1,0 +1,19 @@
+10 move 109 14
+11 click
+14 move 120 235
+15 click
+30 move 255 587
+31 click
+34 move 1100 1000
+35 wheel -12
+36 wheel -12
+40 move 611 948
+41 click
+46 move 981 996
+47 click
+54 shot out/samples-added.png
+56 key ctrl down
+57 press z
+58 key ctrl up
+62 shot out/samples-added-undone.png
+64 quit

@@ -46,6 +46,17 @@ Voice& editVoice(Song& song, int index);
 // Adds a voice to the song's own voices and returns its index.
 int addVoice(Song& song, const Voice& voice);
 
+// --- samples ----------------------------------------------------------------------------------------------------
+
+struct Sample;  // core/model/sample.h
+
+// A sample of the song that may be written to, cloned first. The index must exist.
+Sample& editSample(Song& song, int index);
+// Adds a sample and returns its index.
+int addSample(Song& song, const Sample& sample);
+// Removes a sample. The other samples move up by one place; voices and notes refer to waves by number, not by place.
+void removeSample(Song& song, int index);
+
 // --- patterns and clips -----------------------------------------------------------------------------------------
 
 // Adds an empty pattern and returns its index.

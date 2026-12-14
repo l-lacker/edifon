@@ -3,6 +3,7 @@
 #include <string>
 
 #include "app/document.h"
+#include "core/audio/pcm.h"
 #include "core/model/song.h"
 
 namespace edifon::app {
@@ -30,6 +31,8 @@ struct View {
     bool showEvents = false;    // the Events window: a channel's events as a list
     bool showProblems = false;  // the Problems window: what the checks found
     bool showVoice = false;     // the Voice window: the selected channel's voice
+    // samples
+    bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export
     bool showExport = false;    // the Export dialog: MIDI file, sound
     // help
@@ -59,6 +62,9 @@ public:
     // Plays a file from the browser without opening it (a click on it); stopPreview ends that.
     void previewFile(const std::string& path) { (void)path; }
     void stopPreview() {}
+    // Plays a recorded sound (a sample, or a part of one) through the sound device, until it ends or stopPreview.
+    // TODO: nothing is heard until the player has a device behind it; the Samples window already follows its clock.
+    void previewSound(const core::audio::Sound& sound) { (void)sound; }
     // Called once a frame with the time that passed.
     void advance(const core::Song& song, bool songMode, int pattern, double seconds);
 

@@ -405,6 +405,13 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
+        const char* toolItems[] = {TR("Loudness..."), TR("Cut and fade..."), TR("Speed..."), TR("Transpose..."), TR("Tidy up...")};
+        for (int i = 0; i < 5; i++)
+            if (ImGui::MenuItem(toolItems[i], nullptr, false, a.haveDocument)) {
+                a.view.tuneTool = i;
+                a.view.showTuneTools = true;
+            }
+        ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
@@ -914,6 +921,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
+    if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

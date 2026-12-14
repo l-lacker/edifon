@@ -36,6 +36,9 @@ struct View {
     bool showEvents = false;    // the Events window: a channel's events as a list
     bool showProblems = false;  // the Problems window: what the checks found
     bool showVoice = false;     // the Voice window: the selected channel's voice
+    // tune tools: the dialog of the Tools menu (loudness, cut and fade, speed, transpose, tidy up) and the tool it opens on
+    bool showTuneTools = false;
+    int tuneTool = 0;           // a tunetools::Tool
     // samples
     bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export

@@ -42,6 +42,18 @@ inline GridTick snapCeil(double tick, GridTick step) {
     return (GridTick)std::ceil(tick / (double)step) * step;
 }
 
+// How far a drag moves something that starts at "anchor": far enough for its start to land on the snap grid.
+inline GridTick snapDelta(GridTick anchor, double rawDelta, GridTick step) {
+    return snapNearest((double)anchor + rawDelta, step) - anchor;
+}
+
+// Painting lays one thing per slot of "slot" ticks counted from where the stroke began: the start of the slot
+// under a tick.
+inline GridTick paintSlot(GridTick anchor, GridTick slot, double tick) {
+    if (slot <= 0) slot = 1;
+    return anchor + floorDiv((GridTick)std::floor(tick) - anchor, slot) * slot;
+}
+
 // --- axes ---------------------------------------------------------------------------------------------------------
 
 // Time from left to right.

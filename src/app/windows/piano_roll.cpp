@@ -21,6 +21,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
+#include "ui/editor.h"
 #include "ui/icons.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
@@ -166,67 +167,6 @@ Tick snapTicks(const SnapChoice& s, Tick bar, Tick beat) {
     return beat * s.num / s.den;
 }
 
-// --- small controls of the tool row -------------------------------------------------------------------------------
-
-// A text in the tool row, centred on the height of its buttons.
-void rowLabel(const char* text) {
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (window->SkipItems) return;
-    const Theme& t = theme();
-    const ImVec2 size(ImGui::CalcTextSize(text).x, t.rowHeight + px(2.0f));
-    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
-    ImGui::ItemSize(size, ImGui::GetStyle().FramePadding.y);
-    if (!ImGui::ItemAdd(bb, 0)) return;
-    drawTextIn(window->DrawList, bb.Min, bb.Max, t.c.textDim, text, ImVec2(0.0f, 0.5f));
-}
-
-// A button that opens a list: what is chosen now, an optional colour swatch, and a small arrow.
-bool chooser(const char* id, ImU32 swatch, const char* text, float widthAt100, ImRect* out) {
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (window->SkipItems) return false;
-    const Theme& t = theme();
-    const ImGuiID gid = window->GetID(id);
-    const ImVec2 size(px(widthAt100), t.rowHeight + px(2.0f));
-    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
-    if (out != nullptr) *out = bb;
-    ImGui::ItemSize(size, ImGui::GetStyle().FramePadding.y);
-    if (!ImGui::ItemAdd(bb, gid)) return false;
-    bool hovered = false, held = false;
-    const bool pressed = ImGui::ButtonBehavior(bb, gid, &hovered, &held);
-    ImDrawList* dl = window->DrawList;
-    drawSurface(dl, bb.Min, bb.Max, held ? Surface::Pressed : Surface::Raised, hovered ? t.c.raisedHover : t.c.raised, t.rounding);
-    const ImU32 ink = hovered ? t.c.textBright : t.c.text;
-    float x = bb.Min.x + px(7.0f);
-    const float cy = std::floor(bb.GetCenter().y);
-    if (swatch != 0) {
-        const float s = px(10.0f);
-        const ImVec2 a(x, std::floor(cy - s * 0.5f));
-        dl->AddRectFilled(a, a + ImVec2(s, s), t.c.outline, px(2.0f));
-        dl->AddRectFilled(a + ImVec2(1, 1), a + ImVec2(s - 1.0f, s - 1.0f), swatch, px(2.0f) - 1.0f);
-        x += s + px(6.0f);
-    }
-    const float chevron = px(16.0f);
-    const ImVec2 ta(x, bb.Min.y), tb(bb.Max.x - chevron, bb.Max.y);
-    drawTextIn(dl, ta + ImVec2(0, 1), tb + ImVec2(0, 1), t.c.textShade, text, ImVec2(0.0f, 0.5f));
-    drawTextIn(dl, ta, tb, ink, text, ImVec2(0.0f, 0.5f));
-    drawIcon(dl, Icon::ChevronDown, ImVec2(std::floor(bb.Max.x - chevron * 0.5f - px(2.0f)) + 0.5f, cy + 0.5f), px(12.0f), t.c.textDim);
-    return pressed;
-}
-
-// A row of a list with a colour swatch in front of its text.
-bool swatchItem(const char* id, ImU32 swatch, const char* text, bool selected, bool dim, float width) {
-    const Theme& t = theme();
-    const bool picked = ImGui::Selectable(id, selected, 0, ImVec2(width, 0));
-    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float s = px(10.0f);
-    const ImVec2 sa(a.x + px(2.0f), std::floor((a.y + b.y - s) * 0.5f));
-    dl->AddRectFilled(sa, sa + ImVec2(s, s), t.c.outline, px(2.0f));
-    dl->AddRectFilled(sa + ImVec2(1, 1), sa + ImVec2(s - 1.0f, s - 1.0f), dim ? mix(swatch, t.c.panel, 0.6f) : swatch, px(2.0f) - 1.0f);
-    drawTextIn(dl, ImVec2(sa.x + s + px(7.0f), a.y), b, dim ? t.c.textDim : t.c.text, text, ImVec2(0.0f, 0.5f));
-    return picked;
-}
-
 // --- changing the song --------------------------------------------------------------------------------------------
 
 void setNotes(core::Song& s, int pattern, int channel, const std::vector<Note>& notes) {
@@ -341,10 +281,10 @@ void toolRow(State& st, const Ctx& c) {
         std::snprintf(other, sizeof other, TR("%d ticks"), (int)c.snap);
         snapText = other;
     }
-    ImRect bb;
-    if (chooser("##snapchooser", 0, snapText, 84, &bb)) ImGui::OpenPopup("##snapmenu");
+    ImVec2 at;
+    if (chooser("##snapchooser", 0, snapText, 84, &at)) ImGui::OpenPopup("##snapmenu");
     hint(TR("The grid that notes snap to. Hold Alt while dragging to place them freely"));
-    ImGui::SetNextWindowPos(ImVec2(bb.Min.x, bb.Max.y + px(2.0f)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##snapmenu")) {
         for (const SnapChoice& s : kSnaps) {
             const Tick ticks = snapTicks(s, c.bar, c.beat);
@@ -360,9 +300,9 @@ void toolRow(State& st, const Ctx& c) {
     rowLabel(TR("Channel"));
     ImGui::SameLine(0, px(5.0f));
     const std::string name = channelLabel(*c.song, c.channel);
-    if (chooser("##channelchooser", roll::channelInk(*c.song, c.channel), name.c_str(), 150, &bb)) ImGui::OpenPopup("##channelmenu");
+    if (chooser("##channelchooser", roll::channelInk(*c.song, c.channel), name.c_str(), 150, &at)) ImGui::OpenPopup("##channelmenu");
     hint(TR("The channel whose notes are edited here"));
-    ImGui::SetNextWindowPos(ImVec2(bb.Min.x, bb.Max.y + px(2.0f)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##channelmenu")) {
         // the channels in use first, then the silent ones
         for (int pass = 0; pass < 2; pass++) {
@@ -391,9 +331,9 @@ void toolRow(State& st, const Ctx& c) {
     ImGui::SameLine(0, gap);
     rowLabel(TR("Lane"));
     ImGui::SameLine(0, px(5.0f));
-    if (chooser("##lanechooser", 0, TR(roll::laneName(st.lane)), 96, &bb)) ImGui::OpenPopup("##lanemenu");
+    if (chooser("##lanechooser", 0, TR(roll::laneName(st.lane)), 96, &at)) ImGui::OpenPopup("##lanemenu");
     hint(TR("What the lane under the notes shows: velocity or a controller"));
-    ImGui::SetNextWindowPos(ImVec2(bb.Min.x, bb.Max.y + px(2.0f)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##lanemenu")) {
         for (int i = 0; i < roll::kLaneKinds; i++) {
             if (i == 1) ImGui::Separator();
@@ -773,7 +713,11 @@ void emptyHelp(App& app, const ImRect& grid) {
     const float pad = px(12.0f), icon = px(16.0f), gap = px(8.0f);
     const ImVec2 ts = ImGui::CalcTextSize(text);
     float buttonW = 0.0f;
-    if (!drawing) buttonW = ImGui::CalcTextSize(action).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f) + icon + px(5.0f);
+    if (!drawing) {
+        ImGui::PushFont(t.f.bold, 0.0f);  // the main action is written in bold
+        buttonW = ImGui::CalcTextSize(action).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(12.0f);
+        ImGui::PopFont();
+    }
     const float w = std::floor(pad + icon + gap + ts.x + (drawing ? 0.0f : gap + buttonW) + pad);
     const float h = std::floor(t.rowHeight + px(14.0f));
     if (w > grid.GetWidth() - px(8.0f) || h > grid.GetHeight() - px(8.0f)) return;
@@ -1047,30 +991,17 @@ void editor(State& st, Ctx c) {
             cv.touched = true;
         }
     }
+    if (editorScrollbar("##hscroll", L.hscroll.Min, L.hscroll.Max, false, &cv.origin, visibleTicks, std::max(content, cv.origin + visibleTicks), 1.0))
+        cv.touched = true;
+    hint(TR("Scroll through time (Shift and the wheel)"));
     {
-        // the theme's scroll bars are made for window edges; inside the editor they need a little more contrast
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, darken(t.c.panel, 0.14f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, t.c.raisedHover);
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, lighten(t.c.raisedHover, 0.12f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, t.c.accentDim);
-        ImS64 h = (ImS64)std::floor(cv.origin + 0.5);
-        const ImS64 before = h;
-        ImGui::ScrollbarEx(L.hscroll, ImGui::GetID("##hscroll"), ImGuiAxis_X, &h, (ImS64)visibleTicks, (ImS64)std::max(content, cv.origin + visibleTicks), ImDrawFlags_RoundNone);
-        if (h != before) {
-            cv.origin = (double)h;
+        double fromTop = 128.0 - cv.top;
+        if (editorScrollbar("##vscroll", L.vscroll.Min, L.vscroll.Max, true, &fromTop, visibleRows, 128.0, 100.0)) {
+            cv.top = ui::clampTop(128.0 - fromTop, visibleRows);
             cv.touched = true;
         }
-        hint(TR("Scroll through time (Shift and the wheel)"));
-        ImS64 v = (ImS64)std::floor((128.0 - cv.top) * 100.0 + 0.5);
-        const ImS64 vBefore = v;
-        ImGui::ScrollbarEx(L.vscroll, ImGui::GetID("##vscroll"), ImGuiAxis_Y, &v, (ImS64)(visibleRows * 100.0), 12800, ImDrawFlags_RoundNone);
-        if (v != vBefore) {
-            cv.top = ui::clampTop(128.0 - (double)v / 100.0, visibleRows);
-            cv.touched = true;
-        }
-        hint(TR("Scroll through the keys (the wheel)"));
-        ImGui::PopStyleColor(4);
     }
+    hint(TR("Scroll through the keys (the wheel)"));
     axes();
 
     // drawing
@@ -1127,13 +1058,7 @@ void editor(State& st, Ctx c) {
         else if (app.view.tool == Tool::Paint) badge = Icon::Brush;
         else if (app.view.tool == Tool::Select) badge = Icon::Select;
     }
-    if (badge != Icon::None) {
-        ImDrawList* fg = ImGui::GetForegroundDrawList();
-        const float s = px(16.0f);
-        const ImVec2 a(std::floor(p.mouse.x + px(12.0f)), std::floor(p.mouse.y + px(16.0f)));
-        drawSurface(fg, a, a + ImVec2(s, s), Surface::Raised, t.c.raised, px(3.0f));
-        drawIcon(fg, badge, a + ImVec2(s * 0.5f, s * 0.5f), px(12.0f), t.c.text);
-    }
+    cursorBadge(badge);
     ImGui::SetCursorScreenPos(ImVec2(L.corner.Min.x, L.hscroll.Max.y));
     ImGui::Dummy(ImVec2(0, 0));
 }

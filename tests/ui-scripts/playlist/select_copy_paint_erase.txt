@@ -1,0 +1,51 @@
+# Select tool: a rectangle around the first clip and Ctrl+D; Shift+drag copies the repeat to row 3; the Paint tool
+# lays the pattern end to end on row 5; the Erase tool removes two of them; a click in the ruler plays the song.
+3 press f5
+6 move 332 400
+7 click
+10 move 480 478
+11 down
+13 move 400 465
+15 move 300 450
+16 up
+18 key ctrl down
+19 press d
+20 key ctrl up
+22 move 900 680
+23 shot c1_repeat.png
+25 move 251 400
+26 click
+29 key shift down
+30 move 520 470
+31 down
+33 move 540 500
+35 move 540 520
+36 move 541 560
+37 up
+38 key shift up
+40 move 900 690
+41 shot c2_shiftcopy.png
+43 move 279 400
+44 click
+47 move 310 640
+48 down
+50 move 500 640
+52 move 700 640
+54 move 1000 640
+55 up
+57 move 900 690
+58 shot c3_paint.png
+60 move 307 400
+61 click
+64 move 480 640
+65 down
+67 move 600 640
+69 move 700 640
+70 up
+72 move 900 690
+73 shot c4_erase.png
+75 move 390 430
+76 click
+80 move 900 690
+81 shot c5_ruler.png
+83 quit

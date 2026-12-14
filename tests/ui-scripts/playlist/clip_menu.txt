@@ -1,0 +1,19 @@
+# The arrow on a clip's title: Mute, then Make unique, then the Colour list open.
+3 press f5
+6 move 312 451
+7 click
+10 move 332 463
+11 click
+14 move 900 690
+15 shot d1_muted.png
+17 move 312 451
+18 click
+21 move 332 484
+22 click
+25 move 900 690
+26 shot d2_unique.png
+28 move 312 451
+29 click
+32 move 332 526
+40 shot d3_colour.png
+41 quit

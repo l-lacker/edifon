@@ -211,7 +211,7 @@ inline Notes moveNotes(const Notes& base, std::uint8_t mask, Tick dt, int dk) {
 
 // How far a drag moves a note in time: the grabbed note's start lands on the snap grid.
 inline Tick snapMoveDelta(Tick anchorStart, double rawDelta, Tick snap) {
-    return ui::snapNearest((double)anchorStart + rawDelta, snap) - anchorStart;
+    return ui::snapDelta(anchorStart, rawDelta, snap);
 }
 
 // How much a drag changes lengths: the grabbed note's end lands on the snap grid, and the note keeps at least one
@@ -351,8 +351,7 @@ inline Notes repeatFlagged(const Notes& base, std::uint8_t mask, Tick snap) {
 // Painting lays one note per slot of "slot" ticks counted from where the stroke began. The start of the slot under
 // a tick.
 inline Tick paintSlot(Tick anchor, Tick slot, double tick) {
-    if (slot <= 0) slot = 1;
-    return anchor + ui::floorDiv((Tick)std::floor(tick) - anchor, slot) * slot;
+    return ui::paintSlot(anchor, slot, tick);
 }
 
 // --- the lane under the notes -------------------------------------------------------------------------------------

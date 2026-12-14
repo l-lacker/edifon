@@ -65,6 +65,7 @@ The window frame and title bar are Windows' own, so it behaves like every other 
 | Export | Ctrl+E | one dialog for every output: SMAF, MIDI, audio; with the checks and the result's size |
 | Convert files | | a list of files, what to do with them, a result line for each |
 | Settings | | audio device, interface scale and language, folders, the engine build |
+| Help | F1 | the pages of the program's help, in the interface language: contents, a search with the line around each match, links, Back and Forward. F1 in a window opens that window's page. The pages are plain text under `src/app/help/<language>/`, built into the program; the markup is documented in `src/app/help/help_markup.h` |
 
 Windows dock into the workspace and can be torn off to float. The first layout shows Browser, Channels and Piano
 roll and nothing else.

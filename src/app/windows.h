@@ -19,6 +19,8 @@ void eventsWindow(App& app, bool* open);
 void problemsWindow(App& app, bool* open);
 // The Voice window: the voice of the selected channel, chosen from the chip's own or edited.
 void voiceWindow(App& app, bool* open);
+// The Help window: the pages of the program's help, with a contents, a search and links (app/help/).
+void helpWindow(App& app, bool* open);
 
 // The toolbar's light for the state of the tune: green when nothing is wrong for its chip, amber for warnings, red
 // when the file would not play. A click opens the Problems window.

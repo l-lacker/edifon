@@ -30,6 +30,9 @@ struct View {
     bool showEvents = false;    // the Events window: a channel's events as a list
     bool showProblems = false;  // the Problems window: what the checks found
     bool showVoice = false;     // the Voice window: the selected channel's voice
+    // help
+    bool showHelp = false;      // the Help window
+    std::string helpPage;       // a page to show next: set by F1 from the window in front, cleared by the Help window
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

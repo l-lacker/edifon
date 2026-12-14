@@ -1,0 +1,3 @@
+10 press f1
+20 shot out/help-start.png
+24 quit

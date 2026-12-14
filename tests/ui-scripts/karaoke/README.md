@@ -18,3 +18,5 @@ from a scratch folder that has an out folder:
 | --- | --- | --- |
 | dialog.txt | the import dialog with its row about the words | EDIFON_IMPORT_DEMO=<one of the files>; also --lang ru, --theme silver, --size 1600x1000 --scale 1.5 |
 | open-and-show.txt | opens the tune and shows the Pictures window with the lines of words | EDIFON_IMPORT_DEMO=twinkle.kar or kirakira-xf.mid |
+| strip.txt | opens twinkle.kar, Edit words on the first line: the strip of times; selects "twin" and splits it | EDIFON_IMPORT_DEMO=twinkle.kar; --theme silver |
+| strip-russian.txt | the strip in Russian | EDIFON_IMPORT_DEMO=twinkle.kar, --lang ru |

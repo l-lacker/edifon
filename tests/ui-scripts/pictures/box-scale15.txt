@@ -1,0 +1,16 @@
+10 move 162 21
+12 click
+16 move 175 410
+18 click
+24 move 415 620
+26 click
+30 move 690 389
+32 click
+36 move 860 450
+38 click
+40 text Happy birthday
+42 key enter down
+43 key enter up
+46 text dear phone
+56 shot out/box-scale15.png
+60 quit

@@ -25,4 +25,6 @@ engines (a hidden run plays to the null device, so nothing is heard).
 | words-russian.txt | the same in Russian (--lang ru) | EDIFON_ENGINES_DIR |
 | words-scale15.txt | the edit form and tapping at 150 percent | EDIFON_ENGINES_DIR, --size 1600x1000 --scale 1.5 --theme silver |
 | undo-clears-selection.txt | adds two words events, the second selected; Ctrl+Z takes it away and nothing is selected any more | |
+| box-add.txt | Add words as "Words in a box": two lines, a cyan box, added | |
+| box-scale15.txt | the same form at 150 percent | --size 1600x1000 --scale 1.5 --theme silver |
 | look-scale15.txt | the same at 150 percent | EDIFON_PICTURES_DEMO, --size 1600x1000 --scale 1.5 --theme silver |

@@ -21,7 +21,8 @@ Baselines are the text files in exports/<baseline>/ next to this script (see ext
 cannot see GetProcAddress/LoadLibrary at run time, COM interfaces, behaviour differences, CPU instructions
 (SSE2 and later are not checked) or anything that happens after the loader has bound the imports.
 
-Exit status: 0 = no violation, 1 = at least one violation, 2 = usage error or unreadable file.
+Exit status: 0 = no violation, 1 = at least one violation, 2 = usage error or unreadable file, 77 = could not run
+(pefile missing; the message starts with "SKIPPED:").
 
 Examples (from the repository root):
   python tools/compat/audit.py --baseline xp-sp3 --baseline win7-sp1 build/edifon.exe
@@ -34,7 +35,12 @@ import struct
 import sys
 import tempfile
 
-import pefile
+try:
+    import pefile
+except ImportError:                       # reported as "skipped" by ctest, never as passed
+    print('SKIPPED: the Python module pefile is not installed for %s (pip install pefile); '
+          'the compatibility audit did not run' % sys.executable)
+    sys.exit(77)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_EXPORTS = os.path.join(HERE, 'exports')

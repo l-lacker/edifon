@@ -233,16 +233,29 @@ WASAPI is Vista+ and is skipped when `mmdevapi` does not load (assumed). Without
 
 ## The audit
 
-`tools/compat/audit.py` (Python 3, only `pefile`):
+`tools/compat/audit.py` (Python 3, only `pefile`).
+
+In the MinGW presets it runs as the ctest test `compat-audit`, next to the unit tests:
+
+    tools\dev\build-mingw.cmd
+    ctest --preset mingw-i686-release --output-on-failure      (or: cd build\mingw-i686-release && ctest)
+    ctest --preset mingw-i686-release -R compat-audit -V       (only the audit, with its full report)
+
+The test audits every executable target of the build against both baselines (the list comes from CMake, so a new
+program such as `edifon-engine.exe` is included without a change; set up in `cmake/compat_audit.cmake`) and fails on
+any violation. Without a Python 3, or with a Python that has no `pefile`, it is reported as skipped with the reason,
+not as passed (measured all three ways: a venv without pefile, a nonexistent `EDIFON_PYTHON`, the edifon-ref venv).
+Python is `EDIFON_PYTHON` if set, else `D:/GitHub/edifon-ref/tools/venv`, else Python 3 on PATH.
+`tools\dev\package.cmd` runs it once more and refuses to package when it cannot run.
+
+By hand:
 
     D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe tools/compat/audit.py --baseline xp-sp3 --baseline win7-sp1 build/mingw-i686-release/bin/edifon.exe
     D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe tools/compat/audit.py --self-test
 
 Options: `--list` prints every import, `--allow-dll NAME` accepts a DLL we ship, `--machine`, `--no-strings`,
-`--exports-dir`. Exit status 0 = clean, 1 = violation, 2 = unreadable file. In CMake,
-`edifon_compat_audit(<target>)` (defined in the toolchain file) runs it after every link and fails the build on a
-violation; the target then stays out of date, so the next build links and audits it again (measured on a test project
-with a target that imports `GetTickCount64`).
+`--exports-dir`. Exit status 0 = clean, 1 = violation, 2 = unreadable file, 77 = could not run (no `pefile`; the
+message starts with "SKIPPED:").
 
 It checks, per file and baseline: machine type (i386, PE32); subsystem and OS version (at most 5.01 for XP, 6.01 for
 Windows 7); every import and delay import, by name or ordinal, against the baseline export list of that DLL; a DLL with
@@ -267,22 +280,33 @@ Windows 7 SP1 (virtual machines from the ISOs in `D:/ISO`) is still owed.
 
 ### Baselines
 
-`tools/compat/exports/<baseline>/<dll>.txt`: one export per line, sorted, ordinal-only exports as `#n`.
-`_forwarders.txt` lists forwarded exports, `_sources.txt` names the file and file version each list was read from (or why a
-DLL was skipped: no exports, 16-bit, wrong machine).
+`tools/compat/exports/<baseline>/<dll>.txt`: one export per line, sorted, ordinal-only exports as `#n`. The
+repository keeps the DLLs a desktop program may import: 58 for XP SP3 (370 KB), 70 for Windows 7 SP1 (513 KB).
+`_forwarders.txt` lists the forwarded exports of those DLLs (343 and 825). A chain that passes through a DLL outside
+the set (an API-set stub, `sechost.dll` and the like) was followed when the lists were made and is recorded by its
+final target; a chain that ends in a real export outside the set is not recorded, it was checked then. `_sources.txt`
+names the file and file version each list was read from.
 
-| Baseline | Source | Lists |
-| --- | --- | --- |
-| `xp-sp3` | `D:/ISO/Windows XP.ver.SP3.Russian.iso`, `I386`: all `*.DL_`/`*.DLL`/`*.DR_`/`*.DRV` (cabinets expanded with 7-Zip), `SP3.CAB` over the loose files over `DRIVER.CAB`, plus the side-by-side assemblies in `I386/ASMS` merged in (comctl32 5.82 and 6.0, gdiplus, msvcrt). Core files are 5.1.2600.5512, the SP3 release (measured). Some DRIVER.CAB files are installed only with matching hardware, so the set is a superset of an installed system. | 1945 files, 5.0 MB |
-| `win7-sp1` | `D:/ISO/Windows 7 SP1 26in1 (x86-x64) by Eagle123 (01.2024)/...iso`. Its `install7.esd` image 10 (Ultimate x86) is serviced to 6.1.7601.26910, so it is not SP1 as released. To get release builds, three sources are used in this order: the System32 of `boot7x86.wim` image 2 (Setup), which still holds 6.1.7601.17514 files (kernel32, user32, gdi32, ntdll, advapi32, ole32, shell32, winmm...); then WinSxS of image 10, taking the oldest copy whose *file* version is at least 7601.17514 (the folder name is not trusted: the `..._6.1.7601.17514_...` kernel32 folder holds 6.1.7601.24545, measured); then image 10's System32. Result: 1234 DLLs at a release build, 765 later (measured from `_sources.txt`). Of the DLLs a desktop program normally imports, only `dsound.dll` (6.1.7601.26614), `ksuser.dll` and `opengl32.dll` are serviced copies. Update-only DLLs (for example `api-ms-win-crt-*`, newer `api-ms-win-core-*-l1-2-0`) are in the list; importing them is a violation anyway. | 2001 files, 7.3 MB |
+| Baseline | Source |
+| --- | --- |
+| `xp-sp3` | `D:/ISO/Windows XP.ver.SP3.Russian.iso`, `I386`: all `*.DL_`/`*.DLL`/`*.DR_`/`*.DRV` (cabinets expanded with 7-Zip), `SP3.CAB` over the loose files over `DRIVER.CAB`, plus the side-by-side assemblies in `I386/ASMS` merged in (comctl32 5.82 and 6.0, gdiplus, msvcrt). Core files are 5.1.2600.5512, the SP3 release (measured). |
+| `win7-sp1` | `D:/ISO/Windows 7 SP1 26in1 (x86-x64) by Eagle123 (01.2024)/...iso`. Its `install7.esd` image 10 (Ultimate x86) is serviced to 6.1.7601.26910, so it is not SP1 as released. To get release builds, three sources are used in this order: the System32 of `boot7x86.wim` image 2 (Setup), which still holds 6.1.7601.17514 files (kernel32, user32, gdi32, ntdll, advapi32, ole32, shell32, winmm...); then WinSxS of image 10, taking the oldest copy whose *file* version is at least 7601.17514 (the folder name is not trusted: the `..._6.1.7601.17514_...` kernel32 folder holds 6.1.7601.24545, measured); then image 10's System32. Of the 70 DLLs kept, 64 are at a release build; `apphelp`, `dsound` (6.1.7601.26614), `glu32`, `opengl32`, `oleacc` and `riched20` are serviced copies (measured from `_sources.txt`). |
 
 The DLL files themselves are outside the repository, in `D:/GitHub/edifon-ref/winsys/xp-sp3/` and
-`D:/GitHub/edifon-ref/winsys/win7-sp1-x86/` (plus `winsys/win7-boot/`). To regenerate the lists:
+`D:/GitHub/edifon-ref/winsys/win7-sp1-x86/` (plus `winsys/win7-boot/`). To regenerate the lists that are there
+(`--only-existing` keeps the set of DLLs as it is; drop it and delete the folder's lists to get every DLL):
 
     PY=D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe
     W=D:/GitHub/edifon-ref/winsys
-    $PY tools/compat/extract_exports.py --out tools/compat/exports/xp-sp3         --dir $W/xp-sp3/sp3cab --dir $W/xp-sp3/dll --dir $W/xp-sp3/drivercab         $(for d in $W/xp-sp3/asms/*; do echo --merge-dir $d; done)
-    $PY tools/compat/extract_exports.py --out tools/compat/exports/win7-sp1         --prefer-dir $W/win7-boot/sys32-2 --dir $W/win7-sp1-x86/sys32         --winsxs $W/win7-sp1-x86/winsxs-x/10/Windows/winsxs
+    $PY tools/compat/extract_exports.py --only-existing --out tools/compat/exports/xp-sp3 \
+        --dir $W/xp-sp3/sp3cab --dir $W/xp-sp3/dll --dir $W/xp-sp3/drivercab \
+        $(for d in $W/xp-sp3/asms/*; do echo --merge-dir $d; done)
+    $PY tools/compat/extract_exports.py --only-existing --out tools/compat/exports/win7-sp1 \
+        --prefer-dir $W/win7-boot/sys32-2 --dir $W/win7-sp1-x86/sys32 \
+        --winsxs $W/win7-sp1-x86/winsxs-x/10/Windows/winsxs
+
+Run on 2026-12-14, this reproduced every committed list byte for byte and wrote the forwarder and source files
+(measured). The Windows 7 run takes about five minutes because it reads the version of every WinSxS DLL.
 
 How those folders were filled (7-Zip only): `7z x <xp iso> I386 -r`, then `7z e` of every `*.DL_`/`*.DR_` into `dll/`,
 of `SP3.CAB` and `DRIVER.CAB` into `sp3cab/` and `drivercab/`, and of each `I386/ASMS` assembly into `asms/<n>_<name>/`;

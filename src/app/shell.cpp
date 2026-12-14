@@ -683,7 +683,7 @@ void toolbar(App& a) {
             else if (fs.bytes < 1024 * 1024) std::snprintf(size, sizeof size, "%.1f KB", fs.bytes / 1024.0);
             else std::snprintf(size, sizeof size, "%.2f MB", fs.bytes / (1024.0 * 1024.0));
             const ImU32 color = !fs.known ? t.c.lcdDim : (fs.over ? t.c.bad : (fs.current ? 0 : t.c.lcdDim));
-            lcd("##size", size, 56, captions ? TR("SIZE") : nullptr, color);
+            lcd("##size", size, captions ? 84.0f : 62.0f, captions ? TR("SIZE") : nullptr, color);  // room for "999.9 KB" beside the caption
             char limit[32];
             if (fs.limit >= 1024) std::snprintf(limit, sizeof limit, "%.1f KB", fs.limit / 1024.0);
             else std::snprintf(limit, sizeof limit, "%d B", fs.limit);

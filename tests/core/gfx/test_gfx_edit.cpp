@@ -288,3 +288,37 @@ TEST_CASE("gfx edit: the graphics track in the song and in the project file") {
     const Song plain = loadProject(saveProject(makeEmptySong(Target())), &f);
     CHECK(plain.graphics.get() == nullptr);
 }
+
+TEST_CASE("gfx edit: removing an event between two far ones keeps the later one's time") {
+    // events at 0, 10,000 and 20,000 ticks; with the middle one gone the gap is longer than one delta can hold
+    GtrTrack t = newTrack(96, 64);
+    const int seq = sequenceFor(t, 0x20);
+    TextSettings ts;
+    ts.utf8 = "a";
+    ts.duration = 5;
+    bool lossy = false;
+    for (std::uint32_t tick : {0u, 10000u, 20000u}) addEvent(t, seq, tick, 0x40, textEventBody(t, ts, &lossy));
+    const std::uint32_t lengthBefore = t.sequences[(std::size_t)seq].lengthTicks;
+    REQUIRE(removeEvent(t, seq, 1));
+    Findings f;
+    GtrTrack back = decodeGtr(encodeGtr(t), &f);
+    std::vector<std::uint32_t> texts;
+    for (const GtrCommand& c : back.sequences[(std::size_t)seq].events)
+        if (c.command == 0x40) texts.push_back(c.tick);
+    CHECK(texts == std::vector<std::uint32_t>{0, 20000});
+    CHECK(back.sequences[(std::size_t)seq].lengthTicks == lengthBefore);
+    // and the last one removed too: the sequence keeps its length
+    for (int i = (int)t.sequences[(std::size_t)seq].events.size() - 1; i >= 1; i--) removeEvent(t, seq, i);
+    back = decodeGtr(encodeGtr(t), &f);
+    CHECK(back.sequences[(std::size_t)seq].lengthTicks == lengthBefore);
+    // moving an event far away: the one moved lands where it was asked to
+    GtrTrack m = newTrack(96, 64);
+    const int sm = sequenceFor(m, 0x20);
+    for (std::uint32_t tick : {0u, 10000u, 20000u}) addEvent(m, sm, tick, 0x40, textEventBody(m, ts, &lossy));
+    moveEvent(m, sm, 1, 30000);
+    back = decodeGtr(encodeGtr(m), &f);
+    texts.clear();
+    for (const GtrCommand& c : back.sequences[(std::size_t)sm].events)
+        if (c.command == 0x40) texts.push_back(c.tick);
+    CHECK(texts == std::vector<std::uint32_t>{0, 20000, 30000});
+}

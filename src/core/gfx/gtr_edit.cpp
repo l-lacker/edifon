@@ -129,6 +129,31 @@ std::uint32_t contentEnd(const GtrSequence& q) {
 // written from its fields), and the trailing delta makes the sequence last as long as before or as its content.
 void relayout(GtrSequence& q, std::uint32_t oldLength) {
     std::stable_sort(q.events.begin(), q.events.end(), [](const GtrCommand& a, const GtrCommand& b) { return a.tick < b.tick; });
+    // A delta holds at most 16,639 ticks. Removing or moving an event can join two gaps into one longer than that;
+    // written as it was, the delta was clamped and every later event moved earlier once the file was read again.
+    // Such a gap is bridged with NOPs, as addEvent does, and so is a trailing gap that would shorten the sequence.
+    const std::uint32_t length = std::max(oldLength, std::max(contentEnd(q), q.events.empty() ? 0u : q.events.back().tick));
+    {
+        std::vector<GtrCommand> filled;
+        filled.reserve(q.events.size());
+        std::uint32_t prev = 0;
+        auto bridge = [&](std::uint32_t to) {
+            while (to - prev > 16639) {
+                GtrCommand nop;
+                nop.command = 0x00;
+                prev += 16639;
+                nop.tick = prev;
+                filled.push_back(nop);
+            }
+        };
+        for (GtrCommand& c : q.events) {
+            bridge(c.tick);
+            prev = c.tick;
+            filled.push_back(std::move(c));
+        }
+        bridge(length);
+        q.events.swap(filled);
+    }
     std::uint32_t at = 0;
     for (GtrCommand& c : q.events) {
         const std::uint32_t delta = c.tick - at;
@@ -138,7 +163,6 @@ void relayout(GtrSequence& q, std::uint32_t oldLength) {
         }
         at = c.tick;
     }
-    const std::uint32_t length = std::max(oldLength, std::max(contentEnd(q), at));
     // the old tail: [delta] 00 00 00 00 [what followed]
     std::vector<std::uint8_t> rest;
     std::size_t p = 0;

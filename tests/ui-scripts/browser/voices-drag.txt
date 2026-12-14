@@ -1,0 +1,15 @@
+# A voice dragged from the search result onto the name of the second channel: the channel gets the voice (one undo step).
+5 move 169 144
+8 click
+60 move 115 179
+62 click
+64 text kick
+100 move 90 273
+102 down 0
+104 move 150 262
+106 move 300 250
+108 move 400 240
+112 shot out/browser-voices-dragging.png
+114 up 0
+150 shot out/browser-voices-dropped.png
+160 quit

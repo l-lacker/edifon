@@ -7,6 +7,7 @@
 #include "app/settings.h"
 #include "app/shell.h"
 #include "app/tr.h"
+#include "app/windows/browser/browser_files.h"
 #include "app/windows/channel_rack/drum_lines.h"
 #include "core/findings.h"
 #include "core/convert/smf_export.h"
@@ -49,6 +50,15 @@ std::string findingsText(const core::Findings& findings) {
 }
 
 }  // namespace
+
+// The name of a ringtone format of another maker, by the file's first bytes or else by its name; "" when it is none.
+std::string foreignRingtoneName(const std::vector<std::uint8_t>& b, const std::string& path) {
+    auto starts = [&](const char* magic) { return b.size() >= std::strlen(magic) && std::memcmp(b.data(), magic, std::strlen(magic)) == 0; };
+    if (starts("melo") || starts("BEGIN:IMELODY")) return "i-melody (DoCoMo)";
+    if (starts("cmid")) return "PMD (au, tu-ka)";
+    if (starts("MCDF")) return "Cyara melody";
+    return browser::foreignKindName(path);
+}
 
 void requestOpen(const std::string& path) {
     g_openRequest = path;
@@ -186,10 +196,20 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
                 p.text = TR("It may be damaged, cut short, or made by a newer version of Edifon.");
             }
             break;
-        case FileKind::Unknown:
+        case FileKind::Unknown: {
+            const std::string other = foreignRingtoneName(bytes, path);
+            if (!other.empty()) {
+                // a ringtone of a Japanese phone maker's own format: say what it is, and what Edifon works with
+                char title[200];
+                std::snprintf(title, sizeof title, TR("This is a ringtone in the %s format."), other.c_str());
+                p.title = title;
+                p.text = TR("Edifon works with Yamaha's SMAF ringtones (.mmf) and with MIDI files, not with this format.");
+                break;
+            }
             p.title = TR("Edifon does not know this kind of file.");
             p.text = TR("It opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its own projects (.edifon).");
             break;
+        }
     }
     if (!ok) {
         p.details = path + "\n" + findingsText(findings);

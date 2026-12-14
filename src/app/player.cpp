@@ -1421,8 +1421,11 @@ void Player::seek(core::Tick tick) {
 }
 
 void Player::noteOn(int channel, int key, int velocity) {
+    noteOnWith(app().doc.song(), channel, key, velocity);
+}
+
+void Player::noteOnWith(const core::Song& song, int channel, int key, int velocity) {
     Impl& m = *impl_;
-    const core::Song& song = app().doc.song();
     if (channel < 0 || channel >= (int)song.channels.size() || key < 0 || key > 127) return;
     if (!m.engineReady(engine::Chip::Ma5)) return;  // keys always sound through the MA-5
     m.ensureWorkers();

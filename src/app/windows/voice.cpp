@@ -17,6 +17,7 @@
 #include "app/windows/browser/browser_system.h"
 #include "app/windows/voice/voice_catalog.h"
 #include "app/windows/voice/voice_edit.h"
+#include "app/windows/voice/voice_give.h"
 #include "app/windows/voice/voice_library.h"
 #include "app/windows/voice/voice_model.h"
 #include "core/presets.h"
@@ -175,28 +176,7 @@ void developmentVoice(App& app) {
 
 // --- the chooser ----------------------------------------------------------------------------------------------------
 
-// Gives the channel a library voice: copies it into the tune (adapted to the chip) as one undoable step. A voice
-// the chip cannot play is refused with a sentence, and nothing changes.
-// Copies a voice into the tune (adapted to the chip) and gives it to the channel, as one undoable step. Returns what
-// needs saying: why it was refused, or that it was adapted; "" when nothing does.
-std::string giveVoice(App& app, int channel, const core::Voice& v, const char* label) {
-    core::Song probe = app.doc.song();
-    if (core::copyVoiceToSong(probe, v, nullptr).source != core::VoiceRef::Source::Song) {
-        char text[200];
-        std::snprintf(text, sizeof text, TR("%s cannot play this kind of voice."), core::chipName(app.doc.song().target.chip));
-        return text;
-    }
-    app.doc.edit(label, [channel, v](core::Song& s) {
-        const core::VoiceRef ref = core::copyVoiceToSong(s, v, nullptr);
-        if (ref.source == core::VoiceRef::Source::Song) s.channels[(std::size_t)channel].voice = ref;
-    });
-    if (v.chip != app.doc.song().target.chip) {
-        char text[200];
-        std::snprintf(text, sizeof text, TR("This voice was made for %s and was adapted to %s."), core::chipName(v.chip), core::chipName(app.doc.song().target.chip));
-        return text;
-    }
-    return std::string();
-}
+// (giveVoice, which copies a voice into the tune for a channel, is in voice/voice_give.h: the browser uses it too)
 
 void chooseLibraryVoice(App& app, int channel, int file, int index) {
     core::Voice v;

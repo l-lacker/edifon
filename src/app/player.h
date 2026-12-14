@@ -49,6 +49,9 @@ public:
 
     // Sounds a key of a channel at once with the channel's voice, volume and pan, until noteOff.
     void noteOn(int channel, int key, int velocity);
+    // The same, with the voice, volume and pan of the channel taken from the given song instead of the document: to
+    // hear a voice that is not in the tune yet (the browser's voices). noteOff(channel, key) ends it as usual.
+    void noteOnWith(const core::Song& song, int channel, int key, int velocity);
     void noteOff(int channel, int key);
     void allNotesOff();
     // For live playing and recording: a controller (modulation 1, volume 7, pan 10, expression 11, sustain 64 ...)

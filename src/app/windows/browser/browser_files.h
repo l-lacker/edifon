@@ -16,11 +16,16 @@ enum class Kind {
     Sound,     // .wav .aif .aiff
     Voice,     // .vma .vm3 .vm5
     Phrase,    // .spf
+    Foreign,   // a ringtone of another phone maker's format (.mld .pmd .dxm ...): listed, greyed, not opened
     Other,     // anything else; shown only when all files are asked for
 };
 
 // The kind of an entry by its name (the extension is compared without regard to case).
 Kind classify(const std::string& name, bool isDir);
+
+// What a ringtone file of another format is called ("i-melody (DoCoMo)"), by its extension; "" for any other name.
+// These are names of formats, written as their makers write them, so they are not translated.
+const char* foreignKindName(const std::string& name);
 
 struct Entry {
     std::string name;

@@ -16,8 +16,8 @@
 // The text before the first unescaped '=' is the English key, the rest is the translation; blanks around both are
 // ignored. Escapes, in keys and translations: \\ a backslash, \= an equals sign, \n a line break, \t a tab, \s a space
 // (for a blank at either end), \# and \@ a '#' or '@' at the start of a key. A backslash before any other character
-// stays as written. A line with an empty translation counts as not translated. A translation must keep the
-// printf conversions of its key (%s, %d, %.2f) in the same order.
+// stays as written. A line with an empty translation counts as not translated. If a key is listed twice, the first
+// translation counts. A translation must keep the printf conversions of its key (%s, %d, %.2f) in the same order.
 //
 // T(), setLanguage() and language() belong to the main thread: T is called for every label of every frame, and it is
 // one hash lookup. A pointer that T returns stays valid until the program ends, also after the language changes.

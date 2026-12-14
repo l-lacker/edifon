@@ -5,8 +5,8 @@
 
 #include <windows.h>
 
-#include "audio/audio.h"
 #include "audio/miniaudio_config.h"
+#include "platform/time.h"
 #include "platform/win32_util.h"
 
 namespace edifon::audio {
@@ -179,15 +179,15 @@ struct Output::Impl {
     std::atomic<std::uint32_t> late{0};
     std::atomic<std::uint64_t> frames{0};
     std::atomic<std::uint32_t> changes{0};
-    // Only the device thread touches these.
-    std::uint64_t lastCallbackMicros = 0;
-    std::uint64_t bufferMicros = 0;
+    // The device thread's own, set by the main thread only while the device is stopped.
+    std::int64_t lastCallbackMicros = 0;
+    std::int64_t bufferMicros = 0;
 
     static void onData(ma_device* device, void* output, const void*, ma_uint32 frameCount) {
         Impl* self = static_cast<Impl*>(device->pUserData);
         self->inCallback.fetch_add(1);
         if (self->accepting.load() && self->callback) {
-            const std::uint64_t now = clockMicros();
+            const std::int64_t now = platform::monotonicMicros();
             if (self->lastCallbackMicros != 0 && self->bufferMicros != 0 && now - self->lastCallbackMicros > self->bufferMicros)
                 self->late.fetch_add(1);
             self->lastCallbackMicros = now;
@@ -259,7 +259,7 @@ struct Output::Impl {
         options = opt;
         fallbackId = backend == ma_backend_null ? opt.deviceId : std::string();
         const std::uint32_t rate = device.playback.internalSampleRate;
-        bufferMicros = rate > 0 ? static_cast<std::uint64_t>(device.playback.internalPeriodSizeInFrames) * device.playback.internalPeriods * 1000000u / rate : 0;
+        bufferMicros = rate > 0 ? static_cast<std::int64_t>(device.playback.internalPeriodSizeInFrames) * device.playback.internalPeriods * 1000000 / rate : 0;
         lastCallbackMicros = 0;
         lost.store(false);
         state = OutputState::Stopped;
@@ -272,7 +272,7 @@ struct Output::Impl {
         accepting.store(false);
         if (deviceOpen) ma_device_stop(&device);
         // ma_device_stop waits for the device thread already; this guards backends where it does not.
-        for (int i = 0; i < 2000 && inCallback.load() != 0; i++) Sleep(1);
+        for (int i = 0; i < 2000 && inCallback.load() != 0; i++) platform::sleepMs(1);
         if (state == OutputState::Running) state = OutputState::Stopped;
     }
 

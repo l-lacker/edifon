@@ -25,7 +25,7 @@
 //   smf.no_end_of_track     Warning  a track had no end-of-track event; one was added
 //   smf.data_after_end      Note     bytes after a track's end-of-track event were ignored
 //   smf.bad_status          Warning  a byte that is no valid status in a track; the rest of the track was dropped
-//   smf.no_running_status   Warning  a data byte with no running status to use; skipped
+//   smf.no_running_status   Warning  a data byte with no running status to use; the rest of the track was dropped
 //   smf.bad_data_byte       Warning  a data byte of a channel message with the high bit set; masked to 7 bits
 //   smf.bad_varlen          Warning  a variable-length number longer than 4 bytes; the rest of the track was dropped
 //   smf.bad_meta            Warning  a meta event whose length does not fit its type; kept as it is
@@ -36,7 +36,7 @@
 //   smf.too_many_findings   Note     further findings were left out
 //
 // Finding codes of the writer:
-//   smf.write.bad_event     Warning  an event that cannot be written (invalid status) was left out
+//   smf.write.bad_event     Warning  an event that cannot be written (invalid status, data longer than kMaxDelta) was left out
 //   smf.write.delta_too_large Warning two events are further apart than a variable-length number can say; clamped
 //   smf.write.format2       Warning  format 0 was asked for and the file is format 2; tracks were merged anyway
 #pragma once

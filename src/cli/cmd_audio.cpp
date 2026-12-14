@@ -5,12 +5,11 @@
 #include <string>
 #include <vector>
 
-#include <windows.h>
-
 #include "audio/audio.h"
 #include "audio/midi_in.h"
 #include "audio/output.h"
 #include "cli/command.h"
+#include "platform/time.h"
 
 namespace {
 
@@ -85,9 +84,9 @@ int testRun(const std::vector<std::string>& args) {
     }
     const DeviceFormat f = output.format();
     std::printf("device: %s\nbackend: %s\nformat: %u Hz, %u channels, %d-bit %s%s\nbuffer: %u frames\ndelay estimate: %.1f ms\n", output.deviceName().c_str(), f.backend.c_str(), static_cast<unsigned>(f.sampleRate), static_cast<unsigned>(f.channels), f.bitsPerSample, f.isFloat ? "float" : "integer", f.converted ? " (converted from 48000 Hz, 2 channels, 16-bit)" : "", static_cast<unsigned>(f.bufferFrames), output.latencyMs());
-    const DWORD begin = GetTickCount();
-    while (GetTickCount() - begin < static_cast<DWORD>(seconds * 1000.0)) {
-        Sleep(20);
+    const std::int64_t end = edifon::platform::monotonicMicros() + static_cast<std::int64_t>(seconds * 1e6);
+    while (edifon::platform::monotonicMicros() < end) {
+        edifon::platform::sleepMs(20);
         if (output.poll()) std::printf("%s\n", output.message().c_str());
     }
     output.stop();
@@ -133,14 +132,15 @@ int monitorRun(const std::vector<std::string>& args) {
     const std::vector<MidiInput::Source> sources = input.sources();
     for (size_t i = 0; i < sources.size(); i++) std::printf("listening to [%u] %s\n", static_cast<unsigned>(i), sources[i].name.c_str());
     std::printf("for %.0f seconds\n", seconds);
-    const DWORD begin = GetTickCount();
+    const std::int64_t begin = edifon::platform::monotonicMicros();
+    const std::int64_t end = begin + static_cast<std::int64_t>(seconds * 1e6);
     std::vector<MidiEvent> events;
-    while (GetTickCount() - begin < static_cast<DWORD>(seconds * 1000.0)) {
-        Sleep(10);
+    while (edifon::platform::monotonicMicros() < end) {
+        edifon::platform::sleepMs(10);
         events.clear();
         input.drain(&events);
         for (const MidiEvent& e : events) {
-            std::printf("%10.3f s  [%d]  ", static_cast<double>(e.timeMicros) / 1e6, e.source);
+            std::printf("%10.3f s  [%d]  ", static_cast<double>(e.timeMicros - begin) / 1e6, e.source);
             if (e.sysex) {
                 std::printf("system exclusive, %u bytes:", static_cast<unsigned>(e.bytes.size()));
                 for (size_t i = 0; i < e.bytes.size() && i < 16; i++) std::printf(" %02X", e.bytes[i]);

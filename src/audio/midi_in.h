@@ -19,7 +19,7 @@ struct MidiDevice {
 std::vector<MidiDevice> midiInputDevices();
 
 struct MidiEvent {
-    std::uint64_t timeMicros = 0;  // clockMicros() at the moment winmm delivered it; one clock for all devices
+    std::int64_t timeMicros = 0;  // platform::monotonicMicros() when winmm delivered it; one clock for all devices
     int source = 0;                // index into MidiInput::sources()
     bool sysex = false;
     // A short message (sysex == false): length is 1 to 3, unused data bytes are 0. Running status is already

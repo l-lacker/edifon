@@ -126,6 +126,33 @@ TEST_CASE("a program that does not exist is an error, and a slow one is cut off"
     CHECK(error.find("in time") != std::string::npos);
 }
 
+TEST_CASE("a program that writes without a pause is still cut off in time") {
+    std::string out, error;
+    unsigned long code = 0;
+    const std::int64_t start = monotonicMicros();
+    CHECK_FALSE(runCapture(selfPath(), {"--edifon-spew"}, ProcessOptions(), &out, &code, 300, &error, 10000));
+    CHECK(error.find("in time") != std::string::npos);
+    CHECK(out.size() <= 10000);  // how much arrives in the time depends on how soon the child gets going
+    CHECK(monotonicMicros() - start < 20000000);
+}
+
+TEST_CASE("runCapture works from several threads at once") {
+    std::atomic<int> ok(0);
+    Thread threads[4];
+    for (int i = 0; i < 4; i++) {
+        threads[i].start([&ok, i] {
+            std::string out, error;
+            unsigned long code = 99;
+            const std::string text = "thread " + std::to_string(i);
+            if (runCapture(selfPath(), {"--edifon-print", text, ""}, ProcessOptions(), &out, &code, 20000, &error) && code == 0 &&
+                out.find(text) != std::string::npos)
+                ok.fetch_add(1);
+        });
+    }
+    for (Thread& t : threads) t.join();
+    CHECK(ok.load() == 4);
+}
+
 TEST_CASE("a program on the search path starts by name") {
     std::string out, error;
     unsigned long code = 99;

@@ -15,6 +15,9 @@ namespace {
 
 using namespace edifon::core;
 
+// No real MIDI file comes near this; a larger one is refused before it is read.
+constexpr std::uint64_t kMaxMidiBytes = 64ull * 1024 * 1024;
+
 void printFindings(const Findings& findings) {
     for (const Finding& f : findings.all()) {
         const char* sev = f.severity == Severity::Error ? "error" : f.severity == Severity::Warning ? "warning" : "note";
@@ -41,8 +44,8 @@ std::string formatTime(std::uint64_t micros) {
 bool load(const std::string& path, smf::File* file, Findings* findings) {
     std::vector<std::uint8_t> data;
     std::string error;
-    if (!edifon::platform::readFile(path, &data, &error)) {
-        std::fprintf(stderr, "edifon-cli: cannot read \"%s\": %s\n", path.c_str(), error.c_str());
+    if (!edifon::platform::readFile(path, &data, &error, kMaxMidiBytes)) {
+        std::fprintf(stderr, "edifon-cli: %s\n", error.c_str());
         return false;
     }
     *file = smf::read(ByteSpan(data), findings);
@@ -126,9 +129,9 @@ int runToFormat0(const std::vector<std::string>& args) {
     smf::WriteOptions options;
     options.format = smf::OutputFormat::Format0;
     const std::vector<std::uint8_t> bytes = smf::write(file, options, &findings);
-    std::string writeError;
-    if (!edifon::platform::writeFileAtomic(args[1], bytes, &writeError)) {
-        std::fprintf(stderr, "edifon-cli: cannot write \"%s\": %s\n", args[1].c_str(), writeError.c_str());
+    std::string error;
+    if (!edifon::platform::writeFileAtomic(args[1], bytes, &error)) {
+        std::fprintf(stderr, "edifon-cli: %s\n", error.c_str());
         return 1;
     }
     if (!findings.empty()) printFindings(findings);

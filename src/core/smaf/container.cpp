@@ -322,11 +322,17 @@ bool unpackLzss(ByteSpan in, std::vector<std::uint8_t>* out, std::size_t* missin
         return false;
     }
     const std::uint64_t size = 8ull + be32(in.data + 4);
-    // a packed byte gives at most 18 plain bytes; a larger size is damage, not a tone
-    const std::uint64_t limit = (std::uint64_t)in.size * 18 + 8;
+    // A packed byte gives at most 18 plain bytes; a larger size is damage, not a tone. The cut-off stream is padded
+    // with zeros up to the size, so the size is also held to kMaxUnpackedBytes: else a few megabytes of input that
+    // claim 4 GB made the reader allocate eighteen times their size.
+    std::uint64_t limit = (std::uint64_t)in.size * 18 + 8;
+    if (limit > kMaxUnpackedBytes) limit = kMaxUnpackedBytes;
     const std::size_t want = (std::size_t)(size < limit ? size : limit);
     inflate(in, want, out);
-    if (missing != nullptr) *missing = (std::size_t)(size - out->size());
+    if (missing != nullptr) {
+        const std::uint64_t lacking = size - out->size();
+        *missing = lacking > (std::uint64_t)SIZE_MAX ? SIZE_MAX : (std::size_t)lacking;
+    }
     if (out->size() < want) out->resize(want, 0);
     return true;
 }

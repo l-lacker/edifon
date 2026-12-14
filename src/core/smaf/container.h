@@ -133,8 +133,13 @@ std::vector<std::uint8_t> writeFresh(const File& file);
 // True if the tree differs from the one that was read.
 bool changed(const File& file);
 
+// The largest plain file the LZSS unpacker makes. The packed form is the handsets' firmware form of a ringtone, a
+// few kilobytes; its size field is untrusted and a damaged one can claim 4 GB.
+constexpr std::size_t kMaxUnpackedBytes = 16u * 1024 * 1024;
+
 // The input as a plain file: unpacked when it is the LZSS-packed form, else a copy. missing (may be null) receives
-// the number of bytes a cut-off packed stream lacked.
+// the number of bytes a cut-off packed stream lacked; a stream that would unpack beyond kMaxUnpackedBytes stops there
+// and counts the rest as missing.
 bool unpackLzss(ByteSpan input, std::vector<std::uint8_t>* out, std::size_t* missing);
 bool looksPacked(ByteSpan input);
 

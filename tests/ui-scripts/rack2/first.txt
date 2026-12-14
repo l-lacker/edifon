@@ -1,0 +1,20 @@
+# First steps: a new tune shows the card at the lower right; a step clicked, Play pressed, a name double-clicked,
+# Export opened: each line ticks itself off and the card goes away (EDIFON_ENGINES_DIR for Play).
+5 key ctrl down
+6 press n
+8 key ctrl up
+14 shot first-1-card.png
+16 move 489 169
+18 click
+22 shot first-2-step.png
+24 press space
+30 press space
+34 move 400 205
+35 dblclick
+42 shot first-3-three.png
+44 key ctrl down
+45 press e
+47 key ctrl up
+52 shot first-4-all.png
+200 shot first-5-gone.png
+202 quit

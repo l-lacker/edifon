@@ -28,6 +28,8 @@ struct Settings {
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
     bool typingKeyboard = false;           // the letter keys play notes in the piano roll and the channel rack
+    // help
+    bool firstStepsDone = false;           // the first steps card was finished or put away; Help, Show first steps clears it
     // which windows were open
     bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false, showSong = false;
 };

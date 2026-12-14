@@ -676,3 +676,18 @@ Now each key plays a different drum of the kit, and the rack shows a line of ste
 Now each key plays the voice at that pitch. A drum channel plays a kit instead, with a line of steps for each drum. = Сейчас каждая клавиша играет голос на своей высоте. Канал ударных вместо этого играет набор, со строкой шагов для каждого барабана.
 Open the channel's menu: rename, colour, voice, duplicate, remove = Открыть меню канала: имя, цвет, голос, дублирование, удаление
 Duplicate the channel = дублирование канала
+
+# First steps
+First steps = Первые шаги
+Click some steps or draw notes = Щёлкните по шагам или нарисуйте ноты
+Press Play (Space) = Нажмите «Играть» (пробел)
+Double-click a channel's name to choose its sound = Дважды щёлкните по имени канала, чтобы выбрать его звук
+File, Export: make the file for your phone = Файл, Экспорт: сделайте файл для телефона
+The steps are in the channel rack; the piano roll draws longer notes = Шаги находятся в окне «Каналы»; в пиано-ролле рисуются длинные ноты
+Play is the triangle in the toolbar; Space starts and stops it too = «Играть» это треугольник на панели; пробел тоже запускает и останавливает
+The Voice window shows the channel's sound and lets you choose another = Окно голоса показывает звук канала и даёт выбрать другой
+Export writes the ringtone file that the phone plays = Экспорт записывает файл мелодии, который играет телефон
+All done. Have fun with your tune. = Готово. Приятной работы с мелодией.
+Got it = Понятно
+Put the card away. Help, Show first steps brings it back = Убрать карточку. Справка, «Показать первые шаги» вернёт её
+Show first steps = Показать первые шаги

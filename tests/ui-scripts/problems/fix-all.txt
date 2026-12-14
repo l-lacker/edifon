@@ -1,6 +1,5 @@
 10 press f11
-20 move 1190 399
-22 click
+20 click-item Fix all that can be fixed*
 32 shot out/problems-fixall-applied.png
 34 key ctrl down
 35 press z

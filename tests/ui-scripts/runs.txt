@@ -134,6 +134,7 @@ tunetools/ru-cutfade.txt : --size 1280x800 --demo --lang ru
 tunetools/* : --size 1280x800 --demo
 
 voice/demo-kinds.txt : --size 1280x1400 --demo ; EDIFON_VOICE_DEMO=wave
+voice/more.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma5:0
 voice/chooser.txt : --size 1280x800 --demo
 voice/keys.txt : --size 1280x800 --demo
 voice/scale150.txt : --size 1280x1400 --scale 1.5 --demo

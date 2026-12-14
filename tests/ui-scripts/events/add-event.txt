@@ -1,15 +1,11 @@
 10 press f10
-16 move 1145 400
-17 click
-20 move 1170 416
-21 click
+16 click-item Add event
+20 click-item Note
 26 shot out/ev-addnote.png
-28 move 1145 400
-29 click
-32 move 1190 458
-33 click
+28 click-item Add event
+32 click-item Voice change
 38 shot out/ev-addvoice.png
-40 move 600 700
+40 move-item Time
 41 key ctrl down
 42 press z
 44 press z

@@ -40,6 +40,7 @@ struct View {
     // tune tools: the dialog of the Tools menu (loudness, cut and fade, speed, transpose, tidy up) and the tool it opens on
     bool showTuneTools = false;
     int tuneTool = 0;           // a tunetools::Tool
+    bool showPatternize = false;  // the "Find the patterns" dialog of the Tools menu
     // samples
     bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export

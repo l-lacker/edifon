@@ -417,6 +417,12 @@ void menuBar(App& a, bool* quit) {
                 a.view.showTuneTools = true;
             }
         ImGui::Separator();
+        if (ImGui::MenuItem(TR("Find the patterns..."), nullptr, false, a.haveDocument)) a.view.showPatternize = true;
+        hint(TR("Splits a tune that is one long pattern into the patterns it repeats"));
+        const bool many = a.haveDocument && (a.doc.song().patterns.size() > 1 || a.doc.song().playlist.size() > 1);
+        if (ImGui::MenuItem(TR("Make it one pattern"), nullptr, false, many)) joinIntoOnePattern(a);
+        hint(TR("Joins the whole tune into one long pattern, as one step that Undo takes back"));
+        ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
@@ -1073,6 +1079,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
+    if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

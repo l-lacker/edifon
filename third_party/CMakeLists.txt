@@ -8,6 +8,7 @@ add_library(imgui STATIC
   imgui/imgui_demo.cpp
   imgui/backends/imgui_impl_win32.cpp
   imgui/backends/imgui_impl_dx9.cpp
+  "${CMAKE_SOURCE_DIR}/src/ui/config/imgui_hooks.cpp"
 )
 target_include_directories(imgui PUBLIC imgui imgui/backends "${CMAKE_SOURCE_DIR}/src/ui/config")
 target_compile_definitions(imgui PUBLIC IMGUI_USER_CONFIG="edifon_imconfig.h")

@@ -16,6 +16,7 @@
 #include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/icons.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -182,6 +183,7 @@ bool arrowButton(const char* strId, bool left) {
     const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + ImVec2(side, side));
     ImGui::ItemSize(bb.GetSize());
     if (!ImGui::ItemAdd(bb, id)) return false;
+    scriptItemLabel(id, strId);  // findable by a script (ui/script_items.h)
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
@@ -217,6 +219,7 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
     ImGui::ItemSize(size);
     if (!ImGui::ItemAdd(bb, id)) return r;
+    if (scriptItemsEnabled()) scriptItemLabel(id, (name + "##" + labelId(strId)).c_str());  // a script finds it by the name
     bool hovered = false, held = false;
     r.clicked = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     r.doubleClicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
@@ -947,6 +950,7 @@ bool drumStep(const char* strId, int velocity, int index, ImVec2 size, ImU32 col
     ImGui::ItemSize(size);
     *hovered = false;
     if (!ImGui::ItemAdd(bb, id)) return false;
+    scriptItemLabel(id, strId);
     bool held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, hovered, &held, ImGuiButtonFlags_PressedOnClick);
     ImDrawList* dl = window->DrawList;

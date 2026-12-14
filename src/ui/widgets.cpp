@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "ui/script_items.h"
 
 #include "imgui_internal.h"
 #include "ui/draw.h"
@@ -68,6 +69,7 @@ bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Ico
     ImRect bb;
     if (!place(size, id, &bb, st.FramePadding.y)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, label);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
 
     ImDrawList* dl = window->DrawList;
@@ -178,6 +180,7 @@ bool iconButton(const char* strId, Icon icon, bool on, ImU32 onColor, float side
     ImRect bb;
     if (!place(ImVec2(side, side), id, &bb, ImGui::GetStyle().FramePadding.y)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
     Fade fade(dl);
@@ -215,6 +218,7 @@ bool lampToggle(const char* strId, bool* on, ImU32 color) {
     ImRect bb;
     if (!place(ImVec2(r * 2.0f + px(8.0f), t.rowHeight), id, &bb, ImGui::GetStyle().FramePadding.y)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     if (pressed) *on = !*on;
     Fade fade(window->DrawList);
@@ -278,6 +282,7 @@ bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perP
     ImRect bb;
     if (!place(lcdSize(text, widthAt100, caption), id, &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     bool changed = false;
     if (held) {
@@ -316,6 +321,7 @@ bool knob(const char* strId, float* value, float vmin, float vmax, float vdefaul
     ImRect bb;
     if (!place(ImVec2(d, d), id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     const float range = vmax - vmin;
     bool changed = false;
@@ -396,6 +402,7 @@ bool fader(const char* strId, float* value, float vmin, float vmax, float vdefau
     ImRect bb;
     if (!place(size, id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     const float range = vmax - vmin;
     const float capLen = px(vertical ? 18.0f : 10.0f);
@@ -517,6 +524,7 @@ bool actionRow(const char* strId, Icon icon, const char* title, const char* desc
     ImRect bb;
     if (!place(ImVec2(width, height), id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, title);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
     Fade fade(dl);
@@ -587,6 +595,7 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
     ImRect bb;
     if (!place(ImVec2(px(sizeAt100.x), px(sizeAt100.y)), id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_PressedOnClick);
     if (pressed) *on = !*on;
     const bool oddGroup = ((index / 4) & 1) != 0;

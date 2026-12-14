@@ -22,6 +22,7 @@
 #include "platform/path.h"
 #include "platform/time.h"
 #include "ui/draw.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -519,6 +520,7 @@ struct WindowButton {
     bool* shown;
     const char* hintText;
     bool needsTune;  // greyed while no tune is open (the Browser is not: it is how a tune gets opened)
+    const char* scriptId;  // for scripts: "click-item show-browser" (ui/script_items.h)
 };
 
 // The width of a window button with its name.
@@ -543,11 +545,15 @@ void windowButtons(const WindowButton* buttons, int count, bool words, bool have
             const float w = windowButtonWidth(b);
             const ImVec2 at = ImGui::GetCursorScreenPos();
             if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
+            if (scriptItemsEnabled()) scriptItemLabel(ImGui::GetItemID(), (std::string("##") + b.scriptId).c_str());
             const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
             ImDrawList* wdl = ImGui::GetWindowDrawList();
             drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
             wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
-        } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+        } else {
+            if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+            if (scriptItemsEnabled()) scriptItemLabel(ImGui::GetItemID(), (std::string("##") + b.scriptId).c_str());
+        }
         hint(greyed ? TR("Needs a tune: start or open one first") : b.hintText);
         ImGui::EndDisabled();
         ImGui::PopID();
@@ -560,12 +566,12 @@ void toolbar(App& a) {
     const float height = t.rowHeight + px(2) + px(8) * 2;
     // the windows of the workspace: at the right end of the toolbar, or in a row of their own under it
     const WindowButton buttons[] = {
-        {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false},
-        {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true},
-        {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true},
-        {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true},
-        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true},
-        {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true},
+        {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false, "show-browser"},
+        {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true, "show-channels"},
+        {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true, "show-pianoroll"},
+        {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true, "show-playlist"},
+        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true, "show-voice"},
+        {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true, "show-song"},
     };
     const int buttonCount = (int)(sizeof buttons / sizeof buttons[0]);
     toolbarReset();

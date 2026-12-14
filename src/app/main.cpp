@@ -10,6 +10,10 @@
 //   --script <file>     feed recorded input and take pictures, one command a line: "<frame> <command> ..."
 //                         move x y | down [button] | up [button] | click [button] | dblclick | wheel dy
 //                         key <name> down|up | press <name> | text <utf-8 text> | shot <file.png> | quit
+//                         click-item <label> | rclick-item <label> | dblclick-item <label> | move-item <label>:
+//                         the mouse goes to the control with that label or id, from the frame drawn last
+//                         (ui/script_items.h: "Export...", "play", "Settings...@2"); one not found is named on
+//                         standard error and the line is skipped; dump-items <file.txt> writes every label found
 //                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
 //                       down, home, end, ctrl, shift, alt)
 //   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D: only for runs that
@@ -62,6 +66,7 @@
 #include "platform/time.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -258,6 +263,29 @@ void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
             st.releaseKeys.push_back(std::make_pair(frame + 1, k));
         } else if (l.command == "text") io.AddInputCharactersUTF8(l.rest.c_str());
         else if (l.command == "shot") st.shots.push_back(l.rest);
+        else if (l.command == "dump-items") edifon::ui::dumpScriptItems(l.rest);
+        else if (l.command == "click-item" || l.command == "rclick-item" || l.command == "dblclick-item" || l.command == "move-item") {
+            ImVec2 c;
+            if (!edifon::ui::findScriptItem(l.rest, &c)) {
+                std::fprintf(stderr, "script: frame %d: no item \"%s\"\n", frame, l.rest.c_str());
+                continue;
+            }
+            st.mouseX = c.x;
+            st.mouseY = c.y;
+            io.AddMousePosEvent(c.x, c.y);
+            // the mouse arrives in this frame and the button goes down in the next, as a hand does: the control is
+            // hovered before it is pressed
+            const int b = l.command == "rclick-item" ? 1 : 0;
+            if (l.command == "click-item" || l.command == "rclick-item") {
+                st.pressButtons.push_back(std::make_pair(frame + 1, b));
+                st.releaseButtons.push_back(std::make_pair(frame + 2, b));
+            } else if (l.command == "dblclick-item") {
+                st.pressButtons.push_back(std::make_pair(frame + 1, 0));
+                st.releaseButtons.push_back(std::make_pair(frame + 2, 0));
+                st.pressButtons.push_back(std::make_pair(frame + 3, 0));
+                st.releaseButtons.push_back(std::make_pair(frame + 4, 0));
+            }
+        }
         else if (l.command == "quit") st.quit = true;
     }
 }
@@ -705,6 +733,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (!options.script.empty()) {
         script.lines = loadScript(options.script);
         script.active = true;
+        edifon::ui::scriptItemsEnable(true);
     }
     int frame = 0;
     bool done = false;
@@ -760,7 +789,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         g_frameScale = edifon::ui::theme().scale;
 
         if (options.haveMouse) io.AddMousePosEvent(options.mouseX, options.mouseY);
-        if (script.active) scriptFrame(script, frame, io);
+        if (script.active) {
+            edifon::ui::scriptItemsNewFrame();  // the items of the frame just drawn are the ones scripts find
+            scriptFrame(script, frame, io);
+        }
         if (!g_useSoft) ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         if (script.active) io.DeltaTime = 1.0f / 60.0f;  // a script's frames are a steady sixtieth of a second apart

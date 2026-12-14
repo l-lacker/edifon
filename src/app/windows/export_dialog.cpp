@@ -29,6 +29,7 @@
 #include "platform/path.h"
 #include "ui/draw.h"
 #include "ui/icons.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -162,6 +163,7 @@ bool kindRow(const char* id, Icon icon, const char* title, const char* descripti
     const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
     ImGui::ItemSize(size);
     if (!ImGui::ItemAdd(bb, wid)) return false;
+    scriptItemLabel(wid, title);  // a script clicks it by its title
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, wid, &hovered, &held) && !locked;
     ImDrawList* dl = window->DrawList;

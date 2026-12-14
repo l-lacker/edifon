@@ -41,6 +41,14 @@ detector looks for the beats; applyTempo gives the song bars and beats without m
 6. **Confidence** = the significance of the coherence (one minus the chance that onsets at random times agree as well at any of
    the rates looked at, a Rayleigh estimate) x (0.4 + 0.6 x the share of the winning beat among all candidates) x
    min(1, onsets / 24), times 0.9 when the tune was cut.
+7. **Few notes, exact fit.** A tune of 8 to 23 onsets that is one piece and whose every onset lies within half a grid step plus
+   0.3 ms of the lattice (no residual beyond the rounding of the file) has its confidence raised to 0.45, just over the threshold:
+   the first tune a beginner writes (a dozen notes at 120 in two seconds, saved on the 5 ms grid) used to come back at 125 with
+   "could not be told". Chance: eight onsets within about 8 ms of a lattice of 125 ms is (8/125)^8, about 1e-10 for a rate, so a
+   search of a few thousand rates still gives 1e-6. Under 8 onsets nothing changes (4 to 7 stay below the threshold, under 4
+   nothing is found). Measured: tests/core/convert/test_tempo_detect.cpp (a dozen notes at 90, 100, 120 and 140 on the grids 4, 5
+   and 10 ms are accepted at the right tempo; seven notes are not; twenty random tunes of twelve notes with gaps of 100 to 700 ms
+   are not) and tests/app/test_files_ringtone.cpp (written at 120 on 5 ms, read again at 120 with the tempo told).
 
 ## applyTempo
 
@@ -92,6 +100,10 @@ tunes that change tempo are synthetic). That is a limit: the corpus changes are 
 change, which the cut rule does not take.
 
 ### Confidence
+
+What the importer applies (EDIFON_LONG_TESTS=1, the same 26 single-tempo tunes of at least 8 notes): all 26 have a confidence of
+at least 0.4, 24 of them right; of the 6 tunes of fewer than 24 notes, 6 are applied and 5 are right. The same numbers before and
+after the rule of step 7 (every one of these tunes was already applied), and the same 28 of 40 for the tunes that change tempo.
 
 Confidence of the right answers: lowest 0.43 (12 notes), then 0.50 (16 notes), 0.66, 0.71, 0.73, 0.75 ... up to 0.91; the wrong
 single-tempo answers have 0.76 (LevelUp) and 0.57 (BigBoy). Confidence therefore does not separate right from wrong here, and

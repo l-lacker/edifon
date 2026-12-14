@@ -34,6 +34,7 @@ public:
     bool valid() const { return h_ != INVALID_HANDLE_VALUE && h_ != nullptr; }
     HANDLE get() const { return h_; }
     void close() { if (valid()) CloseHandle(h_); h_ = INVALID_HANDLE_VALUE; }
+    void reset(HANDLE h) { close(); h_ = h; }
 private:
     HANDLE h_;
 };
@@ -112,15 +113,22 @@ bool writeFileAtomic(const std::string& path, const void* data, std::size_t size
         failText(error, "no data to write");
         return false;
     }
+    // The name is new for this process; a file of that name can only be left over from an earlier process with the
+    // same id that died half way, so another name is tried.
     static std::atomic<unsigned> counter(0);
-    char suffix[64];
-    std::snprintf(suffix, sizeof suffix, ".edifon-%lu-%u.tmp", (unsigned long)GetCurrentProcessId(), counter.fetch_add(1));
-    const std::string tmp = path + suffix;
-    const std::wstring wtmp = toWidePath(tmp);
-
-    Handle h(CreateFileW(wtmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+    std::wstring wtmp;
+    Handle h(INVALID_HANDLE_VALUE);
+    DWORD createError = 0;
+    for (int attempt = 0; attempt < 64 && !h.valid(); attempt++) {
+        char suffix[64];
+        std::snprintf(suffix, sizeof suffix, ".edifon-%lu-%u.tmp", (unsigned long)GetCurrentProcessId(), counter.fetch_add(1));
+        wtmp = toWidePath(path + suffix);
+        h.reset(CreateFileW(wtmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        createError = h.valid() ? 0 : GetLastError();
+        if (createError != ERROR_FILE_EXISTS && createError != ERROR_ALREADY_EXISTS) break;
+    }
     if (!h.valid()) {
-        fail(error, "cannot create a temporary file for " + path, GetLastError());
+        fail(error, "cannot create a temporary file for " + path, createError);
         return false;
     }
     const unsigned char* p = (const unsigned char*)data;

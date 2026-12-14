@@ -50,11 +50,45 @@ bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core
     return !f.hasErrors();
 }
 
+namespace {
+
+// The voices Yamaha's tool gave a new tune for the song's chip, read from the voices folder (docs/dev/voices.md),
+// when the song needs them (core::needsDefaultVoices). A catalogue of its own for each call: the batch window
+// saves on a thread of its own, and listing the folder and reading one file takes a moment only.
+std::vector<core::Voice> defaultsFor(const core::Song& song, std::string* folder) {
+    if (!core::needsDefaultVoices(song)) return std::vector<core::Voice>();
+    *folder = platform::voicesFolder();
+    if (folder->empty()) return std::vector<core::Voice>();
+    core::VoiceCatalogue catalogue(platform::voiceLibraryFs());
+    core::Findings quiet;
+    catalogue.scan(*folder, &quiet);
+    return core::defaultVoices(song.target, catalogue, &quiet);
+}
+
+}  // namespace
+
 bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written) {
     core::Findings local;
     core::Findings& f = findings != nullptr ? *findings : local;
     core::SmafExportReport report;
-    *bytes = core::exportSmaf(song, core::SmafExportOptions(), &f, &report);
+    std::string folder;
+    const std::vector<core::Voice> defaults = defaultsFor(song, &folder);
+    core::SmafExportOptions options;
+    options.defaultVoices = &defaults;
+    core::Findings exported;
+    *bytes = core::exportSmaf(song, options, &exported, &report);
+    if (exported.has("convert.smaf.no_voice") && defaults.empty()) {
+        // the voices are not missing from the tune but from this computer: one sentence that says what to get
+        core::Findings kept;
+        for (const core::Finding& x : exported.all())
+            if (x.code != "convert.smaf.no_voice") kept.add(x.severity, x.code, x.detail);
+        kept.error("convert.smaf.no_voice", std::string("A ") + core::chipName(song.target.chip) +
+                                                " ringtone needs the voice definitions of Yamaha's voice set " + core::defaultVoiceFile(song.target) +
+                                                ", and the voices folder " + (folder.empty() ? std::string("was not found") : "(" + folder + ") does not hold it") +
+                                                "; tools\\fetch-voices.cmd fills it.");
+        exported = kept;
+    }
+    f.append(exported);
     if (written != nullptr) {
         written->bytes = bytes->size();
         written->identical = report.identical;

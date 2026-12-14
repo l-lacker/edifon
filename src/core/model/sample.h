@@ -38,4 +38,21 @@ struct Sample {
     std::vector<std::uint8_t> fileHeader;  // the Mwa header bytes or the wave's setup bytes, as found
 };
 
+// The key of a note that starts a wave, and back (-1: none). A stream wave (MA-3 and later) is started by a key of
+// a channel that plays the drum bank: keys 0..12 start waves 1..13 and keys 92..110 waves 14..32 (smaf-audio.md
+// 3.2). An audio-track wave of MA-1 and MA-2 has no key in the file (the audio track names the wave); the song uses
+// the same keys for waves 1..32 and keys 13..42 for waves 33..62, on the channel whose role is Audio.
+inline int keyForWave(Sample::Use use, int wave) {
+    if (wave >= 1 && wave <= 13) return wave - 1;
+    if (wave >= 14 && wave <= 32) return wave + 78;
+    if (use == Sample::Use::AudioTrackWave && wave >= 33 && wave <= 62) return wave - 20;
+    return -1;
+}
+inline int waveForKey(Sample::Use use, int key) {
+    if (key >= 0 && key <= 12) return key + 1;
+    if (key >= 92 && key <= 110) return key - 78;
+    if (use == Sample::Use::AudioTrackWave && key >= 13 && key <= 42) return key + 20;
+    return -1;
+}
+
 }  // namespace edifon::core

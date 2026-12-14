@@ -92,3 +92,26 @@ TEST_CASE("bars and beats follow the meter") {
     CHECK(t.ticksPerBeatAt(3840) == 240);
     CHECK(t.ticksPerBarAt(3840) == 1440);
 }
+
+TEST_CASE("very late ticks are held at kMaxTick instead of overflowing") {
+    // A MIDI file with one tick per quarter note can place an event 2^32 quarters in: 2^41 ticks here. At the slowest
+    // tempo, ticks times microseconds per quarter would pass 2^63.
+    TimeMap t;
+    t.setTempo(0, 16777215u);
+    const Tick far = (Tick)1 << 41;
+    const std::int64_t atMax = t.ticksToMicros(kMaxTick);
+    CHECK(atMax > 0);
+    CHECK(atMax == (std::int64_t)((kMaxTick * 16777215 + kTicksPerQuarter / 2) / kTicksPerQuarter));
+    CHECK(t.ticksToMicros(far) == atMax);
+    CHECK(t.ticksToMicros(INT64_MAX) == atMax);
+    CHECK(t.microsToTicks(atMax) == kMaxTick);
+    CHECK(t.microsToTicks(INT64_MAX) == kMaxTick);
+    CHECK(t.msToTicks(1e300) == kMaxTick);
+    t.setTempo(far, 1000);  // a tempo change that late lands on kMaxTick
+    CHECK(t.tempos().back().tick == kMaxTick);
+    // the bar count still fits: 60-tick bars (1/32) up to kMaxTick
+    t.setMeter(0, 1, 32);
+    const TimeMap::BarBeat b = t.barBeatAt(far);
+    CHECK(b.bar == (int)(kMaxTick / 60) + 1);
+    CHECK(t.tickOfBar(2000000000) == kMaxTick);
+}

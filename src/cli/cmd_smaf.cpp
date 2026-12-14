@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "cli/command.h"
+#include "cli/phrase_print.h"
 #include "core/findings.h"
 #include "core/smaf/container.h"
 #include "core/smaf/sequence.h"
@@ -222,6 +223,12 @@ int runInfo(const std::vector<std::string>& args) {
     std::printf("generation: %s, because %s\n", generationName(g.generation), g.why.c_str());
     printContents(file);
     printOptional(file);
+    if (g.generation == Generation::Phrase && edifon::cli::printPhraseInfo(raw)) {
+        if (!file.hasCrc) std::printf("CRC: none (the file is cut short)\n");
+        else if (file.crcOk()) std::printf("CRC: right (%s)\n", hex4(file.storedCrc).c_str());
+        else std::printf("CRC: wrong, stored %s, should be %s\n", hex4(file.storedCrc).c_str(), hex4(file.computedCrc).c_str());
+        return 0;
+    }
     Findings seqFindings;
     const std::vector<ScoreTrack> scores = readScoreTracks(file, &seqFindings);
     std::printf("tracks:\n");
@@ -338,6 +345,7 @@ int runEvents(const std::vector<std::string>& args) {
     Findings findings;
     std::vector<std::uint8_t> raw;
     if (!load(path, &file, &findings, &raw)) return 1;
+    if (edifon::cli::isPhraseFile(raw) && edifon::cli::printPhraseEvents(raw, channel)) return 0;
     const std::vector<ScoreTrack> scores = readScoreTracks(file, &findings);
     for (const ScoreTrack& t : scores) {
         if (track >= 0 && t.number != track) continue;
@@ -436,9 +444,9 @@ int runRewrite(const std::vector<std::string>& args) {
 
 edifon::cli::Command rewriteCommand("rewrite", "decode a SMAF file and write it again as Edifon writes it",
                                     "rewrite <in> <out> [--recompress]   (--recompress: Huffman-code compressed sequences afresh)", runRewrite);
-edifon::cli::Command infoCommand("info", "show what a SMAF file holds", "info <file>", runInfo);
+edifon::cli::Command infoCommand("info", "show what a SMAF or SMAF Phrase file holds", "info <file>", runInfo);
 edifon::cli::Command chunksCommand("chunks", "show the chunks of a SMAF file with offsets and sizes", "chunks <file>", runChunks);
-edifon::cli::Command eventsCommand("events", "list the events of a SMAF file's score tracks",
+edifon::cli::Command eventsCommand("events", "list the events of a SMAF file's score tracks or of a phrase's sequence",
                                    "events <file> [--track n] [--channel n]   (track: the MTR number; channel: 1 and up)", runEvents);
 edifon::cli::Command fixCrcCommand("fix-crc", "put the CRC of a SMAF file right", "fix-crc <in> <out>", runFixCrc);
 

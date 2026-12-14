@@ -10,7 +10,7 @@ namespace edifon::app {
 using namespace edifon::ui;
 
 void playlistWindow(App&, bool* open) {
-    if (beginWindow(TR("Playlist"), open)) label(TR("The playlist comes here."));
+    if (beginWindow(WindowTitle("Playlist", "playlist"), open)) label(TR("The playlist comes here."));
     ImGui::End();
 }
 

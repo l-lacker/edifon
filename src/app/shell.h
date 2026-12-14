@@ -15,4 +15,16 @@ bool shellFrame(const ShellOptions& options, double seconds);
 // True while something moves by itself (playback): the frame loop must not sleep.
 bool shellWantsFrames();
 
+// --- the window's frame -------------------------------------------------------------------------------------------
+// Edifon draws its own title bar. The interface tells the frame where the bar may be grabbed, and asks it to
+// minimise, maximise or close; the frame (app/main.cpp) answers what the window's state is.
+void frameSetCaption(float height, float dragLeft, float dragRight);  // client pixels; the bar is draggable between the two x
+void frameMinimize();
+void frameToggleMaximize();
+void frameClose();
+bool frameIsMaximized();
+bool frameIsActive();      // the window has the keyboard focus
+// True once after the user grabbed the title bar: open menus should close, as they would on any click outside.
+bool frameTakeCaptionClick();
+
 }  // namespace edifon::app

@@ -46,6 +46,36 @@ Palette slate() {
     return p;
 }
 
+// Slate without the blue and much darker: neutral greys close to black, for dark rooms and OLED screens.
+Palette carbon() {
+    Palette p;
+    p.textShade = rgb(0x000000, 0.50f);
+    p.outline = rgb(0x000000);
+    p.inset = rgb(0x09090A);
+    p.workspace = rgb(0x0D0D0E);
+    p.lane = rgb(0x131314);
+    p.panel = rgb(0x19191B);
+    p.raised = rgb(0x242426);
+    p.raisedHover = rgb(0x2F2F32);
+    p.edgeLight = rgb(0x3B3B3F);
+    p.textDisabled = rgb(0x5C5C61);
+    p.textDim = rgb(0x8D8D93);
+    p.text = rgb(0xD1D1D4);
+    p.textBright = rgb(0xF2F2F3);
+    p.accent = rgb(0xE9A23B);
+    p.accentDim = rgb(0xA8752B);
+    p.accentText = rgb(0x231A0B);
+    p.good = rgb(0x8CC858);
+    p.bad = rgb(0xDD5B47);
+    p.warn = rgb(0xE2C24C);
+    p.info = rgb(0x62A4D9);
+    p.motor = rgb(0xAC8BD9);
+    p.lcdBack = rgb(0x080A08);
+    p.lcdText = rgb(0xBADB7C);
+    p.lcdDim = rgb(0x293525);
+    return p;
+}
+
 Palette graphite() {
     Palette p;
     p.textShade = rgb(0x000000, 0.38f);
@@ -136,6 +166,7 @@ Palette silver() {
 
 Palette paletteOf(ThemeId id) {
     switch (id) {
+        case ThemeId::Carbon: return carbon();
         case ThemeId::Graphite: return graphite();
         case ThemeId::Olive: return olive();
         case ThemeId::Silver: return silver();
@@ -154,6 +185,7 @@ float g_displayScale = 0.0f;
 
 const char* themeName(ThemeId id) {
     switch (id) {
+        case ThemeId::Carbon: return "Carbon";
         case ThemeId::Graphite: return "Graphite";
         case ThemeId::Olive: return "Olive";
         case ThemeId::Silver: return "Silver";

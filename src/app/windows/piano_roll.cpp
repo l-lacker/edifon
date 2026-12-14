@@ -10,7 +10,7 @@ namespace edifon::app {
 using namespace edifon::ui;
 
 void pianoRollWindow(App&, bool* open) {
-    if (beginWindow(TR("Piano roll"), open)) label(TR("The piano roll comes here."));
+    if (beginWindow(WindowTitle("Piano roll", "pianoroll"), open)) label(TR("The piano roll comes here."));
     ImGui::End();
 }
 

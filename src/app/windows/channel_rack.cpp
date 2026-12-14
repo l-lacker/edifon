@@ -14,7 +14,7 @@ namespace edifon::app {
 using namespace edifon::ui;
 
 void channelRackWindow(App& app, bool* open) {
-    if (beginWindow(TR("Channels"), open)) {
+    if (beginWindow(WindowTitle("Channels", "channels"), open)) {
         const Theme& t = theme();
         const core::Song& song = app.doc.song();
         const core::Pattern* pattern = song.pattern(app.view.pattern);

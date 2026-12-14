@@ -33,8 +33,63 @@ void togglePlay(App& a) {
     else a.player.play();
 }
 
+// One of the three buttons at the right end of the title bar. kind: 0 minimise, 1 maximise or restore, 2 close.
+bool frameButton(const char* id, int kind, float width, float height) {
+    const Theme& t = theme();
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const ImVec2 pos = window->DC.CursorPos;
+    const ImRect bb(pos, pos + ImVec2(width, height));
+    const ImGuiID wid = window->GetID(id);
+    ImGui::ItemSize(bb.GetSize());
+    if (!ImGui::ItemAdd(bb, wid)) return false;
+    bool hovered = false, held = false;
+    const bool pressed = ImGui::ButtonBehavior(bb, wid, &hovered, &held);
+    ImDrawList* dl = window->DrawList;
+    ImU32 ink = t.c.textDim;
+    if (hovered) {
+        dl->AddRectFilled(bb.Min, bb.Max, kind == 2 ? (held ? darken(t.c.bad, 0.2f) : t.c.bad) : withAlpha(t.c.textBright, held ? 0.16f : 0.10f));
+        ink = kind == 2 ? IM_COL32_WHITE : t.c.textBright;
+    }
+    const ImVec2 c(std::floor(bb.GetCenter().x) + 0.5f, std::floor(bb.GetCenter().y) + 0.5f);
+    const float r = std::floor(px(4.5f));
+    const float w = px(1.0f);
+    if (kind == 0) dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), ink, w);
+    else if (kind == 1) {
+        if (frameIsMaximized()) {
+            const float o = std::floor(px(2.0f));
+            dl->AddRect(ImVec2(c.x - r + o, c.y - r), ImVec2(c.x + r, c.y + r - o), ink, 0.0f, w);
+            dl->AddRectFilled(ImVec2(c.x - r, c.y - r + o), ImVec2(c.x + r - o, c.y + r), hovered ? mix(t.c.raised, t.c.textBright, 0.10f) : t.c.raised);
+            dl->AddRect(ImVec2(c.x - r, c.y - r + o), ImVec2(c.x + r - o, c.y + r), ink, 0.0f, w);
+        } else dl->AddRect(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ink, 0.0f, w);
+    } else {
+        dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ink, w);
+        dl->AddLine(ImVec2(c.x + r, c.y - r), ImVec2(c.x - r, c.y + r), ink, w);
+    }
+    return pressed;
+}
+
+// The title bar: the program's mark, the menus, the name of the tune, and the window's buttons, in one row. The
+// window has no system frame; the part of the bar that holds nothing is where it is grabbed and moved.
 void menuBar(App& a, bool* quit) {
-    if (!ImGui::BeginMainMenuBar()) return;
+    const Theme& t = theme();
+    if (frameTakeCaptionClick()) ImGui::ClosePopupToLevel(0, true);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(8), px(7)));
+    const bool open = ImGui::BeginMainMenuBar();
+    ImGui::PopStyleVar();
+    if (!open) return;
+    {
+        // light from above on the bar, as on every raised surface
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 p0 = ImGui::GetWindowPos(), p1 = p0 + ImGui::GetWindowSize();
+        dl->AddRectFilledMultiColor(p0, p1, withAlpha(IM_COL32_WHITE, 0.05f), withAlpha(IM_COL32_WHITE, 0.05f), withAlpha(IM_COL32_BLACK, 0.08f), withAlpha(IM_COL32_BLACK, 0.08f));
+        dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
+        const float h = ImGui::GetWindowSize().y;
+        const float side = px(16.0f);
+        const ImVec2 c(p0.x + px(15.0f), std::floor(p0.y + h * 0.5f));
+        drawIcon(dl, Icon::Note, c + ImVec2(0, 1), side, t.c.textShade);
+        drawIcon(dl, Icon::Note, c, side, frameIsActive() ? t.c.accent : t.c.textDisabled);
+        ImGui::Dummy(ImVec2(px(18.0f), 0));
+    }
     if (ImGui::BeginMenu(TR("File"))) {
         if (ImGui::MenuItem(TR("New"), "Ctrl+N")) newTune(a);
         ImGui::MenuItem(TR("Open..."), "Ctrl+O", false, false);
@@ -76,6 +131,11 @@ void menuBar(App& a, bool* quit) {
             if (ImGui::MenuItem("Tahoma", nullptr, l.font == FontId::Tahoma)) { l.font = FontId::Tahoma; requestLook(l); }
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu(TR("Language"))) {
+            for (const LanguageInfo& info : languages())
+                if (ImGui::MenuItem(info.nativeName.c_str(), nullptr, info.code == language())) setLanguage(info.code.c_str());
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu(TR("Interface size"))) {
             Look l = look();
             static const int sizes[] = {80, 90, 100, 110, 125, 150, 175, 200};
@@ -100,6 +160,36 @@ void menuBar(App& a, bool* quit) {
     if (ImGui::BeginMenu(TR("Help"))) {
         ImGui::MenuItem(TR("About Edifon"), nullptr, false, false);
         ImGui::EndMenu();
+    }
+    {
+        const ImVec2 p0 = ImGui::GetWindowPos();
+        const float barW = ImGui::GetWindowSize().x, barH = ImGui::GetWindowSize().y;
+        const float menusEnd = ImGui::GetCursorScreenPos().x - p0.x;
+        const float buttonW = px(44.0f);
+        const float buttonsStart = barW - buttonW * 3.0f;
+        // the name of the tune, in the middle of what is left
+        char title[200];
+        if (a.haveDocument) std::snprintf(title, sizeof title, "%s%s - Edifon", a.doc.title().c_str(), a.doc.modified() ? " *" : "");
+        else std::snprintf(title, sizeof title, "Edifon");
+        const float tw = ImGui::CalcTextSize(title).x;
+        float tx = std::floor((barW - tw) * 0.5f);
+        if (tx < menusEnd + px(12.0f)) tx = menusEnd + px(12.0f);
+        if (tx + tw < buttonsStart - px(8.0f)) {
+            const ImVec2 tp(p0.x + tx, p0.y + std::floor((barH - ImGui::GetFontSize()) * 0.5f));
+            ImGui::GetWindowDrawList()->AddText(tp, frameIsActive() ? t.c.textDim : t.c.textDisabled, title);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(p0.x + buttonsStart, p0.y));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+        if (frameButton("##min", 0, buttonW, barH - 1.0f)) frameMinimize();
+        hint(TR("Minimise the window"));
+        ImGui::SameLine(0, 0);
+        if (frameButton("##max", 1, buttonW, barH - 1.0f)) frameToggleMaximize();
+        hint(frameIsMaximized() ? TR("Restore the window to its size") : TR("Maximise the window"));
+        ImGui::SameLine(0, 0);
+        if (frameButton("##close", 2, buttonW, barH - 1.0f)) frameClose();
+        hint(TR("Close Edifon"));
+        ImGui::PopStyleVar();
+        frameSetCaption(barH, menusEnd, buttonsStart);
     }
     ImGui::EndMainMenuBar();
 }
@@ -163,11 +253,11 @@ void toolbar(App& a) {
         hint(TR("Stop and return to the start"));
         ImGui::SameLine(0, px(8));
         bool pat = !a.view.songMode;
-        if (toggleButton(TR("Pattern"), &pat, ImVec2(px(62), t.rowHeight + px(2)))) a.view.songMode = false;
+        if (toggleButton(TR("Pattern"), &pat, ImVec2(0, t.rowHeight + px(2)))) a.view.songMode = false;
         hint(TR("Play the pattern being edited"));
         ImGui::SameLine(0, 0);
         bool sng = a.view.songMode;
-        if (toggleButton(TR("Song"), &sng, ImVec2(px(50), t.rowHeight + px(2)))) a.view.songMode = true;
+        if (toggleButton(TR("Song"), &sng, ImVec2(0, t.rowHeight + px(2)))) a.view.songMode = true;
         hint(TR("Play the whole tune as arranged in the playlist"));
 
         ImGui::SameLine(0, px(10));
@@ -296,10 +386,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGuiID left = 0, rest = 0, top = 0, bottom = 0;
             ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, 0.18f, &left, &rest);
             ImGui::DockBuilderSplitNode(rest, ImGuiDir_Up, 0.36f, &top, &bottom);
-            ImGui::DockBuilderDockWindow(TR("Browser"), left);
-            ImGui::DockBuilderDockWindow(TR("Channels"), top);
-            ImGui::DockBuilderDockWindow(TR("Piano roll"), bottom);
-            ImGui::DockBuilderDockWindow(TR("Playlist"), bottom);
+            ImGui::DockBuilderDockWindow("###browser", left);
+            ImGui::DockBuilderDockWindow("###channels", top);
+            ImGui::DockBuilderDockWindow("###pianoroll", bottom);
+            ImGui::DockBuilderDockWindow("###playlist", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -312,6 +402,11 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (choice == StartChoice::New) newTune(a);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
+    if (!frameIsMaximized()) {
+        // the window's own outline, since no system frame draws one
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImGui::GetForegroundDrawList()->AddRect(vp->Pos, vp->Pos + vp->Size, frameIsActive() ? mix(theme().c.outline, theme().c.edgeLight, 0.35f) : theme().c.outline);
+    }
     return !quit;
 }
 

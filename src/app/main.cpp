@@ -6,11 +6,17 @@
 //   --size <w>x<h>      client size of the window in pixels
 //   --scale <s>         total interface scale (instead of the display's scale times the user's setting)
 //   --mouse <x>,<y>     pretend the mouse is at this client position (to look at hover states)
+//   --script <file>     feed recorded input and take pictures, one command a line: "<frame> <command> ..."
+//                         move x y | down [button] | up [button] | click [button] | dblclick | wheel dy
+//                         key <name> down|up | press <name> | text <utf-8 text> | shot <file.png> | quit
+//                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
+//                       down, home, end, ctrl, shift, alt)
 //   --hidden            do not show the window
 //   --gallery           open the control gallery
 //   --demo              start with the demo tune open
-//   --theme <name>      slate, graphite, olive or silver
+//   --theme <name>      slate, carbon, graphite, olive or silver
 //   --font <name>       segoe or tahoma
+//   --lang <code>       en or ru
 //   --uiscale <s>       the user's interface scale (1 = 100 %)
 #include <windows.h>
 
@@ -28,6 +34,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/win32_util.h"
+#include "ui/i18n.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -49,7 +56,7 @@ struct Options {
     bool hidden = false;
     bool gallery = false;
     bool demo = false;
-    std::wstring theme, font;
+    std::wstring theme, font, language, script;
     float userScale = 1.0f;
 };
 
@@ -60,6 +67,13 @@ bool g_deviceLost = false;
 UINT g_resizeWidth = 0, g_resizeHeight = 0;
 float g_pendingDpiScale = 0.0f;
 int g_wakeFrames = 0;  // frames still to draw before the loop may sleep
+
+// The window has no system frame: the whole of it is client area, and the title bar is drawn by the interface.
+HWND g_hwnd = nullptr;
+float g_captionHeight = 0.0f, g_captionDragLeft = 0.0f, g_captionDragRight = 0.0f;
+bool g_captionClicked = false;
+bool g_windowActive = true;
+float g_frameScale = 1.0f;  // for the width of the resize border
 
 Options parseOptions() {
     Options o;
@@ -78,10 +92,127 @@ Options parseOptions() {
         else if (a == L"--demo") o.demo = true;
         else if (a == L"--theme" && more) o.theme = argv[++i];
         else if (a == L"--font" && more) o.font = argv[++i];
+        else if (a == L"--lang" && more) o.language = argv[++i];
+        else if (a == L"--script" && more) o.script = argv[++i];
         else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
+}
+
+// --- recorded input ---------------------------------------------------------------------------------------------
+
+struct ScriptLine {
+    int frame = 0;
+    std::string command;
+    std::vector<std::string> args;
+    std::string rest;  // everything after the command, for "text" and "shot"
+};
+
+std::vector<ScriptLine> loadScript(const std::wstring& path) {
+    std::vector<ScriptLine> lines;
+    FILE* f = _wfopen(path.c_str(), L"rb");
+    if (f == nullptr) return lines;
+    char buf[1024];
+    while (std::fgets(buf, sizeof buf, f) != nullptr) {
+        std::string line(buf);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        ScriptLine s;
+        std::size_t pos = 0;
+        auto word = [&]() {
+            while (pos < line.size() && line[pos] == ' ') pos++;
+            const std::size_t start = pos;
+            while (pos < line.size() && line[pos] != ' ') pos++;
+            return line.substr(start, pos - start);
+        };
+        s.frame = std::atoi(word().c_str());
+        s.command = word();
+        while (pos < line.size() && line[pos] == ' ') pos++;
+        s.rest = line.substr(pos);
+        for (;;) {
+            const std::string w = word();
+            if (w.empty()) break;
+            s.args.push_back(w);
+        }
+        lines.push_back(s);
+    }
+    std::fclose(f);
+    return lines;
+}
+
+ImGuiKey keyByName(const std::string& n) {
+    if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return (ImGuiKey)(ImGuiKey_A + (n[0] - 'a'));
+    if (n.size() == 1 && n[0] >= '0' && n[0] <= '9') return (ImGuiKey)(ImGuiKey_0 + (n[0] - '0'));
+    if (n.size() >= 2 && n[0] == 'f' && n[1] >= '1' && n[1] <= '9') {
+        const int k = std::atoi(n.c_str() + 1);
+        if (k >= 1 && k <= 12) return (ImGuiKey)(ImGuiKey_F1 + (k - 1));
+    }
+    struct Named { const char* name; ImGuiKey key; };
+    static const Named named[] = {
+        {"space", ImGuiKey_Space}, {"enter", ImGuiKey_Enter}, {"escape", ImGuiKey_Escape}, {"tab", ImGuiKey_Tab},
+        {"delete", ImGuiKey_Delete}, {"backspace", ImGuiKey_Backspace}, {"left", ImGuiKey_LeftArrow}, {"right", ImGuiKey_RightArrow},
+        {"up", ImGuiKey_UpArrow}, {"down", ImGuiKey_DownArrow}, {"home", ImGuiKey_Home}, {"end", ImGuiKey_End},
+        {"ctrl", ImGuiMod_Ctrl}, {"shift", ImGuiMod_Shift}, {"alt", ImGuiMod_Alt},
+    };
+    for (const Named& k : named)
+        if (n == k.name) return k.key;
+    return ImGuiKey_None;
+}
+
+struct ScriptState {
+    std::vector<ScriptLine> lines;
+    std::size_t next = 0;
+    std::vector<std::pair<int, ImGuiKey>> releaseKeys;   // frame, key
+    std::vector<std::pair<int, int>> releaseButtons;     // frame, button
+    std::vector<std::pair<int, int>> pressButtons;       // frame, button (second click of a double click)
+    std::vector<std::string> shots;                      // pictures to save after this frame is drawn
+    bool quit = false;
+    bool active = false;
+    float mouseX = -1, mouseY = -1;
+};
+
+void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
+    st.shots.clear();
+    for (std::size_t i = 0; i < st.releaseKeys.size();) {
+        if (st.releaseKeys[i].first <= frame) { io.AddKeyEvent(st.releaseKeys[i].second, false); st.releaseKeys.erase(st.releaseKeys.begin() + (long)i); }
+        else i++;
+    }
+    for (std::size_t i = 0; i < st.releaseButtons.size();) {
+        if (st.releaseButtons[i].first <= frame) { io.AddMouseButtonEvent(st.releaseButtons[i].second, false); st.releaseButtons.erase(st.releaseButtons.begin() + (long)i); }
+        else i++;
+    }
+    for (std::size_t i = 0; i < st.pressButtons.size();) {
+        if (st.pressButtons[i].first <= frame) { io.AddMouseButtonEvent(st.pressButtons[i].second, true); st.pressButtons.erase(st.pressButtons.begin() + (long)i); }
+        else i++;
+    }
+    while (st.next < st.lines.size() && st.lines[st.next].frame <= frame) {
+        const ScriptLine& l = st.lines[st.next++];
+        const int button = !l.args.empty() && l.command != "wheel" ? std::atoi(l.args[0].c_str()) : 0;
+        if (l.command == "move" && l.args.size() >= 2) {
+            st.mouseX = (float)std::atof(l.args[0].c_str());
+            st.mouseY = (float)std::atof(l.args[1].c_str());
+            io.AddMousePosEvent(st.mouseX, st.mouseY);
+        } else if (l.command == "down") io.AddMouseButtonEvent(button, true);
+        else if (l.command == "up") io.AddMouseButtonEvent(button, false);
+        else if (l.command == "click") {
+            io.AddMouseButtonEvent(button, true);
+            st.releaseButtons.push_back(std::make_pair(frame + 1, button));
+        } else if (l.command == "dblclick") {
+            io.AddMouseButtonEvent(0, true);
+            st.releaseButtons.push_back(std::make_pair(frame + 1, 0));
+            st.pressButtons.push_back(std::make_pair(frame + 2, 0));
+            st.releaseButtons.push_back(std::make_pair(frame + 3, 0));
+        } else if (l.command == "wheel" && !l.args.empty()) io.AddMouseWheelEvent(0.0f, (float)std::atof(l.args[0].c_str()));
+        else if (l.command == "key" && l.args.size() >= 2) io.AddKeyEvent(keyByName(l.args[0]), l.args[1] == "down");
+        else if (l.command == "press" && !l.args.empty()) {
+            const ImGuiKey k = keyByName(l.args[0]);
+            io.AddKeyEvent(k, true);
+            st.releaseKeys.push_back(std::make_pair(frame + 1, k));
+        } else if (l.command == "text") io.AddInputCharactersUTF8(l.rest.c_str());
+        else if (l.command == "shot") st.shots.push_back(l.rest);
+        else if (l.command == "quit") st.quit = true;
+    }
 }
 
 bool createDevice(HWND hwnd) {
@@ -142,7 +273,61 @@ bool saveBackBuffer(const std::wstring& path) {
     return ok;
 }
 
+LRESULT hitTest(HWND hwnd, LPARAM lParam) {
+    POINT pt = {(int)(short)LOWORD(lParam), (int)(short)HIWORD(lParam)};
+    ScreenToClient(hwnd, &pt);
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    if (!IsZoomed(hwnd)) {
+        int border = (int)(5.0f * g_frameScale + 0.5f);
+        if (border < 4) border = 4;
+        const int corner = border * 3;
+        const bool left = pt.x < border, right = pt.x >= rc.right - border;
+        const bool top = pt.y < border - 1, bottom = pt.y >= rc.bottom - border;
+        if (top && (pt.x < corner)) return HTTOPLEFT;
+        if (top && (pt.x >= rc.right - corner)) return HTTOPRIGHT;
+        if (bottom && (pt.x < corner)) return HTBOTTOMLEFT;
+        if (bottom && (pt.x >= rc.right - corner)) return HTBOTTOMRIGHT;
+        if (left && pt.y < corner) return HTTOPLEFT;
+        if (right && pt.y < corner) return HTTOPRIGHT;
+        if (left && pt.y >= rc.bottom - corner) return HTBOTTOMLEFT;
+        if (right && pt.y >= rc.bottom - corner) return HTBOTTOMRIGHT;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+    }
+    if ((float)pt.y < g_captionHeight && (float)pt.x >= g_captionDragLeft && (float)pt.x < g_captionDragRight) return HTCAPTION;
+    return HTCLIENT;
+}
+
 LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    // The frame comes first: Dear ImGui must not take a click that grabs the title bar or a border.
+    switch (msg) {
+        case WM_NCCALCSIZE:
+            if (wParam == TRUE) {
+                // The whole window is client area. A maximised window hangs over the screen's edges by the width of
+                // the frame it would have had: keep it to the work area instead.
+                if (IsZoomed(hwnd)) {
+                    NCCALCSIZE_PARAMS* p = (NCCALCSIZE_PARAMS*)lParam;
+                    MONITORINFO mi;
+                    ZeroMemory(&mi, sizeof mi);
+                    mi.cbSize = sizeof mi;
+                    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) p->rgrc[0] = mi.rcWork;
+                }
+                return 0;
+            }
+            break;
+        case WM_NCHITTEST:
+            return hitTest(hwnd, lParam);
+        case WM_NCACTIVATE:
+            g_windowActive = wParam != FALSE;
+            g_wakeFrames = 3;
+            return DefWindowProcW(hwnd, msg, wParam, -1);  // -1: do not repaint a frame that is not there
+        case WM_NCLBUTTONDOWN:
+            if (wParam == HTCAPTION) g_captionClicked = true;
+            break;
+    }
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) return true;
     switch (msg) {
         case WM_SIZE:
@@ -163,7 +348,8 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         case WM_SYSCOMMAND:
-            if ((wParam & 0xfff0) == SC_KEYMENU) return 0;  // Alt alone must not open the system menu: our menu bar takes it
+            // Alt alone must not open the system menu (our menu bar takes it); Alt+Space still does
+            if ((wParam & 0xfff0) == SC_KEYMENU && lParam != VK_SPACE) return 0;
             break;
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -172,7 +358,40 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+// Asks the desktop compositor (Vista and later) to keep the window's shadow although it has no frame of its own.
+void keepShadow(HWND hwnd) {
+    struct Margins { int left, right, top, bottom; };
+    typedef HRESULT(WINAPI* ExtendFn)(HWND, const Margins*);
+    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    if (dwm == nullptr) return;
+    ExtendFn extend = (ExtendFn)(void*)GetProcAddress(dwm, "DwmExtendFrameIntoClientArea");
+    if (extend != nullptr) {
+        const Margins m = {0, 0, 0, 1};
+        extend(hwnd, &m);
+    }
+}
+
 }  // namespace
+
+namespace edifon::app {
+
+void frameSetCaption(float height, float dragLeft, float dragRight) {
+    g_captionHeight = height;
+    g_captionDragLeft = dragLeft;
+    g_captionDragRight = dragRight;
+}
+void frameMinimize() { ShowWindow(g_hwnd, SW_MINIMIZE); }
+void frameToggleMaximize() { ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
+void frameClose() { PostMessageW(g_hwnd, WM_CLOSE, 0, 0); }
+bool frameIsMaximized() { return g_hwnd != nullptr && IsZoomed(g_hwnd) != FALSE; }
+bool frameIsActive() { return g_windowActive; }
+bool frameTakeCaptionClick() {
+    const bool was = g_captionClicked;
+    g_captionClicked = false;
+    return was;
+}
+
+}  // namespace edifon::app
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const Options options = parseOptions();
@@ -191,15 +410,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     const DWORD style = WS_OVERLAPPEDWINDOW;
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = CW_USEDEFAULT, h = CW_USEDEFAULT;
     if (options.width > 0 && options.height > 0) {
-        RECT r = {0, 0, options.width, options.height};
-        AdjustWindowRect(&r, style, FALSE);
-        w = r.right - r.left;
-        h = r.bottom - r.top;
+        w = options.width;   // the window has no frame: its size is the client size
+        h = options.height;
         x = 40;
         y = 40;
     }
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Edifon", style, x, y, w, h, nullptr, nullptr, instance, nullptr);
     if (hwnd == nullptr) return 1;
+    g_hwnd = hwnd;
+    keepShadow(hwnd);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
     if (!createDevice(hwnd)) {
         destroyDevice();
@@ -221,8 +441,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(g_device);
 
+    if (!options.language.empty()) edifon::ui::setLanguage(edifon::platform::narrow(options.language).c_str());
     edifon::ui::Look look;
-    if (options.theme == L"graphite") look.theme = edifon::ui::ThemeId::Graphite;
+    if (options.theme == L"carbon") look.theme = edifon::ui::ThemeId::Carbon;
+    else if (options.theme == L"graphite") look.theme = edifon::ui::ThemeId::Graphite;
     else if (options.theme == L"olive") look.theme = edifon::ui::ThemeId::Olive;
     else if (options.theme == L"silver") look.theme = edifon::ui::ThemeId::Silver;
     if (options.font == L"tahoma") look.font = edifon::ui::FontId::Tahoma;
@@ -235,12 +457,17 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     shell.showGallery = options.gallery;
     shell.demoSong = options.demo;
 
+    ScriptState script;
+    if (!options.script.empty()) {
+        script.lines = loadScript(options.script);
+        script.active = true;
+    }
     int frame = 0;
     bool done = false;
     g_wakeFrames = 3;
     while (!done) {
         // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
-        if (g_wakeFrames <= 0 && !shot) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
+        if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
             TranslateMessage(&msg);
@@ -267,10 +494,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             g_pendingDpiScale = 0.0f;
         }
         edifon::ui::applyPendingLook(scale);  // a look chosen in the menu, or another display scale
+        g_frameScale = edifon::ui::theme().scale;
 
         if (options.haveMouse) io.AddMousePosEvent(options.mouseX, options.mouseY);
+        if (script.active) scriptFrame(script, frame, io);
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
+        if (script.active) io.DeltaTime = 1.0f / 60.0f;  // a script's frames are a steady sixtieth of a second apart
         if (options.haveMouse) io.MousePos = ImVec2(options.mouseX, options.mouseY);
         ImGui::NewFrame();
         edifon::ui::hintsNewFrame();
@@ -288,6 +518,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
             g_device->EndScene();
         }
+        for (const std::string& name : script.shots) saveBackBuffer(edifon::platform::widen(name));
+        if (script.quit) done = true;
         frame++;
         if (shot && frame >= options.frames) {
             const bool ok = saveBackBuffer(options.shotPath);

@@ -10,7 +10,7 @@ namespace edifon::app {
 using namespace edifon::ui;
 
 void browserWindow(App&, bool* open) {
-    if (beginWindow(TR("Browser"), open)) {
+    if (beginWindow(WindowTitle("Browser", "browser"), open)) {
         ImGui::SetNextItemOpen(true, ImGuiCond_Once);
         if (ImGui::TreeNode(TR("Voices"))) {
             ImGui::SetNextItemOpen(true, ImGuiCond_Once);

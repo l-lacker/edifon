@@ -59,9 +59,9 @@ struct Theme {
 Theme& theme();
 
 // The looks the user can choose between.
-enum class ThemeId { Slate, Graphite, Olive, Silver };
+enum class ThemeId { Slate, Carbon, Graphite, Olive, Silver };
 enum class FontId { Segoe, Tahoma };
-const int kThemeCount = 4;
+const int kThemeCount = 5;
 const char* themeName(ThemeId id);   // English, for the menu
 const char* fontName(FontId id);
 

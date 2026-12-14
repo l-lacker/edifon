@@ -15,6 +15,9 @@ namespace edifon::app::voiceui {
 // Starts the catalogue on first use: finds the voices folder, lists it, and starts reading the files in the
 // background. Later calls do nothing.
 void startLibraries();
+// Forgets the catalogue and the cached default voices and starts again from the voices folder, for when files were
+// copied into it while the program runs (the "Set up the sound engines" dialog).
+void restartLibraries();
 // Call once a frame from the main thread: takes over the background's catalogue once every file is read.
 void pollLibraries();
 // True once every file has been read for its voice names.

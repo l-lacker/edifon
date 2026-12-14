@@ -11,6 +11,9 @@ namespace edifon::platform {
 std::string voicesFolder(std::vector<std::string>* tried) {
     std::vector<std::string> places;
     places.push_back(join(exeDirectory(), "voices"));
+    // where the "Set up the sound engines" dialog copies the voices when the program's folder cannot be written
+    const std::string data = appDataDir();
+    if (!data.empty()) places.push_back(join(data, "voices"));
     wchar_t buf[2048];
     const DWORD n = GetEnvironmentVariableW(L"EDIFON_VOICES_DIR", buf, 2048);
     if (n > 0 && n < 2048) places.push_back(narrow(std::wstring(buf, n)));

@@ -1,5 +1,7 @@
-// Where the program finds Yamaha's voice libraries: <exe folder>/voices, then the folder named by the environment
-// variable EDIFON_VOICES_DIR (docs/dev/voices.md). tools/fetch-voices.cmd fills the first one for a build.
+// Where the program finds Yamaha's voice libraries: <exe folder>/voices, then %APPDATA%\Edifon\voices, then the
+// folder named by the environment variable EDIFON_VOICES_DIR (docs/dev/voices.md). tools/fetch-voices.cmd fills the
+// first one for a build; the "Set up the sound engines" dialog fills the first or, when the program's folder cannot
+// be written, the second.
 #pragma once
 #include <string>
 #include <vector>

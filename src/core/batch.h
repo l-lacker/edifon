@@ -6,8 +6,9 @@
 // (the transforms of convert/transform.h), write it as a kind of file into a folder under a name. It is kept as a small
 // text in the INI form (recipeToText, recipeFromText) so that the interface and the command line share recipes.
 //
-// The order of the steps is fixed: read, fit, tidy, trim, silence, speed, transpose, loudness, fade out, write. Fitting
-// comes first so that the later steps see the song's final chip (the carrier of the loudness change depends on it).
+// The order of the steps is fixed: read, tidy, trim, silence, speed, transpose, loudness, fade out, fit, write. Fitting
+// comes last so that what a transform added or moved (a transposed key, a fade's volume steps) is fitted too; the loudness
+// change takes its carrier from the chip the file is fitted to, not from the chip it was read for.
 //
 // A file that goes wrong never stops the run: every file gets a FileResult, done (with the changes made and what the
 // reader and the writer had to say), skipped (and why) or failed (and why), as a stable code with an English message
@@ -122,6 +123,10 @@ struct FileResult {
 };
 
 std::string resultText(const FileResult& result);  // the message with its arguments in
+
+// True when the recipe has a step that joins the patterns of a tune into one long pattern (trim and fade out): a dialog says so
+// before the user agrees. Each file that this happens to also gets a change of its own (trim.flattened, fade.flattened).
+bool recipeFlattensPatterns(const Recipe& recipe);
 
 struct BatchReport {
     std::vector<FileResult> files;

@@ -59,6 +59,16 @@ bool channelPlays(const Song& song, std::size_t channel) {
     return false;
 }
 
+}  // namespace
+
+bool hasPatternStructure(const Song& song) {
+    if (song.patterns.size() != 1 || song.playlist.size() != 1) return !(song.patterns.empty() && song.playlist.empty());
+    const Clip& c = song.playlist[0];
+    return c.start != 0 || c.offset != 0 || c.row != 0 || c.muted || (c.length > 0 && c.length < patternLength(song, c.pattern));
+}
+
+namespace {
+
 int clamp127(long long v) { return (int)std::max<long long>(0, std::min<long long>(127, v)); }
 
 int valueInForce(const std::vector<ControlPoint>& points, Tick tick, int fallback) {
@@ -330,6 +340,9 @@ TransformResult trimSong(const Song& song, const TrimOptions& options) {
     if (song.markers.loopEnd >= 0) out.markers.loopEnd = shifted(song.markers.loopEnd);
 
     r.song = out;
+    if (hasPatternStructure(song))
+        r.changes.push_back(change("trim.flattened", "The tune was made into one long pattern with one clip (it had {0} {0#pattern|patterns} and {1} {1#clip|clips})",
+                                   {num((long long)song.patterns.size()), num((long long)song.playlist.size())}, -1, -1, (long long)song.patterns.size()));
     r.changes.push_back(change("trim.range", "Only the part from {0} ms to {1} ms is kept: {2} ms of {3}",
                                {fixed((double)song.time.ticksToMicros(a) / 1000.0), fixed((double)song.time.ticksToMicros(b) / 1000.0),
                                 fixed((double)(song.time.ticksToMicros(b) - song.time.ticksToMicros(a)) / 1000.0), fixed((double)song.time.ticksToMicros(length) / 1000.0)},
@@ -432,6 +445,9 @@ TransformResult fadeOut(const Song& song, const FadeOptions& options) {
     }
     if (channels == 0) return r;
     r.song = out;
+    if (hasPatternStructure(song))
+        r.changes.push_back(change("fade.flattened", "The tune was made into one long pattern with one clip (it had {0} {0#pattern|patterns} and {1} {1#clip|clips})",
+                                   {num((long long)song.patterns.size()), num((long long)song.playlist.size())}, -1, -1, (long long)song.patterns.size()));
     r.changes.insert(r.changes.begin(), change("fade.range", "The last {0} ms fade out in {1} {1#step|steps}", {fixed((double)(endMicros - startMicros) / 1000.0), num(steps)}, -1, from, channels));
     return r;
 }

@@ -84,8 +84,11 @@ Each is listed with its count. Doing it twice changes nothing more (tested).
 
 ## The order in the batch runner
 
-read, fit, tidy, trim, silence, speed, transpose, loudness, fade out, write. Fit is first so that the transforms see the chip the file ends up for (the loudness carrier is a function of it);
-the cost is that transposing and a fade come after the fit and are not fitted; a recipe that needs a fitted result can be run twice.
+read, tidy, trim, silence, speed, transpose, loudness, fade out, fit, write. Fit is last so that what a transform added or moved (a transposed key, the volume steps of a fade) is
+fitted too; the loudness change takes its carrier from the chip the file is fitted to (a master volume for MA-3, MA-5 and MA-7, channel volumes for MA-1 and MA-2), not from the
+chip the file was read for. Trim and fade out join the patterns of a tune into one long pattern with one clip; they say so in a change of their own (trim.flattened, fade.flattened)
+and core::recipeFlattensPatterns tells a dialog before the run. Loudness, speed, transposing, tidying and silence keep the patterns, the clips and the names as they are
+(tested).
 
 ## The batch runner (core/batch.h)
 

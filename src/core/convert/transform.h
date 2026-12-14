@@ -10,9 +10,9 @@
 //
 // Codes of the changes (the lists in the .cpp say which arguments each has):
 //   loudness.master, loudness.channel, loudness.points, loudness.limit, loudness.none
-//   trim.range, trim.cut, trim.dropped, trim.carried, trim.empty
+//   trim.range, trim.cut, trim.dropped, trim.carried, trim.empty, trim.flattened
 //   silence.added
-//   fade.range, fade.channel, fade.steps
+//   fade.range, fade.channel, fade.steps, fade.flattened
 //   speed.scaled, speed.limit
 //   transpose.channel, transpose.folded
 //   tidy.channel, tidy.points, tidy.voices, tidy.notes
@@ -28,6 +28,11 @@ struct TransformResult {
     Song song;
     std::vector<Change> changes;
 };
+
+// Whether a transform that joins the patterns of a tune into one (trimSong and fadeOut) has anything to join: more than one pattern or
+// clip, or a clip that does not start at the beginning and run all of its pattern. The others (loudness, speed, transposing, tidying,
+// silence) keep the patterns as they are.
+bool hasPatternStructure(const Song& song);
 
 // --- loudness -----------------------------------------------------------------------------------------------------
 

@@ -775,3 +775,4 @@ Algorithm %d: %d {1#operator|operators}. The lit ones are heard. = Алгори�
 Algorithm %d, %d {1#operator|operators} = Алгоритм %d, %d {1#оператор|оператора|операторов}
 FM, %d {#operator|operators} = FM, %d {#оператор|оператора|операторов}
 Voice libraries from %s: %d {1#file|files}. = Библиотеки голосов из %s: %d {1#файл|файла|файлов}.
+The tune was made into one long pattern with one clip (it had {0} {0#pattern|patterns} and {1} {1#clip|clips}) = Мелодия превращена в один длинный паттерн с одним клипом (было {0} {0#паттерн|паттерна|паттернов} и {1} {1#клип|клипа|клипов})

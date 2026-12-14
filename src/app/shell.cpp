@@ -243,6 +243,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
         ImGui::MenuItem(TR("Inspector"), "F12", &a.view.showInspector);
         ImGui::MenuItem(TR("Speech"), nullptr, &a.view.showSpeech);
+        ImGui::MenuItem(TR("Pictures"), nullptr, &a.view.showPictures);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -618,6 +619,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###voice", bottom);
             ImGui::DockBuilderDockWindow("###inspector", bottom);
             ImGui::DockBuilderDockWindow("###speech", bottom);
+            ImGui::DockBuilderDockWindow("###pictures", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -631,6 +633,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showVoice) voiceWindow(a, &a.view.showVoice);
         if (a.view.showInspector) inspectorWindow(a, &a.view.showInspector);
         if (a.view.showSpeech) speechWindow(a, &a.view.showSpeech);
+        if (a.view.showPictures) picturesWindow(a, &a.view.showPictures);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);

@@ -1,0 +1,23 @@
+# Pictures window scripts
+
+Input scripts for src/app/windows/pictures.cpp and src/app/windows/pictures/. Run each from a scratch folder that has
+an `out` folder, since the pictures are written there, and always hidden:
+
+    build/msvc-x86-debug/bin/edifon.exe --hidden --size 1280x800 --scale 1 --demo --script tests/ui-scripts/pictures/<file>
+
+Development switches: EDIFON_PICTURES_DEMO=<an .mmf with a graphics track> gives the demo tune that file's track (the
+scripts were made with the corpus file `SCAS/GermanInThePotato-QQ-UTF8EN.mmf`); EDIFON_PICTURES_FILE=<a picture>
+is used by "Add a picture..." instead of the Open dialog, which a hidden run cannot answer (`sun.png` here, drawn for
+these scripts). Every script opens the window from the View menu first. Click positions are for scale 1 and a 1280x800
+window unless the table says otherwise.
+
+| Script | What it does | Run with |
+| --- | --- | --- |
+| empty.txt | the plain demo tune: the sentence and the main action "Add words or a picture" | |
+| track.txt | the corpus track: the phone screen and the event list | EDIFON_PICTURES_DEMO |
+| row-and-screen.txt | a click on a row moves the play position there and the screen shows that moment | EDIFON_PICTURES_DEMO |
+| add-words.txt | drags the time slider, opens Add words, types, chooses green letters, adds them | EDIFON_PICTURES_DEMO |
+| new-track-and-undo.txt | "Add words or a picture" on a tune without a track, then Ctrl+Z takes the track away again | EDIFON_PICTURES_FILE |
+| add-picture-move-delete.txt | adds sun.png to a new track (the reduced preview first), drags its start to 3.0 s, deletes it | EDIFON_PICTURES_FILE |
+| look-silver.txt | the corpus track at a row, light theme | EDIFON_PICTURES_DEMO, --theme silver |
+| look-scale15.txt | the same at 150 percent | EDIFON_PICTURES_DEMO, --size 1600x1000 --scale 1.5 --theme silver |

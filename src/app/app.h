@@ -44,6 +44,9 @@ struct View {
     // speech: the Speech window and the script it shows (an index into Song::scripts)
     bool showSpeech = false;
     int speechScript = 0;
+
+    // pictures: the Pictures window, the graphics track shown on a phone's screen
+    bool showPictures = false;
 };
 
 // Playing. A stand-in until the engine host exists: it keeps a position that advances while "playing".

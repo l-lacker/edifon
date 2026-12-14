@@ -1,0 +1,73 @@
+@title = Keys
+@keywords = shortcuts, keyboard, function keys, ctrl, shift, alt
+
+Every shortcut of the program in one place. Point at a button or a menu item to see its key in the hint.
+
+# Everywhere
+
+| Keys | What they do |
+| --- | --- |
+| [Ctrl+N] | start an empty tune |
+| [Ctrl+O] | open a file |
+| [Ctrl+S] | save the tune |
+| [Ctrl+Shift+S] | save the tune under another name or as another kind of file |
+| [Ctrl+Z] | undo |
+| [Ctrl+Y] | redo |
+| [Space] | play or pause |
+| [Alt+F4] | leave the program |
+| [F1] | help for the window in front, or the start page of help |
+
+# Windows
+
+| Keys | What they do |
+| --- | --- |
+| [F4] | show or hide the [[voice]] window |
+| [F5] | show or hide the [[playlist]] |
+| [F6] | show or hide the [[channels|Channels]] window |
+| [F7] | show or hide the [[pianoroll|Piano roll]] |
+| [F8] | show or hide the [[browser]] |
+| [F9] | show or hide the [[song|Song]] window |
+| [F10] | show or hide the [[events|Events]] window |
+| [F11] | show or hide the [[problems|Problems]] window |
+
+# In the piano roll and the playlist
+
+| Keys | What they do |
+| --- | --- |
+| [P] [B] [D] [E] | the tools: Draw, Paint, Erase, Select |
+| [Ctrl+A] | select everything |
+| [Ctrl+C] [Ctrl+X] [Ctrl+V] | copy, cut, paste |
+| [Ctrl+D] | repeat the selection |
+| [Delete] or [Backspace] | delete the selection |
+| Arrow keys | move the selection; in the piano roll [Shift] moves by an octave |
+| [Esc] | clear the selection or abandon a drag |
+| Wheel | scroll up and down; [Shift] with the wheel scrolls through time; [Ctrl] with the wheel zooms time |
+| [Alt] while dragging | place freely, without the grid |
+| [Shift] while dragging | copy instead of move |
+
+# In the Events window
+
+| Keys | What they do |
+| --- | --- |
+| [Delete] | delete the selected events |
+| [Ctrl+A] [Ctrl+C] [Ctrl+V] | select all, copy, paste |
+| Up and down arrows | move the selection; with [Shift] extend it |
+| [Enter] | edit the selected cell |
+| [Esc] | stop editing |
+
+# In the Browser
+
+| Keys | What they do |
+| --- | --- |
+| [Ctrl+F] | go to the search field |
+| Arrow keys | move through the list; [Right] opens a folder and [Left] closes it |
+| [Page Up] [Page Down] [Home] [End] | jump through the list |
+| [Enter] | open the file or the folder |
+
+# In the Channels window
+
+| Keys | What they do |
+| --- | --- |
+| Up and down arrows | select the previous or next channel |
+| [Shift] with the wheel | scroll the steps sideways |
+| [Ctrl] with a click on the On lamp | hear that channel alone |

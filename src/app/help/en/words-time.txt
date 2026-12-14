@@ -1,0 +1,22 @@
+@title = Time: ticks, timebase, polyphony, density
+@keywords = tick, tempo, timebase, time step, polyphony, density, event density, bar, beat, rounding
+
+# Bars, beats and ticks
+
+A tune counts time in musical units. A bar has beats, and a beat is divided into **ticks**: Edifon uses 480 ticks to a quarter note. The play position in the toolbar is shown as minutes, seconds and thousandths, and the [[events|Events window]] shows both: **bar.beat.tick** and the clock time. The **tempo** is how many quarter notes there are in a minute.
+
+# The timebase
+
+A ringtone does not store bars and tempo. It stores durations as a count of small steps of a fixed length, the **timebase**: 4, 5, 10 or 20 milliseconds on the MA-2 to MA-5, and 4 ms on the MA-7. A coarser timebase makes a smaller file. When a tune is written, every time is rounded to the nearest step; the Problems window tells you by how much at most, and a note shorter than one step is made one step long. You set it in the [[chipchooser|chip chooser]].
+
+# Polyphony
+
+**Polyphony** is how many notes sound at the same moment. Each chip has a limit, and a limit for each kind of voice, as [[words-chips|the page about chips]] lists. When a tune asks for more, an MA-3 or MA-5 silences the notes that began earliest, so something drops out of the music; the MA-2's tool refuses to write the file. The VOICES display in the toolbar shows how many sound now and the most the chip plays at once.
+
+# Event density
+
+Every note, controller change and voice change takes a few bytes of the sequence, and the chip has to read them in time. The guidelines allow 500 bytes a second on average and 1000 at the busiest moment. A note counts as 6 bytes, a controller change as 3, a voice change as 2. A tune with a very fast run of notes and many controller curves can break this.
+
+# Messages close to a note
+
+A volume, pan or expression change that comes less than 22 milliseconds before a note starts (on an MA-3 or MA-5) makes the note lose its attack or sound noisy. Put such changes a little earlier; the Problems window offers to do it.

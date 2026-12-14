@@ -1,0 +1,19 @@
+@title = The engines are missing
+@keywords = engine, dll, emulator, yamaha, not found, reference build, fetch-engines
+
+The engines are the files that make the sound: Yamaha's own emulators of the MA chips. Edifon cannot carry them, because they are Yamaha's work, so you get them from Yamaha's authoring tools. Settings has an Engines page that tells you the state of each.
+
+| What it says | What it means |
+| --- | --- |
+| Not found | no engine file is in the folders Edifon looks in |
+| Found, but not the reference build | the files are there but they are not the version that makes the reference sound |
+| Found, but it could not be read | the file is damaged, or it is for another kind of program |
+| Version and the words the reference build | all is well: this is the build whose sound is the reference |
+
+There are two engines. One plays MA-1 to MA-5 tunes, the other plays MA-7 tunes. Without the engine for its chip a tune cannot be heard.
+
+# What to do
+
+Edifon looks in the engines folder beside the program and in the folder named by the environment variable EDIFON_ENGINES_DIR. The page shows both places. Copy the files there, using the tool tools/fetch-engines that comes with Edifon: it copies them from Yamaha's authoring tools. Then press **Look again**.
+
+See [[about-sound]] for why Edifon uses these files and not a sound of its own.

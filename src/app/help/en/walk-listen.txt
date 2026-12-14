@@ -1,0 +1,12 @@
+@title = Listen to a ringtone and look inside it
+@keywords = open, mmf, play, ringtone, inspect
+; REVISE: opening MMF files and the sound are still being built into the program. Write the steps as they are when they work.
+
+Opening a ringtone file and playing it are being built into the program and this page describes how they are meant to work. Until then the program says that ringtone files cannot be opened yet.
+
+1. Press [Ctrl+O], or choose **Open a ringtone** on the start page. Pick an MMF file.
+2. The tune opens as one pattern. In the [[channels|Channels window]] every channel that has notes shows its voice and a small picture of its notes.
+3. Press [Space] to play. The position display in the toolbar counts the time; the level meter shows how loud the chip plays.
+4. Click a channel's name to select it, then look at its notes in the [[pianoroll|Piano roll]].
+5. Open the [[song|Song window]] with [F9] to read the title, the artist and the rights stored in the file.
+6. Look at the problems light next to the chip button. If it is not green, open the [[problems|Problems window]] with [F11] to see what the tune asks of its chip that the chip may not give.

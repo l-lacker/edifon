@@ -1,0 +1,33 @@
+@title = Events
+@keywords = list, exact, time, bar, tick, notes, controllers, edit
+
+The Events window lists everything a channel plays in a pattern as rows with exact numbers, for work the piano roll is too coarse for. Press [F10] to show or hide it.
+
+# The top rows
+
+**Add event** adds a note, a controller point or a change of voice at the play position. A new note is a middle C of one beat with velocity 100; change it in the list. **Channel** and **Pattern** choose what is listed. The four kind buttons, **Notes**, **Controllers**, **Voice changes** and **Other**, show or hide that kind of event. The search field lists only the events whose kind, controller or note name contains what you type, for example note, pan or C#5. **Follow** scrolls the list along with the play position.
+
+# The columns
+
+| Column | What it shows |
+| --- | --- |
+| Time | where the event is, as bar.beat.tick. Double-click to type another time, as 2.1.0 or as a number of ticks |
+| Clock | the same time in minutes, seconds and thousandths from the start. Only shown |
+| Kind | note, controller or voice change. Cannot be changed |
+| What | the note's name and key number (type C#5 or 61), or the controller |
+| Value | the velocity of a note, or the value of a controller |
+| Length | how long a note sounds, in ticks or as a fraction of a beat such as 1/4 |
+
+# Working in the list
+
+Click a row to select it; Shift and a click selects a range, Ctrl and a click adds or removes one row. Double-click a cell to type a new value and press [Enter]; [Esc] keeps the old one. A value out of range is set to the nearest legal value and the window says so.
+
+| Keys | What they do |
+| --- | --- |
+| [Delete] | delete the selected events |
+| [Ctrl+A] | select every listed event |
+| [Ctrl+C] [Ctrl+V] | copy events, and paste them at the play position |
+| Up and down arrows | move the selection; with [Shift] extend it |
+| [Enter] | start editing the selected cell |
+
+All changes are single steps for Undo. See [[words-time]] for ticks and bars.

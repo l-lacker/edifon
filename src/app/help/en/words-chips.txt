@@ -1,0 +1,40 @@
+@title = Chips: MA-1 to MA-7
+@keywords = ma-1, ma-2, ma-3, ma-5, ma-7, yamaha, polyphony, modes, fm16, fm32, all64, limits
+
+Yamaha made a series of small sound chips for mobile phones, the MA chips. Each generation plays more notes and has more kinds of sound than the one before. A ringtone is written for one of them, and a phone with an older chip cannot play what a newer chip can. Edifon asks which chip a tune is for, because that decides what is allowed. The limits below come from Yamaha's manuals and guidelines; the [[problems|Problems window]] uses them.
+
+| Chip | What it can do |
+| --- | --- |
+| MA-1 | four single notes at once, one voice and one volume for each of four parts; no velocity. The oldest chip |
+| MA-2 | FM voices of 2 or 4 operators, 16 notes at once, and one channel for short recorded sounds (ADPCM) |
+| MA-3 | FM and sampled voices, up to 40 notes at once, and two sound streams |
+| MA-5 | like the MA-3 with 16 sampled notes, a filter voice, speech voices and a 64 note mode |
+| MA-7 | 32 FM and 32 sampled notes, two audio streams, speech, reverb, chorus and 3D sound |
+
+# Modes
+
+The MA-3 and the MA-5 divide their voices in more than one way, and you choose the mode in the [[chipchooser|chip chooser]].
+
+| Mode | Chip | What it gives |
+| --- | --- | --- |
+| FM16 | MA-3, MA-5 | 16 FM notes of 2 or 4 operators, and 8 sampled notes (MA-5: 16) |
+| FM32 | MA-3, MA-5 | 32 FM notes of 2 operators, and 8 sampled notes (MA-5: 16) |
+| ALL64 | MA-5 | 32 FM and 32 sampled notes; no streams, no filter voices, no speech |
+
+# Other limits that matter
+
+| Limit | MA-3 | MA-5 | MA-7 |
+| --- | --- | --- | --- |
+| Memory for the voices and their waves | 8176 bytes | 8192 bytes | 16382 bytes |
+| Size of the file | 256000 bytes | 256000 bytes | about 2 MB |
+| Recorded sounds registered | 32 | 32 | 32 |
+| Recorded sounds at once | 2 | 2 | 2 |
+| Event density, average and busiest | 500 and 1000 bytes a second | the same | the same |
+
+The MA-2's memory and file limits are not stated in Yamaha's documents, and neither are the MA-1's. Edifon does not guess them.
+
+# Notes and channels
+
+The chips play melody notes between key 0 and key 114 (the MA-2 from 13 to 108, the MA-1 from 37 to 108). Drum voices use keys 13 to 91. Recorded sounds are started by keys 0 to 12 and 92 to 110. An MA-1 has 4 channels, the MA-2 to MA-5 have 16, and the MA-7 has 16 and 16 more for recorded sound.
+
+> Phones were made by many companies, and some used their own variants of these chips' file formats. Edifon writes the format Yamaha defined, as ringtone (MMF) files.

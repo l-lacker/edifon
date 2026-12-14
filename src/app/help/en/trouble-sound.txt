@@ -1,0 +1,11 @@
+@title = There is no sound
+@keywords = silent, nothing plays, engine, device, buffer, volume, mute
+; REVISE: the sound is still being connected to the player. Rewrite the causes as they are when it works.
+
+Edifon makes sound through Yamaha's emulators of the sound chips. The connection between the player and the emulators is still being built, so at present the play buttons move the position but make no sound. When it is connected, look in this order if you hear nothing:
+
+1. Is the engine for the tune's chip found? Open Settings, the Engines page. See [[trouble-engines]].
+2. Is the right device chosen? Open Settings, the Sound page, and press **Play a test tone**. If you hear nothing, choose another device, or check that the volume of Windows and of your speakers is up.
+3. Are the channels switched on? A channel whose green lamp in the [[channels|Channels window]] is dark is muted. Also check its volume knob.
+4. Is the tune empty? The [[problems|Problems window]] says so.
+5. Does the sound crackle? Make the buffer longer in Settings.

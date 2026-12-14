@@ -1,0 +1,20 @@
+@title = Browser
+@keywords = files, folders, search, open, places
+
+The Browser lists the folders where you keep your files, so that a ringtone or a MIDI file is one click away. It is at the left of the window; press [F8] to show or hide it.
+
+# Adding folders
+
+At first no folder is shown. **Add a folder** asks for a folder on your computer and lists its files here, in a tree that opens as you click it. **Use the Documents folder** adds your Documents folder, where many programs keep their work. Add as many folders as you like. Right-click a folder you added to read it again (**Refresh**), to **Show in Explorer**, to **Copy path**, or to **Remove from the list**. Nothing is ever deleted from the disk.
+
+# Finding and opening
+
+The search field filters the tree to the names that contain what you type, in the folders you have opened and the ones just below them; [Ctrl+F] puts the cursor there. By default only files Edifon can use are shown: ringtones, MIDI files, projects and sounds. Switch on **All files** to see everything.
+
+Click a file to hear it, double-click to open it as the tune you work on. Opening replaces the tune, and Edifon asks what to do with unsaved changes first.
+
+# The keys
+
+The arrow keys move through the list, [Right] opens a folder and [Left] closes it, [Page Up], [Page Down], [Home] and [End] jump, and [Enter] opens a file or a folder.
+
+> Hearing a file by clicking it needs the sound, which is still being connected; see [[about-sound]].

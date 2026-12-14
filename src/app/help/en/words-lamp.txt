@@ -1,0 +1,14 @@
+@title = Lamp and motor
+@keywords = lamp, led, motor, vibration, vibrate, light, handset
+
+Many phones had a small lamp that could blink and a motor that vibrated. A ringtone can make them follow the music, so that the phone flashes and buzzes in time. In Edifon these are two flags of a channel: **Lamp** and **Motor** in the [[channels|Channels window]]. While a channel with the flag sounds a note, the lamp lights or the motor runs; the two small lamps in the toolbar and the two lanes at the bottom of the [[playlist]] show it.
+
+# Choosing the channel
+
+Pick a channel that does not play all the time. The beat of a hi-hat or a drum is a good choice. A channel that sounds without a pause keeps the lamp lit and the motor running, which looks and feels like nothing at all. Very short notes and very short gaps may not be seen or felt, because a vibration motor takes time to start and to stop.
+
+# On the chips
+
+An MA-2 can follow one chosen channel of the chip. The MA-3 and the MA-5 have a flag on each channel. The MA-7 has flags on each track, with the lamp in three colours: red, green and blue.
+
+> The [[problems|Problems window]] warns about a channel that drives the lamp or the motor but plays no notes. Always try the effect on a real phone: the program cannot show how a motor answers.

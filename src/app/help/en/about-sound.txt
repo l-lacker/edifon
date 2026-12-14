@@ -1,0 +1,17 @@
+@title = About the sound
+@keywords = emulator, yamaha, reference, dll, engine, licence, sound, chip
+; REVISE: the engine host is being built. Describe where the files are looked for, and how the sound reaches the speakers, when it works.
+
+Edifon does not make the sound of the chips itself. It uses the emulators that Yamaha wrote for its own authoring tools, the **engines**, and loads them in a separate helper program. There are two: one for MA-1 to MA-5 and one for MA-7.
+
+# Why Yamaha's emulators
+
+The sound of an MA chip is not a matter of taste: a ringtone is written to sound one way on one chip. An imitation, however careful, would sound a little different, and you could not tell whether a tune was right. Yamaha's own emulator is the reference: when a file plays in it as you wish, it is as Yamaha defined, and a phone that follows the definition will play it the same way. That is why Edifon plays through them, note by note, and does not replace them with an approximation.
+
+# Where they come from
+
+The engines are DLL files from Yamaha's authoring tools. They are Yamaha's work. Edifon does not contain them and does not distribute them; you copy them from your own copy of the tools (see [[trouble-engines]]). Edifon's licence covers Edifon's own code only.
+
+# What the emulator does and does not do
+
+The emulator plays a file as a phone's chip would, including the limits of the chip: a note beyond the polyphony is dropped, as it would be in a phone. It does not copy the small speaker of a phone, so a real phone sounds thinner and softer than the emulator on good speakers.

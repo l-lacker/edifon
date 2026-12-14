@@ -1,0 +1,7 @@
+@title = Voice
+@keywords = instrument, fm, operator, wavetable, editor
+; REVISE: the Voice window is only a placeholder on main. Write it when voices can be chosen and edited.
+
+The Voice window will show the voice of the selected channel: the instrument it plays. It will let you choose one of the chip's own voices or one from a library, and edit it: the operators of an FM voice with their envelopes drawn, the sample and loop of a wavetable voice, and a keyboard to try it. Press [F4] to show or hide it.
+
+Today the window is empty and says that the voice of the selected channel comes here. See [[words-voices]] for what the kinds of voice are.

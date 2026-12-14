@@ -1,0 +1,26 @@
+@title = A phone refuses or mangles a file
+@keywords = phone, problems, errors, too many notes, density, size, limit, guideline, handset
+
+Yamaha's own tools refused to save a file that broke the rules of its chip, with short messages that few could read. Edifon checks while you work and says in plain words what is wrong, where, and how to repair it. This page explains the usual messages of the [[problems|Problems window]].
+
+| The message says | Why it matters | What to do |
+| --- | --- | --- |
+| notes sound at once but the chip allows fewer | the chip drops the notes that began earliest (an MA-2 tool refuses the file) | shorten the earliest notes, or drop a note from the chord. The repair button shortens them |
+| notes outside the keys the chip can play | the chip leaves them out or the tool refuses them | move the notes by an octave; the repair does that for melody notes |
+| the chip ignores a kind of controller | an older chip has no expression, hold or tuning messages | remove the controller, or choose a newer chip |
+| volume, pan or expression change right before a note | the note loses its attack or is noisy | move the change a little earlier; the repair moves it 22 milliseconds before |
+| the tempo is outside what the chip can play | the tools treat it as 120 | bring the tempo into range |
+| the song averages too many bytes of events a second | the tools refuse to save above 500 bytes a second on average | thin out controller curves and very fast runs |
+| a stretch needs more than 1000 bytes a second | the chip may play it abnormally | the same; the window says where |
+| the song is too short or too long | the tools refuse a tune shorter than 20 milliseconds or longer than 2000 seconds | make the tune longer, or cut it |
+| a voice changes while a note sounds | the MA-2, MA-3 and MA-5 tools refuse it | put the voice change where the channel is silent |
+| a channel drives the lamp or motor but plays no notes | nothing will ever light | choose a channel that plays, or switch it off |
+| times do not fall on the timebase grid | they will be rounded | nothing to do; the window says by how much at most |
+
+# What the three kinds mean
+
+An **error** means a file in that state would not play or that Yamaha's tool would refuse to write it. A **warning** means it plays, but not as you wrote it, or a rule of the guidelines is broken. **Advice** is for your information. Where Yamaha's documents disagree with each other, Edifon takes the stricter reading and shows it as a warning, never as an error, until it has been tried on the emulator.
+
+# Still try it on a phone
+
+Phones differ. A real handset may have another maker's variant of the chip, a different volume balance, and its own limits. The checks follow what Yamaha wrote; Edifon cannot know your phone.

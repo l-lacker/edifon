@@ -1,0 +1,26 @@
+@title = Voices: FM, wavetable, stream, speech
+@keywords = voice, instrument, fm, operator, wavetable, sampled, pcm, adpcm, al, hv, speech, stream, drum kit
+
+A **voice** is an instrument: the way one channel sounds. The chips make sound in a few different ways, and each way has its own cost.
+
+# FM voices
+
+**FM** stands for frequency modulation. An FM voice is made of **operators**, small sound generators that shape one another: a voice has 2 or 4 of them. The sound is made from numbers alone, so an FM voice takes very little memory (16 bytes for a 2 operator voice and 30 for a 4 operator voice on an MA-3 or MA-5), and it sounds like the electronic instruments of the time. A 4 operator voice can be richer, but uses up more of the chip's note count: in some modes, a 4 operator note is not allowed at all.
+
+# Wavetable voices
+
+A **wavetable** voice, also called a sampled or PCM voice, plays a short recording of a real instrument and repeats a part of it while the note is held. It sounds more real, but the recording lives in the chip's small memory and takes most of it. A chip plays fewer sampled notes than FM notes.
+
+# Drum kits
+
+On a drum channel each key is a different drum of a kit: a kick, a snare, a hi-hat. A kit uses sampled and FM voices, one for each drum that is used.
+
+# Stream sound
+
+A **stream** sound is a recording played as it is, like an audio file: a voice, a sound effect, a few seconds of a song. The chips keep recordings in a compressed form, usually 4-bit ADPCM, play at most two at once, and limit how many bytes a second they can read. It takes a lot of the file's size. The MA-2 has a single channel for such sounds, and the MA-7 calls them audio. Keys 0 to 12 and 92 to 110 of a recorded sound channel start them.
+
+# Filter voices and speech
+
+The MA-5 can send a voice through an analog-style filter (**AL**), one note at a time and at most 16 such voices in a tune. The MA-5 and the MA-7 can also speak: **HV** is a speech synthesizer that reads a script of text and plays it as a sung or spoken voice. The MA-7 has a filter inside every voice.
+
+> Choosing, listening to and editing voices is being built into the program. See [[voice]].

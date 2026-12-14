@@ -1,0 +1,35 @@
+@title = Playlist
+@keywords = arrange, clips, patterns, song, rows, start marker, stop marker
+
+The Playlist is where the tune is put together. Time runs from left to right in bars; patterns written in the [[pianoroll|Piano roll]] are placed here as clips, as many times as you like. Press [F5] to show or hide the window. The Song button in the toolbar plays the tune as it is arranged here.
+
+# The top row
+
+**Snap** is the grid that clips snap to; hold Alt while dragging to place a clip freely. **Pattern** is the pattern that a click places, and it is also the pattern the piano roll shows. **New pattern** adds an empty pattern and chooses it. At the right the window shows how long the tune is, in bars and in minutes and seconds.
+
+# Working with clips
+
+The tools are the same as in the piano roll: Draw [P], Paint [B], Erase [D] and Select [E].
+
+| Action | How |
+| --- | --- |
+| Place a pattern | with Draw, click on a row. Paint lays the pattern end to end while you drag |
+| Move a clip | drag it. Shift and a drag makes a copy |
+| Change the end of a clip | drag its right edge. The left edge trims the start |
+| Open the pattern of a clip | double-click it: the piano roll shows it |
+| Delete | right-click a clip, or select it and press [Delete] |
+| Clip menu | click the name strip of a clip: mute, make unique, rename the pattern, colour, delete |
+
+**Mute** keeps a clip where it is without playing it. **Make unique** gives the clip a copy of its pattern, so that editing it changes only that clip.
+
+# The ruler and the flags
+
+Click or drag in the ruler to move the play position. The two flags are the start marker and the stop marker: a phone starts playing at the first and stops at the second. Drag them to move them. Double-click the name of a row to give the row a name.
+
+# The lamp and the motor
+
+The two lanes at the bottom show when the handset's lamp lights and when its motor runs, as the tune plays: while a channel that drives the lamp or the motor sounds. You set that per channel in the [[channels|Channels window]]. See [[words-lamp]].
+
+# The keys
+
+[Ctrl+A], [Ctrl+C], [Ctrl+X], [Ctrl+V] and [Ctrl+D] select, copy, cut, paste and repeat clips; [Delete] removes them; arrow keys move them; [Esc] clears the selection. Ctrl and the wheel zooms time, Shift and the wheel scrolls through it.

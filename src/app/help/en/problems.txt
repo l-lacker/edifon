@@ -1,0 +1,26 @@
+@title = Problems
+@keywords = checks, errors, warnings, advice, fix, light, polyphony, limits
+
+The Problems window says what would stop the tune from playing, or from sounding as written, on the chip it is written for. It looks at the tune again after every change you make. Press [F11] to show or hide it. The small light beside the chip button in the toolbar is the same check in short: green, nothing stands in the way; amber, there are warnings or advice; red, there is an error. Click the light to open this window.
+
+# The list
+
+Each row has a lamp for its kind, a sentence that says what is wrong, where it is in a lighter colour (for example "Channel 3, bar 12"), and, when Edifon knows how to repair it, a button that does so.
+
+| Lamp | Kind | Meaning |
+| --- | --- | --- |
+| Red | Error | the file would not play, or the chip's own tools refused it |
+| Amber | Warning | it plays, but not as you wrote it, or a rule of Yamaha's guidelines is broken |
+| Blue | Advice | worth knowing; nothing is wrong |
+
+**Errors**, **Warnings** and **Advice** at the top are latching buttons with the number of rows of each kind; switch a kind off to hide it. Double-click a row to go there: the channel is selected, the pattern is chosen, the play position moves to the place and the piano roll is shown. Point at a row to see the technical name of its check.
+
+# Repairs
+
+A button on a row makes the repair as one step, so [Ctrl+Z] takes it back. **Fix all that can be fixed** does every repair in one step. Some problems have no repair, because there is no one right way to mend them: for example when too many notes all start at the same instant, you must choose which to drop.
+
+# When there is nothing wrong
+
+The window says that nothing stands in the way of the tune on its chip, and under it shows the most notes sounding at once and where, and the busiest moment of events in bytes a second.
+
+> The checks come from the guidelines and manuals Yamaha wrote for each chip. Where those disagree, Edifon takes the stricter reading and calls it a warning, not an error. See [[trouble-phone]] for what the usual messages mean.

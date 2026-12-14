@@ -1,0 +1,33 @@
+; Содержание справки: группа, затем страницы группы по их id.
+# Начало работы
+start
+walk-listen
+walk-midi
+walk-write
+toolbar
+# Окна
+channels
+pianoroll
+playlist
+browser
+song
+events
+problems
+voice
+chipchooser
+settings
+# Что значат слова
+words-chips
+words-voices
+words-lamp
+words-time
+words-info
+# Клавиши
+keys
+# Если что-то не так
+trouble-sound
+trouble-engines
+trouble-open
+trouble-phone
+# О программе
+about-sound

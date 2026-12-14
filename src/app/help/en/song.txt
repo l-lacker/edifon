@@ -1,0 +1,24 @@
+@title = Song
+@keywords = title, artist, copyright, rights, dates, master volume, contents information
+
+The Song window holds what the file says about the tune: who made it, who owns it, what a phone may do with it, and a few facts about it. Press [F9] to show or hide it. These details are the **contents information** of a ringtone; see [[words-info]].
+
+# About the tune
+
+Title, Artist, Composer, Lyricist, Arranger and Genre are plain text fields. The title and the artist can be shown by a phone while the tune plays. A change is made when you leave the field or press [Enter]; [Esc] puts the old text back. Each field is one step for Undo.
+
+# Rights
+
+Copyright says who owns the tune, for example a year and a name. Vendor and Carrier name the company that provides the tune and the phone network it was made for, if any. Management information is free text for whoever looks after the file; phones do not show it.
+
+Under **A handset may** are three tick boxes: copy the file, save the file, and edit the file. They tell the phone what its owner may do with the ringtone.
+
+# Dates
+
+Created and Revised are written as you like, for example 2002.6.20. **Today** fills in the date of the computer's clock.
+
+# The tune
+
+This part only shows facts: the chip the file is written for, the length in minutes and seconds and in bars, how many channels play, how many notes there are, and the tempo. The **Master volume** knob sets how loud the whole tune is, from 0 to 127; double-click it to return to 100.
+
+> Text is kept in the file in a character code that you choose when you save the ringtone. Latin, Cyrillic and Japanese letters can all be typed here.

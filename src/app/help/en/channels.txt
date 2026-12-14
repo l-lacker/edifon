@@ -1,0 +1,34 @@
+@title = Channels
+@keywords = rack, mute, solo, pan, volume, steps, pattern, lamp, motor, drums
+
+The Channels window is the rack of the tune: one row for every channel that is in use. A chip plays a fixed number of channels (4 on an MA-1, 16 on the others, and for an MA-7 also 16 channels of recorded sound). Each row has the controls you reach for first. Press [F6] to show or hide the window.
+
+# The top row
+
+The arrows at the left go to the previous or next pattern. The box beside them is the name of the pattern you edit; double-click it to rename it. **Patterns** lists all patterns, so that you can choose another to edit, and **Add pattern** adds an empty one and edits it. **Steps** sets how long the pattern is on the step strips: 16 steps are one bar, 32 two bars, 64 four bars.
+
+# A row
+
+| Part | What it does |
+| --- | --- |
+| On (green lamp) | switches the channel on or off for listening. Ctrl and a click leaves only this channel sounding |
+| Pan knob | where the channel sits between left and right. Drag up or down; double-click for the middle |
+| Volume knob | how loud the channel is. Drag up or down; double-click for the usual level |
+| The name strip | click to select the channel, double-click to open it in the [[pianoroll|Piano roll]], right-click for the menu below. The coloured bar at its left is the channel's colour |
+| Steps | a strip of sixteenth-note steps. Click a step to put a note on it, drag across steps to set several, right-drag to clear. A pattern too long or too busy for steps shows a small picture of its notes instead; click it to edit in the piano roll |
+| Lamp, Motor | make the handset's lamp or vibration motor follow this channel. See [[words-lamp]] |
+| Plays | lights while the channel sounds |
+
+# The right-click menu of a channel
+
+**Rename** and **Colour** change the name and the colour of the strip. **Melody** and **Drums** say what the keys of the channel mean: pitches, or the drums of a kit. **Fill every 2, 4 or 8 steps** replaces the steps with a regular beat, **Clear notes** removes the channel's notes from this pattern, and **Remove channel** takes a channel without notes out of the rack.
+
+# Adding channels
+
+The last row has **Add a channel**. Its menu offers the next free channels and **Add the drum channel**. A new tune starts with no channel in use.
+
+# The keys
+
+The up and down arrows move the selection from channel to channel. Shift and the mouse wheel scroll the steps sideways when they do not fit.
+
+> A channel is not yet a voice. The voice of a channel, the instrument it plays, is chosen with the [[voice]] window; see [[words-voices]] for what the kinds of voice are.

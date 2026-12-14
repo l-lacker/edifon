@@ -36,7 +36,7 @@ enum class Command : std::uint16_t {
     SetMode,       // a: Mode
     SetLead,       // a: blocks the host keeps ahead of the reader while playing
     Quit,
-    GetLength,     // reply value: the length of one pass in ms, as the DLL reports it now (after a tempo change)
+    GetLength,     // reply value: the length of one pass in ms of the file's own time (a tempo change does not change it)
     Reply = 0x100, // the answer to any of the above
 };
 

@@ -95,7 +95,8 @@ void firstStepsCard(App& app) {
 
         // in a small window (1280x800, or a large interface size) the card starts folded to its title, so that it does not
         // cover what a window offers in its middle, such as the empty playlist's button; a click on Show unfolds it
-        if (g_folded < 0) g_folded = vp->WorkSize.y < px(720.0f) ? 1 : 0;
+        // (the window's whole height: on the first frame the work area does not yet leave out the status bar)
+        if (g_folded < 0) g_folded = vp->Size.y < px(820.0f) ? 1 : 0;
         int doneCount = 0;
         for (int i = 0; i < firststeps::kStepCount; i++) doneCount += g_state.done[i] ? 1 : 0;
         ImGui::PushFont(t.f.bold, 0.0f);

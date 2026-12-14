@@ -1,0 +1,10 @@
+# Yamaha's emulator DLLs that Edifon plays through. They are not in this repository: tools/fetch-engines copies
+# them from a local copy of Yamaha's authoring tools and checks them against this list.
+#
+# One file a line: <engine folder> <source folder under the engines source> <file name> <SHA-256>
+# The reference pairs and the reasons for them: docs/spec/engine-dll-api.md, section 10.6.
+
+ma5  ma5-hw1.5.5.0-smw2.0.1.4   M5_EmuHw.dll    953a01844c11b092e40f453886be857259266e231123eb87a3dfc49267ebff51
+ma5  ma5-hw1.5.5.0-smw2.0.1.4   M5_EmuSmw5.dll  76630ad519f0e357c7ce39254feb0e2342bc7995b9f5727220d4e024fbd6d299
+ma7  ma7-hw1.12.0.0-smw1.6.0.2  M7_EmuHw.dll    9943a62862e20ff0bf1deb235060c8f56d91e62c6fde952182f5a231d5720e43
+ma7  ma7-hw1.12.0.0-smw1.6.0.2  M7_EmuSmw7.dll  0c9024ea228274d04dc1f431d307837a9e17ab634303cecefe2d5a44cb8453ff

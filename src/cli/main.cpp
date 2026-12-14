@@ -11,6 +11,7 @@
 
 #include "cli/command.h"
 #include "core/version.h"
+#include "platform/crash.h"
 #include "platform/win32_util.h"
 
 namespace edifon::cli {
@@ -37,6 +38,7 @@ static void printHelp() {
 }
 
 int main() {
+    edifon::platform::noErrorDialogs();
     // arguments as UTF-8, whatever the console's code page
     int argc = 0;
     wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &argc);

@@ -66,6 +66,7 @@ struct Inspected {
     core::smaf::GenerationInfo generation;
     std::vector<core::smaf::ScoreTrack> scores;
     core::smaf::PassLength pass;
+    std::uint64_t lengthMs = 0;             // one pass of the tune, or of the phrase
     std::vector<Node> nodes;                // nodes[0] is the file chunk; a parent comes before its children
     std::vector<FindingRow> findings;       // worst first
 };
@@ -95,19 +96,13 @@ struct MessageRow {
     std::string kind;     // "Voice", "Wave", ...
     std::string summary;  // the voice's main parameters, the wave's number
     std::size_t offset = 0, size = 0;  // in the file
+    bool isVoice = false;  // messageFields() lists its parameters
+    std::shared_ptr<core::audio::Sound> wave;  // a wavetable wave: its samples, when its coding is known
 };
 
-// The events of a sequence, kept as the reader decoded them; a row is made when it is drawn.
-struct EventTable {
-    const core::smaf::Sequence* sequence = nullptr;
-    const std::vector<std::uint8_t>* data = nullptr;  // the plain sequence data the events' offsets count in
-    std::uint8_t format = 2;
-    std::uint8_t timebase = 2;
-    int channelBase = 0;           // added to the channel number of a HandyPhone track (four channels each)
-    std::size_t dataOffset = 0;    // where the sequence data starts in the file
-    bool inFile = true;            // false for a compressed sequence: the events' bytes are in the unpacked data
-    std::size_t count() const { return sequence != nullptr ? sequence->events.size() : 0; }
-};
+// The named parameters of the voice in a row of the setup data's messages (empty for another kind of message): the
+// place, the operators, the filter, the AL block, whatever the chip and kind of the voice store.
+std::vector<Field> messageFields(const Inspected& in, int setupNode, std::size_t message);
 
 struct EventRow {
     std::string tick;
@@ -119,7 +114,28 @@ struct EventRow {
     std::size_t offset = 0, size = 0;  // in the file; meaningful when inFile
     bool inFile = true;
 };
+
+// The events of a sequence, kept as the reader decoded them; a row is made when it is drawn.
+struct EventTable {
+    const core::smaf::Sequence* sequence = nullptr;
+    const std::vector<std::uint8_t>* data = nullptr;  // the plain sequence data the events' offsets count in
+    std::uint8_t format = 2;
+    std::uint8_t timebase = 2;
+    int channelBase = 0;           // added to the channel number of a HandyPhone track (four channels each)
+    std::size_t dataOffset = 0;    // where the sequence data starts in the file
+    bool inFile = true;            // false for a compressed sequence: the events' bytes are in the unpacked data
+    // Events made into rows at once (a phrase's, a graphics sequence's), when there is no Sequence to make them from.
+    std::vector<EventRow> rows;
+    std::size_t count() const { return sequence != nullptr ? sequence->events.size() : rows.size(); }
+};
 EventRow eventRow(const EventTable& table, std::size_t index);
+
+// A picture to draw: RGBA pixels, row by row.
+struct PictureInfo {
+    std::string label;
+    int width = 0, height = 0;
+    std::shared_ptr<std::vector<std::uint8_t>> rgba;
+};
 
 struct WaveInfo {
     bool present = false;
@@ -134,6 +150,11 @@ struct Detail {
     std::vector<MessageRow> messages;
     EventTable events;
     WaveInfo wave;
+    std::vector<PictureInfo> pictures;   // a graphics track's scenes, a picture or a bitmap
+    std::string textTitle, text;         // a script's words
+    // A sequence that is stored Huffman-coded: its bytes in the file, which the events were read from as a whole.
+    bool packed = false;
+    std::size_t packedBegin = 0, packedEnd = 0;
 };
 
 Detail describe(const Inspected& in, int node);

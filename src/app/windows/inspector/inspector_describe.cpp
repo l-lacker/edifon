@@ -4,6 +4,7 @@
 
 #include "app/tr.h"
 #include "app/windows/inspector/inspector_model.h"
+#include "app/windows/inspector/inspector_parts.h"
 #include "core/audio/smafwave.h"
 #include "core/model/voice.h"
 #include "core/smaf/text.h"
@@ -361,6 +362,7 @@ std::string describeEvent(const Event& e, std::uint8_t format) {
 
 EventRow eventRow(const EventTable& t, std::size_t index) {
     EventRow r;
+    if (t.sequence == nullptr) return index < t.rows.size() ? t.rows[index] : r;
     if (t.sequence == nullptr || index >= t.sequence->events.size()) return r;
     const Sequence& s = *t.sequence;
     const Event& e = s.events[index];
@@ -423,11 +425,24 @@ const char* setupKindText(SetupKind k) {
     }
 }
 
+bool handyOf(const Inspected& in, const Node& n) {
+    return n.parent > 0 && in.nodes[(std::size_t)n.parent].chunk != nullptr &&
+           decodeScoreTrackHeader(ByteSpan(in.nodes[(std::size_t)n.parent].chunk->data)).formatType == kFormatHandyPhone;
+}
+
 void describeSetup(const Inspected& in, const Node& n, Detail* d) {
     const Chunk& c = *n.chunk;
-    const bool handy = n.parent > 0 && in.nodes[(std::size_t)n.parent].chunk != nullptr &&
-                       decodeScoreTrackHeader(ByteSpan(in.nodes[(std::size_t)n.parent].chunk->data)).formatType == kFormatHandyPhone;
+    const bool handy = handyOf(in, n);
     const std::vector<SetupMessage> msgs = splitSetup(ByteSpan(c.data), handy ? SetupFormat::HandyPhone : SetupFormat::MobileStandard);
+    // the coding of a wave is the mode of the voice that plays it: find it first
+    struct Use { int mode; unsigned fs; };
+    std::vector<std::pair<int, Use>> uses;
+    for (const SetupMessage& m : msgs) {
+        if (m.kind != SetupKind::Voice) continue;
+        Voice v;
+        if (decodeVoiceMessage(ByteSpan(c.data).sub(m.offset, m.size), &v) && (v.kind == VoiceKind::Wave || v.kind == VoiceKind::AlWave) && !v.wave.rom)
+            uses.push_back(std::make_pair((int)v.wave.waveId, Use{(int)v.wave.mode, (unsigned)v.wave.fs}));
+    }
     std::size_t voices = 0, waves = 0;
     for (const SetupMessage& m : msgs) {
         MessageRow r;
@@ -435,16 +450,40 @@ void describeSetup(const Inspected& in, const Node& n, Detail* d) {
         r.offset = n.dataBegin + m.offset;
         r.size = m.size;
         const ByteSpan span = ByteSpan(c.data).sub(m.offset, m.size);
-        char b[120];
+        char b[160];
         if (m.kind == SetupKind::Voice) {
             Voice v;
             if (decodeVoiceMessage(span, &v)) r.summary = voiceSummary(v, handy);
+            r.isVoice = true;
             voices++;
         } else if (m.kind == SetupKind::Wave) {
             WaveMessage w;
             if (decodeWaveMessage(span, &w)) {
                 std::snprintf(b, sizeof b, TR("wave number %u, %u bytes of samples"), w.id, (unsigned)w.samples.size());
                 r.summary = b;
+                Use use{0, 8000};
+                bool known = false;
+                for (const auto& u : uses)
+                    if (u.first == (int)w.id) {
+                        use = u.second;
+                        known = true;
+                        break;
+                    }
+                audio::WaveCoding coding = audio::WaveCoding::Adpcm4;
+                if (audio::wavetableModeToCoding((std::uint8_t)use.mode, &coding) && !w.samples.empty()) {
+                    audio::WaveDescription desc;
+                    desc.coding = coding;
+                    desc.channels = 1;
+                    desc.rate = use.fs >= audio::kMinRate && use.fs <= audio::kMaxRate ? use.fs : 8000u;
+                    Findings ignore;
+                    const audio::Sound snd = audio::decodeWave(ByteSpan(w.samples), desc, &ignore);
+                    if (!snd.empty()) {
+                        r.wave = std::make_shared<audio::Sound>(snd);
+                        std::snprintf(b, sizeof b, known ? TR("wave number %u, %s, %u Hz, %.2f s") : TR("wave number %u, %s, %u Hz, %.2f s (no voice uses it: read as this)"), w.id,
+                                      audio::codingName(coding), (unsigned)desc.rate, snd.seconds());
+                        r.summary = b;
+                    }
+                }
             }
             waves++;
         } else if (m.kind == SetupKind::UserWaveform) {
@@ -499,6 +538,9 @@ void describeSequence(const Inspected& in, const Node& n, Detail* d) {
     if (!d->events.inFile) {
         std::snprintf(b, sizeof b, TR("%u bytes, packed from %u bytes"), (unsigned)s.compressed.size(), (unsigned)s.decoded.size());
         add(d, TR("Huffman coding"), b, n.dataBegin, n.chunk->data.size());
+        d->packed = true;
+        d->packedBegin = n.dataBegin;
+        d->packedEnd = n.end;
         d->about += std::string(" ") + TR("This sequence is stored Huffman-coded: the events below are read from the unpacked data, so they have no bytes of their own in the file.");
     }
     if (!s.rest.empty()) add(d, TR("Bytes that form no event"), sizeText(s.rest.size()), d->events.inFile ? n.dataBegin + s.restOffset : 0, d->events.inFile ? s.rest.size() : 0);
@@ -564,17 +606,38 @@ void describeAudioWave(const Inspected& in, const Node& n, Detail* d) {
     finishWave(d, snd, coding, audio::audioTrackRate(wt.rateCode), wt.stereo, c.data.size(), n.dataBegin, 0);
 }
 
-void describeGraphicsLeaf(const Node& n, Detail* d) {
-    const std::vector<std::uint8_t>& b = n.chunk->data;
-    if (chunkPrefix(n.id) == chunkId('G', 'i', 'g', 0)) {
-        const char* kind = TR("unknown picture format");
-        if (b.size() >= 4 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') kind = TR("PNG");
-        else if (b.size() >= 2 && b[0] == 0xFF && b[1] == 0xD8) kind = TR("JPEG");
-        add(d, TR("Picture format"), kind, n.dataBegin, std::min<std::size_t>(4, b.size()));
-    }
-}
-
 }  // namespace
+
+std::vector<Field> messageFields(const Inspected& in, int setupNode, std::size_t message) {
+    std::vector<Field> out;
+    if (setupNode < 0 || (std::size_t)setupNode >= in.nodes.size() || in.nodes[(std::size_t)setupNode].chunk == nullptr) return out;
+    const Node& n = in.nodes[(std::size_t)setupNode];
+    const std::vector<SetupMessage> msgs = splitSetup(ByteSpan(n.chunk->data), handyOf(in, n) ? SetupFormat::HandyPhone : SetupFormat::MobileStandard);
+    if (message >= msgs.size() || msgs[message].kind != SetupKind::Voice) return out;
+    Voice v;
+    if (!decodeVoiceMessage(ByteSpan(n.chunk->data).sub(msgs[message].offset, msgs[message].size), &v)) return out;
+    auto push = [&](const std::string& name, const std::string& value) {
+        Field f;
+        f.name = name;
+        f.value = value;
+        out.push_back(f);
+    };
+    push(TR("Chip"), chipName(v.chip));
+    push(TR("Kind"), voiceKindName(v.kind));
+    const int ops = (v.kind == VoiceKind::Fm || v.kind == VoiceKind::AlFm) ? std::max<int>(operatorCount(v), v.fm.storedOperators) : 0;
+    for (const VoiceParamInfo& info : voiceParams(v.chip, v.kind)) {
+        if (info.hidden) continue;
+        const bool perOperator = info.group == ParamGroup::Operator || info.id == VoiceParam::FixOn || info.id == VoiceParam::FixBlock || info.id == VoiceParam::FixFnum;
+        const int count = perOperator ? std::max(1, std::min(ops, 4)) : 1;
+        for (int op = 0; op < count; op++) {
+            const int value = voiceParam(v, info.id, op);
+            std::string name = ui::T(info.name);
+            if (perOperator && ops > 0) name = std::string(TR("Operator ")) + std::to_string(op + 1) + ": " + name;
+            push(name, info.minimum == 0 && info.maximum == 1 ? std::string(value ? TR("on") : TR("off")) : std::to_string(value));
+        }
+    }
+    return out;
+}
 
 Detail describe(const Inspected& in, int index) {
     Detail d;
@@ -640,7 +703,7 @@ Detail describe(const Inspected& in, int index) {
             else if (c.id == id::kSequence) describeSequence(in, n, &d);
             else if (c.hasPrefix(id::kStreamWave)) describeStreamWave(n, &d);
             else if (c.hasPrefix(id::kAudioWave)) describeAudioWave(in, n, &d);
-            else describeGraphicsLeaf(n, &d);
+            describeParts(in, n, &d);
             break;
         }
     }

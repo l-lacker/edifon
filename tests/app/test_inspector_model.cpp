@@ -45,7 +45,7 @@ void checkTree(const Inspected& in) {
         const Node& n = in.nodes[i];
         CHECK(n.begin <= n.end);
         CHECK(n.end <= in.bytes.size());
-        if (i > 0) {
+        if (i > 0 && n.kind != NodeKind::Trailing) {
             REQUIRE(n.parent >= 0);
             REQUIRE((std::size_t)n.parent < i);
             const Node& p = in.nodes[(std::size_t)n.parent];
@@ -263,4 +263,45 @@ TEST_CASE("inspector: corpus files give a consistent tree and tables") {
     }
     MESSAGE("inspected " << checked << " files: " << withEvents << " sequences, " << withWaves << " waves, " << withMessages << " setup blocks");
     CHECK(checked > 0);
+}
+
+TEST_CASE("inspector: SMAF Phrase files open with their parts, events and voices") {
+    std::string dir = "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones";
+    if (const char* e = std::getenv("EDIFON_CORPUS_DIR")) dir = e;
+    if (!edifon::platform::dirExists(dir)) {
+        MESSAGE("corpus not found; skipped");
+        return;
+    }
+    std::vector<std::string> all;
+    std::vector<std::string> stack(1, dir);
+    while (!stack.empty()) {
+        const std::string d = stack.back();
+        stack.pop_back();
+        std::vector<edifon::platform::DirEntry> entries;
+        if (!edifon::platform::listDir(d, &entries)) continue;
+        for (const edifon::platform::DirEntry& e : entries) {
+            const std::string full = d + "\\" + e.name;
+            if (e.isDir) stack.push_back(full);
+            else if (edifon::platform::extension(full) == ".spf") all.push_back(full);
+        }
+    }
+    std::size_t checked = 0, withEvents = 0, withVoices = 0;
+    for (const std::string& path : all) {
+        Bytes raw;
+        std::string error;
+        if (!edifon::platform::readFile(path, &raw, &error)) continue;
+        Inspected in;
+        if (!inspect(raw, edifon::platform::baseName(path), &in, &error)) continue;
+        INFO("file: " << path);
+        checkTree(in);
+        for (std::size_t k = 0; k < in.nodes.size(); k++) {
+            const Detail d = describe(in, (int)k);
+            checkDetail(in, (int)k);
+            if (d.events.count() > 0) withEvents++;
+            if (in.nodes[k].idText == "VOIC" && !d.fields.empty()) withVoices++;
+        }
+        checked++;
+    }
+    MESSAGE("inspected " << checked << " phrase files: " << withEvents << " with events");
+    if (!all.empty()) CHECK(checked > 0);
 }

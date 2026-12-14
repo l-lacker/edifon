@@ -27,6 +27,7 @@
 #include "platform/file.h"
 #include "platform/path.h"
 #include "ui/draw.h"
+#include "ui/image.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -74,6 +75,9 @@ struct State {
     int drawnFrame = -1;
     ImVec2 winPos, winSize;
 
+    std::vector<std::unique_ptr<ui::Image>> images;   // the pictures of the table
+    std::vector<ins::Field> voiceFields;              // the parameters of the voice chosen in the setup data
+    int voiceFieldsFor = -1;
     std::vector<float> peakLow, peakHigh;
     int peakColumns = -1;
     const void* peakOf = nullptr;
@@ -85,7 +89,8 @@ State& st() {
 }
 
 bool endsWithMmf(const std::string& path) {
-    return platform::extension(path) == ".mmf";
+    const std::string e = platform::extension(path);
+    return e == ".mmf" || e == ".spf";
 }
 
 void rebuildRows(State& s) {
@@ -94,7 +99,8 @@ void rebuildRows(State& s) {
     if (!s.file) return;
     // an explicit stack keeps the order of a walk from the top without recursion
     std::vector<int> stack;
-    stack.push_back(0);
+    for (std::size_t r = s.file->nodes.size(); r-- > 0;)
+        if (s.file->nodes[r].parent < 0) stack.push_back((int)r);  // the file chunk first, then what lies after it
     while (!stack.empty()) {
         const int n = stack.back();
         stack.pop_back();
@@ -112,6 +118,9 @@ void select(State& s, int node, bool reveal) {
     s.selField = Range();
     s.selEvent = -1;
     s.selMessage = -1;
+    s.images.clear();
+    s.voiceFields.clear();
+    s.voiceFieldsFor = -1;
     if (reveal) {
         for (int p = s.file->nodes[(std::size_t)node].parent; p >= 0; p = s.file->nodes[(std::size_t)p].parent) s.open[(std::size_t)p] = 1;
     }
@@ -148,8 +157,8 @@ void chooseAndLoad(State& s) {
     platform::OpenFileOptions o;
     o.title = TR("Open a file to inspect");
     platform::FileFilter mmf;
-    mmf.name = TR("Ringtones (*.mmf)");
-    mmf.pattern = "*.mmf";
+    mmf.name = TR("Ringtones and phrases (*.mmf, *.spf)");
+    mmf.pattern = "*.mmf;*.spf";
     o.filters.push_back(mmf);
     platform::FileFilter any;
     any.name = TR("All files");
@@ -263,7 +272,7 @@ void drawStrip(State& s, App& app) {
         ImGui::SameLine(0, px(16.0f));
         ImGui::AlignTextToFramePadding();
         char len[64];
-        std::snprintf(len, sizeof len, TR("Plays for %s"), ins::lengthText(in.pass.ms()).c_str());
+        std::snprintf(len, sizeof len, TR("Plays for %s"), ins::lengthText(in.lengthMs).c_str());
         ImGui::TextUnformatted(len);
         hint(TR("How long one pass of the tune lasts, as Yamaha's loaders count it, in minutes and seconds"));
         ImGui::SameLine(0, px(16.0f));
@@ -514,6 +523,9 @@ void eventsTable(State& s, float height) {
     char title[64];
     std::snprintf(title, sizeof title, TR("Events (%u)"), (unsigned)table.count());
     section(title);
+    if (s.detail.packed) {
+        label(TR("These events are read from the unpacked data. Hover one to light the packed bytes of the whole sequence."));
+    }
     if (!ImGui::BeginTable("##events", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(px(60.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(8.0f))))) return;
     ImGui::TableSetupColumn(TR("Time (s)"), ImGuiTableColumnFlags_WidthFixed, px(70.0f));
     ImGui::TableSetupColumn(TR("Ch"), ImGuiTableColumnFlags_WidthFixed, px(30.0f));
@@ -537,6 +549,7 @@ void eventsTable(State& s, float height) {
                 }
             }
             if (ImGui::IsItemHovered() && r.inFile && r.size > 0) s.hover = Range{r.offset, r.offset + r.size, true};
+            else if (ImGui::IsItemHovered() && !r.inFile && s.detail.packed) s.hover = Range{s.detail.packedBegin, s.detail.packedEnd, true};
             char tip[160];
             std::snprintf(tip, sizeof tip, TR("Tick %s. Hover to see its bytes lit below. Right click to copy."), r.tick.c_str());
             hint(tip);
@@ -566,13 +579,55 @@ void eventsTable(State& s, float height) {
     ImGui::EndTable();
 }
 
+void picturesStrip(State& s, float width, float height) {
+    const Theme& t = theme();
+    const ins::Detail& d = s.detail;
+    if (s.images.size() != d.pictures.size()) {
+        s.images.clear();
+        for (const ins::PictureInfo& p : d.pictures) {
+            std::unique_ptr<ui::Image> img(new ui::Image());
+            if (p.rgba && p.width > 0 && p.height > 0 && p.rgba->size() >= (std::size_t)p.width * (std::size_t)p.height * 4) img->set(p.width, p.height, p.rgba->data());
+            s.images.push_back(std::move(img));
+        }
+    }
+    ImGui::BeginChild("##pictures", ImVec2(width, height), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (std::size_t i = 0; i < d.pictures.size(); i++) {
+        const ins::PictureInfo& p = d.pictures[i];
+        if (p.width <= 0 || p.height <= 0) continue;
+        const float room = std::max(px(40.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(24.0f));
+        // whole steps of zoom while they fit the height, else smaller than life
+        const float fit = room / ((float)p.height * px(1.0f));
+        float zoom = 1.0f;
+        if (fit < 1.0f) zoom = std::max(0.25f, fit);
+        else while (zoom + 1.0f <= fit && zoom < 4.0f) zoom += 1.0f;
+        const ImVec2 size(std::floor((float)p.width * px(1.0f) * zoom), std::floor((float)p.height * px(1.0f) * zoom));
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        ImGui::PushID((int)i);
+        ImGui::Dummy(ImVec2(std::max(size.x, ImGui::CalcTextSize(p.label.c_str()).x), size.y + ImGui::GetTextLineHeightWithSpacing()));
+        ImGui::PopID();
+        hint(p.label.c_str());
+        if (s.images[i]->ready()) s.images[i]->draw(dl, a, a + size);
+        else if (p.rgba && p.width * p.height <= 40000) drawImageFallback(dl, a, p.width, p.height, p.rgba->data(), px(1.0f) * zoom);
+        dl->AddRect(a - ImVec2(1, 1), a + size + ImVec2(1, 1), t.c.outline);
+        dl->AddText(ImVec2(a.x, a.y + size.y + px(2.0f)), t.c.textDim, p.label.c_str());
+        ImGui::SameLine(0, px(12.0f));
+    }
+    ImGui::EndChild();
+}
+
 void messagesTable(State& s, float height) {
     const Theme& t = theme();
     section(TR("Messages"));
-    if (!ImGui::BeginTable("##messages", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(px(60.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(8.0f))))) return;
-    ImGui::TableSetupColumn(TR("Kind"), ImGuiTableColumnFlags_WidthFixed, px(120.0f));
+    const bool haveRow = s.selMessage >= 0 && s.selMessage < (int)s.detail.messages.size();
+    const ins::MessageRow* picked = haveRow ? &s.detail.messages[(std::size_t)s.selMessage] : nullptr;
+    const bool side = picked != nullptr && (picked->isVoice || picked->wave);
+    const float full = ImGui::GetContentRegionAvail().x;
+    const float tableH = std::max(px(60.0f), height - ImGui::GetTextLineHeightWithSpacing() - px(8.0f));
+    if (!ImGui::BeginTable("##messages", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(side ? std::floor(full * 0.55f) : 0.0f, tableH))) return;
+    ImGui::TableSetupColumn(TR("Kind"), ImGuiTableColumnFlags_WidthFixed, px(110.0f));
     ImGui::TableSetupColumn(TR("What it holds"), ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn(TR("Bytes"), ImGuiTableColumnFlags_WidthFixed, px(80.0f));
+    ImGui::TableSetupColumn(TR("Bytes"), ImGuiTableColumnFlags_WidthFixed, px(56.0f));
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableHeadersRow();
     for (std::size_t i = 0; i < s.detail.messages.size(); i++) {
@@ -584,9 +639,12 @@ void messagesTable(State& s, float height) {
             s.selMessage = (int)i;
             s.selField = Range{m.offset, m.offset + m.size, true};
             s.scrollHex = true;
+            s.voiceFieldsFor = -1;
         }
         if (ImGui::IsItemHovered() && m.size > 0) s.hover = Range{m.offset, m.offset + m.size, true};
-        hint(TR("Hover to see this message lit in the hex view below. Right click to copy its bytes."));
+        hint(m.isVoice ? TR("Hover to see this message lit in the hex view below. Click to list the voice's parameters. Right click to copy its bytes.")
+                       : (m.wave ? TR("Hover to see this message lit in the hex view below. Click to see the wave drawn. Right click to copy its bytes.")
+                                 : TR("Hover to see this message lit in the hex view below. Right click to copy its bytes.")));
         if (ImGui::BeginPopupContextItem("##messagemenu")) {
             if (ImGui::MenuItem(TR("Copy bytes as hex"))) copyHex(s, m.offset, m.size);
             hint(TR("Copy the bytes of this message as hexadecimal numbers"));
@@ -601,6 +659,36 @@ void messagesTable(State& s, float height) {
         ImGui::PopID();
     }
     ImGui::EndTable();
+    if (!side) return;
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    if (picked->isVoice) {
+        if (s.voiceFieldsFor != s.selMessage) {
+            s.voiceFields = ins::messageFields(*s.file, s.sel, (std::size_t)s.selMessage);
+            s.voiceFieldsFor = s.selMessage;
+        }
+        if (ImGui::BeginTable("##voicefields", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV, ImVec2(0, tableH))) {
+            ImGui::TableSetupColumn(TR("Parameter"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(TR("Value"), ImGuiTableColumnFlags_WidthFixed, px(60.0f));
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableHeadersRow();
+            for (const ins::Field& f : s.voiceFields) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextUnformatted(f.name.c_str());
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextUnformatted(f.value.c_str());
+            }
+            ImGui::EndTable();
+        }
+    } else {
+        ins::WaveInfo wi;
+        wi.present = true;
+        wi.sound = picked->wave;
+        label(picked->summary.c_str());
+        waveformPicture(s, wi, std::max(px(60.0f), ImGui::GetContentRegionAvail().x - px(4.0f)), std::min(px(120.0f), std::max(px(40.0f), tableH - px(30.0f))));
+    }
+    ImGui::EndGroup();
 }
 
 void drawDetail(State& s, float width, float height) {
@@ -624,7 +712,7 @@ void drawDetail(State& s, float width, float height) {
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const float used = ImGui::GetCursorScreenPos().y - (ImGui::GetWindowPos().y + ImGui::GetCursorStartPos().y - ImGui::GetScrollY());
     (void)used;
-    const bool lower = d.events.count() > 0 || !d.messages.empty() || d.wave.present;
+    const bool lower = d.events.count() > 0 || !d.messages.empty() || d.wave.present || !d.pictures.empty() || !d.text.empty();
     float remaining = height - (ImGui::GetCursorPosY() - ImGui::GetCursorStartPos().y);
     if (remaining < px(60.0f)) remaining = px(60.0f);
     const float rowH = ImGui::GetTextLineHeightWithSpacing();
@@ -636,7 +724,24 @@ void drawDetail(State& s, float width, float height) {
         const float rest = remaining - fieldsH - px(6.0f);
         if (d.events.count() > 0) eventsTable(s, rest);
         else if (!d.messages.empty()) messagesTable(s, rest);
-        else if (d.wave.present) {
+        else if (!d.pictures.empty()) {
+            section(TR("Pictures"));
+            picturesStrip(s, width - px(8.0f), std::max(px(60.0f), rest - px(30.0f)));
+        } else if (!d.text.empty()) {
+            section(d.textTitle.c_str());
+            ImGui::BeginChild("##script", ImVec2(width - px(8.0f), std::max(px(40.0f), rest - px(30.0f))), ImGuiChildFlags_Borders);
+            ImGui::PushFont(t.f.mono, 0.0f);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(d.text.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopFont();
+            ImGui::EndChild();
+            if (ImGui::BeginPopupContextItem("##scriptmenu")) {
+                if (ImGui::MenuItem(TR("Copy the script"))) ImGui::SetClipboardText(d.text.c_str());
+                hint(TR("Copy the words of the script to the clipboard"));
+                ImGui::EndPopup();
+            }
+        } else if (d.wave.present) {
             section(TR("Wave"));
             if (!d.wave.summary.empty()) label(d.wave.summary.c_str());
             waveformPicture(s, d.wave, std::max(px(60.0f), width - px(8.0f)), std::min(px(90.0f), std::max(px(40.0f), rest - px(40.0f))));
@@ -826,6 +931,8 @@ void inspectorWindow(App& app, bool* open) {
     // the document's own file, until the user picks another
     if (!s.userChose && app.haveDocument && endsWithMmf(app.doc.path()) && !(s.fromDocument && s.source == app.doc.path())) load(s, app.doc.path(), true);
 
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(1080.0f), vp->WorkSize.x - px(40.0f)), std::min(px(780.0f), vp->WorkSize.y - px(40.0f))), ImGuiCond_FirstUseEver);
     if (beginWindow(WindowTitle("Inspector", "inspector"), open, ImGuiWindowFlags_NoNavInputs)) {
         s.drawnFrame = ImGui::GetFrameCount();
         s.winPos = ImGui::GetWindowPos();

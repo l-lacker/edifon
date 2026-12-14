@@ -26,14 +26,6 @@ bool PieceSet::has(const std::string& name) const {
 // The stubs. A type that nobody has defined yet cannot be in a song, so these are not reached today; when a type is
 // defined, its module writes the real functions here (or moves them to its own file and deletes the stub).
 
-bool voiceToJson(const Voice&, std::size_t index, json::Value*, PieceSet*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.voice_not_saved", "voice " + std::to_string(index) + " cannot be saved yet");
-    return false;
-}
-bool voiceFromJson(const json::Value&, std::size_t index, PieceSet*, std::shared_ptr<const Voice>*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.voice_not_loaded", "voice " + std::to_string(index) + " cannot be loaded yet");
-    return false;
-}
 bool sampleToJson(const Sample&, std::size_t index, json::Value*, PieceSet*, Findings* findings) {
     if (findings != nullptr) findings->warn("project.sample_not_saved", "sample " + std::to_string(index) + " cannot be saved yet");
     return false;

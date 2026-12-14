@@ -97,7 +97,23 @@ project_ext.cpp):
 - Content comparison for tests and for "has this changed" lives in model/compare.h (contentEqualVoice and the like),
   with the same stub arrangement.
 
-Until the types exist, the three lists are written empty and read empty.
+Samples and scripts are not defined yet: their lists are written empty and read empty.
+
+### Voices (src/core/project/project_voice.cpp)
+
+A voice is an object with its name, chip (1, 2, 3, 5, 7 as in target), kind ("FM", "wave", "AL+FM", "AL+wave",
+"raw"), "values" (the parameters of the voice's table in core/model/voice.h that are not per operator, by their key,
+hidden ones left out), "operators" (for FM kinds: one object per stored operator, the same way) and "piece": the name
+of the piece "voice/<index>" that holds the voice message a SMAF file would carry for it (core/smaf/voice_msg.h).
+
+Loading decodes the message and then applies the values over it, clamped to each parameter's range, so that a value
+changed by hand counts and every bit the values do not name (unknown and reserved ones) survives. When the piece is
+missing or does not decode to the same chip and kind (project.piece_missing, project.voice_message), the values go
+onto a plain voice of the kind. A raw voice cannot do without its message and is then dropped. An unknown chip or
+kind gives project.voice_not_loaded and a null in the list.
+
+The clipboard carries the same object as text, with "edifon": "voice" first and the message inline as hex in
+"message" instead of a piece (src/core/project/voice_text.h).
 
 ## Unknown keys and pieces
 

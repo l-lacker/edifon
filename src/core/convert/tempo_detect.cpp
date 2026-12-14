@@ -139,7 +139,14 @@ Lattice findLattice(const std::vector<Onset>& on, std::size_t a, std::size_t b, 
     const double t0 = on[a].t;
     const double span = (on[b - 1].t - t0) * 1e-6;  // seconds
     if (span <= 0.0) return lat;
-    const double binSec = 0.001;
+    // Bins of a millisecond while the transform stays at 2^16 points or fewer (tunes up to about half a minute); longer ones
+    // get wider bins. At a millisecond a damaged ringtone of 679 bytes with a note a quarter of an hour out took 2^20
+    // points, and the search for a change of tempo made two dozen such transforms: half a minute in a debug build,
+    // while the file was being opened. The rate is refined on the onsets themselves below, so the bins only have to
+    // find its peak; their width blurs rates near the top of the search a little, which favours the coarser lattice
+    // that the search wants anyway.
+    const double kMaxBins = 32765.0;
+    const double binSec = std::max(0.001, span / kMaxBins);
     std::size_t length = (std::size_t)(span / binSec) + 3;
     std::size_t n = 4096;
     while (n < 2 * length && n < (1u << 20)) n <<= 1;
@@ -161,7 +168,7 @@ Lattice findLattice(const std::vector<Onset>& on, std::size_t a, std::size_t b, 
     fft(xr, xi);
     const double df = 1.0 / ((double)n * binSec);
     const double loHz = std::max(fp.loHz, 0.75 / span);
-    const double hiHz = std::min(fp.hiHz, 0.45 * 1e6 / fp.gridMicros);
+    const double hiHz = std::min(std::min(fp.hiHz, 0.45 * 1e6 / fp.gridMicros), 0.45 / binSec);
     std::size_t kLo = (std::size_t)std::ceil(loHz / df), kHi = (std::size_t)std::floor(hiHz / df);
     if (kLo < 2) kLo = 2;
     if (kHi + 2 >= n / 2 || kHi <= kLo + 2) return lat;
@@ -468,7 +475,9 @@ bool findSplit(const std::vector<Onset>& on, const RangeFit& whole, const TempoD
     double plateau = 0.0;
     const std::size_t from = std::max(a + minPart, bestCut > step ? bestCut - step : 0);
     const std::size_t to = std::min(b - minPart, bestCut + step);
-    for (std::size_t c = from; c <= to; c++) {
+    // at most about 48 cuts: every onset around the cut of a tune of 20,000 notes was 1,700 fits of the whole tune each
+    const std::size_t stride = std::max<std::size_t>(1, (to - from) / 48);
+    for (std::size_t c = from; c <= to; c += stride) {
         const RangeFit l = fitRange(on, a, c, o), r = fitRange(on, c, b, o);
         if (!l.ok || !r.ok) continue;
         const double combined = (double)(l.hits + r.hits) / (double)(b - a);

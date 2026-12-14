@@ -1,0 +1,10 @@
+10 key ctrl down
+11 press e
+12 key ctrl up
+20 move 535 489
+21 click
+26 shot out/exm-more.png
+28 move 855 626
+29 click
+36 shot out/exm-done.png
+38 quit

@@ -1208,6 +1208,12 @@ void inspectorWindow(App& app, bool* open) {
             drawEmpty(s, app);
         } else {
             drawStrip(s, app);
+            // A file chosen in the strip that could not be read leaves none: the tree, the hex view and the compare
+            // body below all read s.file, and drew from a null pointer in the same frame.
+            if (!s.file) {
+                ImGui::End();
+                return;
+            }
             ImGui::Dummy(ImVec2(0, px(2.0f)));
             const ImVec2 avail = ImGui::GetContentRegionAvail();
             const float bar = px(6.0f);

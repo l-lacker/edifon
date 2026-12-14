@@ -138,22 +138,24 @@ Layout layoutScript(const std::string& text) {
         const std::uint32_t byte = (std::uint32_t)x.offset;
         p.textBegin = l.map.textAt(byte);
         p.textEnd = p.textBegin;
-        for (std::size_t i = 0; i < l.tokens.size(); i++) {
-            if (l.tokens[i].begin == byte) {
-                p.token = (int)i;
-                p.textEnd = l.tokenEnd[i];
-                p.mark = l.tokens[i].mark;
-                p.value = l.tokens[i].value;
-                rangeOf(l.tokens[i].kind, &p.lo, &p.hi);
-                break;
-            }
+        // the tokens are in byte order: the one that starts at the finding's byte, found by halving
+        const std::vector<Token>::const_iterator found = std::lower_bound(l.tokens.begin(), l.tokens.end(), byte,
+                                                                          [](const Token& t, std::uint32_t b) { return t.begin < b; });
+        if (found != l.tokens.end() && found->begin == byte) {
+            const std::size_t i = (std::size_t)(found - l.tokens.begin());
+            p.token = (int)i;
+            p.textEnd = l.tokenEnd[i];
+            p.mark = l.tokens[i].mark;
+            p.value = l.tokens[i].value;
+            rangeOf(l.tokens[i].kind, &p.lo, &p.hi);
         }
         if (p.code == "hv.clause_length") {
             // the check's detail: "a clause of N bytes; ..."; the clause runs from its start to the next clause end
             int n = 0;
             if (std::sscanf(x.detail.c_str(), "a clause of %d", &n) == 1) p.value = n;
             p.textEnd = (std::uint32_t)text.size();
-            for (std::size_t i = 0; i < l.tokens.size(); i++)
+            const std::size_t first = (std::size_t)(std::lower_bound(l.tokenBegin.begin(), l.tokenBegin.end(), p.textBegin) - l.tokenBegin.begin());
+            for (std::size_t i = first; i < l.tokens.size(); i++)
                 if (l.tokens[i].kind == TokenKind::ClauseEnd && l.tokenBegin[i] >= p.textBegin) {
                     p.textEnd = l.tokenEnd[i];
                     break;

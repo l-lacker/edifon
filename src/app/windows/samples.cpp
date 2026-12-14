@@ -321,6 +321,8 @@ void play(App& app, const Sample& smp) {
     part.samples.assign(smp.sound.samples.begin() + (std::ptrdiff_t)(first * ch), smp.sound.samples.begin() + (std::ptrdiff_t)((first + count) * ch));
     app.player.previewSound(part);
     sm::beginPlayHead(s.wave, first, count);
+    s.wave.follow = true;  // the play position follows what the player has played
+    s.wave.heardPlaying = app.player.soundPreviewPlaying();
 }
 
 void stopPlaying(App& app) {
@@ -532,6 +534,8 @@ void detailPane(App& app, int index, float width, float height) {
 
     // the picture
     const float waveW = std::max(px(120.0f), ImGui::GetContentRegionAvail().x - px(2.0f));
+    s.wave.heard = app.player.soundPreviewFrames();
+    s.wave.heardPlaying = app.player.soundPreviewPlaying();
     sm::drawWaveView(s.wave, copy.sound, cache.pyramid, waveW, px(sound.channels > 1 ? 210.0f : 150.0f));
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const double rate = (double)sound.rate;

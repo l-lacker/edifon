@@ -298,33 +298,33 @@ TEST_CASE("which keys sound on which channels") {
 }
 
 TEST_CASE("voice parameter memory") {
-    VoiceBytes b = voiceParameterBytes(lim(Chip::MA3), VoiceKind::Fm2Op);
+    VoiceBytes b = voiceParameterBytes(lim(Chip::MA3), VoiceLayout::Fm2Op);
     CHECK(b.exists);
     CHECK(b.min == 16);
     CHECK(b.max == 16);
-    CHECK(voiceParameterBytes(lim(Chip::MA3), VoiceKind::Fm4Op).min == 30);
-    CHECK(voiceParameterBytes(lim(Chip::MA3, 1), VoiceKind::Fm4Op).exists == false);  // FM32 has no 4 operator voices
-    CHECK(voiceParameterBytes(lim(Chip::MA3), VoiceKind::Pcm).min == 14);
-    CHECK(voiceParameterBytes(lim(Chip::MA3), VoiceKind::AlPcm).exists == false);
-    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceKind::AlFm2Op).min == 16);
-    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceKind::AlFm4Op).min == 30);
-    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceKind::AlPcm).min == 14);
-    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceKind::AlNoise).min == 14);
-    CHECK(voiceParameterBytes(lim(Chip::MA5, 2), VoiceKind::AlNoise).exists == false);
-    b = voiceParameterBytes(lim(Chip::MA7), VoiceKind::Fm2Op);
+    CHECK(voiceParameterBytes(lim(Chip::MA3), VoiceLayout::Fm4Op).min == 30);
+    CHECK(voiceParameterBytes(lim(Chip::MA3, 1), VoiceLayout::Fm4Op).exists == false);  // FM32 has no 4 operator voices
+    CHECK(voiceParameterBytes(lim(Chip::MA3), VoiceLayout::Pcm).min == 14);
+    CHECK(voiceParameterBytes(lim(Chip::MA3), VoiceLayout::AlPcm).exists == false);
+    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceLayout::AlFm2Op).min == 16);
+    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceLayout::AlFm4Op).min == 30);
+    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceLayout::AlPcm).min == 14);
+    CHECK(voiceParameterBytes(lim(Chip::MA5), VoiceLayout::AlNoise).min == 14);
+    CHECK(voiceParameterBytes(lim(Chip::MA5, 2), VoiceLayout::AlNoise).exists == false);
+    b = voiceParameterBytes(lim(Chip::MA7), VoiceLayout::Fm2Op);
     CHECK(b.min == 22);
     CHECK(b.max == 38);
-    b = voiceParameterBytes(lim(Chip::MA7), VoiceKind::Fm4Op);
+    b = voiceParameterBytes(lim(Chip::MA7), VoiceLayout::Fm4Op);
     CHECK(b.min == 42);
     CHECK(b.max == 58);
-    b = voiceParameterBytes(lim(Chip::MA7), VoiceKind::Pcm);
+    b = voiceParameterBytes(lim(Chip::MA7), VoiceLayout::Pcm);
     CHECK(b.min == 14);
     CHECK(b.max == 40);
-    CHECK(voiceParameterBytes(lim(Chip::MA7), VoiceKind::AlPcm).exists == false);
-    b = voiceParameterBytes(lim(Chip::MA2), VoiceKind::Fm4Op);
+    CHECK(voiceParameterBytes(lim(Chip::MA7), VoiceLayout::AlPcm).exists == false);
+    b = voiceParameterBytes(lim(Chip::MA2), VoiceLayout::Fm4Op);
     CHECK(b.exists);
     CHECK(b.min == kUnknown);
-    CHECK(voiceParameterBytes(lim(Chip::MA2), VoiceKind::Pcm).exists == false);
+    CHECK(voiceParameterBytes(lim(Chip::MA2), VoiceLayout::Pcm).exists == false);
 }
 
 TEST_CASE("wave and stream memory") {

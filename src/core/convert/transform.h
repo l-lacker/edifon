@@ -100,6 +100,10 @@ TransformResult changeSpeed(const Song& song, double percent);
 // that would leave 0 to 127 moves by octaves to the nearest place inside, and is counted.
 TransformResult transposeSong(const Song& song, int semitones);
 
+// Merges voices that have the same parameters and place into the first of them (what tidySong does with them). target[i] is where
+// voice i went. Returns how many were merged; the list is replaced only when some were.
+long long mergeEqualVoices(std::vector<std::shared_ptr<const Voice>>* voices, std::vector<int>* target);
+
 // --- tidying ------------------------------------------------------------------------------------------------------
 
 struct TidyOptions {

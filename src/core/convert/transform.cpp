@@ -7,7 +7,7 @@
 #include <memory>
 
 #include "core/model/edit.h"
-#include "core/convert/transform_internal.h"
+#include "core/model/voice.h"
 
 namespace edifon::core {
 
@@ -96,7 +96,34 @@ Song flattenedSong(const Song& song) {
     return out;
 }
 
+// Merges voices that have the same parameters and place into the first of them. target[i] is where voice i went; the list is
+// replaced only when some were merged. Returns how many were.
 }  // namespace
+
+long long mergeEqualVoices(std::vector<std::shared_ptr<const Voice>>* voices, std::vector<int>* target) {
+    target->assign(voices->size(), 0);
+    std::vector<std::shared_ptr<const Voice>> kept;
+    long long merged = 0;
+    for (std::size_t i = 0; i < voices->size(); i++) {
+        int found = -1;
+        const std::shared_ptr<const Voice>& v = (*voices)[i];
+        if (v != nullptr)
+            for (std::size_t k = 0; k < kept.size(); k++)
+                if (kept[k] != nullptr && sameParameters(*kept[k], *v) && kept[k]->place == v->place) {
+                    found = (int)k;
+                    break;
+                }
+        if (found >= 0) {
+            (*target)[i] = found;
+            merged++;
+        } else {
+            (*target)[i] = (int)kept.size();
+            kept.push_back(v);
+        }
+    }
+    if (merged > 0) *voices = kept;
+    return merged;
+}
 
 // ---- loudness ----
 

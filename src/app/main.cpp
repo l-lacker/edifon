@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "app/files.h"
+#include "core/version.h"
 #include "app/settings.h"
 #include "app/shell.h"
 #include "imgui.h"
@@ -518,6 +519,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     // A run that only takes pictures or plays back a script neither reads nor writes the user's settings.
     const bool automated = shot || !options.script.empty() || options.hidden;
     if (automated) edifon::platform::noErrorDialogs();  // a failure there goes to standard error, not to a box
+    else {
+        // A crash in a run a person watches leaves a report (and a minidump) in %APPDATA%\Edifon\crashes, runs the
+        // recovery hook, and says so in one box.
+        const std::string data = edifon::platform::appDataDir();
+        const std::string base = data.empty() ? edifon::platform::tempDir() : data;
+        edifon::platform::installCrashHandler(edifon::platform::join(base, data.empty() ? "edifon-crashes" : "crashes"), edifon::core::versionString());
+    }
     static edifon::platform::InstanceLock singleCopy;
     if (!automated && !options.newInstance && !singleCopy.claim("Local\\Edifon.Workstation")) {
         // Another copy runs: it opens the file. Should it not answer (still starting, or hung), this one runs.

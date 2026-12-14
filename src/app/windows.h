@@ -14,6 +14,10 @@ void browserWindow(App& app, bool* open);
 void channelRackWindow(App& app, bool* open);
 void pianoRollWindow(App& app, bool* open);
 void playlistWindow(App& app, bool* open);
+void songWindow(App& app, bool* open);
+
+// The About box, a modal dialog opened from the Help menu.
+void aboutBox(bool* open);
 
 // Every control of the theme in one window, for judging the look.
 void galleryWindow(bool* open);

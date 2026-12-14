@@ -20,8 +20,9 @@ struct Settings {
     // files
     std::vector<std::string> recentFiles;  // newest first
     std::string lastFolder;                // where the last file was opened or saved
+    std::vector<std::string> browserFolders;  // the folders the browser lists, in the user's order
     // which windows were open
-    bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false;
+    bool showBrowser = true, showChannels = true, showPianoRoll = true, showPlaylist = false, showSong = false;
 };
 
 Settings& settings();

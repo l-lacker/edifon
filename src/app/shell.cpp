@@ -133,6 +133,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Channels"), "F6", &a.view.showChannels);
         ImGui::MenuItem(TR("Piano roll"), "F7", &a.view.showPianoRoll);
         ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
+        ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -176,7 +177,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Help"))) {
-        ImGui::MenuItem(TR("About Edifon"), nullptr, false, false);
+        if (ImGui::MenuItem(TR("About Edifon"))) a.view.showAbout = true;
         ImGui::EndMenu();
     }
     {
@@ -323,6 +324,7 @@ void toolbar(App& a) {
             {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
             {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
             {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
+            {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
         };
         const float avail = ImGui::GetWindowWidth() - (ImGui::GetItemRectMax().x - p0.x) - px(16);
         float wordsW = 0.0f;
@@ -406,6 +408,7 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) a.view.showChannels = !a.view.showChannels;
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) a.view.showPianoRoll = !a.view.showPianoRoll;
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
+    if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
 }
 
 }  // namespace
@@ -417,6 +420,7 @@ void shellStoreSettings() {
     s.showChannels = a.view.showChannels;
     s.showPianoRoll = a.view.showPianoRoll;
     s.showPlaylist = a.view.showPlaylist;
+    s.showSong = a.view.showSong;
 }
 
 bool shellWantsFrames() {
@@ -433,6 +437,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         a.view.showChannels = settings().showChannels;
         a.view.showPianoRoll = settings().showPianoRoll;
         a.view.showPlaylist = settings().showPlaylist;
+        a.view.showSong = settings().showSong;
         if (options.demoSong) {
             a.doc.reset(makeDemoSong(), std::string());
             a.haveDocument = true;
@@ -462,6 +467,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###channels", top);
             ImGui::DockBuilderDockWindow("###pianoroll", bottom);
             ImGui::DockBuilderDockWindow("###playlist", bottom);
+            ImGui::DockBuilderDockWindow("###song", left);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -469,6 +475,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showChannels) channelRackWindow(a, &a.view.showChannels);
         if (a.view.showPlaylist) playlistWindow(a, &a.view.showPlaylist);
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
+        if (a.view.showSong) songWindow(a, &a.view.showSong);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);
@@ -481,7 +488,9 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
         if (!dropped.empty()) openPath(a, dropped[0]);
+        openPath(a, takeOpenRequest());
     }
+    if (a.view.showAbout) aboutBox(&a.view.showAbout);
     problemBox();
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one

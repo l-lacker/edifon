@@ -52,6 +52,13 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.setBool("windows", "channels", s.showChannels);
     ini.setBool("windows", "pianoroll", s.showPianoRoll);
     ini.setBool("windows", "playlist", s.showPlaylist);
+    ini.setBool("windows", "song", s.showSong);
+    ini.eraseSection("browser");
+    for (std::size_t i = 0; i < s.browserFolders.size() && i < 64; i++) {
+        char key[16];
+        std::snprintf(key, sizeof key, "folder%d", (int)i);
+        ini.set("browser", key, s.browserFolders[i]);
+    }
     ini.set("files", "folder", s.lastFolder);
     ini.eraseSection("recent");
     for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
@@ -90,6 +97,13 @@ std::string loadSettings() {
         s.showChannels = g_ini.getBool("windows", "channels", true);
         s.showPianoRoll = g_ini.getBool("windows", "pianoroll", true);
         s.showPlaylist = g_ini.getBool("windows", "playlist", false);
+        s.showSong = g_ini.getBool("windows", "song", false);
+        for (int i = 0; i < 64; i++) {
+            char key[16];
+            std::snprintf(key, sizeof key, "folder%d", i);
+            const std::string folder = g_ini.getString("browser", key);
+            if (!folder.empty()) s.browserFolders.push_back(folder);
+        }
         s.lastFolder = g_ini.getString("files", "folder");
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];

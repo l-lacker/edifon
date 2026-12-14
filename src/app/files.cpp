@@ -32,6 +32,7 @@ namespace {
 
 Problem g_problem;
 bool g_problemRaise = false;
+std::string g_openRequest;
 
 std::string findingsText(const core::Findings& findings) {
     std::string out;
@@ -45,6 +46,16 @@ std::string findingsText(const core::Findings& findings) {
 }
 
 }  // namespace
+
+void requestOpen(const std::string& path) {
+    g_openRequest = path;
+}
+
+std::string takeOpenRequest() {
+    std::string path;
+    path.swap(g_openRequest);
+    return path;
+}
 
 FileKind sniffFile(const std::vector<std::uint8_t>& b, const std::string& path) {
     auto starts = [&](const char* magic) { return b.size() >= std::strlen(magic) && std::memcmp(b.data(), magic, std::strlen(magic)) == 0; };

@@ -22,6 +22,12 @@ struct Problem {
 // Opens a file as the document. False and a filled Problem when it cannot be opened.
 bool openDocument(App& app, const std::string& path, Problem* problem);
 
+// Asks for a file to be opened as the document at the start of the next frame (from a window, a drop, the
+// browser). The shell opens it and shows a problem box if it cannot be opened.
+void requestOpen(const std::string& path);
+// The path asked for since the last call, or an empty string.
+std::string takeOpenRequest();
+
 // Shows the system's Open dialog and returns the chosen path, or an empty string. midiOnly offers MIDI files first.
 std::string askOpenPath(bool midiOnly);
 

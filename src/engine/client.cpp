@@ -1,5 +1,5 @@
 #include "engine/client.h"
-#include "engine/setup.h"
+#include "engine/consent.h"
 
 #include <cstring>
 
@@ -207,6 +207,14 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
     const std::string exe = options.hostExe.empty() ? hostExecutable() : options.hostExe;
     if (!platform::fileExists(exe)) return fail("the engine host program is missing: " + exe);
 
+    // A build that is not the reference plays when the user chose it on installing: the hashes they agreed to go to
+    // the host, which compares them with its own (consent.h). Read before the start lock: nothing slow inside it.
+    std::string accepted;
+    if (!options.acceptUnknown) {
+        std::string chipSha, middlewareSha;
+        if (consent::lookup(folder, chipName(chip), &chipSha, &middlewareSha)) accepted = chipSha + "," + middlewareSha;
+    }
+
     std::string why;
     ipc::Handle commandRead = nullptr, replyWrite = nullptr, parent = nullptr;
     {
@@ -234,8 +242,11 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
                                          ipc::handleText(commandRead) + "," + ipc::handleText(replyWrite) + "," + ipc::handleText(m.memory) + "," +
                                              ipc::handleText(m.wake) + "," + ipc::handleText(m.data) + "," + ipc::handleText(m.replyReady) + "," +
                                              ipc::handleText(parent)};
-        // a build that is not the reference plays when the user chose it on installing (engine/setup.h)
-        if (options.acceptUnknown || setup::userAccepted(folder, chipName(chip))) args.push_back("--accept-unknown");
+        if (options.acceptUnknown) args.push_back("--accept-unknown");
+        else if (!accepted.empty()) {
+            args.push_back("--accept");
+            args.push_back(accepted);
+        }
         platform::ProcessOptions po;
         po.inheritHandles = true;
         const bool ok = m.process.start(exe, args, po, &why);

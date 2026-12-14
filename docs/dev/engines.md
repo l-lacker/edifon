@@ -25,8 +25,13 @@ accepted by its hash, never by its name. How each build plays was measured in
 | unknown | any other file with the right name | | used only when the user agrees, and only if it exports what the engine host calls |
 
 The engine host plays the reference builds by itself. Another build plays when the user installed it through
-Edifon: installing writes `accepted.txt` with its hashes into the engine folder, and the client then starts the
-host with `--accept-unknown`.
+Edifon: installing records the user's choice in their own part of the registry
+(`HKEY_CURRENT_USER\Software\Edifon\EngineConsent`, per engine folder, with the SHA-256 of both files), never in a
+file beside the DLLs, which whatever put the DLLs there could have put there too. The client then starts the host
+with `--accept <sha>,<sha>`, and the host loads the build only when the hashes it takes, through the handles it keeps
+open until the DLLs are loaded, are those; a build known to give a different sound on every run is never played. An
+engine folder that holds other DLLs besides the engine's two is refused: the vendor DLLs would load them before
+Windows' own.
 
 ## Which Yamaha packages carry them
 

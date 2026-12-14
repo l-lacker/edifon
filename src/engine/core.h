@@ -64,6 +64,9 @@ struct DllInfo {
 struct OpenOptions {
     const std::vector<ManifestEntry>* manifest = nullptr;  // null: the one built into the program
     bool acceptUnknown = false;   // load DLLs whose hash is not in the manifest (for experiments)
+    // DLLs the user agreed to play though they are not in the manifest, by SHA-256 (consent.h): loaded when the hash
+    // taken here matches, never a build known to be unsteady
+    std::vector<std::string> acceptedHashes;
     int user = 2;                 // MaSound_EmuInitialize's USER (spec 1.6); 2 is the reference
 };
 

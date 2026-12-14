@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/consent.h"
 #include "engine/manifest.h"
 #include "engine/setup.h"
 #include "engine/sha256.h"
@@ -164,6 +165,20 @@ bool hasCode(const InstallResult& r, const char* code) {
     return false;
 }
 
+
+// Consent goes to a key of its own for the tests, removed afterwards: never the user's own.
+struct TestConsentKey {
+    std::wstring key;
+    TestConsentKey() {
+        key = L"Software\\Edifon\\Tests\\EngineConsent-" + std::to_wstring(GetCurrentProcessId());
+        SetEnvironmentVariableW(L"EDIFON_CONSENT_KEY", key.c_str());
+    }
+    ~TestConsentKey() {
+        RegDeleteKeyW(HKEY_CURRENT_USER, key.c_str());
+        SetEnvironmentVariableW(L"EDIFON_CONSENT_KEY", nullptr);
+    }
+};
+
 }  // namespace
 
 TEST_CASE("engine setup: the table holds every shipped build, and its reference rows are the manifest") {
@@ -292,6 +307,7 @@ TEST_CASE("engine setup: the worker reports progress and gives the result when i
 }
 
 TEST_CASE("engine setup: installing copies and checks, keeps a better build, and records what the user accepted") {
+    TestConsentKey consentKey;
     testing::TempFolder dir;
     Builds b;
     madeUp(b);
@@ -331,7 +347,50 @@ TEST_CASE("engine setup: installing copies and checks, keeps a better build, and
     CHECK(hasCode(res, "engine.install.same"));
 }
 
+TEST_CASE("engine setup: consent is the user's, by folder and hashes, and installing the same build records it") {
+    TestConsentKey consentKey;
+    testing::TempFolder dir;
+    Builds b;
+    madeUp(b);
+    const std::string src = platform::join(dir.path(), "src");
+    pairIn(b, platform::join(src, "close"), "ma5", "close");
+    const FindResult r = find(userFolder(src, b));
+    REQUIRE(r.pairs.size() == 1);
+    const EnginePair& close = r.pairs[0];
+    // the files are put into the engine folder by hand: not accepted, whatever lies beside them
+    const std::string root = platform::join(dir.path(), "engines"), ma5 = platform::join(root, "ma5");
+    REQUIRE(platform::makeDirs(ma5, nullptr));
+    for (const EngineFile* f : {&close.chip, &close.middleware}) {
+        std::vector<std::uint8_t> bytes;
+        REQUIRE(platform::readFile(f->path, &bytes, nullptr));
+        REQUIRE(platform::writeFileAtomic(platform::join(ma5, f->file), bytes, nullptr));
+    }
+    const std::string forged = close.chip.sha256 + " M5_EmuHw.dll\r\n" + close.middleware.sha256 + " M5_EmuSmw5.dll\r\n";
+    REQUIRE(platform::writeFileAtomic(platform::join(ma5, "accepted.txt"), forged.data(), forged.size(), nullptr));
+    CHECK_FALSE(userAccepted(ma5, "ma5"));  // a file beside the DLLs is not consent (review 5)
+    // installing the same build there is the user's choice: recorded, and the old file goes
+    InstallOptions o;
+    o.root = root;
+    o.table = &b.table;
+    const InstallResult res = install({close}, o);
+    CHECK(res.ok);
+    CHECK(hasCode(res, "engine.install.same"));
+    CHECK(userAccepted(ma5, "ma5"));
+    CHECK_FALSE(platform::fileExists(platform::join(ma5, "accepted.txt")));
+    std::string chip, middleware;
+    REQUIRE(engine::consent::lookup(ma5 + "\\", "ma5", &chip, &middleware));  // the same folder with a trailing separator
+    CHECK(chip == close.chip.sha256);
+    CHECK(middleware == close.middleware.sha256);
+    // another file in its place: no longer the one consented to
+    std::vector<std::uint8_t> other(4096, 7);
+    REQUIRE(platform::writeFileAtomic(platform::join(ma5, "M5_EmuSmw5.dll"), other, nullptr));
+    CHECK_FALSE(userAccepted(ma5, "ma5"));
+    CHECK(engine::consent::forget(ma5, "ma5"));
+    CHECK_FALSE(engine::consent::lookup(ma5, "ma5", nullptr, nullptr));
+}
+
 TEST_CASE("engine setup: unknown builds only when agreed to, unsteady ones never") {
+    TestConsentKey consentKey;
     testing::TempFolder dir;
     Builds b;
     madeUp(b);

@@ -4,8 +4,9 @@ list(FILTER sources EXCLUDE REGEX "/host/")
 add_library(edifon_engine STATIC ${sources})
 target_include_directories(edifon_engine PUBLIC "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon_engine PRIVATE ${EDIFON_WARNINGS})
-# version: GetFileVersionInfo for the DLLs' versions (Windows 2000 and later)
-target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core version)
+# version.dll and msi.dll are loaded at run time from the system folder (consent.h), not linked: a DLL of that name
+# beside the program would otherwise be loaded at its start
+target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core)
 
 # tools/engines.manifest is compiled in, so that a program checks DLLs against the list it was built with.
 set(_manifest "${CMAKE_SOURCE_DIR}/tools/engines.manifest")

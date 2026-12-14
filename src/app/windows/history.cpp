@@ -51,8 +51,8 @@ bool stepRow(const history::Row& r, float width) {
         drawIcon(dl, Icon::Save, ImVec2(std::floor(b.x - px(6.0f) - iconSide * 0.5f) + 0.5f, std::floor(p.y + h * 0.5f) + 0.5f), iconSide, r.current ? t.c.textBright : t.c.textDim);
         textRight -= iconSide + px(6.0f);
     }
-    const char* name = r.step == 0 ? TR("Before the first change in the list") : TR(r.label.c_str());
-    drawTextIn(dl, ImVec2(p.x + numW + px(10.0f), p.y), ImVec2(textRight, b.y), ink, name, ImVec2(0.0f, 0.5f), r.current ? t.f.bold : nullptr);
+    const std::string name = r.step == 0 ? std::string(TR("Before the first change in the list")) : history::capitalized(TR(r.label.c_str()));
+    drawTextIn(dl, ImVec2(p.x + numW + px(10.0f), p.y), ImVec2(textRight, b.y), ink, name.c_str(), ImVec2(0.0f, 0.5f), r.current ? t.f.bold : nullptr);
     if (r.current) hint(r.saved ? TR("The tune is at this step now, as it was last saved") : TR("The tune is at this step now"));
     else if (r.undone) hint(r.saved ? TR("Click to bring the tune forward to this step, as it was last saved") : TR("Click to bring the tune forward to this step"));
     else hint(r.saved ? TR("Click to take the tune back to this step, as it was last saved; the later steps can still be redone")

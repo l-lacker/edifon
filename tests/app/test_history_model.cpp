@@ -84,3 +84,14 @@ TEST_CASE("history: nothing moves during a gesture") {
     doc.endGesture();
     CHECK(history::goTo(doc, 0) == -2);
 }
+
+TEST_CASE("history: names begin with a capital letter, in Latin and Cyrillic") {
+    CHECK(history::capitalized("draw note") == "Draw note");
+    CHECK(history::capitalized("Draw note") == "Draw note");
+    CHECK(history::capitalized("\xD1\x80\xD0\xB8\xD1\x81\xD0\xBE\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5") ==
+          "\xD0\xA0\xD0\xB8\xD1\x81\xD0\xBE\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5");  // рисование -> Рисование
+    CHECK(history::capitalized("\xD0\xB0") == "\xD0\x90");          // а -> А
+    CHECK(history::capitalized("\xD1\x91\xD0\xB6") == "\xD0\x81\xD0\xB6");  // ёж -> Ёж
+    CHECK(history::capitalized("") == "");
+    CHECK(history::capitalized("1 step") == "1 step");
+}

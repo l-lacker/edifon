@@ -3282,3 +3282,5 @@ Click to take the tune back to this step, as it was last saved; the later steps 
 Click to take the tune back to this step; the later steps can still be redone = Щёлкните, чтобы вернуть мелодию к этому шагу; более поздние шаги можно будет вернуть
 Nothing has changed yet. = Пока ничего не изменено.
 Each change you make is listed here by its name. Click one to take the tune back to it, and a later one to bring it forward again. = Каждое ваше изменение появляется здесь под своим названием. Щёлкните по нему, чтобы вернуть мелодию к нему, а по более позднему, чтобы снова пройти вперёд.
+%d bar = %d такт
+%d bars = тактов: %d

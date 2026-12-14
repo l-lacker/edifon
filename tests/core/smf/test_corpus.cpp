@@ -11,8 +11,6 @@
 #include <string>
 #include <vector>
 
-#include <windows.h>
-
 #include "core/smf/ops.h"
 #include "core/smf/smf.h"
 #include "core/smf/tempo.h"
@@ -24,68 +22,6 @@ using namespace edifon::core::smf;
 using namespace smftest;
 
 namespace {
-
-bool endsWithMid(const std::wstring& name) {
-    if (name.size() < 4) return false;
-    std::wstring ext = name.substr(name.size() - 4);
-    for (wchar_t& c : ext)
-        if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
-    return ext == L".mid";
-}
-
-void collect(const std::wstring& path, std::vector<std::wstring>* out, int depth) {
-    const DWORD attr = GetFileAttributesW(path.c_str());
-    if (attr == INVALID_FILE_ATTRIBUTES) return;
-    if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-        out->push_back(path);
-        return;
-    }
-    if (depth > 12) return;
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((path + L"\\*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        const std::wstring name = fd.cFileName;
-        if (name == L"." || name == L"..") continue;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
-        const std::wstring full = path + L"\\" + name;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) collect(full, out, depth + 1);
-        else if (endsWithMid(name)) out->push_back(full);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-}
-
-std::vector<std::wstring> corpusFiles() {
-    std::vector<std::wstring> roots;
-    wchar_t env[4096];
-    const DWORD n = GetEnvironmentVariableW(L"EDIFON_CORPUS_MIDI", env, 4096);
-    if (n > 0 && n < 4096) {
-        std::wstring s(env, n);
-        std::size_t start = 0;
-        while (start <= s.size()) {
-            std::size_t end = s.find(L';', start);
-            if (end == std::wstring::npos) end = s.size();
-            if (end > start) roots.push_back(s.substr(start, end - start));
-            start = end + 1;
-        }
-    } else {
-        roots.push_back(L"D:\\GitHub\\edifon-ref\\yamaha");
-        roots.push_back(L"D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones");
-    }
-    std::vector<std::wstring> files;
-    for (const std::wstring& r : roots) collect(r, &files, 0);
-    return files;
-}
-
-bool readFile(const std::wstring& path, Bytes* out) {
-    std::FILE* f = _wfopen(path.c_str(), L"rb");
-    if (f == nullptr) return false;
-    std::uint8_t buf[65536];
-    std::size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) out->insert(out->end(), buf, buf + n);
-    std::fclose(f);
-    return true;
-}
 
 std::size_t totalNotes(const File& f) {
     std::size_t n = 0;
@@ -101,12 +37,12 @@ TEST_CASE("corpus: real MIDI files read without errors and round-trip") {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
     }
-    MESSAGE("MIDI corpus: " << files.size() << " files");
+    MESSAGE("MIDI corpus: " << files.size() << " files, checking " << sampleFiles(files, 40).size() << " (all with EDIFON_LONG_TESTS=1)");
     std::size_t formats[3] = {0, 0, 0};
-    for (const std::wstring& path : files) {
+    for (const std::wstring& path : sampleFiles(files, 40)) {
         const std::string name = edifon::platform::narrow(path);
         Bytes data;
-        REQUIRE_MESSAGE(readFile(path, &data), name);
+        REQUIRE_MESSAGE(readFileBytes(path, &data), name);
         Findings f;
         const File file = readBytes(data, &f);
         for (const Finding& fi : f.all())
@@ -188,14 +124,15 @@ TEST_CASE("damage: flipped, cut and repeated bytes never crash or hang") {
     // up to 8 real files spread over the corpus, none larger than 20000 bytes
     for (std::size_t i = 0; i < files.size() && bases.size() < 9; i += (files.size() / 8) + 1) {
         Bytes data;
-        if (readFile(files[i], &data) && data.size() <= 20000) bases.push_back(data);
+        if (readFileBytes(files[i], &data) && data.size() <= 20000) bases.push_back(data);
     }
     MESSAGE("damage test on " << bases.size() << " base files");
 
     Rng rng{0x2545F491u};
     const auto started = std::chrono::steady_clock::now();
     std::size_t withTracks = 0;
-    for (int iter = 0; iter < 3000; iter++) {
+    const int iterations = longTests() ? 3000 : 300;
+    for (int iter = 0; iter < iterations; iter++) {
         Bytes data = bases[rng.below(bases.size())];
         const int edits = 1 + (int)rng.below(4);
         for (int e = 0; e < edits && !data.empty(); e++) {
@@ -246,7 +183,7 @@ TEST_CASE("damage: flipped, cut and repeated bytes never crash or hang") {
         }
     }
     const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
-    MESSAGE("damaged inputs that still had tracks: " << withTracks << " of 3000, " << seconds << " s");
-    CHECK(withTracks > 500);
+    MESSAGE("damaged inputs that still had tracks: " << withTracks << " of " << iterations << ", " << seconds << " s");
+    CHECK(withTracks > iterations / 6);
     CHECK(seconds < 120);
 }

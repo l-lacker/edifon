@@ -1052,9 +1052,11 @@ void ImGui_ImplWin32_EnableDpiAwareness()
             return;
         }
     }
-#if _WIN32_WINNT >= 0x0600
-    ::SetProcessDPIAware();
-#endif
+    // Edifon patch: SetProcessDPIAware (Vista+) looked up at run time so the call is made on Vista and 7 without
+    // importing it (it does not exist on XP).
+    typedef BOOL(WINAPI* PFN_SetProcessDPIAware)(void);
+    if (PFN_SetProcessDPIAware SetProcessDPIAwareFn = (PFN_SetProcessDPIAware)::GetProcAddress(::GetModuleHandleA("user32.dll"), "SetProcessDPIAware"))
+        SetProcessDPIAwareFn();
 }
 
 static bool ImGui_ImplWin32_IsDpiAwarenessPerMonitorAwareV2()
@@ -1116,32 +1118,45 @@ float ImGui_ImplWin32_GetDpiScaleForHwnd(void* hwnd)
 // [experimental]
 // Borrowed from GLFW's function updateFramebufferTransparency() in src/win32_window.c
 // (the Dwm* functions are Vista era functions but we are borrowing logic from GLFW)
+// Edifon patch: dwmapi.dll does not exist on Windows XP, so the Dwm* functions are looked up at run time
+// instead of being imported (an import of dwmapi.dll stops the program from loading on XP).
+typedef HRESULT(WINAPI* PFN_DwmIsCompositionEnabled)(BOOL*);
+typedef HRESULT(WINAPI* PFN_DwmGetColorizationColor)(DWORD*, BOOL*);
+typedef HRESULT(WINAPI* PFN_DwmEnableBlurBehindWindow)(HWND, const DWM_BLURBEHIND*);
 void ImGui_ImplWin32_EnableAlphaCompositing(void* hwnd)
 {
     if (!_IsWindowsVistaOrGreater())
         return;
+    static HMODULE dwmapi_dll = ::LoadLibraryA("dwmapi.dll");
+    if (dwmapi_dll == nullptr)
+        return;
+    PFN_DwmIsCompositionEnabled DwmIsCompositionEnabledFn = (PFN_DwmIsCompositionEnabled)::GetProcAddress(dwmapi_dll, "DwmIsCompositionEnabled");
+    PFN_DwmGetColorizationColor DwmGetColorizationColorFn = (PFN_DwmGetColorizationColor)::GetProcAddress(dwmapi_dll, "DwmGetColorizationColor");
+    PFN_DwmEnableBlurBehindWindow DwmEnableBlurBehindWindowFn = (PFN_DwmEnableBlurBehindWindow)::GetProcAddress(dwmapi_dll, "DwmEnableBlurBehindWindow");
+    if (DwmIsCompositionEnabledFn == nullptr || DwmGetColorizationColorFn == nullptr || DwmEnableBlurBehindWindowFn == nullptr)
+        return;
 
     BOOL composition;
-    if (FAILED(::DwmIsCompositionEnabled(&composition)) || !composition)
+    if (FAILED(DwmIsCompositionEnabledFn(&composition)) || !composition)
         return;
 
     BOOL opaque;
     DWORD color;
-    if (_IsWindows8OrGreater() || (SUCCEEDED(::DwmGetColorizationColor(&color, &opaque)) && !opaque))
+    if (_IsWindows8OrGreater() || (SUCCEEDED(DwmGetColorizationColorFn(&color, &opaque)) && !opaque))
     {
         HRGN region = ::CreateRectRgn(0, 0, -1, -1);
         DWM_BLURBEHIND bb = {};
         bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
         bb.hRgnBlur = region;
         bb.fEnable = TRUE;
-        ::DwmEnableBlurBehindWindow((HWND)hwnd, &bb);
+        DwmEnableBlurBehindWindowFn((HWND)hwnd, &bb);
         ::DeleteObject(region);
     }
     else
     {
         DWM_BLURBEHIND bb = {};
         bb.dwFlags = DWM_BB_ENABLE;
-        ::DwmEnableBlurBehindWindow((HWND)hwnd, &bb);
+        DwmEnableBlurBehindWindowFn((HWND)hwnd, &bb);
     }
 }
 

@@ -135,6 +135,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
         ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
         ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
+        ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -300,6 +301,8 @@ void toolbar(App& a) {
 
         ImGui::SameLine(0, px(6));
         chipButton(a, 78);
+        ImGui::SameLine(0, px(4));
+        problemsLight(a);
         ImGui::SameLine(0, px(6));
         lcd("##voices", "0/40", 50, TR("VOICES"));
         hint(TR("Voices sounding now, and the most this chip can play at once"));
@@ -412,6 +415,7 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
     if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) a.view.showProblems = !a.view.showProblems;
 }
 
 }  // namespace
@@ -472,6 +476,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###playlist", bottom);
             ImGui::DockBuilderDockWindow("###song", left);
             ImGui::DockBuilderDockWindow("###events", bottom);
+            ImGui::DockBuilderDockWindow("###problems", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -481,6 +486,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
         if (a.view.showSong) songWindow(a, &a.view.showSong);
         if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
+        if (a.view.showProblems) problemsWindow(a, &a.view.showProblems);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);

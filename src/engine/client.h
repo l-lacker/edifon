@@ -1,0 +1,119 @@
+// The workstation's side of an engine host: starts edifon-engine.exe for one engine, sends it commands, and reads
+// the sound and status it writes into shared memory.
+//
+// Threads: the commands (start, load, play, ...) belong to one thread, the interface's or a worker's. A command waits
+// for the host's answer at most its timeout; a host that does not answer in time is stopped, and the call returns
+// kHostGone or kTimeout. read() belongs to the audio device's thread: it never blocks and never allocates. status()
+// may be called from any thread.
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/bytes.h"
+#include "engine/core.h"
+#include "engine/protocol.h"
+
+namespace edifon::engine {
+
+struct ClientOptions {
+    std::string folder;               // the engine folder; empty: findEngineFolder()
+    std::string hostExe;              // empty: hostExecutable()
+    bool acceptUnknown = false;       // run DLL builds that are not in the manifest
+    unsigned leadBlocks = 6;          // how far the host renders ahead while playing: 60 ms
+    unsigned startTimeoutMs = 15000;  // the host checks the DLLs' hashes and initialises them
+    unsigned commandTimeoutMs = 3000;
+    unsigned loadTimeoutMs = 5000;
+};
+
+struct HostInfo {
+    Chip chip = Chip::Ma5;
+    std::string folder;
+    unsigned pumpRva = 0;
+    std::vector<DllInfo> dlls;  // version and hash of each DLL as the host found them
+    bool referenceBuilds = false;  // every DLL is in the manifest
+};
+
+// What is being heard: the status of the block that the audio thread is playing now, not of the one being
+// rendered ahead.
+struct PlayStatus {
+    bool valid = false;        // a block has been played since the last flush
+    bool lamp = false;
+    bool motor = false;
+    bool playing = false;
+    std::int32_t positionMs = 0;
+    std::int16_t peakLeft = 0, peakRight = 0;
+    std::uint32_t blockIndex = 0;
+    std::uint32_t clippedSamples = 0;  // since the last call of status()
+    std::uint32_t underruns = 0;       // reads that found the ring empty while the host was playing, since start
+};
+
+class Client {
+public:
+    Client();
+    ~Client();
+    Client(const Client&) = delete;
+    Client& operator=(const Client&) = delete;
+
+    // Starts a host for the engine and waits until it has loaded and checked the DLLs. Starting again stops the
+    // old host first.
+    bool start(Chip chip, const ClientOptions& options, std::string* error);
+    // Asks the host to end, waits a little, then stops it.
+    void shutdown();
+    // The host process runs and its loop moves. A host whose loop stands still for two seconds is stopped here.
+    bool alive();
+    bool started() const;
+    const HostInfo& info() const;
+    // What went wrong last, in a sentence.
+    std::string lastError() const;
+
+    LoadResult load(core::ByteSpan data);
+    int play(int passes, int positionMs = -1);
+    int stop();
+    int seek(int positionMs);
+    int setVolume(int volume);
+    int setTempo(int percent);
+    int setKey(int semitones);
+    int startLive();
+    int midi(const std::uint8_t* bytes, std::size_t size);
+    int setLeadBlocks(unsigned blocks);
+    int reinit();
+    int unload();
+    // The length of one pass in ms as the DLL reports it now, or a negative code.
+    int lengthMs();
+
+    // ---- the audio thread ----
+    // Fills frames of interleaved stereo. Silence where the ring is empty.
+    void read(std::int16_t* out, std::uint32_t frames);
+    PlayStatus status();
+
+    // ---- export ----
+    // Starts the sequence in render mode: the host fills the whole ring as fast as it can.
+    int render(int passes);
+    // The next whole block, waiting at most timeoutMs. False when none came (see alive()).
+    bool readBlock(BlockRecord* out, unsigned timeoutMs);
+
+    // For tests: kills the host process as a crash would.
+    void killHost();
+    // The host's process id (0 when none runs), for measuring it from outside.
+    unsigned long hostProcessId() const;
+
+private:
+    int send(Command command, int a = 0, int b = 0, int c = 0);
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// Plays a file "as Yamaha's libraries decide": the MA-5 engine takes it if it can, the MA-7 engine what the MA-5
+// refuses (an MA-7 file, a contents class it does not play). Either client may be null or not started.
+struct AutoLoad {
+    bool ok = false;
+    Chip chip = Chip::Ma5;   // the engine that took the file
+    LoadResult ma5, ma7;     // what each said (ma7 only when it was asked)
+    std::string why;         // a sentence for the user
+};
+AutoLoad loadAuto(Client* ma5, Client* ma7, core::ByteSpan data);
+
+}  // namespace edifon::engine

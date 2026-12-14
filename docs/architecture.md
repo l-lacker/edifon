@@ -76,9 +76,11 @@ feeds the meters in the toolbar, the Problems window and the command line.
 
 ## engine
 
-- `engine::Host`: loads a DLL pair, boots it, loads a SMAF or MIDI file from memory, plays, seeks, takes live MIDI,
-  renders blocks. Used inside `edifon-engine.exe`.
-- `engine::Client`: starts a host process and talks to it: a pipe for commands, shared memory for sound and status.
+- `engine::Core`: loads a DLL pair, checks it against the manifest, boots it, loads a SMAF or MIDI file from memory,
+  plays, seeks, takes live MIDI, renders blocks. Used inside `edifon-engine.exe`, one per process.
+- `engine::Client`: starts a host process and talks to it: two anonymous pipes for commands and replies, a ring of
+  64 blocks in shared memory for sound and status, the file to load in a shared memory block of its own. The audio
+  thread reads the ring without locks; a host that ends or stops answering is noticed and can be started again.
 - The protocol is versioned; client and host of different versions refuse each other.
 
 ## app

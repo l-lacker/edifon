@@ -1,6 +1,6 @@
-# The engine library: the DLL driver and what it needs.
+# The engine library (core, protocol, client) and the engine host program edifon-engine.exe, which lives in host/.
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
-list(FILTER sources EXCLUDE REGEX "/host/|client|ipc|locate|protocol|ring")
+list(FILTER sources EXCLUDE REGEX "/host/")
 add_library(edifon_engine STATIC ${sources})
 target_include_directories(edifon_engine PUBLIC "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon_engine PRIVATE ${EDIFON_WARNINGS})
@@ -16,3 +16,21 @@ file(WRITE "${_generated}/engines_manifest.inc.tmp" "const char kManifestText[] 
 file(COPY_FILE "${_generated}/engines_manifest.inc.tmp" "${_generated}/engines_manifest.inc" ONLY_IF_DIFFERENT)
 target_include_directories(edifon_engine PRIVATE "${_generated}")
 
+file(GLOB host_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/host/*.h")
+add_executable(edifon-engine ${host_sources})
+target_include_directories(edifon-engine PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_options(edifon-engine PRIVATE ${EDIFON_WARNINGS})
+target_link_libraries(edifon-engine PRIVATE edifon_engine edifon_core edifon_platform)
+if(COMMAND edifon_compat_audit)
+  edifon_compat_audit(edifon-engine)
+endif()
+
+# The programs that start hosts need the host program beside them when they run.
+function(edifon_engine_dependants)
+  foreach(t edifon_tests edifon-cli edifon)
+    if(TARGET ${t})
+      add_dependencies(${t} edifon-engine)
+    endif()
+  endforeach()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL edifon_engine_dependants)

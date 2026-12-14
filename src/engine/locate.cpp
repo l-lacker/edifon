@@ -31,6 +31,13 @@ std::string findEngineFolder(Chip chip, std::string* searched) {
     const std::string beside = platform::join(platform::join(platform::exeDirectory(), "engines"), chipName(chip));
     list = beside;
     if (hasEngine(beside, chip)) return beside;
+    // where engines go when the program's folder cannot be written to (engine/setup.h)
+    const std::string data = platform::appDataDir();
+    if (!data.empty()) {
+        const std::string there = platform::join(platform::join(data, "engines"), chipName(chip));
+        list += "; " + there;
+        if (hasEngine(there, chip)) return there;
+    }
     const std::string env = environment(L"EDIFON_ENGINES_DIR");
     if (!env.empty()) {
         const std::string there = platform::join(env, chipName(chip));

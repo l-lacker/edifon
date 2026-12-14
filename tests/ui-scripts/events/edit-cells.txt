@@ -1,0 +1,30 @@
+10 press f10
+16 move 700 514
+17 click
+22 shot out/ev-select.png
+24 move 950 514
+25 dblclick
+28 text 200
+30 shot out/ev-typing.png
+31 press enter
+36 shot out/ev-clamped.png
+38 key ctrl down
+39 press z
+40 key ctrl up
+44 shot out/ev-undo1.png
+46 move 285 514
+47 dblclick
+50 text 1.1.100
+51 press enter
+56 shot out/ev-moved.png
+58 move 285 700
+59 key ctrl down
+60 press z
+61 key ctrl up
+64 shot out/ev-undo2.png
+66 move 285 536
+67 dblclick
+70 text zzz
+71 press enter
+76 shot out/ev-badtime.png
+80 quit

@@ -592,6 +592,12 @@ M7_EmuSmw7 (or M7_DmbIF.dll), imports Windows' `midiIn*` for a keyboard, and imp
 What 0x100 identifies and how M7_AuthMgr opens it (MaSmw_Init / MaSmw_Open) was not read, and none of this was run:
 live MIDI on the MA-7 is **not verified**. Mapi_Din_* (open with a callback) may be another input path (assumed).
 
+Measured in the player's third round (a probe in the engine host, removed afterwards): with the MA-7 initialised as for
+a file (Mapi_EmuInitialize offline, Mapi_Initialize, MaSound_Initialize), `MaSmw_Ctrl(0x100, 0x36, packed, 0)` returns
+-1 for a controller (B0 07 64), a program change (C0 50) and a note (90 45 64), and 80 blocks after them are silent.
+So 0x100 is not usable without the MaSmw_Init / MaSmw_Open that M7_AuthMgr makes first; their arguments are still
+not read. Until they are, the workstation sounds keys of an MA-7 tune through the MA-5 engine.
+
 ## 5. Behaviour a host must know (measured)
 
 All with the harness on this PC (AMD Ryzen 5 3600, Windows 11), 48 kHz, 480-frame blocks, MA-5 2.0.1.4 USER 2 and

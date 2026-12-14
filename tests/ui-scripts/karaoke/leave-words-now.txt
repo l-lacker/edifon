@@ -1,0 +1,12 @@
+20 move 543 601
+22 click
+26 move 737 690
+28 click
+40 key escape down
+41 key escape up
+46 move 108 14
+48 click
+52 move 119 276
+54 click
+70 shot out/leave-words-now.png
+74 quit

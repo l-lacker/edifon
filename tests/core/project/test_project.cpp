@@ -58,6 +58,8 @@ Song fullSong() {
     s.markers.stop = INT64_MAX;
     s.markers.loopStart = INT64_MIN;
     s.markers.loopEnd = 12345678901234ll;
+    s.markers.key.root = 10;
+    s.markers.key.scale = Scale::PentatonicMinor;
     s.masterVolume = 77;
     for (std::size_t i = 0; i < s.channels.size(); i++) {
         Channel& c = s.channels[i];
@@ -455,7 +457,7 @@ TEST_CASE("project: a field of the wrong type gets its default") {
     // a project whose JSON is written by hand
     const std::string json =
         "{\"target\": {\"chip\": 4, \"fmMode\": \"x\"}, \"masterVolume\": 999, \"channels\": [7, {\"volume\": \"loud\", \"pan\": 1000}], "
-        "\"patterns\": [{\"name\": 5}], \"playlist\": [\"clip\"], \"info\": {\"title\": 3}}";
+        "\"patterns\": [{\"name\": 5}], \"playlist\": [\"clip\"], \"info\": {\"title\": 3}, \"markers\": {\"key\": \"H dur\"}}";
     Bytes b;
     const char* magic = "EDIFON";
     b.insert(b.end(), magic, magic + 6);
@@ -477,6 +479,7 @@ TEST_CASE("project: a field of the wrong type gets its default") {
     CHECK(s.channels[1].pan == 255);
     CHECK(s.patterns.size() == 1);
     CHECK(s.playlist.empty());
+    CHECK(!s.markers.key.set());  // a key that is not one: none
 }
 
 TEST_CASE("project: hostile counts do not allocate") {

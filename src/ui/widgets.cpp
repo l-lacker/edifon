@@ -4,6 +4,7 @@
 #include "ui/draw.h"
 #include "ui/theme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -601,6 +602,59 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
         dl->AddRectFilled(bb.Min + ImVec2(px(3.0f), px(3.0f)), ImVec2(bb.Max.x - px(3.0f), bb.Min.y + px(5.0f)), withAlpha(IM_COL32_BLACK, 0.25f), 1.0f);
     }
     return pressed;
+}
+
+// --- empty views --------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Lines of an empty view are kept to a readable width in a wide window.
+float emptyWrapX() {
+    return ImGui::GetCursorPosX() + std::min(ImGui::GetContentRegionAvail().x, px(560.0f));
+}
+
+}  // namespace
+
+void emptySay(const char* sentence) {
+    ImGui::PushFont(theme().f.bold, 0.0f);
+    ImGui::PushTextWrapPos(emptyWrapX());
+    ImGui::TextUnformatted(sentence);
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+}
+
+void emptyAbout(const char* text) {
+    ImGui::Dummy(ImVec2(0, px(6.0f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+    ImGui::PushTextWrapPos(emptyWrapX());
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+// --- dialogs ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool dialogHasKeys() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.ActiveId != 0 || g.ActiveIdPreviousFrame != 0) return false;
+    // a popup opened from the dialog (a chooser's list, a menu) is not part of it here: Escape closes that first
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
+}
+
+}  // namespace
+
+bool dialogEnter() {
+    if (!dialogHasKeys()) return false;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.NavCursorVisible && g.NavId != 0) return false;  // Dear ImGui presses the control under the keyboard cursor
+    return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+}
+
+bool dialogEscape() {
+    return dialogHasKeys() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 }
 
 }  // namespace edifon::ui

@@ -217,7 +217,7 @@ void phone(App& app, float columnW, float roomH) {
     drawTextIn(dl, ImVec2(at.x, b.y + px(4.0f)), ImVec2(at.x + bodyW, at.y + bodyH - px(2.0f)), t.c.textDim, size);
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(std::max(columnW, bodyW), bodyH));
-    hint(TR("The phone's screen as the handset would show it at the play position."));
+    hint(TR("The phone's screen as the handset would show it at the play position"));
 }
 
 void scrubber(App& app, float width) {
@@ -230,13 +230,13 @@ void scrubber(App& app, float width) {
     char clock[32];
     std::snprintf(clock, sizeof clock, "%s", clockText(ms).c_str());
     lcd("##clock", clock, 62.0f, TR("time"));
-    hint(TR("Where the tune is, in minutes and seconds from its start. The screen shows this moment."));
+    hint(TR("Where the tune is; the screen shows this moment"));
     ImGui::SameLine(0.0f, px(6.0f));
     float v = (float)std::min(ms, length);
     const float faderW = std::max(px(60.0f), x0 + width - ImGui::GetCursorScreenPos().x) / t.scale;
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::floor((t.rowHeight + px(4.0f) - px(18.0f)) * 0.5f));
     if (fader("##scrub", &v, 0.0f, (float)length, 0.0f, ImVec2(faderW, 18.0f), false)) app.player.seek(positionOfMs(song, (std::int32_t)v));
-    hint(TR("Drag to move through the time and watch the screen change; this moves the play position. Double-click to go back to the start."));
+    hint(TR("Drag to move through the tune and watch the screen; double-click to go back to the start"));
 }
 
 // --- the timeline -----------------------------------------------------------------------------------------------------
@@ -314,7 +314,7 @@ void timeline(App& app, float height) {
                 ImGui::SetScrollHereY(0.5f);
                 s.followSelection = false;
             }
-            hint(TR("Click to select this event and move the play position to it."));
+            hint(TR("Click to select this event and move the play position to it"));
             ImGui::SameLine(0.0f, 0.0f);
             // the row at the play position: a small lamp in front of its bar
             const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -382,7 +382,7 @@ void selectionStrip(App& app) {
         app.doc.endGesture();
         s.dragging = false;
     }
-    hint(TR("When the event begins, in seconds from the start of the tune. Drag up or down to move it, in steps of the track's tenth of a second."));
+    hint(TR("Drag up or down to move the event's start, by tenths of a second"));
     ImGui::SameLine(0.0f, px(8.0f));
     if (button(TR("Move to the play position"))) {
         const std::uint32_t tick = trackTickOfMs(*song.graphics, msOfPosition(song, app.player.position()));
@@ -392,7 +392,7 @@ void selectionStrip(App& app) {
         if (moved >= 0) s.selEvent = moved;
         s.followSelection = true;
     }
-    hint(TR("Makes the selected event begin where the play position is."));
+    hint(TR("Make the selected event begin at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Delete"), Icon::Close)) {
         const int seq = r.sequence, ev = r.event;
@@ -403,7 +403,7 @@ void selectionStrip(App& app) {
         });
         s.selSequence = s.selEvent = -1;
     }
-    hint(TR("Deletes the selected event. A picture no other event shows leaves the file with it. Ctrl+Z brings it back."));
+    hint(TR("Delete the selected event; Ctrl+Z brings it back"));
 }
 
 // --- adding -------------------------------------------------------------------------------------------------------------
@@ -428,7 +428,7 @@ void placeChooser(int* across, int* down) {
             if (ImGui::Selectable(acrossWords(i), i == *across)) *across = i;
         ImGui::EndCombo();
     }
-    hint(TR("Where it goes from left to right on the screen."));
+    hint(TR("Set where it stands from left to right on the screen"));
     ImGui::SameLine(0.0f, px(4.0f));
     ImGui::SetNextItemWidth(px(120.0f));
     if (ImGui::BeginCombo("##down", downWords(*down))) {
@@ -436,7 +436,7 @@ void placeChooser(int* across, int* down) {
             if (ImGui::Selectable(downWords(i), i == *down)) *down = i;
         ImGui::EndCombo();
     }
-    hint(TR("Where it goes from top to bottom on the screen."));
+    hint(TR("Set where it stands from top to bottom on the screen"));
 }
 
 // A row of colour swatches; the chosen one is pressed in.
@@ -452,7 +452,7 @@ void colourRow(const char* id, const char* caption, int* colour, float captionW)
         const ImVec2 a = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##swatch", ImVec2(side, side))) *colour = sw.colour;
         char tip[96];
-        std::snprintf(tip, sizeof tip, TR("Chooses %s."), TR(sw.name));
+        std::snprintf(tip, sizeof tip, TR("Choose %s"), TR(sw.name));
         hint(tip);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const bool on = *colour == sw.colour;
@@ -522,18 +522,18 @@ void wordsPopup(App& app) {
         f.focus = false;
     }
     ImGui::InputText("##words", f.words, sizeof f.words);
-    hint(TR("The words to show. One line: a phone screen is narrow, so keep it short."));
+    hint(TR("Type the words to show in one short line: a phone's screen is narrow"));
     placeChooser(&f.across, &f.down);
     colourRow("ink", TR("Letters"), &f.ink, captionW);
     colourRow("paper", TR("Background"), &f.paper, captionW);
     ImGui::SetCursorPosX(captionW);
     ImGui::Checkbox(TR("No background: the picture behind shows through"), &f.clearPaper);
-    hint(TR("Leaves the space around the letters clear instead of filling it with the background colour."));
+    hint(TR("Leave the space around the letters clear instead of filling it"));
     ImGui::AlignTextToFramePadding();
     label(TR("Show for"));
     ImGui::SameLine(captionW);
     lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
-    hint(TR("How long the words stay on the screen. Drag up or down to change it."));
+    hint(TR("Drag up or down to set how long the words stay on the screen"));
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     const bool empty = f.words[0] == 0;
     if (empty) ImGui::BeginDisabled();
@@ -542,10 +542,10 @@ void wordsPopup(App& app) {
         ImGui::CloseCurrentPopup();
     }
     if (empty) ImGui::EndDisabled();
-    hint(TR("Adds the words to the screen at the play position."));
+    hint(TR("Add the words to the screen at the play position"));
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
-    hint(TR("Closes this without adding anything."));
+    hint(TR("Close this without adding anything"));
     ImGui::EndPopup();
 }
 
@@ -665,20 +665,20 @@ void picturePopup(App& app) {
     label(TR("Show for"));
     ImGui::SameLine(0.0f, px(8.0f));
     lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
-    hint(TR("How long the picture stays on the screen. Drag up or down to change it."));
+    hint(TR("Drag up or down to set how long the picture stays on the screen"));
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     if (primaryButton(TR("Add the picture"))) {
         addPictureNow(app);
         f.preview.clear();
         ImGui::CloseCurrentPopup();
     }
-    hint(TR("Adds the picture to the screen at the play position, behind any words."));
+    hint(TR("Add the picture at the play position, behind any words"));
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         f.preview.clear();
         ImGui::CloseCurrentPopup();
     }
-    hint(TR("Closes this without adding the picture."));
+    hint(TR("Close this without adding the picture"));
     ImGui::EndPopup();
 }
 
@@ -686,29 +686,20 @@ void picturePopup(App& app) {
 
 void addButtons(App& app, bool primary) {
     if (primary ? primaryButton(TR("Add words")) : button(TR("Add words"))) st().openWords = true;
-    hint(TR("Puts words on the screen at the play position: you choose the words, their place and colours."));
+    hint(TR("Put words on the screen at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
-    hint(TR("Puts a picture from a file on the screen at the play position. It is made as small and as plain in colour as a phone needs, and you see it before it is added."));
+    hint(TR("Put a picture from a file on the screen at the play position"));
 }
 
 void emptyState(App& app) {
-    const Theme& t = theme();
-    ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("This tune shows nothing on the phone's screen."));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(2.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    emptySay(TR("Add words or a picture to show on the phone's screen"));
     if (primaryButton(TR("Add words or a picture"))) st().openWords = true;
-    hint(TR("Starts the tune's pictures with words at the play position. A picture can be added from the same place."));
+    hint(TR("Start the tune's pictures with words at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
-    hint(TR("Starts the tune's pictures with a picture from a file, made to fit a phone's screen."));
+    hint(TR("Start the tune's pictures with a picture from a file"));
+    emptyAbout(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
 }
 
 }  // namespace

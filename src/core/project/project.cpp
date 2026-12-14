@@ -210,6 +210,7 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     markers.set("stop", I(song.markers.stop));
     markers.set("loopStart", I(song.markers.loopStart));
     markers.set("loopEnd", I(song.markers.loopEnd));
+    if (song.markers.key.set()) markers.set("key", Value::string(keyName(song.markers.key)));
     applyExtras(&markers, "markers", extrasIndex);
     root.set("markers", markers);
 
@@ -369,7 +370,9 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
     song.markers.stop = r.integer(mk, "stop", "markers", -1, INT64_MIN, INT64_MAX);
     song.markers.loopStart = r.integer(mk, "loopStart", "markers", -1, INT64_MIN, INT64_MAX);
     song.markers.loopEnd = r.integer(mk, "loopEnd", "markers", -1, INT64_MIN, INT64_MAX);
-    collectExtras(mk, "markers", {"start", "stop", "loopStart", "loopEnd"}, extras);
+    const std::string keyText = r.text(mk, "key", "markers");
+    if (!parseKey(keyText, &song.markers.key)) r.bad("markers/key", "a key such as \"A minor\" was expected");
+    collectExtras(mk, "markers", {"start", "stop", "loopStart", "loopEnd", "key"}, extras);
 
     song.masterVolume = (std::uint8_t)r.integer(root, "masterVolume", "", 100, 0, 255);
 

@@ -41,7 +41,9 @@ Keys, all optional on load (a missing key means the default of the model):
 - time: tempos, a list of [tick, microsPerQuarter]; meters, a list of [tick, numerator, denominator].
 - info: the twelve text fields of Info (title, artist, composer, lyricist, arranger, copyright, genre, vendor, carrier,
   management, created, revised) and the booleans copyAllowed, saveAllowed, editAllowed.
-- markers: start, stop, loopStart, loopEnd (ticks).
+- markers: start, stop, loopStart, loopEnd (ticks), and key, the key the tune is in as a text such as "A minor" or
+  "F# pentatonic major" (absent when none is set; flats such as "Bb minor" are read too). The key only helps drawing
+  notes in the piano roll; no ringtone has it.
 - masterVolume.
 - channels: a list of objects with name, color (0xAARRGGBB as a number), role (0 melody, 1 drums, 2 audio, 3 speech),
   voice, volume, pan, expression, bendRange, lamp, motor, followsKey, muted, solo. A voice is an object

@@ -273,7 +273,7 @@ void scriptRow(App& app, int index, float width) {
     const char* shown = words.empty() ? TR("(nothing to say yet)") : words.c_str();
     drawTextIn(dl, ImVec2(bb.Min.x + pad, bb.Min.y + px(5.0f) + lineH), ImVec2(bb.Max.x - pad, bb.Max.y - px(3.0f)), t.c.textDim, shown, ImVec2(0.0f, 0.0f));
     drawEtchedH(dl, bb.Min.x, bb.Max.x, bb.Max.y - 1.0f);
-    hint(TR("Click to show this script on the right. The number is the one the tune sends to start it; the time is how long it speaks."));
+    hint(TR("Click to show this script on the right"));
 }
 
 void scriptList(App& app, float width, float height) {
@@ -292,9 +292,9 @@ void scriptList(App& app, float width, float height) {
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     if (iconTextButton(TR("Add a script"), Icon::Plus, ImVec2(width, 0))) addScriptNow(app);
-    hint(TR("Adds a new script with a greeting in it to change, under the next free number."));
+    hint(TR("Add a new script with a greeting in it to change"));
     if (iconTextButton(TR("Delete"), Icon::Close, ImVec2(width, 0))) deleteScriptNow(app);
-    hint(TR("Deletes the selected script and the places where the tune starts it. Ctrl+Z brings it back."));
+    hint(TR("Delete the selected script and where the tune starts it; Ctrl+Z brings it back"));
     ImGui::EndGroup();
 }
 
@@ -401,7 +401,7 @@ void editor(App& app, const core::Script& sc, float height) {
         s.pending = true;
     }
     ImGui::PopFont();
-    hint(TR("The script: the words to say and the marks that shape how they are said. Your change is kept when you click elsewhere; Escape takes it back."));
+    hint(TR("Type the words to say and the marks that shape them; Escape takes your change back"));
     s.editorActive = ImGui::IsItemActive();
     if (ImGui::IsItemDeactivated()) {
         if (s.pending && s.text != sc.text) setText(app, s.text, "Edit script");
@@ -428,7 +428,7 @@ void topRow(App& app, const core::Script& sc) {
     char number[16];
     std::snprintf(number, sizeof number, "%d", sc.number);
     lcd("##number", number, 26.0f, TR("number"));
-    hint(TR("The script's number. The tune starts the script by sending this number to the speech channel."));
+    hint(TR("The number the tune sends to the speech channel to start this script"));
     ImGui::SameLine(0.0f, px(8.0f));
 
     ImGui::AlignTextToFramePadding();
@@ -445,7 +445,7 @@ void topRow(App& app, const core::Script& sc) {
         }
         ImGui::EndCombo();
     }
-    hint(TR("The language the script is written in. Changing it changes only the first line; to rewrite kana as romaji or back, use Convert."));
+    hint(TR("Choose the language of the script; Convert rewrites kana as romaji and back"));
 
     if (d == ScriptDialect::Japanese || d == ScriptDialect::Global) {
         ImGui::SameLine(0.0f, px(4.0f));
@@ -458,8 +458,8 @@ void topRow(App& app, const core::Script& sc) {
                 if (lossy) say(app, TR("Some characters have no romaji or kana and were left out. Ctrl+Z brings them back."), true);
             }
         }
-        hint(d == ScriptDialect::Japanese ? TR("Rewrites the kana as romaji, which is easier to type on a Latin keyboard. Phones speak only kana, so convert back before you save.")
-                                          : TR("Rewrites the romaji as kana, the form phones can speak."));
+        hint(d == ScriptDialect::Japanese ? TR("Rewrite the kana as romaji to type it easily; convert it back before you save")
+                                          : TR("Rewrite the romaji as kana, which phones can speak"));
     }
 
     ImGui::SameLine(0.0f, px(12.0f));
@@ -468,7 +468,7 @@ void topRow(App& app, const core::Script& sc) {
         app.player.previewScript(app.view.speechScript);
         say(app, TR("The voice cannot be heard in Edifon yet: the player for speech is still being built."), false);
     }
-    hint(TR("Speaks the script once, as the phone would."));
+    hint(TR("Hear the script once, as the phone would say it"));
     (void)t;
 }
 
@@ -538,14 +538,14 @@ void palette(App& app) {
             KnobOptions ko;
             ko.diameterAt100 = 28.0f;
             if (knob("##knob", &v, (float)m.lo, (float)m.hi, (float)m.def, ko)) value = (int)std::lround(v);
-            hint(TR("Drag up or down to choose the number; double-click for the usual value."));
+            hint(TR("Drag up or down to choose the number; double-click for the usual value"));
             ImGui::SameLine(0.0f, px(8.0f));
             char shown[16];
             std::snprintf(shown, sizeof shown, "%d", value);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::floor((px(28.0f) - t.rowHeight - px(4.0f)) * 0.5f));
             float fv = (float)value;
             if (lcdDrag("##value", &fv, (float)m.lo, (float)m.hi, 0.25f, "%.0f", 30.0f, TR("value"))) value = (int)std::lround(fv);
-            hint(TR("The number the mark gets. Drag up or down to change it."));
+            hint(TR("Drag up or down to set the mark's number"));
             ImGui::SameLine(0.0f, px(8.0f));
             char insert[64];
             std::snprintf(insert, sizeof insert, TR("Insert %s"), markText(m, value).c_str());
@@ -554,7 +554,7 @@ void palette(App& app) {
                 ImGui::CloseCurrentPopup();
                 s.openMark = nullptr;
             }
-            hint(TR("Puts the mark into the script where the cursor was."));
+            hint(TR("Put the mark into the script where the cursor was"));
             ImGui::EndPopup();
         }
         ImGui::PopID();
@@ -683,7 +683,7 @@ void timeline(App& app, const Layout& l) {
         hint(tip);
         if (clicked) putCursor(b.textBegin, b.textEnd);
     } else {
-        hint(TR("The script as it would be spoken: each block is a sound, gaps are pauses, flags are marks. Click a block to find it in the text."));
+        hint(TR("The script as it will be spoken: click a block to find it in the text"));
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
@@ -746,7 +746,7 @@ void problemsList(App& app, const Layout& l) {
         if (hovered) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.c.raisedHover, 0.55f));
         drawLamp(dl, ImVec2(bb.Min.x + px(8.0f), bb.Min.y + px(3.0f) + ImGui::GetTextLineHeight() * 0.5f), px(4.0f), severityColor(p.severity), 1.0f);
         dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(bb.Min.x + markW, bb.Min.y + px(3.0f)), t.c.text, text.c_str(), nullptr, textW);
-        hint(TR("Click to put the cursor on the place in the text, which is underlined."));
+        hint(TR("Click to put the cursor on this place in the text"));
     }
 }
 
@@ -788,7 +788,7 @@ void startsSection(App& app, const core::Script& sc) {
         dimWrapped(TR("The tune never starts this script yet. Move the play position to where the voice should speak and press the button."));
         ImGui::Dummy(ImVec2(0, px(2.0f)));
         if (primaryButton(TR("Start it at the play position"))) startHere(app, sc);
-        hint(TR("Makes the tune start this script where the play position is. A tune without a speech channel gets one."));
+        hint(TR("Make the tune start this script at the play position"));
         return;
     }
     int removePattern = -1;
@@ -811,7 +811,7 @@ void startsSection(App& app, const core::Script& sc) {
             removePattern = s.pattern;
             removeTick = s.tick;
         }
-        hint(TR("Removes this start: the tune no longer says the script here."));
+        hint(TR("Remove this start, so that the tune no longer says the script here"));
         ImGui::SameLine(0.0f, px(6.0f));
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(text);
@@ -823,29 +823,27 @@ void startsSection(App& app, const core::Script& sc) {
     }
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     if (iconTextButton(TR("Start it at the play position"), Icon::Plus)) startHere(app, sc);
-    hint(TR("Makes the tune start this script once more, where the play position is."));
+    hint(TR("Make the tune start this script once more, at the play position"));
     (void)t;
 }
 
 // --- the window -------------------------------------------------------------------------------------------------------
 
 void emptyNoChip(App& app) {
+    emptySay(TR("Choose MA-5 or MA-7 to give the tune a voice"));
+    if (primaryButton(TR("Choose the chip..."))) openChipChooser();
+    hint(TR("Open the chip button's list of chips in the toolbar"));
     char text[320];
-    std::snprintf(text, sizeof text,
-                  TR("This tune is written for %s, which has no voice. Speech, a voice that reads out text in the tune, exists on MA-5 and MA-7. To use it, choose one of them with the chip button in the toolbar."),
+    std::snprintf(text, sizeof text, TR("This tune is written for %s, which has no voice. Speech, a voice that reads out text in the tune, exists on MA-5 and MA-7."),
                   core::chipName(app.doc.song().target.chip));
-    dimWrapped(text);
+    emptyAbout(text);
 }
 
 void emptyNoScripts(App& app) {
-    ImGui::PushFont(theme().f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("This tune has no speech yet."));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(2.0f)));
-    dimWrapped(TR("A ringtone for MA-5 or MA-7 can talk or sing: you write what the voice says as a script, in Japanese kana, romaji or Chinese pinyin, and the tune starts it at the moment you choose."));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    emptySay(TR("Add a script to make the tune talk or sing"));
     if (primaryButton(TR("Add a script"))) addScriptNow(app);
-    hint(TR("Adds a script with a greeting in it, which you can then change."));
+    hint(TR("Add a script with a greeting in it, then change it"));
+    emptyAbout(TR("A ringtone for MA-5 or MA-7 can talk or sing: you write what the voice says as a script, in Japanese kana, romaji or Chinese pinyin, and the tune starts it at the moment you choose."));
 }
 
 void scriptPane(App& app, const core::Script& sc) {

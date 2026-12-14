@@ -115,6 +115,18 @@ TEST_CASE("lengths: double, halve, set, stretch") {
     CHECK(s.notes[0].length == 200);
     s = stretch(n, 50);
     CHECK(s.notes[1].start == 720);
+    // never past the end of time, however often doubled or stretched
+    Notes far = make({note(core::kMaxTick - 1000, 600, 60), note(core::kMaxTick / 2, 10, 62)});
+    for (int i = 0; i < 40; i++) far = scaleLengths(far, 2, 1);
+    for (const Note& x : far.notes) CHECK(x.end() <= core::kMaxTick);
+    for (int i = 0; i < 40; i++) far = stretch(far, 400);
+    CHECK(inOrder(far));
+    for (const Note& x : far.notes) {
+        CHECK(x.start < core::kMaxTick);
+        CHECK(x.end() <= core::kMaxTick);
+        CHECK(x.length >= 1);
+    }
+    for (const Note& x : setLengths(far, core::kMaxTick).notes) CHECK(x.end() <= core::kMaxTick);
 }
 
 TEST_CASE("strum delays the notes of a chord one after another and keeps their ends") {
@@ -162,6 +174,25 @@ TEST_CASE("chop cuts notes into pieces of the step") {
     CHECK(c.notes[2].length == 60);
     CHECK(c.notes[3].start == 480);
     CHECK(inOrder(c));
+    CHECK(chopCount(n, 120) == 4);
+}
+
+TEST_CASE("arpeggio and chop refuse to make more than kMaxToolNotes notes") {
+    // a hundred long chords: each would become 4096 notes, 409,600 in all
+    std::vector<Note> v;
+    for (int i = 0; i < 100; i++)
+        for (int k = 0; k < 3; k++) v.push_back(note(i * 10000000, 1000000, 60 + k * 4));
+    Notes n = make(v);
+    CHECK(arpeggioCount(n, 10) > kMaxToolNotes);
+    CHECK(arpeggio(n, 10, ArpMode::Up).notes.size() == n.notes.size());
+    CHECK(chopCount(n, 10) > kMaxToolNotes);
+    CHECK(chop(n, 10).notes.size() == n.notes.size());
+    // a few of them are fine
+    Notes few = make(std::vector<Note>(v.begin(), v.begin() + 30));
+    CHECK(arpeggioCount(few, 10) == 10 * 4096);
+    CHECK(arpeggio(few, 10, ArpMode::Up).notes.size() == 10 * 4096);
+    CHECK(chopCount(few, 10) == 30 * 4096);
+    CHECK(chop(few, 10).notes.size() == 30 * 4096);
 }
 
 TEST_CASE("flip mirrors in time and in pitch") {

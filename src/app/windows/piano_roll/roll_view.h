@@ -69,6 +69,7 @@ struct PaintFrame {
     Tick snap = 0;                          // the step of the faint grid lines; 0 = none
     Tick patternLength = 0;
     bool ghosts = true;
+    core::MusicKey key;        // the tune's key: rows outside it are shaded, its notes marked on the keyboard
     LaneKind lane = LaneKind::Velocity;
     int laneDefault = 0;       // the controller's value before its first point
     int hoverKey = -1;         // the key row under the mouse, on the grid or the keyboard

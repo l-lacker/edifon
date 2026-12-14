@@ -423,12 +423,12 @@ void drawMenu(State& s) {
     const Selection target = s.menuTarget;
     if (!target.isDir) {
         if (ImGui::MenuItem(TR("Open"), "Enter")) requestOpen(target.path);
-        hint(TR("Open this file as the tune you work on."));
+        hint(TR("Open this file as the tune you work on"));
     }
     if (ImGui::MenuItem(TR("Show in Explorer"))) showInExplorer(target.path, target.isDir);
-    hint(TR("Show this in a Windows Explorer window."));
+    hint(TR("Show this in a Windows Explorer window"));
     if (ImGui::MenuItem(TR("Copy path"))) ImGui::SetClipboardText(target.path.c_str());
-    hint(TR("Copy the full path to the clipboard, to paste it somewhere else."));
+    hint(TR("Copy the full path to the clipboard"));
     if (target.isDir) {
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Refresh"), "F5")) {
@@ -436,7 +436,7 @@ void drawMenu(State& s) {
             if (index >= 0) s.tree.refresh(s.rows[(std::size_t)index].node);
             s.dirty = true;
         }
-        hint(TR("Read this folder again, to see files that were added or removed."));
+        hint(TR("Read this folder again to see files added or removed since"));
     }
     if (s.menuIsPlace) {
         if (ImGui::MenuItem(TR("Remove from the list"))) {
@@ -450,7 +450,7 @@ void drawMenu(State& s) {
             s.sel = Selection();
             s.selIndex = -1;
         }
-        hint(TR("Take this folder off the browser. Nothing is deleted from the disk."));
+        hint(TR("Take this folder off the browser; nothing is deleted from the disk"));
     }
     ImGui::EndPopup();
 }
@@ -486,24 +486,19 @@ void drawStatus(const State& s, float height) {
 
 void drawAddButtons(State& s) {
     if (primaryButton(TR("Add a folder..."), ImVec2(-FLT_MIN, 0))) askForFolder(s);
-    hint(TR("Choose a folder on your computer and list its files here."));
+    hint(TR("Choose a folder on your computer and list its files here"));
     const std::string docs = platform::documentsDir();
     if (!docs.empty() && platform::dirExists(docs)) {
         ImGui::Dummy(ImVec2(0, px(2.0f)));
         if (button(TR("Use the Documents folder"), ImVec2(-FLT_MIN, 0))) addPlace(s, docs);
-        hint(TR("List the files of your Documents folder, where many programs keep their work."));
+        hint(TR("List the files of your Documents folder"));
     }
 }
 
 void drawEmpty(State& s) {
-    const Theme& t = theme();
-    section(TR("Files"));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextWrapped("%s", TR("No folder is shown yet. Add the folder where you keep your ringtones and MIDI files, and they will be listed here."));
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
+    emptySay(TR("Add the folder where you keep your ringtones and MIDI files"));
     drawAddButtons(s);
+    emptyAbout(TR("Its files are then listed here: click one to hear it, double-click it to open it."));
 }
 
 void drawToolbar(State& s) {
@@ -515,7 +510,7 @@ void drawToolbar(State& s) {
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##search", TR("Search by name"), s.search, sizeof s.search, ImGuiInputTextFlags_EscapeClearsAll);
-    hint(TR("Type part of a name to show only the matching files in the folders you have opened and the ones just below them."));
+    hint(TR("Type part of a name to show only the files that match it"));
     if (s.search[0] != 0) {
         const ImVec2 fmin = ImGui::GetItemRectMin(), fmax = ImGui::GetItemRectMax();
         const float side = fmax.y - fmin.y;
@@ -524,13 +519,13 @@ void drawToolbar(State& s) {
         const bool clear = ImGui::InvisibleButton("##clearsearch", ImVec2(side, side));
         const bool hot = ImGui::IsItemHovered();
         drawIcon(dl, Icon::Close, ImVec2(std::floor(fmax.x - side * 0.5f), std::floor((fmin.y + fmax.y) * 0.5f)), px(10.0f), hot ? t.c.textBright : t.c.textDim);
-        hint(TR("Clear the search and show every file again."));
+        hint(TR("Clear the search and show every file again"));
         ImGui::SetCursorScreenPos(saved);
         if (clear) s.search[0] = 0;
     }
 
     if (iconTextButton(TR("Add a folder..."), Icon::Plus)) askForFolder(s);
-    hint(TR("Choose another folder on your computer and list its files here."));
+    hint(TR("Choose another folder on your computer and list its files here"));
     const char* allLabel = TR("All files");
     const float allWidth = ImGui::CalcTextSize(allLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -541,7 +536,7 @@ void drawToolbar(State& s) {
         s.tree.setShowAll(all);
         s.dirty = true;
     }
-    hint(TR("Show every file in these folders, not only the ringtones, MIDI files and sounds Edifon can use."));
+    hint(TR("Show every file, not only the ones Edifon can open"));
 }
 
 void filesPanel(App& a) {

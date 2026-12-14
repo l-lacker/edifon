@@ -54,29 +54,8 @@ ChannelKind kindOf(ChannelRole r) {
     }
 }
 
-// Does the chip keep this controller? Gl121 p.5 (MA-1: modulation only), Gl100_e p.5-9 and um132_e p.58 (MA-2),
-// GL-L p.8, GL5 p.9, GL7 p.21 (the rest). Fine and coarse tune are MA-7 messages (GL7 p.30).
-bool controlSupported(Chip chip, ControlId control) {
-    if (control == kControlBankMsb || control == kControlBankLsb) return true;
-    switch (chip) {
-        case Chip::MA1: return control == kControlModulation;
-        case Chip::MA2:
-            return control == kControlModulation || control == kControlVolume || control == kControlPan || control == kControlPitchBend || control == kControlBendRange;
-        case Chip::MA3:
-        case Chip::MA5: return control != kControlFineTune && control != kControlCoarseTune;
-        case Chip::MA7: return true;
-    }
-    return true;
-}
-
-// Controllers a channel of this role cannot use: volume, expression, modulation, hold and bend on a stream channel
-// (GL-L p.12-16, GL5 p.14-20); modulation and hold on a speech channel (GL5 p.14, p.16).
-bool controlInvalidOnRole(ChannelRole role, ControlId control) {
-    if (role == ChannelRole::Audio)
-        return control == kControlVolume || control == kControlExpression || control == kControlModulation || control == kControlHold || control == kControlPitchBend || control == kControlMono;
-    if (role == ChannelRole::Speech) return control == kControlModulation || control == kControlHold || control == kControlMono;
-    return false;
-}
+// The tables of controllers are in check.cpp (controlKept, controlUselessOnRole), where the fit asks them too.
+bool controlSupported(Chip chip, ControlId control) { return controlKept(chip, control); }
 
 Tick foldKey(int key, int lo, int hi) {
     while (key < lo) key += 12;
@@ -433,7 +412,7 @@ void ruleControls(Context& c) {
                         });
                         return r;
                     };
-                } else if (controlInvalidOnRole(chan.role, id) || (c.limits.chip == Chip::MA2 && chan.role == ChannelRole::Drums && id == kControlPitchBend)) {
+                } else if (controlUselessOnRole(c.limits.chip, chan.role, id)) {
                     Issue& is = c.add(c.strict() ? CheckSeverity::Error : CheckSeverity::Warning, "check.controls.invalid_on_role", "Channel {0} is a {1} channel; its {2} changes have no effect there.",
                                       {num(ch + 1), roleWords(chan.role), controlName(id)});
                     is.place = c.placeAt(ch, l.points.front().tick);

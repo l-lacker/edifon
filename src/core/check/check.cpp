@@ -121,6 +121,27 @@ Song withNoteEnd(const Song& song, int channel, Tick start, int key, Tick newEnd
 
 }  // namespace check_detail
 
+bool controlKept(Chip chip, ControlId control) {
+    if (control == kControlBankMsb || control == kControlBankLsb) return true;
+    switch (chip) {
+        case Chip::MA1: return control == kControlModulation;
+        case Chip::MA2:
+            return control == kControlModulation || control == kControlVolume || control == kControlPan || control == kControlPitchBend || control == kControlBendRange;
+        case Chip::MA3:
+        case Chip::MA5: return control != kControlFineTune && control != kControlCoarseTune;
+        case Chip::MA7: return true;
+    }
+    return true;
+}
+
+bool controlUselessOnRole(Chip chip, ChannelRole role, ControlId control) {
+    if (role == ChannelRole::Audio)
+        return control == kControlVolume || control == kControlExpression || control == kControlModulation || control == kControlHold || control == kControlPitchBend || control == kControlMono;
+    if (role == ChannelRole::Speech) return control == kControlModulation || control == kControlHold || control == kControlMono;
+    if (chip == Chip::MA2 && role == ChannelRole::Drums) return control == kControlPitchBend;
+    return false;
+}
+
 VoiceClass voiceClassOf(const Song& song, int channel) {
     if (channel < 0 || (size_t)channel >= song.channels.size()) return VoiceClass::Fm2Op;
     return classesOf(song)[(size_t)channel];

@@ -1,0 +1,8 @@
+10 press f11
+20 move 357 399
+22 click
+30 shot out/problems-filter-warnings-off.png
+32 move 265 399
+34 click
+42 shot out/problems-filter-errors-off.png
+44 quit

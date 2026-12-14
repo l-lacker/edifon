@@ -58,6 +58,26 @@ core::Song songStartingAt(const core::Song& song, core::Tick tick) {
     return s;
 }
 
+std::vector<Beat> beatsOf(const core::Song& played, core::Tick length) {
+    std::vector<Beat> out;
+    const core::TimeMap& time = played.time;
+    for (int bar = 1; out.size() < 100000; bar++) {
+        const core::Tick start = time.tickOfBar(bar);
+        if (start >= length) break;
+        const core::Tick next = time.tickOfBar(bar + 1);
+        core::Tick beat = time.ticksPerBeatAt(start);
+        if (beat <= 0) beat = core::kTicksPerQuarter;
+        for (core::Tick t = start; t < next && t < length; t += beat) {
+            Beat b;
+            b.ms = time.ticksToMs(t);
+            b.accent = t == start;
+            out.push_back(b);
+        }
+        if (next <= start) break;
+    }
+    return out;
+}
+
 int voicesAllowed(const core::Song& song) {
     const core::TargetLimits l = core::limitsOf(song.target);
     if (l.totalVoices > 0) return l.totalVoices;

@@ -32,8 +32,14 @@ public:
     void stop();
     // Stops everything and goes back to the start: for a new or another document.
     void reset();
-    // Where the listener is, in ticks of the song (song mode) or of the pattern (pattern mode).
+    // Where the listener is, in ticks of the song (song mode) or of the pattern (pattern mode). Moves once a frame.
     core::Tick position() const;
+    // For recording (main thread): the position that is being heard at this very moment, between frames, with the
+    // device's latency taken off, so that a key the player just pressed in time is stamped where they heard it.
+    // positionAt does the same for a moment on platform::monotonicMicros()'s clock, such as MidiEvent::timeMicros;
+    // it may lie a little before the last frame. While stopped both give position().
+    core::Tick positionNow() const;
+    core::Tick positionAt(std::int64_t monotonicMicros) const;
     // While playing, the sound goes on from there; while stopped, play starts there.
     void seek(core::Tick tick);
 
@@ -41,6 +47,11 @@ public:
     void noteOn(int channel, int key, int velocity);
     void noteOff(int channel, int key);
     void allNotesOff();
+    // For live playing and recording: a controller (modulation 1, volume 7, pan 10, expression 11, sustain 64 ...)
+    // and the pitch bend (0..16383, 8192 = none) of a channel, sent to the live host at once. The MA-5's live mode
+    // takes them as a MIDI file would (the engine's realtime converter, engine-dll-api.md 4.2).
+    void liveControl(int channel, int control, int value);
+    void liveBend(int channel, int value14);
 
     // Plays a file (SMAF or MIDI) once, without opening it; stopPreview and every other play action end it.
     void previewFile(const std::string& path);
@@ -49,9 +60,19 @@ public:
     // Speaks a script of the song once, as the speech channel would (the Speak button of the Speech window).
     // TODO: not heard yet.
     void previewScript(int index);
-    // Plays a recorded sound (a sample, or a part of one) once, until it ends or stopPreview.
-    // TODO: not heard yet.
+    // Plays a recorded sound (a sample, or a part of one) once, until it ends or stopPreview: any rate, mono or
+    // stereo, converted to the device's rate on the play worker and mixed with the keys. Every play action ends it.
     void previewSound(const core::audio::Sound& sound);
+    // How much of that sound has been heard, in frames of the sound (the device's latency taken off), and whether
+    // it still plays (false once it ended or something else ended it). For a window that follows it; the frames are
+    // 0 when no sound plays.
+    std::size_t soundPreviewFrames() const;
+    bool soundPreviewPlaying() const;
+
+    // A click on every beat while the tune plays (the first beat of a bar higher), made in the mixer: never in an
+    // export, never during a preview.
+    void setMetronome(bool on);
+    bool metronome() const;
 
     // Called once a frame on the main thread.
     void advance(const core::Song& song, bool songMode, int pattern, double seconds);
@@ -85,6 +106,7 @@ public:
         double lastSwitchMs = 0.0;        // time from a recompile's start to the new sound being taken
         double lastStartMs = 0.0;         // time from play() to the first block of the new start being taken
         std::uint32_t longestSilenceFrames = 0;  // since the last reset, while playing
+        std::uint32_t clicks = 0, accents = 0;   // metronome clicks started since the last reset, and of them accented
     };
     Stats stats() const;
     void resetStats();

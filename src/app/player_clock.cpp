@@ -39,14 +39,25 @@ void PositionClock::onStatus(std::uint32_t blockIndex, double positionAfterBlock
 }
 
 double PositionClock::positionMs(double nowMs) {
+    last_ = peekMs(nowMs);
+    return last_;
+}
+
+double PositionClock::peekMs(double nowMs) const {
     if (!haveStatus_ || !passedStart_) return last_;  // held at the start until the sound gets there
     double since = nowMs - baseAt_;
     if (since < 0.0) since = 0.0;
     if (since > step_) since = step_;  // not past where the next report will be
-    double p = base_ + since;
-    if (p < last_) p = last_;
-    last_ = p;
-    return p;
+    const double p = base_ + since;
+    return p < last_ ? last_ : p;
+}
+
+double PositionClock::atMs(double whenMs) const {
+    if (!haveStatus_ || !passedStart_) return last_;
+    double since = whenMs - baseAt_;
+    if (since > step_) since = step_;
+    const double p = base_ + since;
+    return p < start_ ? start_ : p;
 }
 
 bool RecompileGate::update(std::uint64_t revision, bool inGesture, double nowMs) {

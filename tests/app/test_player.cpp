@@ -2,6 +2,7 @@
 // with the engines present, a short run through real hosts on the null sound device (no sound reaches a speaker).
 #include "doctest.h"
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -179,6 +180,62 @@ TEST_CASE("player meters: rise at once, fall back, hold a clip for a second") {
     CHECK_FALSE(m.clipped());
 }
 
+TEST_CASE("player metronome: a beat each quarter in 4/4, the bars accented; the meter map decides") {
+    core::Song song = makeDemoSong();
+    song.time.setTempoBpm(0, 120.0);
+    const core::Tick q = core::kTicksPerQuarter;
+    const std::vector<Beat> beats = beatsOf(song, 8 * q);
+    REQUIRE(beats.size() == 8);
+    CHECK(beats[0].accent);
+    CHECK_FALSE(beats[1].accent);
+    CHECK(beats[4].accent);
+    CHECK(beats[1].ms == doctest::Approx(500.0));
+    CHECK(beats[7].ms == doctest::Approx(3500.0));
+    song.time.setMeter(0, 3, 4);
+    const std::vector<Beat> waltz = beatsOf(song, 6 * q);
+    REQUIRE(waltz.size() == 6);
+    CHECK(waltz[3].accent);
+    CHECK_FALSE(waltz[4].accent);
+    song.time.setMeter(0, 6, 8);  // a beat is an eighth
+    CHECK(beatsOf(song, 3 * q).size() == 6);
+}
+
+TEST_CASE("player: a recorded sound is heard once, followed, and ends by itself") {
+    App& a = edifon::app::app();
+    Player& p = a.player;
+    p.setDeviceOverride("null:0");
+    core::audio::Sound tone;  // 0.4 s of 440 Hz, mono, at a rate the device does not have
+    tone.rate = 22050;
+    tone.channels = 1;
+    for (int i = 0; i < 8820; i++) tone.samples.push_back((std::int16_t)(8000.0 * std::sin(2.0 * 3.14159265 * 440.0 * i / 22050.0)));
+    p.resetStats();
+    p.previewSound(tone);
+    CHECK(p.soundPreviewPlaying());
+    CHECK(p.previewing());
+    std::size_t seen = 0;
+    bool moved = false;
+    const std::int64_t end = platform::monotonicMillis() + 10000;
+    while (p.soundPreviewPlaying() && platform::monotonicMillis() < end) {
+        p.advance(a.doc.song(), false, 0, 0.016);
+        if (!p.soundPreviewPlaying()) break;
+        const std::size_t now = p.soundPreviewFrames();
+        CHECK(now >= seen);  // never backwards
+        CHECK(now <= tone.frames());
+        moved = moved || (now > 0 && now < tone.frames());
+        seen = now;
+        platform::sleepMs(5);
+    }
+    CHECK_FALSE(p.soundPreviewPlaying());
+    CHECK(moved);
+    CHECK(p.stats().loudFrames > 10000);  // about 19000 frames at 48 kHz
+    // stopPreview ends it early
+    p.previewSound(tone);
+    p.stopPreview();
+    CHECK_FALSE(p.soundPreviewPlaying());
+    CHECK(p.soundPreviewFrames() == 0);
+    p.shutdown();
+}
+
 TEST_CASE("player: without a sound device, play stops at once and says why") {
     App& a = edifon::app::app();
     Player& p = a.player;
@@ -290,6 +347,22 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     CHECK(waitFor([&] { return p.stats().recompiles >= 2 && p.stats().lastSwitchMs != firstSwitch; }, 15000));
     frames(1000);
     const Player::Stats s3 = p.stats();
+
+    // the position for recording: at least the frame's, moving on between frames
+    {
+        const core::Tick framePos = p.position();
+        CHECK(p.positionNow() >= framePos);
+        CHECK(p.positionAt(platform::monotonicMicros() - 1000000) <= p.positionNow());
+    }
+    // the metronome: clicks while the tune plays, the first beat of each bar accented
+    p.resetStats();
+    p.setMetronome(true);
+    CHECK(waitFor([&] { return p.stats().clicks >= 6 && p.stats().accents >= 1; }, 15000));
+    p.setMetronome(false);
+    frames(100);
+    p.resetStats();
+    frames(1200);
+    CHECK(p.stats().clicks == 0);
 
     // a seek while playing
     p.seek(core::kTicksPerQuarter * 4);

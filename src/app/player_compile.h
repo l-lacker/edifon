@@ -35,6 +35,14 @@ core::Song songStartingAt(const core::Song& song, core::Tick tick);
 // the voice cannot be written that way (a drum voice, a wavetable or AL voice, a voice that does not fit MA-3).
 std::vector<std::uint8_t> liveVoiceDefinition(const core::Song& song, int channel, int midiChannel);
 
+// The beats of what is played, for the metronome: their times in milliseconds from the start, the first beat of
+// each bar accented (the meter map decides what a beat is), up to length (exclusive).
+struct Beat {
+    double ms = 0.0;
+    bool accent = false;
+};
+std::vector<Beat> beatsOf(const core::Song& played, core::Tick length);
+
 // The most notes the song's target plays at once, 0 when not known.
 int voicesAllowed(const core::Song& song);
 

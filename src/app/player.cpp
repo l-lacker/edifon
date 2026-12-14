@@ -3,7 +3,9 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -16,6 +18,7 @@
 #include "app/tr.h"
 #include "audio/midi_in.h"
 #include "audio/output.h"
+#include "core/audio/pcm.h"
 #include "core/check/check.h"
 #include "engine/client.h"
 #include "engine/locate.h"
@@ -92,6 +95,7 @@ struct WorkerEvent {
     double switchMs = 0.0;      // Started: from the job's start to the new sound being ready
     bool recompile = false;     // Started: after an edit while playing
     bool loopWholeAfter = false; // Started: a cut file plays once; at its end, start the whole from the beginning
+    bool sound = false;         // Started: a recorded sound (previewSound) plays
 };
 
 // What a play job is asked to do.
@@ -118,6 +122,11 @@ struct Player::Impl {
     // ---- the main thread ----
     bool playing = false;
     bool previewing = false;
+    enum class PreviewKind { None, File, Sound, Script } previewKind = PreviewKind::None;
+    // previewSound: the sound's length and rate, and whether the worker has started it
+    std::size_t soundFrames = 0;
+    std::uint32_t soundRate = 0;
+    bool soundStarted = false;
     core::Tick stoppedAt = 0;   // the position while stopped
     core::Tick startedAt = 0;   // where play was last started
     core::Tick heardTick = 0;   // the position while playing, updated each frame
@@ -173,7 +182,32 @@ struct Player::Impl {
     std::atomic<std::uint32_t> silentRun{0}, longestSilence{0};
     std::atomic<int> measureSilence{0};
     std::atomic<int> latencyMs{0};      // of the device, set by the play worker
+    std::atomic<std::uint32_t> deviceRate{48000};
     std::int16_t mixBuffer[4096 * 2];
+
+    // A recorded sound being previewed, at the device's rate: made on the play worker, read by the callback, freed
+    // by the worker after it let go of it (stopSound).
+    struct SoundPlay {
+        std::vector<std::int16_t> pcm;  // interleaved
+        int channels = 1;
+        std::size_t frames = 0;
+    };
+    std::atomic<SoundPlay*> soundPlay{nullptr};
+    std::atomic<std::uint64_t> soundPos{0};  // frames of it the callback has taken
+    std::atomic<std::uint64_t> soundTotal{0};  // its length at the device's rate
+
+    // The metronome: the beats of the program each play host is loaded with (written by the play worker while the
+    // host is not being read), and the click sounds. Clicks are put on the exact frames of the beats with the
+    // position marks of Client::read.
+    std::atomic<bool> metronome{false};
+    std::atomic<std::uint32_t> clicks{0}, accents{0};  // started, for the tests
+    std::vector<Beat> beats[2][2];
+    double beatOffsetMs[2][2] = {{0.0, 0.0}, {0.0, 0.0}};
+    std::vector<std::int16_t> clickAccent, clickBeat;
+    const std::vector<std::int16_t>* click = nullptr;  // the click sounding, the callback's own
+    std::size_t clickAt = 0;
+    void makeClicks();
+    void mixClicks(engine::Client* p, std::int16_t* out, std::uint32_t frames, const engine::Client::ReadMark* marks, unsigned count);
 
     // ---- the play worker ----
     Worker playWorker;
@@ -232,6 +266,8 @@ struct Player::Impl {
     bool runSeamless(const PlayJob& job, int chip, double t0);
     void runPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, const std::string& name);
     void stopSound();
+    void setBeats(int chip, int slot, const PlaybackProgram& program, double offsetMs);
+    void runSoundPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const core::audio::Sound> sound);
     void playIdle();
     void closePlay();
 
@@ -249,11 +285,73 @@ struct Player::Impl {
 
 // ---- the callback -------------------------------------------------------------------------------------------------
 
+void Player::Impl::makeClicks() {
+    // a short tick: a sine burst falling by 60 dB in 25 ms, higher and louder on the first beat of a bar
+    const double rate = 48000.0;
+    for (int accent = 0; accent < 2; accent++) {
+        std::vector<std::int16_t>& c = accent ? clickAccent : clickBeat;
+        const double freq = accent ? 1760.0 : 1320.0, amp = accent ? 12000.0 : 8000.0;
+        const int n = (int)(rate * 0.025);
+        c.resize((std::size_t)n);
+        for (int i = 0; i < n; i++) {
+            const double t = i / rate;
+            c[(std::size_t)i] = (std::int16_t)(amp * std::exp(-t / 0.0036) * std::sin(2.0 * 3.14159265358979 * freq * t));
+        }
+    }
+}
+
+void Player::Impl::mixClicks(engine::Client* p, std::int16_t* out, std::uint32_t frames, const engine::Client::ReadMark* marks, unsigned count) {
+    // which host: its beats and the offset from its file's time to the tune's
+    int chip = -1, slot = -1;
+    for (int c = 0; c < 2; c++)
+        for (int k = 0; k < 2; k++)
+            if (p == &hosts[c][k]) chip = c, slot = k;
+    // where clicks start in this buffer: at most a few
+    std::uint32_t startFrame[8];
+    bool startAccent[8];
+    int starts = 0;
+    if (chip >= 0 && metronome.load(std::memory_order_relaxed)) {
+        const std::vector<Beat>& list = beats[chip][slot];
+        const double offset = beatOffsetMs[chip][slot];
+        for (unsigned k = 0; k < count && !list.empty(); k++) {
+            if (!marks[k].valid) continue;
+            const std::uint32_t f0 = marks[k].frame, f1 = k + 1 < count ? marks[k + 1].frame : frames;
+            const double from = marks[k].ms + offset, to = from + (double)(f1 - f0) * 10.0 / (double)engine::kBlockFrames;
+            auto it = std::lower_bound(list.begin(), list.end(), from, [](const Beat& b, double ms) { return b.ms < ms; });
+            for (; it != list.end() && it->ms < to && starts < 8; ++it) {
+                startFrame[starts] = f0 + (std::uint32_t)((it->ms - from) * (double)engine::kBlockFrames / 10.0);
+                startAccent[starts] = it->accent;
+                starts++;
+            }
+        }
+    }
+    if (starts == 0 && click == nullptr) return;
+    int next = 0;
+    for (std::uint32_t i = 0; i < frames; i++) {
+        while (next < starts && startFrame[next] <= i) {
+            click = startAccent[next] ? &clickAccent : &clickBeat;
+            clickAt = 0;
+            clicks.fetch_add(1, std::memory_order_relaxed);
+            if (startAccent[next]) accents.fetch_add(1, std::memory_order_relaxed);
+            next++;
+        }
+        if (click == nullptr) continue;
+        const int v = (*click)[clickAt];
+        for (int c = 0; c < 2; c++) {
+            const int x = (int)out[2 * i + c] + v;
+            out[2 * i + c] = (std::int16_t)(x > 32767 ? 32767 : (x < -32768 ? -32768 : x));
+        }
+        if (++clickAt >= click->size()) click = nullptr;
+    }
+}
+
 void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
     inCallback.store(1);
     engine::Client* p = playClient.load();
     engine::Client* l = liveClient.load();
-    if (p != nullptr) p->read(out, frames);
+    engine::Client::ReadMark marks[64];
+    unsigned markCount = 0;
+    if (p != nullptr) p->read(out, frames, marks, 64, &markCount);
     else std::memset(out, 0, (std::size_t)frames * 4);
     if (l != nullptr) {
         std::uint32_t done = 0;
@@ -269,6 +367,22 @@ void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
             done += n;
         }
     }
+    // a recorded sound being previewed
+    SoundPlay* sp = soundPlay.load();
+    if (sp != nullptr) {
+        const std::uint64_t at = soundPos.load(std::memory_order_relaxed);
+        std::uint64_t pos = at;
+        for (std::uint32_t i = 0; i < frames && pos < sp->frames; i++, pos++) {
+            const std::int16_t* src = &sp->pcm[(std::size_t)pos * (std::size_t)sp->channels];
+            for (int c = 0; c < 2; c++) {
+                const int x = (int)out[2 * i + c] + (int)src[sp->channels > 1 ? c : 0];
+                out[2 * i + c] = (std::int16_t)(x > 32767 ? 32767 : (x < -32768 ? -32768 : x));
+            }
+        }
+        // counted on past the end, so that the main thread sees when the end has left the device's buffer
+        soundPos.store(at + frames, std::memory_order_relaxed);
+    }
+    if (p != nullptr || click != nullptr) mixClicks(p, out, frames, marks, markCount);
     inCallback.store(0);
     std::uint64_t loud = 0;
     std::uint32_t run = silentRun.load(std::memory_order_relaxed), longest = longestSilence.load(std::memory_order_relaxed);
@@ -316,6 +430,7 @@ bool Player::Impl::ensureOutput(const std::string& device, int bufferMs) {
     outputOpen = true;
     outputDevice = device;
     latencyMs.store((int)(output.latencyMs() + 0.5));
+    if (output.format().sampleRate > 0) deviceRate.store(output.format().sampleRate);
     return true;
 }
 
@@ -358,9 +473,52 @@ engine::Client* Player::Impl::ensureHost(int chip, int slot) {
 void Player::Impl::stopSound() {
     engine::Client* p = playClient.load();
     playClient.store(nullptr);
+    SoundPlay* sp = soundPlay.exchange(nullptr);
     waitCallback();
+    delete sp;
     if (p != nullptr && p->started()) p->stop();
     activeChip = activeSlot = -1;
+}
+
+void Player::Impl::setBeats(int chip, int slot, const PlaybackProgram& program, double offsetMs) {
+    // only for a host the callback is not reading (it is switched in after this)
+    beats[chip][slot] = beatsOf(program.song, program.length);
+    beatOffsetMs[chip][slot] = offsetMs;
+}
+
+void Player::Impl::runSoundPreview(std::uint64_t jobSerial, std::uint64_t forGeneration, std::shared_ptr<const core::audio::Sound> sound) {
+    if (jobSerial != latestSerial.load() || quitting.load()) return;
+    stopSound();
+    if (!outputOpen || !sound || sound->empty() || sound->channels < 1) {
+        failed(forGeneration, true);
+        return;
+    }
+    // to the device's rate here, never in the callback
+    const std::uint32_t rate = deviceRate.load();
+    std::unique_ptr<SoundPlay> sp(new SoundPlay);
+    sp->channels = sound->channels;
+    if (sound->rate == rate) {
+        sp->pcm = sound->samples;
+    } else {
+        core::audio::Sound converted = core::audio::resample(*sound, rate);
+        sp->pcm.swap(converted.samples);
+    }
+    sp->frames = sp->pcm.size() / (std::size_t)sp->channels;
+    if (sp->frames == 0) {
+        note("a sound to preview could not be converted to the device's rate");
+        failed(forGeneration, true);
+        return;
+    }
+    soundPos.store(0);
+    soundTotal.store(sp->frames);
+    soundPlay.store(sp.release());
+    haveLastJob = false;
+    WorkerEvent e;
+    e.type = WorkerEvent::Started;
+    e.generation = forGeneration;
+    e.preview = true;
+    e.sound = true;
+    post(e);
 }
 
 // An edit while playing, without a gap: a second host starts the new version a little before where the sound will
@@ -408,6 +566,7 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
         newPos = b.positionMs + offsetMs;
     }
     if (c->switchToPlay() != 0) return false;
+    setBeats(chip, slot, program, offsetMs);
     playClient.store(c);
     waitCallback();
     old->stop();
@@ -495,6 +654,7 @@ void Player::Impl::runPlay(PlayJob job) {
     }
     // wait for the first blocks, so the switch does not leave the device a moment of silence
     for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
+    setBeats(chip, slot, program, offsetMs);
     engine::Client* old = playClient.load();
     playClient.store(c);
     if (old != nullptr && old != c) {
@@ -576,6 +736,7 @@ void Player::Impl::runPreview(std::uint64_t jobSerial, std::uint64_t forGenerati
         return;
     }
     for (const double until = nowMs() + 80.0; c->bufferedBlocks() < 2 && nowMs() < until && !quitting.load();) platform::sleepMs(1);
+    beats[chip][0].clear();  // no metronome over a file from the browser
     playClient.store(c);
     activeChip = chip;
     activeSlot = 0;
@@ -756,6 +917,8 @@ void Player::Impl::handleEvents() {
         if (e.type == WorkerEvent::Failed) {
             playing = false;
             previewing = false;
+            previewKind = PreviewKind::None;
+            soundStarted = false;
             expect = Expect();
         } else if (e.type == WorkerEvent::Started) {
             statusLine.clear();
@@ -774,6 +937,7 @@ void Player::Impl::handleEvents() {
                 clock.reset(time.ticksToMs(heardTick));
             }
             thenLoopWhole = e.loopWholeAfter;
+            if (e.sound) soundStarted = true;
         } else if (e.type == WorkerEvent::Restarted) {
             statusLine = TR("The engine stopped and was started again.");
         }
@@ -782,7 +946,7 @@ void Player::Impl::handleEvents() {
 
 // ---- Player -------------------------------------------------------------------------------------------------------
 
-Player::Player() : impl_(new Impl) {}
+Player::Player() : impl_(new Impl) { impl_->makeClicks(); }
 
 Player::~Player() { shutdown(); }
 
@@ -940,11 +1104,50 @@ void Player::allNotesOff() {
     });
 }
 
+void Player::liveControl(int channel, int control, int value) {
+    Impl& m = *impl_;
+    if (channel < 0 || control < 0 || control > 127) return;
+    m.ensureWorkers();
+    const int midi = channel & 15, v = value < 0 ? 0 : (value > 127 ? 127 : value);
+    m.liveWorker.post([&m, midi, control, v] {
+        if (!m.ensureLive()) return;
+        const std::uint8_t b[3] = {(std::uint8_t)(0xB0 | midi), (std::uint8_t)control, (std::uint8_t)v};
+        m.live.midi(b, 3);
+    });
+}
+
+void Player::liveBend(int channel, int value14) {
+    Impl& m = *impl_;
+    if (channel < 0) return;
+    m.ensureWorkers();
+    const int midi = channel & 15, v = value14 < 0 ? 0 : (value14 > 16383 ? 16383 : value14);
+    m.liveWorker.post([&m, midi, v] {
+        if (!m.ensureLive()) return;
+        const std::uint8_t b[3] = {(std::uint8_t)(0xE0 | midi), (std::uint8_t)(v & 0x7F), (std::uint8_t)(v >> 7)};
+        m.live.midi(b, 3);
+    });
+}
+
+void Player::setMetronome(bool on) { impl_->metronome.store(on); }
+bool Player::metronome() const { return impl_->metronome.load(); }
+
+core::Tick Player::positionNow() const { return positionAt(platform::monotonicMicros()); }
+
+core::Tick Player::positionAt(std::int64_t monotonicMicros) const {
+    const Impl& m = *impl_;
+    if (!m.playing) return m.stoppedAt;
+    // the clock's answer for that moment, between frames, without moving the clock on
+    const core::Tick t = m.time.msToTicks(m.clock.atMs((double)monotonicMicros / 1000.0));
+    return t < 0 ? 0 : t;
+}
+
 void Player::previewFile(const std::string& path) {
     Impl& m = *impl_;
     if (m.playing) pause();
+    if (m.previewing) stopPreview();
     m.ensureWorkers();
     m.previewing = true;
+    m.previewKind = Impl::PreviewKind::File;
     m.bump();
     m.expect = Impl::Expect();
     m.clock.reset(0.0);
@@ -955,12 +1158,44 @@ void Player::previewFile(const std::string& path) {
 
 void Player::previewScript(int index) { (void)index; }
 
-void Player::previewSound(const core::audio::Sound& sound) { (void)sound; }
+void Player::previewSound(const core::audio::Sound& sound) {
+    Impl& m = *impl_;
+    if (m.playing) pause();
+    if (m.previewing) stopPreview();
+    if (sound.empty() || sound.channels < 1) return;
+    m.ensureWorkers();
+    m.previewing = true;
+    m.previewKind = Impl::PreviewKind::Sound;
+    m.soundFrames = sound.frames();
+    m.soundRate = sound.rate;
+    m.soundStarted = false;
+    m.bump();
+    m.expect = Impl::Expect();
+    const std::uint64_t g = m.generation, serial = m.serial;
+    std::shared_ptr<const core::audio::Sound> copy = std::make_shared<const core::audio::Sound>(sound);
+    m.playWorker.post([&m, serial, g, copy] { m.runSoundPreview(serial, g, copy); });  // converted there, not here
+}
+
+std::size_t Player::soundPreviewFrames() const {
+    const Impl& m = *impl_;
+    if (m.previewKind != Impl::PreviewKind::Sound || !m.soundStarted) return 0;
+    // what the device has taken, less what is still in its buffer, as a part of the whole, in frames of the sound
+    const double total = (double)m.soundTotal.load();
+    if (total <= 0.0) return 0;
+    double taken = (double)m.soundPos.load() - (double)m.latencyMs.load() * (double)m.deviceRate.load() / 1000.0;
+    if (taken < 0.0) taken = 0.0;
+    if (taken >= total) return m.soundFrames;
+    return (std::size_t)(taken / total * (double)m.soundFrames);
+}
+
+bool Player::soundPreviewPlaying() const { return impl_->previewing && impl_->previewKind == Impl::PreviewKind::Sound; }
 
 void Player::stopPreview() {
     Impl& m = *impl_;
     if (!m.previewing) return;
     m.previewing = false;
+    m.previewKind = Impl::PreviewKind::None;
+    m.soundStarted = false;
     m.bump();
     m.expect = Impl::Expect();
     m.playWorker.post([&m] { m.stopSound(); });
@@ -1029,6 +1264,8 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
         }
     }
     if (m.playing) m.heardTick = m.time.msToTicks(m.clock.positionMs(now));
+    // a recorded sound ends when all of it has been heard
+    if (m.previewKind == Impl::PreviewKind::Sound && m.soundStarted && soundPreviewFrames() >= m.soundFrames) stopPreview();
 
     // edits while playing: compile again when the song has been still for a moment or a drag ended
     if (m.playing && !m.previewing && m.gate.update(a.doc.revision(), a.doc.inGesture(), now)) {
@@ -1074,6 +1311,7 @@ void Player::shutdown() {
     m.quitting.store(true);
     m.playing = false;
     m.previewing = false;
+    m.previewKind = Impl::PreviewKind::None;
     m.bump();
     m.expect = Impl::Expect();
     m.midiIn.reset();
@@ -1097,6 +1335,8 @@ Player::Stats Player::stats() const {
     s.lastSwitchMs = m.lastSwitchMs;
     s.lastStartMs = m.lastStartMs;
     s.longestSilenceFrames = m.longestSilence.load();
+    s.clicks = m.clicks.load();
+    s.accents = m.accents.load();
     engine::Client* p = m.playClient.load();
     if (p != nullptr) s.underruns = p->status(false).underruns;
     return s;
@@ -1107,6 +1347,8 @@ void Player::resetStats() {
     m.framesOut.store(0);
     m.loudFrames.store(0);
     m.longestSilence.store(0);
+    m.clicks.store(0);
+    m.accents.store(0);
     m.silentRun.store(0);
     m.measureSilence.store(1);
 }

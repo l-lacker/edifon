@@ -206,3 +206,65 @@ TEST_CASE("voice names: opened ringtones get names and are written the same") {
                               " voices named; naming one took at most " + std::to_string(slowest) + " ms";
     MESSAGE(total);
 }
+
+TEST_CASE("voice names: a song of too many voices is left alone, and a big one is quick") {
+    Target t;
+    t.chip = Chip::MA5;
+    VoiceCatalogue empty;
+    Song big = makeEmptySong(t);
+    Voice d = makeDrumVoice(Chip::MA5, VoiceKind::Fm, 38, 2);
+    for (std::size_t i = 0; i < kMaxNamedVoices + 1; i++) addVoice(big, d);
+    Findings f;
+    const VoiceNaming n = nameVoices(big, empty, NameVoicesOptions(), &f);
+    CHECK(n.tooMany);
+    CHECK(big.voices[0]->name.empty());
+    CHECK(f.has("voicelib.not_named"));
+    // just under the limit, every voice at 124/1 on few programs: not numbered as converted, drums named by key
+    Song many = makeEmptySong(t);
+    Voice v = makeVoice(Chip::MA5, VoiceKind::Fm, 2);
+    v.place.bankMsb = 0x7C;
+    v.place.bankLsb = 1;
+    for (std::size_t i = 0; i < kMaxNamedVoices; i++) {
+        v.place.program = (std::uint8_t)(i % 7);
+        addVoice(many, i % 2 == 0 ? v : d);
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const VoiceNaming m = nameVoices(many, empty);
+    const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK_FALSE(m.tooMany);
+    CHECK(m.guessed == 0);
+    CHECK(m.drums == (int)kMaxNamedVoices / 2);
+    CHECK(ms < 5000);
+}
+
+TEST_CASE("voice names: an index built once names as the catalogue does, and only songs of its chip") {
+    Voice guitar = makeVoice(Chip::MA5, VoiceKind::Fm, 4);
+    setVoiceParam(&guitar, VoiceParam::Ar, 11, 0);
+    voicefile::VoiceList list;
+    list.format = voicefile::ListFormat::Vm5;
+    voicefile::ListVoice lv;
+    lv.voice = named(guitar, "SteelGtr", 25);
+    list.voices.push_back(lv);
+    std::map<std::string, Bytes> files;
+    files["DefMA5_16.vm5"] = voicefile::writeVoiceList(list);
+    VoiceCatalogue cat(memoryFs(&files));
+    cat.scan("root");
+    Target t;
+    t.chip = Chip::MA5;
+    const std::shared_ptr<const VoiceNameIndex> index = buildNameIndex(t, cat);
+    REQUIRE(index->candidates.size() == 1);
+    for (int i = 0; i < 2; i++) {
+        Song s = makeEmptySong(t);
+        addVoice(s, guitar);
+        nameVoices(s, *index);
+        CHECK(s.voices[0]->name == "SteelGtr");
+    }
+    Target t3;
+    t3.chip = Chip::MA3;
+    Song other = makeEmptySong(t3);
+    Voice g3 = guitar;
+    g3.chip = Chip::MA3;
+    addVoice(other, g3);
+    nameVoices(other, *index);
+    CHECK(other.voices[0]->name != "SteelGtr");  // the MA-5 list says nothing about an MA-3 voice
+}

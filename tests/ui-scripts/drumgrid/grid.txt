@@ -1,0 +1,48 @@
+# The drum grid of the demo's drum channel (run with --size 1280x1400): open it, set a clap, paint claps with a drag,
+# erase some with the right button, change a kick's velocity with the wheel and with Shift and a drag, undo.
+5 move 250 277
+8 click
+12 move 534 356
+14 click
+18 shot grid-1-click.png
+20 move 577 356
+22 down 0
+24 move 596 357
+26 move 615 357
+28 move 634 357
+30 move 658 357
+32 move 677 357
+34 move 696 357
+36 up 0
+40 shot grid-2-drag.png
+42 move 596 356
+44 down 1
+46 move 615 356
+48 move 634 356
+50 up 1
+54 shot grid-3-erase.png
+56 move 496 306
+58 wheel -1
+60 wheel -1
+62 wheel -1
+66 shot grid-4-wheel.png
+68 move 658 306
+69 key shift down
+70 down 0
+72 move 658 340
+74 move 658 380
+76 shot grid-5-shiftdrag.png
+77 up 0
+78 key shift up
+82 move 74 14
+84 click
+88 shot grid-6-editmenu.png
+90 press escape
+94 key ctrl down
+95 press z
+97 key ctrl up
+99 key ctrl down
+100 press z
+102 key ctrl up
+106 shot grid-7-undone.png
+108 quit

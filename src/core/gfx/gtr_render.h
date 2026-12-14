@@ -50,7 +50,8 @@ private:
     std::int32_t rect_[8] = {};
 };
 
-// One picture at timeMs as RGBA bytes (width x height x 4), for writing PNG files.
+// One picture at timeMs as RGBA bytes (width x height x 4), for writing PNG files. Empty for a scene that is not
+// valid or larger than kMaxScreenSide.
 std::vector<std::uint8_t> renderRgba(const GtrScene& scene, std::int32_t timeMs);
 
 }  // namespace edifon::core::gfx

@@ -167,6 +167,35 @@ TEST_CASE("the LZSS-packed firmware form is unpacked") {
     CHECK(!unpackLzss(ByteSpan(m), &out, &missing));
 }
 
+TEST_CASE("a packed file that claims 4 GB unpacks to no more than the limit") {
+    // A real header, then matches of 18 bytes, eight to a flag byte: 17 bytes of input give 144 of output. With a
+    // size field of 4 GB the unpacker used to grow and pad its output to 18 times the input.
+    const Bytes plain = ma3File();
+    Bytes packed(plain.begin(), plain.begin() + 8);
+    for (std::size_t i = 8; i < plain.size(); i += 8) {
+        packed.push_back(0xFF);
+        for (std::size_t k = i; k < i + 8 && k < plain.size(); k++) packed.push_back(plain[k]);
+    }
+    packed[4] = packed[5] = packed[6] = 0xFF;
+    packed[7] = 0xF0;
+    while (packed.size() < 2500000) {
+        packed.push_back(0x00);
+        for (int k = 0; k < 8; k++) {
+            packed.push_back(0x00);
+            packed.push_back(0x0F);
+        }
+    }
+    std::vector<std::uint8_t> out;
+    std::size_t missing = 0;
+    REQUIRE(unpackLzss(ByteSpan(packed), &out, &missing));
+    CHECK(out.size() == kMaxUnpackedBytes);
+    CHECK(missing > 0);
+    Findings f;
+    const File file = read(ByteSpan(packed), &f);
+    CHECK(file.packed);
+    CHECK(f.has("smaf.file_truncated"));
+}
+
 TEST_CASE("the contents class can be changed") {
     const Bytes in = ma3File();
     Bytes out;

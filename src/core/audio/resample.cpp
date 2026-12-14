@@ -59,7 +59,8 @@ inline std::int16_t saturate(double v) {
 
 std::size_t resampledFrames(std::size_t frames, std::uint32_t from, std::uint32_t to) {
     if (from == 0) return 0;
-    return (std::size_t)(((std::uint64_t)frames * to + from - 1) / from);
+    const std::uint64_t n = ((std::uint64_t)frames * to + from - 1) / from;
+    return n > (std::uint64_t)SIZE_MAX ? SIZE_MAX : (std::size_t)n;
 }
 
 Sound resample(const Sound& sound, std::uint32_t rate) {
@@ -88,6 +89,9 @@ Sound resample(const Sound& sound, std::uint32_t rate) {
     out.rate = rate;
     out.channels = ch;
     out.unityNote = sound.unityNote;
+    // Counted in 64 bits: on a 32-bit build frames times channels wrapped, the vector came out small and the loop
+    // below wrote far past its end.
+    if ((std::uint64_t)outFrames * (std::uint64_t)ch > kMaxResampledSamples) return out;
     out.samples.resize(outFrames * (std::size_t)ch);
     double acc[kMaxChannels];
     // Raw pointers: the inner loop runs some thousand times per output sample, and checked iterators of a debug

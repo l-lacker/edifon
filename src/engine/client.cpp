@@ -42,6 +42,10 @@ struct Client::Impl {
 
     // the audio thread's place in the ring
     bool haveBlock = false;
+    // set by load() on the command thread: the audio thread drops the block it is in at its next read. haveBlock
+    // itself belongs to the audio thread; clearing it from the command thread was a data race, and as the block was
+    // never released, nextBlock handed the same block out again and its start was heard twice.
+    std::atomic<bool> dropBlock{false};
     std::uint32_t current = 0;
     std::uint32_t offset = 0;
 
@@ -162,6 +166,7 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
     m.underruns.store(0);
     m.clips.store(0);
     m.haveBlock = false;
+    m.dropBlock.store(false);
     auto fail = [&](const std::string& why) {
         m.lastError = why;
         if (error) *error = why;
@@ -312,7 +317,7 @@ LoadResult Client::load(core::ByteSpan data) {
         return res;
     }
     std::memcpy(view, data.data, data.size);
-    m.haveBlock = false;
+    m.dropBlock.store(true, std::memory_order_release);
     Request q;
     q.command = Command::Load;
     q.a = (std::int32_t)data.size;
@@ -377,6 +382,10 @@ void Client::read(std::int16_t* out, std::uint32_t frames) {
         std::memset(out, 0, (std::size_t)frames * 4);
         return;
     }
+    if (m.dropBlock.exchange(false, std::memory_order_acquire) && m.haveBlock) {
+        m.ring.release(m.current);
+        m.haveBlock = false;
+    }
     while (frames > 0) {
         if (!m.haveBlock) {
             std::uint32_t index = 0;
@@ -413,7 +422,10 @@ PlayStatus Client::status() {
         const std::uint32_t a = m.statusSeq.load(std::memory_order_acquire);
         if (a & 1) continue;
         s = m.heard;
-        const std::uint32_t b = m.statusSeq.load(std::memory_order_acquire);
+        // the copy above must be complete before the second look at the counter; an acquire load alone lets the
+        // plain reads before it move after it
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t b = m.statusSeq.load(std::memory_order_relaxed);
         if (a == b) break;
     }
     s.clippedSamples = m.clips.exchange(0, std::memory_order_relaxed);

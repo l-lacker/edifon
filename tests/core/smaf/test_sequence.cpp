@@ -112,6 +112,26 @@ TEST_CASE("format 0: exclusive, NOP, the end mark anywhere and what follows it")
     CHECK(f.has("smaf.seq.data_after_end"));
 }
 
+TEST_CASE("format 0: an end mark with a duration of its own is written so that the reader finds it") {
+    Sequence s;
+    s.format = kFormatHandyPhone;
+    Event note;
+    note.kind = EventKind::Note;
+    note.keyInBlock = 3;
+    note.gate = 10;
+    s.events.push_back(note);
+    Event end;
+    end.kind = EventKind::EndOfSequence;
+    end.duration = 30;  // an edit made the end later than the last event
+    s.events.push_back(end);
+    Findings f;
+    const Sequence back = decodeSequence(ByteSpan(encodeSequence(s)), kFormatHandyPhone, &f);
+    CHECK(back.ended);
+    CHECK(back.rest.empty());
+    CHECK(back.lastTick() == 30);
+    CHECK(!f.has("smaf.seq.no_end"));
+}
+
 TEST_CASE("format 0: bad and cut events are kept as bytes") {
     Findings f;
     const Sequence s = roundTrip(bytes({0x00, 0x21, 5, 0x00, 0xFF, 0x01, 0x00, 0x21, 5}), 0, &f);

@@ -160,7 +160,8 @@ void fadeOut(Sound& sound, std::size_t frames) {
 }
 
 void removeDc(Sound& sound, double cutoffHz) {
-    if (sound.rate == 0 || sound.empty() || !(cutoffHz > 0.0)) return;
+    // frames(), not empty(): a sound with fewer samples than channels has no whole frame, and x[0] below would not exist
+    if (sound.rate == 0 || sound.frames() == 0 || sound.channels < 1 || !(cutoffHz > 0.0)) return;
     // y[n] = a * (y[n-1] + x[n] - x[n-1]); a = 1 / (1 + 2 pi fc / fs) gives the -3 dB point at about fc.
     const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979323846 * cutoffHz / (double)sound.rate);
     const std::size_t frames = sound.frames();

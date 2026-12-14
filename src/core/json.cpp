@@ -155,7 +155,7 @@ struct Counter {
 
 class Parser {
 public:
-    Parser(ByteSpan text, Findings* findings) : in_(text), findings_(findings) {}
+    Parser(ByteSpan text, Findings* findings, std::size_t maxValues) : in_(text), findings_(findings), maxValues_(maxValues) {}
 
     Value run() {
         Value result;
@@ -183,7 +183,9 @@ public:
 private:
     ByteSpan in_;
     Findings* findings_;
+    std::size_t maxValues_;
     std::size_t pos_ = 0;
+    std::size_t values_ = 0;
     bool stopped_ = false;
     Counter badEscape_, badSurrogate_, badUtf8_, control_, duplicate_, range_;
 
@@ -222,6 +224,12 @@ private:
     Value parseValue(std::size_t depth) {
         skipSpace();
         if (atEnd()) return Value();
+        // Each value costs about a hundred bytes here and as little as two of input, so the input size alone does
+        // not bound the memory: twenty megabytes of "0," asked for two gigabytes.
+        if (++values_ > maxValues_) {
+            fatal("json.too_many", "more values than are kept; parsing stopped there", pos_);
+            return Value();
+        }
         const std::uint8_t c = in_[pos_];
         if (c == '{') return parseObject(depth);
         if (c == '[') return parseArray(depth);
@@ -655,10 +663,12 @@ void writeValue(std::string& out, const Value& v, bool indent, std::size_t level
 
 }  // namespace
 
-Value parse(ByteSpan text, Findings* findings) {
-    Parser p(text, findings);
+Value parse(ByteSpan text, Findings* findings, std::size_t maxValues) {
+    Parser p(text, findings, maxValues);
     return p.run();
 }
+
+Value parse(ByteSpan text, Findings* findings) { return parse(text, findings, kMaxValues); }
 
 Value parse(const std::string& text, Findings* findings) {
     return parse(ByteSpan((const std::uint8_t*)text.data(), text.size()), findings);

@@ -133,6 +133,7 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Channels"), "F6", &a.view.showChannels);
         ImGui::MenuItem(TR("Piano roll"), "F7", &a.view.showPianoRoll);
         ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
+        ImGui::MenuItem(TR("Voice"), "F4", &a.view.showVoice);
         ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
         ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
         ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
@@ -329,6 +330,7 @@ void toolbar(App& a) {
             {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
             {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
             {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
+            {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)")},
             {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
         };
         const float avail = ImGui::GetWindowWidth() - (ImGui::GetItemRectMax().x - p0.x) - px(16);
@@ -413,6 +415,7 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) a.view.showChannels = !a.view.showChannels;
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) a.view.showPianoRoll = !a.view.showPianoRoll;
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
+    if (ImGui::IsKeyPressed(ImGuiKey_F4, false) && !io.KeyAlt) a.view.showVoice = !a.view.showVoice;
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
     if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
     if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) a.view.showProblems = !a.view.showProblems;
@@ -477,6 +480,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###song", left);
             ImGui::DockBuilderDockWindow("###events", bottom);
             ImGui::DockBuilderDockWindow("###problems", bottom);
+            ImGui::DockBuilderDockWindow("###voice", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -487,6 +491,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showSong) songWindow(a, &a.view.showSong);
         if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
         if (a.view.showProblems) problemsWindow(a, &a.view.showProblems);
+        if (a.view.showVoice) voiceWindow(a, &a.view.showVoice);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);

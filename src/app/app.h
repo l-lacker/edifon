@@ -25,6 +25,7 @@ struct View {
     bool showSong = false;      // the Song window: title, artist, rights, the target
     bool showEvents = false;    // the Events window: a channel's events as a list
     bool showProblems = false;  // the Problems window: what the checks found
+    bool showVoice = false;     // the Voice window: the selected channel's voice
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

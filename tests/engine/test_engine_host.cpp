@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "engine_test_support.h"
+#include "platform/process.h"
 
 using namespace enginetest;
 
@@ -516,4 +517,44 @@ TEST_CASE("engine host: an engine folder with other DLLs in it is refused") {
     c2.shutdown();
     for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) platform::removeFile(platform::join(folder, name), nullptr);
     RemoveDirectoryA(folder.c_str());
+}
+
+TEST_CASE("engine host: an engine folder reached through a junction is refused") {
+    if (!haveEngine(Chip::Ma5)) return;
+    const std::string from = findEngineFolder(Chip::Ma5);
+    char temp[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    const std::string base = std::string(temp) + "edifon-test-link-" + std::to_string(GetCurrentProcessId());
+    const std::string real = platform::join(base, "real"), link = platform::join(base, "link");
+    REQUIRE(platform::makeDirs(platform::join(real, "ma5"), nullptr));
+    for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) {
+        std::vector<std::uint8_t> bytes;
+        REQUIRE(platform::readFile(platform::join(from, name), &bytes, nullptr));
+        REQUIRE(platform::writeFileAtomic(platform::join(platform::join(real, "ma5"), name), bytes, nullptr));
+    }
+    // a junction needs no rights beyond writing the folder (mklink /J)
+    std::string out, why;
+    unsigned long code = 1;
+    platform::ProcessOptions po;
+    const bool made = platform::runCapture("cmd.exe", {"/c", "mklink", "/J", link, real}, po, &out, &code, 20000, &why) && code == 0 && platform::dirExists(link);
+    if (!made) {
+        MESSAGE("no junction could be made here; not tested");
+    } else {
+        Client c;
+        ClientOptions o;
+        o.folder = platform::join(link, "ma5");
+        std::string error;
+        CHECK_FALSE(c.start(Chip::Ma5, o, &error));
+        CHECK(error.find("link") != std::string::npos);
+        // the same files at their own place play
+        Client c2;
+        o.folder = platform::join(real, "ma5");
+        CHECK_MESSAGE(c2.start(Chip::Ma5, o, &error), error);
+        c2.shutdown();
+        RemoveDirectoryA(link.c_str());
+    }
+    for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) platform::removeFile(platform::join(platform::join(real, "ma5"), name), nullptr);
+    RemoveDirectoryA(platform::join(real, "ma5").c_str());
+    RemoveDirectoryA(real.c_str());
+    RemoveDirectoryA(base.c_str());
 }

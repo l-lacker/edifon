@@ -38,6 +38,9 @@ struct State {
     bool resultValid = false;
     std::string notice;
     double noticeTime = -100.0;
+    std::string pendingNotice;        // said when the dialog opens: a join from the Tools menu that failed
+    float contentH = 0.0f;            // the height the body's content took at the last frame, to size the dialog to it
+    float extraH = 0.0f;              // what the dialog needs besides the body: title, padding, the buttons
     std::uint64_t splitRevision = 0;  // the tune's revision right after a split, and the options it was split with
     core::PatternizeOptions splitOptions;
     bool split = false;
@@ -104,7 +107,11 @@ void refresh(App& app) {
     g.result = core::patternize(app.doc.song(), g.options);
     if (g.result.ok) {
         const std::vector<std::string> names = patternize::patternNames(g.result, words());
-        for (std::size_t i = 0; i < names.size() && i < g.result.song.patterns.size(); i++) core::editPattern(g.result.song, (int)i).name = names[i];
+        for (std::size_t i = 0; i < names.size() && i < g.result.song.patterns.size(); i++) {
+            core::Pattern& p = core::editPattern(g.result.song, (int)i);
+            p.name = names[i];
+            p.color = arrange::toArgb(channelColor(patternize::patternPaletteIndex((int)i)));
+        }
     }
     g.resultRevision = app.doc.revision();
     g.resultOptions = g.options;
@@ -236,6 +243,7 @@ void options(const core::Song& song) {
     ImGui::EndDisabled();
     hint(hasDrums(song) ? TR("Compares the drums and the other channels apart, so that a beat that repeats is one pattern even under a melody that does not")
                         : TR("Not here: this tune has no drum channel"));
+    ImGui::SameLine(0, px(24.0f));
     ImGui::Checkbox(TR("Join passages that play once"), &o.joinUnique);
     hint(TR("Makes one pattern of the bars in a row that do not repeat, instead of one pattern for each section"));
 }
@@ -243,14 +251,29 @@ void options(const core::Song& song) {
 void numbers(const core::Song& song, const core::PatternizeResult& r) {
     const Theme& t = theme();
     char text[400];
+    // the four numbers side by side, on a second line only when the dialog is too narrow for them
+    const float left = ImGui::GetCursorPosX();
+    const float right = left + ImGui::GetContentRegionAvail().x;
+    bool first = true;
     auto line = [&](const char* name, const char* value, const char* tip) {
+        ImGui::PushFont(t.f.bold, 0.0f);
+        const float valueW = ImGui::CalcTextSize(value).x;
+        ImGui::PopFont();
+        const float w = ImGui::CalcTextSize(name).x + px(6.0f) + valueW;
+        if (!first) {
+            ImGui::SameLine(0, px(24.0f));
+            if (ImGui::GetCursorPosX() + w > right) ImGui::NewLine();
+        }
+        first = false;
+        ImGui::BeginGroup();
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
         ImGui::TextUnformatted(name);
         ImGui::PopStyleColor();
-        ImGui::SameLine(px(150.0f));
+        ImGui::SameLine(0, px(6.0f));
         ImGui::PushFont(t.f.bold, 0.0f);
         ImGui::TextUnformatted(value);
         ImGui::PopFont();
+        ImGui::EndGroup();
         hint(tip);
     };
     std::snprintf(text, sizeof text, "%d", r.patterns);
@@ -362,7 +385,12 @@ bool canJoin(const core::Song& song) {
 bool joinIntoOnePattern(App& app) {
     core::Song out;
     std::string problem;
-    if (!core::onePattern(app.doc.song(), &out, &problem)) return false;
+    if (!core::onePattern(app.doc.song(), &out, &problem)) {
+        // from the Tools menu nothing else would say so: the dialog opens and says it
+        g.pendingNotice = TR("The tune could not be joined without a change of sound, so it was left as it is.");
+        app.view.showPatternize = true;
+        return false;
+    }
     app.doc.edit("Join into one pattern", [&](core::Song& s) { s = out; });
     app.view.pattern = 0;
     return true;
@@ -381,12 +409,16 @@ void patternizeDialog(App& app, bool* open) {
         }
     }
     if (!g.opened) {
+        const std::string pending = g.pendingNotice;
         g = State();
         g.opened = true;
+        if (!pending.empty()) say(pending);
         ImGui::OpenPopup(title);
     }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(ImVec2(std::min(px(820.0f), vp->WorkSize.x - px(20.0f)), std::min(px(540.0f), vp->WorkSize.y - px(20.0f))), ImGuiCond_Always);
+    // as high as what it shows (measured at the frame before), so that it scrolls only when the screen is too low
+    const float wanted = g.contentH > 0.0f ? g.contentH + g.extraH : px(540.0f);
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(820.0f), vp->WorkSize.x - px(20.0f)), std::min(std::max(wanted, px(300.0f)), vp->WorkSize.y - px(20.0f))), ImGuiCond_Always);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)) {
         g.opened = false;
@@ -398,6 +430,7 @@ void patternizeDialog(App& app, bool* open) {
     const core::Song& song = app.doc.song();
     const float footerH = t.rowHeight * 2.0f + px(30.0f);
     const float bodyH = ImGui::GetContentRegionAvail().y - footerH;
+    g.extraH = ImGui::GetWindowHeight() - bodyH;
     bool closeNow = false;
 
     ImGui::BeginChild("##body", ImVec2(0, bodyH), ImGuiChildFlags_None);
@@ -428,6 +461,7 @@ void patternizeDialog(App& app, bool* open) {
             ImGui::PopStyleColor();
         }
     }
+    g.contentH = ImGui::GetCursorPosY() + px(4.0f);
     ImGui::EndChild();
 
     // the buttons
@@ -452,6 +486,7 @@ void patternizeDialog(App& app, bool* open) {
         if (joinNow && join) {
             if (joinIntoOnePattern(app)) say(TR("The tune is one pattern now. Undo (Ctrl+Z) takes it back."));
             else say(TR("The tune could not be joined without a change of sound, so it was left as it is."));
+            g.pendingNotice.clear();
             g.resultValid = false;
         }
         ImGui::SameLine(0, 0);
@@ -460,7 +495,7 @@ void patternizeDialog(App& app, bool* open) {
             const bool done = g.split && g.splitRevision == app.doc.revision() && sameOptions(g.splitOptions, g.options);
             const bool can = !done && g.result.ok && (g.result.patterns > 1 || g.result.repeatedSections > 0);
             ImGui::BeginDisabled(!can);
-            const bool go = primaryButton(TR("Split the tune"), ImVec2(bw, bh));
+            const bool go = primaryButton(TR("Split the tune"), ImVec2(bw, bh)) || dialogEnter();
             ImGui::EndDisabled();
             if (!can) veil();
             hint(can ? TR("Makes the patterns and places their clips, as one step that Undo takes back")
@@ -472,7 +507,7 @@ void patternizeDialog(App& app, bool* open) {
         ImGui::SameLine(0, gap);
         if (button(TR("Close"), ImVec2(bw, bh))) closeNow = true;
         hint(TR("Closes this dialog and keeps the tune as it is"));
-        if (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closeNow = true;
+        if (dialogEscape()) closeNow = true;
     }
     if (closeNow) {
         g.opened = false;

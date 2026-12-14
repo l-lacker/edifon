@@ -1,5 +1,6 @@
 // Opening and saving the document.
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,10 @@ enum class FileKind { Unknown, Smaf, Midi, Project, Wave };  // Smaf: a ringtone
 // What a file is, by its first bytes, and by its name when the bytes do not say.
 FileKind sniffFile(const std::vector<std::uint8_t>& bytes, const std::string& path);
 
+// The name of a ringtone format of another maker (i-melody, PMD, ...) that a file with Unknown kind is, by its first
+// bytes or its name; "" when it is none. Names of formats are not translated.
+std::string foreignRingtoneName(const std::vector<std::uint8_t>& bytes, const std::string& path);
+
 // The kinds of file the document can be saved as.
 enum class SaveKind { Project, Midi, Ringtone, Phrase };
 
@@ -21,10 +26,17 @@ struct Problem {
     std::string title;    // one short sentence
     std::string text;     // why, and what to do
     std::string details;  // for those who want them: codes, findings, the path
+    // One thing the box can do about it, as its main button beside OK ("Find them..."); none when the label is empty.
+    std::string actionLabel;
+    std::function<void()> action;
 };
 
 // Opens a file as the document. False and a filled Problem when it cannot be opened.
 bool openDocument(App& app, const std::string& path, Problem* problem);
+// The path of the ringtone opened last when its tempo could not be told from its notes (its bars are in
+// milliseconds), for a notice in the status bar; empty otherwise. Cleared by the next open and by clearTempoNotice.
+std::string tempoNotice();
+void clearTempoNotice();
 
 // Writes the document to a file of a kind and, on success, makes that file the document's own (its path, "saved").
 // A project file that had to leave parts out (see projectPartsNotSaved) is written, but the save returns false with

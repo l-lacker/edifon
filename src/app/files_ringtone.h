@@ -13,7 +13,8 @@ namespace edifon::app {
 // A SMAF file as a song. A phrase file (.spf) is told from a ringtone by its contents; *phrase says which it was.
 // A ringtone gets its musical time back when the tempo can be told from its notes (the events stay where they
 // are in real time); a phrase stays in milliseconds.
-bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase = nullptr);
+// *tempoTold (when given) says whether the tempo could be told; it is true for a phrase, which has none to tell.
+bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase = nullptr, bool* tempoTold = nullptr);
 
 struct RingtoneWritten {
     std::size_t bytes = 0;

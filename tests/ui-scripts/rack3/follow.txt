@@ -1,0 +1,12 @@
+# Find the patterns splits the demo tune (Enter), Song mode is on; Space plays and the rack follows the clips.
+10 move 148 14
+11 click
+14 move 180 156
+15 click
+20 press enter
+24 press escape
+30 press space
+90 shot build/ui-shots/rack3/follow-1.png
+160 shot build/ui-shots/rack3/follow-2.png
+162 press space
+164 quit

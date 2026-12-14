@@ -1,0 +1,8 @@
+# the Engines page, then Find engines over Settings
+5 move 372 338
+6 click
+14 shot setup_settings_engines.png
+20 move 520 412
+21 click
+300 shot setup_over_settings.png
+302 quit

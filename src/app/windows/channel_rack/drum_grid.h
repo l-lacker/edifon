@@ -33,9 +33,14 @@ std::vector<int> moreDrumSounds(const core::Song& song, int channel, const std::
 
 // The velocity of the hit of each step on a key, 0 where there is none. Only notes that start on a step count.
 std::vector<int> stepVelocities(const core::Part* part, int key, int steps);
+// The same for the count steps from first on (index 0 is step first): what a window of a long pattern shows, without
+// building the whole pattern's worth every frame.
+std::vector<int> stepVelocitiesIn(const core::Part* part, int key, int first, int count);
 
 // Notes of a key that start between steps, inside the pattern's steps: their start ticks, sorted.
 std::vector<core::Tick> offGridHits(const core::Part* part, int key, int steps);
+// The same for the count steps from first on; the ticks are the pattern's.
+std::vector<core::Tick> offGridHitsIn(const core::Part* part, int key, int first, int count);
 
 // Sets or clears the hit of a step on a key. Setting snaps the key's off-grid hits inside the step onto it (one hit
 // stays) and adds a hit at the velocity when there is none; clearing removes every note of the key that starts

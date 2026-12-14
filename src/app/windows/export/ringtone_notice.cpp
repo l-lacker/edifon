@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "app/settings.h"
-#include "app/windows/channel_rack/drum_lines.h"
 #include "app/shell.h"
 #include "app/tr.h"
 #include "app/windows/browser/browser_system.h"
@@ -73,7 +72,10 @@ bool drawRingtoneNotice(App& app) {
     if (!devDone) {
         devDone = true;
         if (!browser::environmentValue("EDIFON_NOTICE_DEMO").empty()) {
-            rack::addDrumLine(9, 40);  // so that the demo tune has something a ringtone cannot keep
+            // so that the demo tune has something a ringtone cannot keep
+            app.doc.edit("Add a drum line", [](core::Song& s) {
+                if (s.channels.size() > 9) s.channels[9].drumLines.push_back(40);
+            });
             ringtoneSaved(app, SaveKind::Ringtone);
         }
     }

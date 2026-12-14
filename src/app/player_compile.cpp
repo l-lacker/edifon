@@ -95,7 +95,15 @@ PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pa
     p.ma7 = song.target.chip == core::Chip::MA7;
     const core::Song cut = songStartingAt(p.song, fromTick);
     for (const core::FlatChannel& c : core::flatten(cut)) p.notes += (int)c.notes.size();
-    if (smaf && haveSmafExporter()) {
+    if (smaf && song.target.phrase != 0) {
+        // a phrase plays as a phrase, through the MA-5's phrase interface (the engines refuse it as SMAF)
+        if (compilePhrase(cut, &p.bytes, &p.fallback)) {
+            p.kind = engine::FileKind::Phrase;
+            p.ma7 = false;
+            return p;
+        }
+        p.bytes.clear();
+    } else if (smaf && haveSmafExporter()) {
         if (compileSmaf(cut, &p.bytes, &p.fallback)) {
             p.kind = engine::FileKind::Smaf;
             return p;

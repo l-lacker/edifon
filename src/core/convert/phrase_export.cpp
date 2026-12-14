@@ -117,6 +117,7 @@ std::vector<std::uint8_t> exportPhrase(const Song& song, const PhraseExportOptio
         Song a = song, b = was;
         a.source = nullptr;
         b.source = nullptr;
+        for (Channel& c : a.channels) c.drumLines.clear();  // lines added in the rack are not in a phrase
         if (songsEqual(a, b)) return *opt.original;
     }
 

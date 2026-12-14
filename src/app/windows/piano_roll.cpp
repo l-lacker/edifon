@@ -17,6 +17,7 @@
 
 #include "app/live_input.h"
 #include "app/tr.h"
+#include "app/windows/voice/voice_give.h"
 #include "app/windows/piano_roll/roll_chord.h"
 #include "app/windows/piano_roll/roll_model.h"
 #include "app/windows/piano_roll/roll_tools.h"
@@ -1691,6 +1692,7 @@ void pianoRollWindow(App& app, bool* open) {
         toolPanel(st, after);
         gridMenu(st, after);
     }
+    voiceui::acceptVoiceDropOnWindow(app, app.view.channel);  // a voice dragged from the browser
     ImGui::End();
 }
 

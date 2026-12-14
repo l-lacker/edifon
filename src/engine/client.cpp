@@ -199,7 +199,9 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
     if (folder.empty()) {
         std::string searched;
         folder = findEngineFolder(chip, &searched);
-        if (folder.empty()) return fail(std::string("the ") + chipName(chip) + " engine was not found (looked in " + searched + "). Run tools\\fetch-engines.cmd.");
+        if (folder.empty())
+            return fail(std::string("The ") + (chip == Chip::Ma7 ? "MA-7" : "MA-5") + " engine was not found (looked in " + searched +
+                        "). Settings, Engines can set it up.");
     }
     m.info.folder = folder;
     const std::string exe = options.hostExe.empty() ? hostExecutable() : options.hostExe;

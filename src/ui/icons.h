@@ -6,7 +6,7 @@ namespace edifon::ui {
 
 enum class Icon {
     None,
-    Play, Stop, Pause, Record, Loop, ToStart,
+    Play, Stop, Pause, Record, Loop, ToStart, ToEnd,
     New, Open, Save, Undo, Redo,
     Pencil, Brush, Eraser, Select, Zoom, Cut,
     Speaker, Lamp, Motor, Note, Keys, Wave,

@@ -165,10 +165,13 @@ void strip(const core::Song& song, tt::Settings* s, float width, float height) {
     {
         const float barW = (float)(song.time.ticksPerBarAt(0) * perTick);
         int every = 1;
-        while (barW * (float)every < px(30.0f)) every *= 2;
+        while (barW * (float)every < px(30.0f) && every < (1 << 30)) every *= 2;  // barW may be 0 for a strip of no width
+        // Every bar gets a line only while bars are at least 3 pixels apart; past that only the labelled ones. A tune of
+        // 2^36 ticks has 36 million bars, and a line for each, twice, every frame, did not end.
+        const int stride = barW >= px(3.0f) ? 1 : every;
         ImGui::PushFont(nullptr, t.f.smallSize);
         dl->PushClipRect(origin, ImVec2(end.x, origin.y + rulerH), true);
-        for (int bar = 1; bar <= bars + 1; bar++) {
+        for (int bar = 1; bar <= bars + 1; bar += stride) {
             const float x = std::floor(xOf(song.time.tickOfBar(bar))) + 0.5f;
             const bool labelled = (bar - 1) % every == 0;
             dl->AddLine(ImVec2(x, origin.y + rulerH - (labelled ? px(6.0f) : px(3.0f))), ImVec2(x, origin.y + rulerH - 1.0f), labelled ? t.c.textDim : t.c.textDisabled);
@@ -181,7 +184,7 @@ void strip(const core::Song& song, tt::Settings* s, float width, float height) {
         dl->PopClipRect();
         ImGui::PopFont();
         dl->PushClipRect(ImVec2(origin.x, areaTop), end, true);
-        for (int bar = 2; bar <= bars; bar++) {
+        for (int bar = 1 + stride; bar <= bars; bar += stride) {
             const float x = std::floor(xOf(song.time.tickOfBar(bar))) + 0.5f;
             dl->AddLine(ImVec2(x, areaTop), ImVec2(x, end.y), mix(t.c.lcdBack, t.c.lcdText, 0.12f));
         }

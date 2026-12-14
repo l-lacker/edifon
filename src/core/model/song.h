@@ -169,6 +169,9 @@ struct Channel {
     bool followsKey = true;      // the handset's key (transpose) setting moves it; drums do not follow
     bool muted = false;          // for listening; a file is written without a muted channel only on request
     bool solo = false;
+    // The drum lines added to a drum channel with "Add a sound": the keys the rack shows as rows even when no pattern
+    // hits them yet, in the order they were added, each once. Only the rack and the project file use them.
+    std::vector<std::uint8_t> drumLines;
 };
 
 // --- everything else a file carries -----------------------------------------------------------------------------

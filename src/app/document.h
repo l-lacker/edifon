@@ -44,6 +44,15 @@ public:
     void undo();
     void redo();
 
+    // The history as a list, for the History window. Step 0 is the tune before the first change kept (as it was
+    // opened or made, unless older steps fell off the end); step i is the song after the change labelled
+    // historyLabel(i). historyStep() is the step the song is at now; savedStep() the one that was saved, -1 when
+    // that is not in the list.
+    int historySize() const { return (int)history_.size(); }
+    const char* historyLabel(int step) const { return step >= 0 && step < (int)history_.size() ? history_[(std::size_t)step].label.c_str() : ""; }
+    int historyStep() const { return index_; }
+    int savedStep() const { return savedLost_ ? -1 : savedIndex_; }
+
     bool modified() const { return index_ != savedIndex_ || savedLost_ || (gesture_ && gestureChanged_); }
     void markSaved();
     // The tune counts as changed although the history says otherwise: a tune brought back from a recovery copy.

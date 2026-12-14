@@ -1,0 +1,6 @@
+# The player strip under the file list, closed and with More open. Needs EDIFON_BROWSER_FOLDERS (see the README).
+40 shot out/browser-strip.png
+41 move 100 757
+42 click
+60 shot out/browser-strip-more.png
+70 quit

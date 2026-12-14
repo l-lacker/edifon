@@ -1,0 +1,17 @@
+# Three notes drawn in the piano roll, one undone, then Edit, History...
+10 move 700 600
+11 click
+16 move 760 560
+17 click
+22 move 820 520
+23 click
+28 key ctrl down
+29 press z
+30 key ctrl up
+36 move 75 14
+37 click
+40 move 110 97
+41 click
+50 move 1100 160
+60 shot build/ui-shots/rack3/history.png
+62 quit

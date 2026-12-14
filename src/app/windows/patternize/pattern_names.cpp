@@ -20,6 +20,12 @@ std::string formatBars(const std::string& f, int a, int b) {
 
 }  // namespace
 
+int patternPaletteIndex(int pattern) {
+    // orange, blue, green, violet, red, teal, yellow, pink, then the paler ones
+    static const int kOrder[16] = {2, 1, 0, 4, 3, 5, 6, 7, 8, 10, 12, 13, 11, 9, 14, 15};
+    return kOrder[((pattern % 16) + 16) % 16];
+}
+
 std::string letterOf(int index) {
     std::string s(1, (char)('A' + index % 26));
     if (index >= 26) s += std::to_string(index / 26 + 1);

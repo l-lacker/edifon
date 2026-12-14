@@ -2,6 +2,7 @@
 // core/model/voice.h, whose VoiceKind is not core/target.h's.
 #include "app/player_compile.h"
 
+#include "core/convert/phrase_export.h"
 #include "core/model/edit.h"
 
 // The SMAF exporter is being finished in another branch; the player uses it as soon as the header is in the tree.
@@ -22,7 +23,6 @@ bool haveSmafExporter() {
 #endif
 }
 
-#ifdef EDIFON_PLAYER_SMAF
 namespace {
 
 // The SMAF writer saves every channel: for playback the silenced ones lose their parts. Each pattern keeps the
@@ -51,7 +51,6 @@ std::string firstError(const core::Findings& f) {
 }
 
 }  // namespace
-#endif
 
 bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why) {
 #ifdef EDIFON_PLAYER_SMAF
@@ -69,6 +68,17 @@ bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std
     if (why != nullptr) *why = "this build has no SMAF exporter";
     return false;
 #endif
+}
+
+bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why) {
+    core::Findings f;
+    std::vector<std::uint8_t> out = core::exportPhrase(withoutSilenced(played), core::PhraseExportOptions(), &f);
+    if (f.hasErrors() || out.empty()) {
+        if (why != nullptr) *why = firstError(f);
+        return false;
+    }
+    bytes->swap(out);
+    return true;
 }
 
 bool savedSize(const core::Song& song, std::size_t* bytes, std::string* why) {

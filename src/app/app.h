@@ -41,6 +41,7 @@ struct View {
     bool showTuneTools = false;
     int tuneTool = 0;           // a tunetools::Tool
     bool showPatternize = false;  // the "Find the patterns" dialog of the Tools menu
+    bool showHistory = false;     // the History window (Edit menu): the undo history as a list
     // samples
     bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export
@@ -54,6 +55,8 @@ struct View {
     bool showBatch = false;      // the "Convert many files" window
     bool showInspector = false;  // the Inspector window: a ringtone file as it is on disk
     bool showAbout = false;
+    bool showEngineSetup = false;  // the "Set up the sound engines" dialog
+    bool showTempo = false;        // the "Tempo and bars of this tune" dialog
     bool showSettings = false;
     bool showGallery = false;
 

@@ -7,10 +7,11 @@
 #include "app/settings.h"
 #include "app/shell.h"
 #include "app/tr.h"
-#include "app/windows/settings/engine_scan.h"
+#include "app/setup/engine_words.h"
 #include "app/windows/settings/test_tone.h"
 #include "audio/midi_in.h"
 #include "audio/output.h"
+#include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "platform/assoc.h"
@@ -57,7 +58,8 @@ struct DialogState {
     // what the computer has, asked once when the dialog opens
     std::vector<audio::DeviceInfo> devices;
     std::vector<audio::MidiDevice> midiDevices;
-    settings_page::EngineScan engines;
+    std::vector<engine::setup::EngineState> engines;  // read when the Engines page is first shown
+    bool enginesRead = false;
     std::string toneError;
 };
 
@@ -518,59 +520,42 @@ void ringtonesPage(float controlsX) {
 
 // --- Engines ------------------------------------------------------------------------------------------------------
 
-void enginesPage(float controlsX) {
+void enginesPage(float) {
     const Theme& t = theme();
-    if (!g.engines.done) g.engines = settings_page::scanEngines();
+    if (!g.enginesRead) {
+        g.engines = engine::setup::state();
+        g.enginesRead = true;
+    }
     wrappedDim(TR("The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so what you hear is what a phone plays. They are Yamaha's files, not part of Edifon, and live in a folder of their own."));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
-    section(TR("Folder"));
-    rowCaption(TR("In use"), controlsX);
-    const char* again = TR("Look again");
-    const float againW = ImGui::CalcTextSize(again).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
-    pathField("##enginesfolder", g.engines.folder, TR("None found"), std::max(px(120.0f), ImGui::GetContentRegionAvail().x - againW - px(6.0f)));
-    hint(TR("The folder Edifon takes the engines from"));
-    ImGui::SameLine(0, px(6.0f));
-    if (button(again, ImVec2(againW, t.rowHeight))) g.engines = settings_page::scanEngines();
-    hint(TR("Look for the engine files again, after copying them"));
-    ImGui::SetCursorPosX(controlsX);
-    char where[1200];
-    if (g.engines.folder.empty())
-        std::snprintf(where, sizeof where, TR("Edifon looks in %s and in the folder that EDIFON_ENGINES_DIR names."), g.engines.exeCandidate.c_str());
-    else if (g.engines.fromEnvironment)
-        std::snprintf(where, sizeof where, "%s", TR("Named by EDIFON_ENGINES_DIR."));
-    else
-        std::snprintf(where, sizeof where, "%s", TR("The engines folder beside Edifon."));
-    wrappedDim(where);
-
-    for (const settings_page::EngineState& e : g.engines.engines) {
+    for (const engine::setup::EngineState& e : g.engines) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
-        section(e.name == "ma5" ? TR("Engine for MA-1 to MA-5") : TR("Engine for MA-7"));
-        for (const settings_page::EngineFile& f : e.files) {
-            ImGui::PushID(f.name.c_str());
-            const ImU32 color = !f.found ? t.c.bad : (f.reference ? t.c.good : t.c.warn);
-            lamp("##state", color, 1.0f);
-            hint(!f.found ? TR("This file is missing") : (f.reference ? TR("The reference build: the sound is the reference") : TR("Found, but not the reference build")));
-            ImGui::SameLine(0, px(4.0f));
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(f.name.c_str());
-            ImGui::SameLine(controlsX + px(110.0f));
-            char status[200];
-            if (!f.found) std::snprintf(status, sizeof status, "%s", TR("Not found"));
-            else if (!f.error.empty()) std::snprintf(status, sizeof status, TR("Found, but it could not be read: %s"), f.error.c_str());
-            else if (f.reference)
-                std::snprintf(status, sizeof status, TR("Version %s, the reference build"), f.version.empty() ? "?" : f.version.c_str());
-            else
-                std::snprintf(status, sizeof status, TR("Version %s, not the reference build"), f.version.empty() ? "?" : f.version.c_str());
-            label(status);
-            ImGui::PopID();
+        section(e.engine == "ma7" ? TR("Engine for MA-7") : TR("Engine for MA-1 to MA-5"));
+        ImGui::PushID(e.engine.c_str());
+        const ImU32 color = e.playable ? t.c.good : (e.folder.empty() ? t.c.bad : t.c.warn);
+        lamp("##state", color, 1.0f);
+        hint(e.playable ? TR("This engine plays now") : TR("This engine does not play yet"));
+        ImGui::SameLine(0, px(4.0f));
+        ImGui::BeginGroup();
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
+        ImGui::TextUnformatted(enginewords::stateSentence(e).c_str());
+        ImGui::PopTextWrapPos();
+        if (!e.folder.empty()) {
+            char where[1200];
+            std::snprintf(where, sizeof where, TR("Taken from %s."), e.folder.c_str());
+            wrappedDim(where);
+            const std::string meaning = enginewords::qualityMeaning(e.quality);
+            if (!meaning.empty()) wrappedDim(meaning.c_str());
         }
+        ImGui::EndGroup();
+        ImGui::PopID();
     }
-    bool missing = false;
-    for (const settings_page::EngineState& e : g.engines.engines) missing = missing || !e.complete();
-    if (missing) {
-        ImGui::Dummy(ImVec2(0, px(6.0f)));
-        wrappedDim(TR("Without its engine a chip cannot be heard. tools/fetch-engines copies the files from Yamaha's authoring tools."));
-    }
+    ImGui::Dummy(ImVec2(0, px(10.0f)));
+    if (iconTextButton(TR("Find engines..."), Icon::Chip)) openEngineSetup();
+    hint(TR("Look for Yamaha's engines and voice lists on this computer and copy them where Edifon reads them"));
+    ImGui::SameLine(0, px(6.0f));
+    if (button(TR("Look again"))) g.enginesRead = false;
+    hint(TR("Look at the engine files again, after copying them by hand"));
 }
 
 }  // namespace
@@ -677,6 +662,11 @@ void settingsDialog(App& app, bool* open) {
         } else if (cancel) {
             finish(open);
         }
+    }
+    // the setup dialog opened from the Engines page: over this one, which reads the engines again when it closes
+    if (app.view.showEngineSetup) {
+        engineSetupDialog(app, &app.view.showEngineSetup);
+        if (!app.view.showEngineSetup) g.enginesRead = false;
     }
     ImGui::EndPopup();
 }

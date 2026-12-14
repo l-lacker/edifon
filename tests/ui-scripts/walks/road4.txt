@@ -1,0 +1,18 @@
+40 shot out/r4-01-dialog.png
+44 move 180 260
+48 down
+52 move 300 260
+56 move 420 260
+60 up
+70 shot out/r4-02-part.png
+74 move 903 699
+76 click
+108 shot out/r4-03-made.png
+112 key ctrl down
+114 press e
+116 key ctrl up
+134 shot out/r4-04-export.png
+138 move 855 626
+140 click
+162 shot out/r4-05-done.png
+168 quit

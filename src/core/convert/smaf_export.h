@@ -21,8 +21,9 @@
 //   convert.smaf.no_voice          Error    an MA-2 channel plays a preset and no definition of it was supplied
 //   convert.smaf.text_code         Error    a text of the contents information cannot be written in the code type
 //   convert.smaf.too_many_voices   Warning  more voices than the setup data of the target holds (MA-2: 16)
-//   convert.smaf.voice_chip        Warning  a voice of another chip was fitted to the target, or could not be
-//   convert.smaf.dropped           Warning  what the target cannot express was left out (one finding per kind, a count)
+//   convert.smaf.dropped           Warning  what the target cannot express was left out (one finding per kind, a count;
+//                                           also voices of another chip that cannot be fitted, phrases whose events
+//                                           are gone)
 //   convert.smaf.timebase          Warning  the song's timebase is not one the loaders accept; 4 ms was used
 //   convert.smaf.time_moved        Note     events were moved to the timebase grid (the largest move is said)
 //   convert.smaf.gate_clamped      Warning  notes longer than the format's longest gate were shortened

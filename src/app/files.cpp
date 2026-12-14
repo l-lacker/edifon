@@ -36,6 +36,8 @@ std::string g_openRequest;
 // The phrase file the document was opened from, for writing it back byte for byte while nothing changed (a
 // ringtone carries its file in Song::source; a phrase song does not yet).
 std::string g_phrasePath;
+// the ringtone just opened whose tempo could not be told, for the status bar's notice (empty: none)
+std::string g_tempoNotice;
 std::vector<std::uint8_t> g_phraseBytes;
 
 std::string findingsText(const core::Findings& findings) {
@@ -149,6 +151,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     core::Song song;
     bool ok = false;
     bool phrase = false;
+    bool tempoTold = true;
     switch (kind) {
         case FileKind::Midi: {
 #ifdef EDIFON_HAVE_SMF_IMPORT
@@ -169,7 +172,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             break;
         }
         case FileKind::Smaf:
-            ok = readRingtone(bytes, &song, &findings, &phrase);
+            ok = readRingtone(bytes, &song, &findings, &phrase, &tempoTold);
             if (!ok) {
                 p.title = TR("This ringtone could not be read.");
                 p.text = TR("It may be damaged or cut short. The Inspector (F12) shows what is inside the file.");
@@ -211,9 +214,18 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
         }
     app.player.reset();
     app.haveDocument = true;
+    g_tempoNotice = tempoTold ? std::string() : path;
     addRecentFile(path);
     saveSettings();
     return true;
+}
+
+std::string tempoNotice() {
+    return g_tempoNotice;
+}
+
+void clearTempoNotice() {
+    g_tempoNotice.clear();
 }
 
 SaveKind saveKindOf(const std::string& path) {

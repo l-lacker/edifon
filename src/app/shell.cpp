@@ -417,6 +417,8 @@ void menuBar(App& a, bool* quit) {
                 a.view.tuneTool = i;
                 a.view.showTuneTools = true;
             }
+        if (ImGui::MenuItem(TR("Tempo and bars of this tune..."), nullptr, false, a.haveDocument)) a.view.showTempo = true;
+        hint(TR("Check the tempo found for a ringtone and the place of its bars, and change them"));
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
@@ -740,8 +742,27 @@ void statusBar(App& a) {
         dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.0f), ImVec2(p1.x, p0.y + 2.0f), withAlpha(IM_COL32_WHITE, 0.07f));
         const char* text = currentHint();
         const std::string playerLine = a.player.statusLine();
+        // once after opening a ringtone whose tempo could not be told: say so, with the way to tell it
+        const bool tempoUntold = a.haveDocument && !tempoNotice().empty() && tempoNotice() == a.doc.path();
+        float noticeW = 0.0f;
+        if (tempoUntold) {
+            const char* open = TR("Tempo and bars...");
+            noticeW = ImGui::CalcTextSize(open).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(12);
+            const ImVec2 keep = ImGui::GetCursorPos();
+            ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() * 0.55f, keep.y - px(1)));
+            if (button(open, ImVec2(noticeW, t.rowHeight - px(2)))) {
+                a.view.showTempo = true;
+                clearTempoNotice();
+            }
+            hint(TR("Tell Edifon the tempo and where bar 1 begins"));
+            ImGui::SetCursorPos(keep);
+        }
         if (text[0] != 0) ImGui::TextUnformatted(text);
-        else if (!playerLine.empty()) {
+        else if (tempoUntold) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::TextUnformatted(TR("The tempo of this tune could not be told: bars are in milliseconds."));
+            ImGui::PopStyleColor();
+        } else if (!playerLine.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(playerLine.c_str());
             ImGui::PopStyleColor();
@@ -947,10 +968,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch", "enginesetup"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1060,6 +1081,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);  // draws the engine setup over itself when asked
     else if (a.view.showEngineSetup) engineSetupDialog(a, &a.view.showEngineSetup);
+    if (a.view.showTempo && a.haveDocument) tempoDialog(a, &a.view.showTempo);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);

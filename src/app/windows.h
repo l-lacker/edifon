@@ -75,6 +75,10 @@ void openEngineSetup();
 // Files or folders dropped while it is open: it searches there. False when it is not open.
 bool engineSetupAcceptDrop(const std::vector<std::string>& paths);
 
+// The "Tempo and bars of this tune" dialog (Tools menu): the tempo found at opening, the others it weighed, a typed or
+// tapped tempo, the meter and bar 1, with the notes against the bar lines; Apply is one undo step.
+void tempoDialog(App& app, bool* open);
+
 // The toolbar's chip button with its chooser: shows the chip the tune is written for and lets the user pick another.
 void chipButton(App& app, float widthAt100, bool compact = false);
 // Opens the chip button's chooser at the next frame, for windows that offer another chip (Speech on a chip with no

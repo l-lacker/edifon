@@ -8,12 +8,13 @@
 
 namespace edifon::app {
 
-bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase) {
+bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core::Findings* findings, bool* phrase, bool* tempoTold) {
     core::Findings local;
     core::Findings& f = findings != nullptr ? *findings : local;
     const core::ByteSpan data(bytes);
     const bool isPhrase = core::isPhraseFile(data);
     if (phrase != nullptr) *phrase = isPhrase;
+    if (tempoTold != nullptr) *tempoTold = true;
     if (isPhrase) {
         *song = core::importPhrase(data, &f);
         return !f.hasErrors();
@@ -21,11 +22,13 @@ bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core
     core::SmafImportOptions options;
     // A ringtone knows only milliseconds. Where the notes show their beat, the bars and the grid of the editors
     // follow it; no event moves in real time, so an unchanged tune is still saved byte for byte.
-    options.afterImport = [](core::Song& s) {
+    options.afterImport = [tempoTold](core::Song& s) {
         core::TempoDetectOptions o;
         if (s.target.timebaseMs > 0) o.gridMicros = (std::int64_t)s.target.timebaseMs * 1000;
         const core::TempoGuess guess = core::detectTempo(core::timedNotesOf(s), o);
-        if (guess.found && guess.confidence >= core::kTempoConfidenceThreshold) core::applyTempo(s, guess);
+        const bool told = guess.found && guess.confidence >= core::kTempoConfidenceThreshold;
+        if (told) core::applyTempo(s, guess);
+        if (tempoTold != nullptr) *tempoTold = told;
     };
     *song = core::importSmaf(data, options, &f);
     return !f.hasErrors();

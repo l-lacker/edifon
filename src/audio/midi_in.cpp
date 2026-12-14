@@ -7,8 +7,8 @@
 
 #include <mmsystem.h>
 
-#include "audio/audio.h"
-#include "audio/lock.h"
+#include "platform/thread.h"
+#include "platform/time.h"
 #include "platform/win32_util.h"
 
 namespace edifon::audio {
@@ -66,19 +66,23 @@ struct MidiInput::Impl {
         char buffers[kBufferCount][kBufferSize];
         bool prepared[kBufferCount] = {false, false, false, false};
         std::vector<std::uint8_t> pending;  // a system exclusive message that arrives in pieces; winmm's thread only
-        std::atomic<bool> closing{false};
+        // Taken around "closing" and the hand-back of a buffer, so that no buffer goes back to winmm after close
+        // has started: midiInReset would not return it, and winmm would write into the freed Port.
+        platform::Mutex bufferLock;
+        bool closing = false;  // guarded by bufferLock
+        std::atomic<int> inCallback{0};
         std::atomic<bool> lost{false};
         std::string id;
         std::string name;
     };
 
-    CriticalSection lock;
+    platform::Mutex lock;
     std::vector<MidiEvent> queue;  // guarded by lock
     std::uint32_t dropped = 0;     // guarded by lock
     std::vector<std::unique_ptr<Port>> ports;  // main thread only
 
     void push(MidiEvent&& e) {
-        ScopedLock guard(lock);
+        platform::LockGuard guard(lock);
         if (queue.size() >= kQueueLimit) {
             dropped++;
             return;
@@ -87,18 +91,24 @@ struct MidiInput::Impl {
     }
 
     void drop() {
-        ScopedLock guard(lock);
+        platform::LockGuard guard(lock);
         dropped++;
     }
 
     static void CALLBACK onMidi(HMIDIIN, UINT message, DWORD_PTR instance, DWORD_PTR param1, DWORD_PTR) {
         Port* port = reinterpret_cast<Port*>(instance);
         if (port == nullptr) return;
+        port->inCallback.fetch_add(1);
+        handle(port, message, param1);
+        port->inCallback.fetch_sub(1);
+    }
+
+    static void handle(Port* port, UINT message, DWORD_PTR param1) {
         Impl* self = port->owner;
         switch (message) {
             case MIM_DATA: {
                 MidiEvent e;
-                e.timeMicros = clockMicros();
+                e.timeMicros = platform::monotonicMicros();
                 e.source = port->index;
                 e.status = static_cast<std::uint8_t>(param1 & 0xFF);
                 e.data1 = static_cast<std::uint8_t>((param1 >> 8) & 0x7F);
@@ -126,7 +136,7 @@ struct MidiInput::Impl {
                         port->pending.insert(port->pending.end(), data, data + n);
                         if (!port->pending.empty() && port->pending.back() == 0xF7 && port->pending.front() == 0xF0) {
                             MidiEvent e;
-                            e.timeMicros = clockMicros();
+                            e.timeMicros = platform::monotonicMicros();
                             e.source = port->index;
                             e.sysex = true;
                             e.bytes.swap(port->pending);
@@ -139,18 +149,25 @@ struct MidiInput::Impl {
                     }
                 }
                 // Hand the buffer back unless the port is being closed (then winmm is returning it to us).
-                if (!port->closing.load()) midiInAddBuffer(port->handle, header, sizeof(MIDIHDR));
+                platform::LockGuard guard(port->bufferLock);
+                if (!port->closing) midiInAddBuffer(port->handle, header, sizeof(MIDIHDR));
                 break;
             }
-            case MIM_CLOSE:
-                if (!port->closing.load()) port->lost.store(true);
+            case MIM_CLOSE: {
+                platform::LockGuard guard(port->bufferLock);
+                if (!port->closing) port->lost.store(true);
                 break;
+            }
             default: break;
         }
     }
 
+    // Afterwards winmm holds no buffer and no handle of the port, and no callback for it is running.
     static void closePort(Port& port) {
-        port.closing.store(true);
+        {
+            platform::LockGuard guard(port.bufferLock);
+            port.closing = true;
+        }
         if (port.handle != nullptr) {
             midiInStop(port.handle);
             midiInReset(port.handle);  // returns the sysex buffers
@@ -159,6 +176,8 @@ struct MidiInput::Impl {
             midiInClose(port.handle);
             port.handle = nullptr;
         }
+        // A callback that began before the close may still be on its way out; the Port must outlive it.
+        for (int i = 0; i < 2000 && port.inCallback.load() != 0; i++) platform::sleepMs(1);
     }
 
     bool openPort(UINT deviceIndex, const MidiDevice& device, std::string* error) {
@@ -223,7 +242,7 @@ bool MidiInput::openAll(std::string* error) {
 void MidiInput::close() {
     for (auto& p : impl_->ports) Impl::closePort(*p);
     impl_->ports.clear();
-    ScopedLock guard(impl_->lock);
+    platform::LockGuard guard(impl_->lock);
     impl_->queue.clear();
 }
 
@@ -244,7 +263,7 @@ std::vector<MidiInput::Source> MidiInput::sources() const {
 size_t MidiInput::drain(std::vector<MidiEvent>* out) {
     std::vector<MidiEvent> taken;
     {
-        ScopedLock guard(impl_->lock);
+        platform::LockGuard guard(impl_->lock);
         taken.swap(impl_->queue);
     }
     const size_t n = taken.size();
@@ -255,7 +274,7 @@ size_t MidiInput::drain(std::vector<MidiEvent>* out) {
 }
 
 std::uint32_t MidiInput::droppedEvents() const {
-    ScopedLock guard(impl_->lock);
+    platform::LockGuard guard(impl_->lock);
     return impl_->dropped;
 }
 

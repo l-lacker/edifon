@@ -1,0 +1,3 @@
+# The rack at 150 percent, as the demo opens.
+5 shot look-150.png
+7 quit

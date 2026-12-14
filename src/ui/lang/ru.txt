@@ -16,7 +16,7 @@ Edit = Правка
 Undo = Отменить
 Redo = Повторить
 View = Вид
-Browser = Обозреватель
+Browser = Браузер
 Channels = Каналы
 Piano roll = Пиано-ролл
 Control gallery = Галерея элементов
@@ -81,3 +81,63 @@ Chip = Чип
 Lamp follows this channel = Лампа следует за этим каналом
 A label in the dim colour. Text samples: = Подпись приглушённым цветом. Образцы текста:
 Channel colours = Цвета каналов
+
+# Title bar and toolbar
+Close Edifon = Закрыть Edifon
+Maximise the window = Развернуть окно
+Minimise the window = Свернуть окно
+Restore the window to its size = Вернуть окну прежний размер
+New: start an empty tune (Ctrl+N) = Создать: пустая мелодия (Ctrl+N)
+Open: load a ringtone, a MIDI file or a project (Ctrl+O) = Открыть: рингтон, файл MIDI или проект (Ctrl+O)
+Save the tune (Ctrl+S) = Сохранить мелодию (Ctrl+S)
+Undo the last change (Ctrl+Z) = Отменить последнее изменение (Ctrl+Z)
+Redo what was undone (Ctrl+Y) = Вернуть отменённое (Ctrl+Y)
+Tempo in beats per minute: drag up or down = Темп в ударах в минуту: потяните вверх или вниз
+TIME = ВРЕМЯ
+TEMPO = ТЕМП
+VOICES = ГОЛОСА
+SIZE = РАЗМЕР
+Playlist = Плейлист
+Show or hide the browser: files, voices and samples (F8) = Показать или скрыть браузер: файлы, голоса и сэмплы (F8)
+Show or hide the channels of the tune (F6) = Показать или скрыть каналы мелодии (F6)
+Show or hide the piano roll, where notes are drawn (F7) = Показать или скрыть пиано-ролл, где рисуют ноты (F7)
+Show or hide the playlist, where the tune is arranged (F5) = Показать или скрыть плейлист, где собирают мелодию (F5)
+
+# View menu
+Look = Оформление
+Font = Шрифт
+Language = Язык
+Interface size = Размер интерфейса
+Slate = Сланец
+Carbon = Карбон
+Graphite = Графит
+Olive = Олива
+Silver = Серебро
+
+# Start page
+A workshop for the ringtones of Yamaha's MA sound chips. = Мастерская рингтонов для звуковых чипов Yamaha MA.
+Open a ringtone... = Открыть рингтон...
+Listen to an MMF file, look inside it, change it. = Послушать файл MMF, заглянуть внутрь, изменить его.
+Open an MMF, a MIDI file or an Edifon project (Ctrl+O) = Открыть MMF, файл MIDI или проект Edifon (Ctrl+O)
+Turn a MIDI file into a ringtone... = Сделать рингтон из файла MIDI...
+Choose the phone's chip, pick the voices, save an MMF. = Выберите чип телефона, подберите голоса, сохраните MMF.
+Import a Standard MIDI File and fit it to a chip = Загрузить файл MIDI и подогнать его под чип
+Write a new tune = Написать новую мелодию
+Start with an empty pattern and the chip's own voices. = Начать с пустого паттерна и встроенных голосов чипа.
+Start an empty tune (Ctrl+N) = Начать пустую мелодию (Ctrl+N)
+Convert many files... = Преобразовать много файлов...
+MMF, MIDI and audio files, a folder at a time. = Файлы MMF, MIDI и звук, сразу целыми папками.
+Convert, check or change many files in one go = Преобразовать, проверить или изменить много файлов за один раз
+Recent files = Недавние файлы
+Files you open will be listed here. = Здесь появятся файлы, которые вы открывали.
+You can also drop files anywhere on this window. = Файлы можно просто перетащить в это окно.
+
+# Windows
+The channel's voice. Click to show its notes in the piano roll = Голос канала. Щёлкните, чтобы показать его ноты в пиано-ролле
+The playlist comes here. = Здесь будет плейлист.
+
+# What Undo names
+Mute channel = Выключение канала
+Pan = Панорама
+Volume = Громкость
+Change tempo = Смена темпа

@@ -1,0 +1,41 @@
+// A Standard MIDI File becomes a Song.
+//
+// What the song model has a place for is kept; the rest is dropped and counted in a finding. Reading never fails:
+// whatever the file holds that can be understood ends up in the song.
+//
+// Rules, in short (the details are in the .cpp):
+//  - Time is rescaled to 480 ticks per quarter note, rounding to the nearest tick. A file with SMPTE division is
+//    converted through its real time at 120 beats per minute.
+//  - MIDI channel n (with the port number of its track, 16 channels per port) is song channel n. Channels the
+//    target does not have are dropped. Channel 10 of a port is a drum channel.
+//  - Everything on a channel at or before the tick of its first note is its starting state: voice, volume, pan,
+//    expression, bend range. Later program changes are voice changes; later controllers are lanes.
+//  - A song with no notes on a channel keeps that channel's state and nothing else of the events that set it.
+//
+// Finding codes:
+//   convert.smf.division_rescaled   Note     the division does not divide 480 evenly; events moved by less than a tick
+//   convert.smf.smpte               Note     SMPTE division; tempo events were ignored
+//   convert.smf.no_tempo            Note     no tempo event; 120 beats per minute assumed
+//   convert.smf.format2             Warning  format 2: only the first track was imported
+//   convert.smf.channel_dropped     Warning  events on a channel the target does not have (one finding per channel)
+//   convert.smf.controllers_dropped Warning  controllers and key pressure the model has no lane for (one finding, a count)
+//   convert.smf.meta_dropped        Note     meta events the model has no place for (one finding, a count)
+//   convert.smf.reset_dropped       Note     GM, GS or XG reset messages (one finding, a count)
+//   convert.smf.sysex_kept          Note     other system exclusive messages kept as raw events (one finding, a count)
+//   convert.smf.meter_unsupported   Warning  a time signature the model cannot hold; it was clamped
+//   convert.smf.unterminated_note   Warning  note-ons with no note-off ended at the end of the file (one finding, a count)
+//   convert.smf.stray_note_off      Note     note-offs with no note-on (one finding, a count)
+#pragma once
+#include "core/findings.h"
+#include "core/model/song.h"
+#include "core/smf/smf.h"
+
+namespace edifon::core {
+
+struct SmfImportOptions {
+    Target target;  // decides how many channels the song has
+};
+
+Song importSmf(const smf::File& file, const SmfImportOptions& options = SmfImportOptions(), Findings* findings = nullptr);
+
+}  // namespace edifon::core

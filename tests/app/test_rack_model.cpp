@@ -1,0 +1,231 @@
+// Tests of the channel rack's decisions (src/app/windows/channel_rack/rack_model.cpp).
+//
+// The app module is an executable, not a library, so the test program does not link it. The rack's model depends
+// on core alone; it is compiled into the tests by including its source here, once.
+#include "doctest.h"
+
+#include "app/windows/channel_rack/rack_model.cpp"
+
+using namespace edifon::core;
+using namespace edifon::app::rack;
+
+namespace {
+
+Note note(Tick start, Tick length, int key, int velocity = 100) {
+    Note n;
+    n.start = start;
+    n.length = length;
+    n.key = (std::uint8_t)key;
+    n.velocity = (std::uint8_t)velocity;
+    return n;
+}
+
+const Part* partOf(const Song& s, int pattern, int channel) {
+    return s.patterns[(std::size_t)pattern]->part(channel);
+}
+
+}  // namespace
+
+TEST_CASE("rack: a channel is in use when it has a name or a part") {
+    Song s = makeEmptySong(Target());
+    CHECK(channelsInUse(s).empty());
+    CHECK(unusedChannels(s).size() == 16);
+    s.channels[3].name = "Lead";
+    editPart(s, 0, 5);  // an empty part counts: the user added the channel
+    const std::vector<int> used = channelsInUse(s);
+    REQUIRE(used.size() == 2);
+    CHECK(used[0] == 3);
+    CHECK(used[1] == 5);
+    CHECK(unusedChannels(s).size() == 14);
+    CHECK_FALSE(channelInUse(s, -1));
+    CHECK_FALSE(channelInUse(s, 16));
+}
+
+TEST_CASE("rack: the steps of a pattern are its length in sixteenths") {
+    Song s = makeEmptySong(Target());
+    CHECK(patternSteps(s, 0) == 16);  // an empty pattern is one bar of 4/4
+    editPattern(s, 0).length = 2 * 1920;
+    CHECK(patternSteps(s, 0) == 32);
+    editPattern(s, 0).length = 1920 + 1;
+    CHECK(patternSteps(s, 0) == 17);
+    CHECK(patternSteps(s, 7) == 0);
+}
+
+TEST_CASE("rack: steps or miniature") {
+    Part p;
+    CHECK(fitsSteps(nullptr, 16));
+    CHECK(fitsSteps(&p, 16));
+    CHECK_FALSE(fitsSteps(&p, 0));
+    CHECK_FALSE(fitsSteps(&p, kMaxSteps + 1));
+    addNote(p, note(0, 110, 36));
+    addNote(p, note(480, 120, 36));
+    CHECK(fitsSteps(&p, 16));
+    SUBCASE("a note off the grid") {
+        addNote(p, note(130, 60, 36));
+        CHECK_FALSE(fitsSteps(&p, 16));
+    }
+    SUBCASE("a second key") {
+        addNote(p, note(240, 60, 38));
+        CHECK_FALSE(fitsSteps(&p, 16));
+    }
+    SUBCASE("a note longer than a step") {
+        addNote(p, note(240, 121, 36));
+        CHECK_FALSE(fitsSteps(&p, 16));
+    }
+    SUBCASE("two notes on one step") {
+        addNote(p, note(480, 60, 36));
+        CHECK_FALSE(fitsSteps(&p, 16));
+    }
+    SUBCASE("a note past the last step") {
+        addNote(p, note(16 * kStepTicks, 60, 36));
+        CHECK_FALSE(fitsSteps(&p, 16));
+        CHECK(fitsSteps(&p, 32));
+    }
+    SUBCASE("controller curves do not matter") {
+        setControl(p, kControlVolume, 7, 90);
+        CHECK(fitsSteps(&p, 16));
+    }
+}
+
+TEST_CASE("rack: the demo's melody shows as a miniature") {
+    Part lead;
+    for (int i = 0; i < 8; i++) addNote(lead, note(i * 240, 220, 60 + i));
+    CHECK_FALSE(fitsSteps(&lead, 16));
+}
+
+TEST_CASE("rack: toggling steps") {
+    Part p;
+    CHECK(setStep(p, 4, true, 38));
+    REQUIRE(p.notes.size() == 1);
+    CHECK(p.notes[0].start == 4 * kStepTicks);
+    CHECK(p.notes[0].length == kStepNoteLength);
+    CHECK(p.notes[0].length < kStepTicks);
+    CHECK(p.notes[0].key == 38);
+    CHECK(p.notes[0].velocity == kStepVelocity);
+    CHECK_FALSE(setStep(p, 4, true, 38));  // already on: nothing changes
+    CHECK(p.notes.size() == 1);
+    CHECK(setStep(p, 0, true, 38));
+    CHECK(p.notes[0].start == 0);  // the order of the model is kept
+    const std::vector<bool> on = stepStates(&p, 16);
+    REQUIRE(on.size() == 16);
+    CHECK(on[0]);
+    CHECK(on[4]);
+    CHECK_FALSE(on[1]);
+    CHECK(setStep(p, 4, false, 38));
+    CHECK(p.notes.size() == 1);
+    CHECK_FALSE(setStep(p, 4, false, 38));
+    CHECK_FALSE(setStep(p, -1, true, 38));
+    CHECK(setStep(p, 2, true, 200));  // a key out of range is clamped, not wrapped
+    CHECK(p.notes.back().key == 127);
+}
+
+TEST_CASE("rack: filling steps replaces the notes") {
+    Part p;
+    addNote(p, note(3 * kStepTicks, 60, 40));
+    fillSteps(p, 16, 4, 36);
+    REQUIRE(p.notes.size() == 4);
+    for (int i = 0; i < 4; i++) {
+        CHECK(p.notes[(std::size_t)i].start == i * 4 * kStepTicks);
+        CHECK(p.notes[(std::size_t)i].key == 36);
+    }
+    fillSteps(p, 32, 2, 36);
+    CHECK(p.notes.size() == 16);
+    CHECK(fitsSteps(&p, 32));
+    fillSteps(p, 16, 0, 36);
+    CHECK(p.notes.empty());
+}
+
+TEST_CASE("rack: the key of a new step") {
+    Song s = makeEmptySong(Target());
+    CHECK(stepKey(s, 0, 0) == 60);
+    s.channels[9].role = ChannelRole::Drums;
+    CHECK(stepKey(s, 0, 9) == 36);
+    const int second = addPattern(s, "Pattern 2");
+    addNote(editPart(s, 0, 9), note(0, 60, 42));
+    CHECK(stepKey(s, second, 9) == 42);  // from the nearest other pattern
+    addNote(editPart(s, second, 9), note(0, 60, 46));
+    CHECK(stepKey(s, second, 9) == 46);  // its own notes first
+}
+
+TEST_CASE("rack: adding and removing a channel") {
+    Song s = makeEmptySong(Target());
+    addChannel(s, 0, 9);
+    CHECK(channelInUse(s, 9));
+    CHECK(s.channels[9].role == ChannelRole::Drums);
+    CHECK_FALSE(s.channels[9].followsKey);
+    addChannel(s, 0, 2);
+    CHECK(s.channels[2].role == ChannelRole::Melody);
+    addChannel(s, 5, 3);  // no such pattern: nothing happens
+    CHECK_FALSE(channelInUse(s, 3));
+
+    s.channels[2].volume = 50;
+    addNote(editPart(s, 0, 2), note(0, 60, 60));
+    CHECK(hasNotes(s, 2));
+    CHECK_FALSE(removeChannel(s, 2));  // it has notes
+    CHECK(channelInUse(s, 2));
+    clearNotes(editPart(s, 0, 2));
+    CHECK(removeChannel(s, 2));
+    CHECK_FALSE(channelInUse(s, 2));
+    CHECK(s.channels[2].volume == 100);
+    CHECK(channelInUse(s, 9));  // the other channel stays
+}
+
+TEST_CASE("rack: removing a channel leaves the song it came from alone") {
+    Song before = makeEmptySong(Target());
+    addChannel(before, 0, 4);
+    Song after = before;
+    CHECK(removeChannel(after, 4));
+    CHECK(partOf(before, 0, 4) != nullptr);
+    CHECK(partOf(after, 0, 4) == nullptr);
+}
+
+TEST_CASE("rack: mute and solo") {
+    Song s = makeEmptySong(Target());
+    for (int c : {0, 1, 9}) addChannel(s, 0, c);
+    toggleMute(s, 1);
+    CHECK(s.channels[1].muted);
+    toggleMute(s, 1);
+    CHECK_FALSE(s.channels[1].muted);
+
+    toggleSolo(s, 9);
+    CHECK(s.channels[9].solo);
+    CHECK_FALSE(s.channels[9].muted);
+    CHECK(s.channels[0].muted);
+    CHECK(s.channels[1].muted);
+    CHECK_FALSE(s.channels[5].muted);  // channels not in use are left alone
+
+    toggleSolo(s, 0);  // another channel alone
+    CHECK(s.channels[0].solo);
+    CHECK_FALSE(s.channels[9].solo);
+    CHECK_FALSE(s.channels[0].muted);
+    CHECK(s.channels[9].muted);
+
+    toggleSolo(s, 0);  // again: everything on
+    CHECK_FALSE(s.channels[0].solo);
+    for (int c : {0, 1, 9}) CHECK_FALSE(s.channels[(std::size_t)c].muted);
+
+    toggleSolo(s, 1);
+    toggleMute(s, 0);  // a plain click ends the solo
+    CHECK_FALSE(s.channels[1].solo);
+    CHECK_FALSE(s.channels[0].muted);
+}
+
+TEST_CASE("rack: what sounds at the play position") {
+    Song s = makeEmptySong(Target());
+    addNote(editPart(s, 0, 2), note(480, 240, 60));
+    CHECK_FALSE(soundingAt(s, false, 0, 2, 479));
+    CHECK(soundingAt(s, false, 0, 2, 480));
+    CHECK(soundingAt(s, false, 0, 2, 719));
+    CHECK_FALSE(soundingAt(s, false, 0, 2, 720));
+    CHECK_FALSE(soundingAt(s, false, 0, 3, 600));
+    CHECK_FALSE(soundingAt(s, false, 4, 2, 600));
+    // the song places the pattern twice: at 0 and at 1920
+    Clip c;
+    c.start = 1920;
+    addClip(s, c);
+    CHECK(soundingAt(s, true, 0, 2, 600));
+    CHECK(soundingAt(s, true, 0, 2, 1920 + 600));
+    CHECK_FALSE(soundingAt(s, true, 0, 2, 1920 + 100));
+    s.playlist[1].muted = true;
+    CHECK_FALSE(soundingAt(s, true, 0, 2, 1920 + 600));
+}

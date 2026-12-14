@@ -2,16 +2,17 @@
 //
 // The corpus is every .mid file under the folders in the environment variable EDIFON_CORPUS_MIDI (separated by
 // ';', a folder or a file each), or else under the two default folders of the reference material. When none of
-// them exists the corpus tests say so and pass, and the damage test uses a file built in the test.
+// them exists the corpus test says so and passes.
+//
+// Both tests have a short form for every run and a long one for EDIFON_LONG_TESTS=1 (longTests in smf_test_util.h).
+// The damage test always starts from files built here, so that it finds the same things on every machine; the long
+// form adds real files from the corpus and many more damaged copies.
 #include "doctest.h"
 
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
-
-#include <windows.h>
 
 #include "core/smf/ops.h"
 #include "core/smf/smf.h"
@@ -24,68 +25,6 @@ using namespace edifon::core::smf;
 using namespace smftest;
 
 namespace {
-
-bool endsWithMid(const std::wstring& name) {
-    if (name.size() < 4) return false;
-    std::wstring ext = name.substr(name.size() - 4);
-    for (wchar_t& c : ext)
-        if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
-    return ext == L".mid";
-}
-
-void collect(const std::wstring& path, std::vector<std::wstring>* out, int depth) {
-    const DWORD attr = GetFileAttributesW(path.c_str());
-    if (attr == INVALID_FILE_ATTRIBUTES) return;
-    if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-        out->push_back(path);
-        return;
-    }
-    if (depth > 12) return;
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((path + L"\\*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        const std::wstring name = fd.cFileName;
-        if (name == L"." || name == L"..") continue;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
-        const std::wstring full = path + L"\\" + name;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) collect(full, out, depth + 1);
-        else if (endsWithMid(name)) out->push_back(full);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-}
-
-std::vector<std::wstring> corpusFiles() {
-    std::vector<std::wstring> roots;
-    wchar_t env[4096];
-    const DWORD n = GetEnvironmentVariableW(L"EDIFON_CORPUS_MIDI", env, 4096);
-    if (n > 0 && n < 4096) {
-        std::wstring s(env, n);
-        std::size_t start = 0;
-        while (start <= s.size()) {
-            std::size_t end = s.find(L';', start);
-            if (end == std::wstring::npos) end = s.size();
-            if (end > start) roots.push_back(s.substr(start, end - start));
-            start = end + 1;
-        }
-    } else {
-        roots.push_back(L"D:\\GitHub\\edifon-ref\\yamaha");
-        roots.push_back(L"D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones");
-    }
-    std::vector<std::wstring> files;
-    for (const std::wstring& r : roots) collect(r, &files, 0);
-    return files;
-}
-
-bool readFile(const std::wstring& path, Bytes* out) {
-    std::FILE* f = _wfopen(path.c_str(), L"rb");
-    if (f == nullptr) return false;
-    std::uint8_t buf[65536];
-    std::size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) out->insert(out->end(), buf, buf + n);
-    std::fclose(f);
-    return true;
-}
 
 std::size_t totalNotes(const File& f) {
     std::size_t n = 0;
@@ -101,18 +40,24 @@ TEST_CASE("corpus: real MIDI files read without errors and round-trip") {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
     }
-    MESSAGE("MIDI corpus: " << files.size() << " files");
+    // Every file is read. Writing it back in three ways, merging it and its tempo map are checked on every eighth
+    // file, or on all of them in the long form: they test the writer and the operations, for which a spread of
+    // real files serves as well as all of them, and in a debug build they cost most of the time.
+    const std::size_t stride = longTests() ? 1 : 8;
+    MESSAGE("MIDI corpus: " << files.size() << " files, every " << stride << " fully");
     std::size_t formats[3] = {0, 0, 0};
-    for (const std::wstring& path : files) {
-        const std::string name = edifon::platform::narrow(path);
+    for (std::size_t index = 0; index < files.size(); index++) {
+        const std::string name = edifon::platform::narrow(files[index]);
         Bytes data;
-        REQUIRE_MESSAGE(readFile(path, &data), name);
+        REQUIRE_MESSAGE(readFileBytes(files[index], &data), name);
         Findings f;
         const File file = readBytes(data, &f);
         for (const Finding& fi : f.all())
             if (fi.severity == Severity::Error) FAIL_CHECK(name << ": " << fi.code << ": " << fi.detail);
         if (file.tracks.empty()) continue;
         formats[file.format]++;
+
+        if (index % stride != 0) continue;
 
         // read, write, read
         for (int variant = 0; variant < 3; variant++) {
@@ -157,7 +102,8 @@ struct Rng {
     std::size_t below(std::size_t n) { return n == 0 ? 0 : next() % n; }
 };
 
-Bytes syntheticFile() {
+// A format 1 file with running status, tempo and signature changes, notes, controllers and a system exclusive.
+Bytes syntheticFormat1() {
     File f;
     f.format = 1;
     f.division = Division::perQuarter(480);
@@ -179,23 +125,73 @@ Bytes syntheticFile() {
     return write(f, o);
 }
 
+// A format 0 file with SMPTE time in a RIFF wrapper: packets of system exclusive, rare meta events, every kind of
+// channel message.
+Bytes syntheticRiffSmpte() {
+    File f;
+    f.format = 0;
+    f.division = Division::perFrame(25, 40);
+    Track t;
+    t.events.push_back(textEvent(0, meta::kCopyright, "(c) test"));
+    t.events.push_back(keySignature(0, -3, true));
+    t.events.push_back(metaEvent(0, 0x60, bytes({1, 2, 3})));
+    t.events.push_back(sequencerSpecific(0, bytes({0x43, 0x79, 0x06})));
+    t.events.push_back(sysEx(5, 0xF0, bytes({0x43, 0x12, 0x00})));
+    t.events.push_back(sysEx(9, 0xF7, bytes({0x43, 0x12, 0x00, 0xF7})));
+    for (int i = 0; i < 24; i++) {
+        const int ch = i % 16;
+        t.events.push_back(noteOn(10 + i * 20, ch, 40 + i, 100));
+        t.events.push_back(keyPressure(12 + i * 20, ch, 40 + i, 30));
+        t.events.push_back(channelPressure(14 + i * 20, ch, 50));
+        t.events.push_back(pitchBend(16 + i * 20, ch, 8192 + i * 100));
+        t.events.push_back(noteOff(18 + i * 20, ch, 40 + i, 64));
+    }
+    t.events.push_back(endOfTrack(600));
+    f.tracks = {t};
+    WriteOptions o;
+    o.riff = true;
+    return write(f, o);
+}
+
+// A format 2 file built by hand: a long header, an unknown chunk between the tracks, note-ons with velocity 0.
+Bytes syntheticOddChunks() {
+    Bytes b = header(2, 2, 96, 8);
+    b.push_back(0);
+    b.push_back(0);
+    Bytes first = bytes({0x00, 0xFF, 0x03, 0x01, 'A', 0x00, 0x90, 0x3C, 0x40, 0x60, 0x3C, 0x00, 0x00, 0x3E, 0x40, 0x60, 0x3E, 0x00});
+    append(first, endOfTrackBytes());
+    append(b, track(first));
+    append(b, chunk("XFIH", bytes({1, 2, 3, 4, 5})));
+    Bytes second = bytes({0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, 0x00, 0xC1, 0x05, 0x10, 0xB1, 0x07, 0x64, 0x00, 0x91, 0x30, 0x50,
+                          0x83, 0x60, 0x81, 0x30, 0x00});
+    append(second, endOfTrackBytes());
+    append(b, track(second));
+    return b;
+}
+
 }  // namespace
 
 TEST_CASE("damage: flipped, cut and repeated bytes never crash or hang") {
     std::vector<Bytes> bases;
-    bases.push_back(syntheticFile());
-    const std::vector<std::wstring> files = corpusFiles();
-    // up to 8 real files spread over the corpus, none larger than 20000 bytes
-    for (std::size_t i = 0; i < files.size() && bases.size() < 9; i += (files.size() / 8) + 1) {
-        Bytes data;
-        if (readFile(files[i], &data) && data.size() <= 20000) bases.push_back(data);
+    bases.push_back(syntheticFormat1());
+    bases.push_back(syntheticRiffSmpte());
+    bases.push_back(syntheticOddChunks());
+    const bool full = longTests();
+    if (full) {
+        // up to 8 real files spread over the corpus, none larger than 20000 bytes
+        const std::vector<std::wstring> files = corpusFiles();
+        for (std::size_t i = 0; i < files.size() && bases.size() < 11; i += (files.size() / 8) + 1) {
+            Bytes data;
+            if (readFileBytes(files[i], &data) && data.size() <= 20000) bases.push_back(data);
+        }
     }
-    MESSAGE("damage test on " << bases.size() << " base files");
+    const int iterations = full ? 20000 : 400;
+    MESSAGE("damage test: " << iterations << " inputs made from " << bases.size() << " base files");
 
+    // A fixed seed: a failure comes back on the next run, and the short form is the start of the long one.
     Rng rng{0x2545F491u};
-    const auto started = std::chrono::steady_clock::now();
-    std::size_t withTracks = 0;
-    for (int iter = 0; iter < 3000; iter++) {
+    int withTracks = 0;
+    for (int iter = 0; iter < iterations; iter++) {
         Bytes data = bases[rng.below(bases.size())];
         const int edits = 1 + (int)rng.below(4);
         for (int e = 0; e < edits && !data.empty(); e++) {
@@ -245,8 +241,7 @@ TEST_CASE("damage: flipped, cut and repeated bytes never crash or hang") {
             replaceNotes(t, notes);
         }
     }
-    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
-    MESSAGE("damaged inputs that still had tracks: " << withTracks << " of 3000, " << seconds << " s");
-    CHECK(withTracks > 500);
-    CHECK(seconds < 120);
+    MESSAGE("damaged inputs that still had tracks: " << withTracks << " of " << iterations);
+    // most damage leaves something readable, so the checks after the reader did run
+    CHECK(withTracks > iterations / 2);
 }

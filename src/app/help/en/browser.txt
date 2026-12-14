@@ -1,22 +1,39 @@
 @title = Browser
 @keywords = files, folders, search, open, places
 
-The Browser lists the folders where you keep your files, so that a ringtone or a MIDI file is one click away. It is at the left of the window; press [F8] to show or hide it.
+The Browser lists the folders where you keep your files, so that a ringtone or a MIDI file is one click away. It also plays them, and it shelves the voices of Yamaha's voice libraries. It is at the left of the window; press [F8] to show or hide it. The switch at the top, **Files** and **Voices**, chooses which of the two you see.
 
 # Adding folders
 
-At first no folder is shown. **Add a folder** asks for a folder on your computer and lists its files here, in a tree that opens as you click it. **Use the Documents folder** adds your Documents folder, where many programs keep their work. Add as many folders as you like. Right-click a folder you added to read it again (**Refresh**), to **Show in Explorer**, to **Copy path**, or to **Remove from the list**. Nothing is ever deleted from the disk.
+At first no folder is shown. **Add a folder...** asks for a folder on your computer and lists its files here, in a tree that opens as you click it. **Use the Documents folder** adds your Documents folder, where many programs keep their work. Add as many folders as you like. Right-click a folder you added to read it again (**Refresh**), to **Show in Explorer**, to **Copy path**, or to **Remove from the list**. Nothing is ever deleted from the disk.
 
 # Finding and opening
 
-The search field filters the tree to the names that contain what you type, in the folders you have opened and the ones just below them; [Ctrl+F] puts the cursor there. By default only files Edifon can use are shown: ringtones, MIDI files, projects and sounds. Switch on **All files** to see everything.
+The search field filters the tree to the names that contain what you type, in the folders you have opened and the ones just below them; [Ctrl+F] puts the cursor there. By default only files Edifon can use are shown: ringtones, MIDI files, projects, sounds and voice libraries. Switch on **All files** to see everything.
 
-Click a file to hear it, double-click to open it as the tune you work on. Opening replaces the tune, and Edifon asks what to do with unsaved changes first.
+Click a file to hear it, double-click to open it as the tune you work on. Opening replaces the tune, and Edifon asks what to do with unsaved changes first. Ringtones of other makers (.mld, .pmd, .dxm and the like) are listed greyed, with the name of their format at the right; they cannot be heard or opened.
+
+# The player
+
+Under the list is a strip that plays the file you clicked. It has the name of the file, a bar to drag to any place in it with the time beside it, and the buttons Previous, Play or Pause, Stop and Next. Previous and Next walk through the folder of the file and skip what cannot be played. **Loop** plays the file again and again until you stop it. **Play on** goes to the next file of the folder when one ends. The slider sets the volume of what you hear here only; double-click it for full volume. **More** shows **KEY**, which raises or lowers what you hear by semitones, and **SPEED**, which plays faster or slower in percent. Drag up or down on them. A file that cannot be changed in key or speed says so.
+
+The strip plays through the chip's engine, so it needs the engine for the file's chip; see [[trouble-engines]].
+
+# Voices
+
+Switch to **Voices** to see the voices of the voice libraries, as a tree: the folder, the library file with its chip, and the voices in it with their kind (FM with 2 or 4 operators, Wave, AL, Drum). Edifon reads the **Voices folder** beside the program and the folders you add with **Add a folder...**; reading takes a moment and the list says "Still reading the voice files". The search field finds a voice by part of its name.
+
+| What you do | What happens |
+| --- | --- |
+| Click a voice | you hear it. Only FM voices can be heard before they are in a tune; for the others the browser says so, and you give them to a channel and play that |
+| Double-click it, or press [Enter] | the selected channel gets the voice, as one undo step. The status line says which channel plays what now |
+| Drag it onto a channel's name in the [[channels|Channels window]], or anywhere on the [[pianoroll|Piano roll]] | the channel you drop it on gets the voice; on the piano roll, the channel the piano roll shows |
+
+A voice made for another chip is adapted, or refused with a sentence saying why. When no voice library is found, put Yamaha's voice files into the voices folder beside the program, or open [[enginesetup]], which copies them from Yamaha's tools.
 
 # The keys
 
 The arrow keys move through the list, [Right] opens a folder and [Left] closes it, [Page Up], [Page Down], [Home] and [End] jump, and [Enter] opens a file or a folder.
 
-The browser works also on the start page, where it floats at the left. Drag a sound file from it to the [[samples]] window, or a file to [[batch]] or the [[inspector]], to use it there.
+The browser works also on the start page, where it floats at the left. Drag a sound file from it to the [[samples]] window, or a file to [[batch]], to use it there.
 
-> Hearing a file by clicking it needs the engine of its chip; see [[trouble-engines]].

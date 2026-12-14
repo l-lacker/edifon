@@ -38,7 +38,7 @@ The Samples, Speech and Pictures windows have no key; they are in the View menu.
 
 | Keys | What they do |
 | --- | --- |
-| Z to M, with S D G H J | two black and white octaves from C. See [[keyboard]] |
+| Z to M, with S D G H J | the white and black keys of the lower octave, from C. See [[keyboard]] |
 | Q to U, with 2 3 5 6 7 | the octave above |
 | [Page Up] [Page Down] | move the keys an octave up or down |
 | [Backspace] | in step entry, take one step back |
@@ -101,7 +101,7 @@ The Samples, Speech and Pictures windows have no key; they are in the View menu.
 | [Ctrl+F] | go to the search field |
 | Arrow keys | move through the list; [Right] opens a folder and [Left] closes it |
 | [Page Up] [Page Down] [Home] [End] | jump through the list |
-| [Enter] | open the file or the folder |
+| [Enter] | open the file or the folder; in Voices, give the chosen voice to the selected channel |
 
 # In the Inspector, Convert many files and the help
 
@@ -115,5 +115,5 @@ The Samples, Speech and Pictures windows have no key; they are in the View menu.
 
 | Keys | What they do |
 | --- | --- |
-| [Enter] | the main button: OK in Settings and in the small tool boxes, Export in the Export dialog, Close in About |
-| [Esc] | cancel or close; in Settings it puts everything back as it was |
+| [Enter] | the main button: OK in Settings and in the small tool boxes, Export in the Export dialog, Split the tune in Find the patterns, Close in About |
+| [Esc] | cancel or close; in Settings it closes them without keeping the changes you have not applied |

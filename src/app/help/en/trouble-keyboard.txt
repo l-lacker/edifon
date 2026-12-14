@@ -3,8 +3,8 @@
 
 1. Connect the keyboard before you open **Settings**. The list of keyboards is read when the window opens; if you connected it later, close Settings and open it again.
 2. In Settings, on the Sound page, choose the keyboard under **MIDI keyboard**. The setting is kept.
-3. Another program may be holding the keyboard. Windows lets only one program use a MIDI input at a time. Close the other program, then choose the keyboard again.
+3. Another program may be holding the keyboard. Windows lets only one program use a MIDI input at a time. Close the other program, then in Settings choose **None**, press **Apply**, and choose the keyboard again.
 4. Select a channel, then play. The notes sound on the selected channel with its voice. If you hear nothing, see [[trouble-sound]].
-5. If the status bar or a box says that the keyboard could not be opened, it names the reason.
+5. Edifon does not say when a keyboard cannot be opened. If the notes stay silent, quit Edifon, close other music programs, connect the keyboard and start Edifon again.
 
-> Writing what you play on a MIDI keyboard into the pattern does not work reliably yet, even when it sounds. The keyboard of the computer records; see [[keyboard]].
+> What you play on the keyboard can be recorded into the pattern; see [[keyboard]].

@@ -5,9 +5,9 @@ The Channels window is the rack of the tune: one row for every channel that is i
 
 # The top row
 
-The arrows at the left go to the previous or next pattern. The box beside them is the name of the pattern you edit; double-click it to rename it. **Patterns** lists all patterns, so that you can choose another to edit, and **Add pattern** adds an empty one and edits it. **Steps** sets how many steps of the pattern are shown: 16 are one bar, 32 two bars, 64 four bars.
+The arrows at the left go to the previous or next pattern. The box beside them is the name of the pattern you edit; double-click it to rename it. **Patterns** lists all patterns, so that you can choose another to edit, and **Add pattern** adds an empty one and edits it. **Steps** sets the length of the pattern in steps: 16 are one bar, 32 two bars, 64 four bars.
 
-**A long pattern.** An imported tune is one long pattern, longer than 64 steps. The rack then shows it through a window of whole bars. The Steps choice says how many steps the window holds instead of changing the pattern's length, the arrows **Show the bars before these** and **Show the bars after these** page through it, and a display shows which bars you see, as "5-8" with BARS OF and the total. **Follow** keeps the playing bar in view in Pattern mode.
+**A long pattern.** An imported tune is one long pattern, longer than 64 steps. The rack then shows it through a window of whole bars. The Steps choice says how many steps the window holds instead of changing the pattern's length, the arrows **Show the bars before these** and **Show the bars after these** page through it, and a display shows which bars you see, as "5-8" with BARS OF and the total. **Follow** keeps the playing bar in view in Pattern mode. In Song mode, with Follow on, the rack shows the pattern of the clip that is playing, lights its step and pages to its bar; choosing a pattern by hand turns Follow off.
 
 # A row
 
@@ -21,7 +21,9 @@ The arrows at the left go to the previous or next pattern. The box beside them i
 | Lamp, Motor | make the handset's lamp or vibration motor follow this channel. See [[words-lamp]] |
 | Plays | lights while the channel sounds a note |
 
-A drum channel has an arrow at the left of its row that opens a grid with a line for each drum; see [[drums]].
+A drum channel has an arrow at the left of its row that opens a grid with a line for each drum; see [[drums]]. A drum line you add belongs to the tune, so Undo takes it back; a ringtone file cannot keep it, see [[make-file]].
+
+A tune you opened from a ringtone or a MIDI file is one long pattern. **Tools > Find the patterns...** cuts it into the patterns that repeat; see [[patternize]].
 
 # The channel's menu
 
@@ -35,14 +37,14 @@ Right-click the name, or use the small arrow that appears at its right while the
 | Make it a drum channel, Make it a melody channel | says what the keys mean: a drum of a kit, or a pitch. A sentence under the item says what changes |
 | Lamp follows this channel, Motor follows this channel | as the two lamps in the row |
 | Fill every 2, 4 or 8 steps | replaces the steps with a regular beat |
-| Clear notes | removes the channel's notes from this pattern |
+| Clear this pattern's notes | removes the channel's notes from this pattern |
 | Remove channel | takes a channel without notes out of the rack |
 
-Every item is one undo step.
+Every item that changes the tune is one undo step.
 
 # Adding channels
 
-The last row has **Add a channel**. Its menu offers the next free channels and **Add the drum channel**.
+The last row has **Add a channel**. Its menu lists the free channels; the drum channel is shown as **Drums (channel 10)**.
 
 # The keys
 

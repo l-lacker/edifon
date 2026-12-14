@@ -1,0 +1,10 @@
+; F1 on tempo: the help opens on its page (a dialog covers it until it is closed; Escape closes the dialog)
+5 move 1 1
+20 move 148 14
+21 click
+30 move 214 151
+31 click
+50 press f1
+70 press escape
+80 shot out/f1-tempo.png
+90 quit

@@ -224,9 +224,9 @@ void refreshVoice(VoiceCtx& c) {
     } else if (c.target.preset && !c.target.preset->empty()) {
         vi = songVoiceOf(s, c.channel);
         if (vi >= 0 && c.target.preset->size() > 1) {
-            const std::size_t z = (std::size_t)std::max(0, std::min(c.target.presetZone, (int)c.target.preset->size() - 1));
-            const int zv = zoneVoiceOf(s, (*c.target.preset)[z], vi);
-            if (zv >= 0) vi = zv;
+            const std::vector<VoiceZone> zones = zonesOf(s, vi);
+            const int z = std::max(0, std::min(c.target.presetZone, (int)zones.size() - 1));
+            if (!zones.empty()) vi = zones[(std::size_t)z].voice;
         }
     } else if (c.target.voice >= 0 && c.target.voice < (int)s.voices.size() && s.voices[(std::size_t)c.target.voice]) {
         vi = c.target.voice;  // a zone of a multi-zone voice that is not the one the channel names

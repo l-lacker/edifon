@@ -1014,9 +1014,12 @@ void voiceWindow(App& app, bool* open) {
             // a copy just made of the preset compares with the preset
             const CopyNote& n = copyNote();
             if (own0 != nullptr && n.channel == channel && n.voice == ref0.voice && n.preset && !n.preset->empty()) {
-                g.snapshot = (*n.preset)[(std::size_t)std::max(0, std::min(g.zone, (int)n.preset->size() - 1))];
+                const int z = std::max(0, std::min(g.zone, (int)n.preset->size() - 1));
+                g.snapshot = (*n.preset)[(std::size_t)z];
                 g.haveSnapshot = true;
-                g.snapshotVoice = ref0.voice;
+                // the voice of the zone shown, so that the editor below keeps this snapshot
+                const std::vector<VoiceZone> zones = zonesOf(song, ref0.voice);
+                g.snapshotVoice = z < (int)zones.size() ? zones[(std::size_t)z].voice : ref0.voice;
             }
         }
 

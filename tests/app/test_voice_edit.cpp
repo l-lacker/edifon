@@ -209,6 +209,21 @@ TEST_CASE("voice edit: a preset of several zones is copied whole, and the change
     core::setVoiceParam(v, core::VoiceParam::WaveDr, 9);
     CHECK(b.voices.size() == 3);
     CHECK(core::voiceParam(*b.voices[2], core::VoiceParam::WaveDr) == 9);
+    // the same preset made the tune's own on another channel goes to another bank: the zones stay apart
+    b.channels[3].voice = core::VoiceRef::preset(124, 0, 0);
+    VoiceTarget t2 = t;
+    t2.channel = 3;
+    t2.presetZone = 0;
+    v = targetVoice(b, t2);
+    REQUIRE(v != nullptr);
+    core::setVoiceParam(v, core::VoiceParam::WaveAr, 7);
+    REQUIRE(b.voices.size() == 6);
+    CHECK(b.voices[3]->place.bankLsb != b.voices[0]->place.bankLsb);
+    CHECK(zonesOf(b, 0).size() == 3);
+    CHECK(zonesOf(b, 3).size() == 3);
+    CHECK(zonesOf(b, 3)[0].voice == 3);
+    CHECK(core::voiceParam(*b.voices[3], core::VoiceParam::WaveAr) == 7);
+    CHECK(core::voiceParam(*b.voices[0], core::VoiceParam::WaveAr) != 7);
 }
 
 TEST_CASE("voice edit: drum kits are sounds by key, copied to the kit's place") {

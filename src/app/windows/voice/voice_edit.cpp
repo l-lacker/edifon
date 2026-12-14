@@ -58,8 +58,9 @@ core::Voice* targetVoice(core::Song& song, const VoiceTarget& target) {
             own = ref.voice;
         }
         if (zones.size() > 1) {
-            const int idx = voiceAtPlace(song, zones[(std::size_t)zone], own);
-            if (idx >= 0) return &core::editVoice(song, idx);
+            // the copy may have gone to another bank: the zones are the voices from own on, in order
+            const std::vector<VoiceZone> copied = zonesOf(song, own);
+            if (zone < (int)copied.size()) return &core::editVoice(song, copied[(std::size_t)zone].voice);
         }
         return &core::editVoice(song, own);
     }

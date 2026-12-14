@@ -61,7 +61,13 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 #  NTDDI_VERSION         Windows XP SP3.
 set(_edifon_cflags "-march=i686 -mtune=generic -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -DNTDDI_VERSION=0x05010300")
 if(EDIFON_SSE2)
-  string(APPEND _edifon_cflags " -msse2 -mfpmath=sse")
+  # -fno-tree-vectorize -fno-tree-slp-vectorize: GCC 16 places thread_local variables in the native .tls section and
+  # assumes 16-byte alignment for large ones, but the Windows loader allocates each thread's TLS block with only
+  # 8-byte alignment. Auto-vectorised code then stores with movaps to a misaligned address and crashes (measured:
+  # doctest's thread_local objects, and a 5-line repro, in docs/dev/toolchain.md). Scalar SSE maths is unaffected.
+  # -mstackrealign: Windows hands callbacks (thread start, window procedure, audio callback) a stack aligned to only
+  # 4 bytes; realigning keeps any 16-byte stack spill safe.
+  string(APPEND _edifon_cflags " -msse2 -mfpmath=sse -fno-tree-vectorize -fno-tree-slp-vectorize -mstackrealign")
 endif()
 set(CMAKE_C_FLAGS_INIT   "${_edifon_cflags}")
 set(CMAKE_CXX_FLAGS_INIT "${_edifon_cflags}")

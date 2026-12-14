@@ -66,7 +66,10 @@ void srcDestroy(ImFontAtlas*, ImFontConfig* src) {
 // index handed out is GDI's plus one.
 int srcGlyphIndex(ImFontAtlas*, ImFontConfig* src, ImWchar codepoint) {
     SrcData* sd = (SrcData*)src->FontLoaderData;
+#ifdef IMGUI_USE_WCHAR32
+    // GetGlyphIndicesW takes UTF-16 units; with 16-bit ImWchar (our configuration) no larger value can arrive
     if (codepoint > 0xFFFF) return 0;
+#endif
     wchar_t ch = (wchar_t)codepoint;
     WORD index = 0xFFFF;
     SelectObject(sd->dc, sd->probe);

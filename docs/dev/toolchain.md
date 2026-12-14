@@ -75,7 +75,7 @@ Set by `cmake/toolchain-mingw-i686.cmake`:
 | `-DNTDDI_VERSION=0x05010300` | Windows XP SP3. |
 | `-static -static-libgcc -static-libstdc++` | No `libgcc_s_dw2-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll` next to the exe (measured: the probes import only system DLLs). |
 | `-Wl,--major/minor-subsystem-version,5,1`, `--major/minor-os-version,5,1` | The XP loader refuses subsystem version 6.0 (assumed from Microsoft's XP targeting notes; not run on XP). ld's own default is 4.00 (measured), which XP also accepts; 5.01 states the real minimum. |
-| `EDIFON_SSE2=ON` (option, default OFF) | Adds `-msse2 -mfpmath=sse`. Owner decision, see "Open decisions". |
+| `EDIFON_SSE2=ON` (option, default OFF; preset `mingw-i686-sse2`) | Adds `-msse2 -mfpmath=sse -fno-tree-vectorize -fno-tree-slp-vectorize -mstackrealign`. The owner decided that the shipped build stays plain i686 without SSE2 and that the tests must pass both ways, so the SSE2 build is a check build. The vectoriser is off because of the TLS alignment trap (Known traps); `-mstackrealign` because Windows hands callbacks a stack aligned to 4 bytes only (assumed from the x86 Windows calling convention, not measured). |
 
 Not set, on purpose: `-ffunction-sections -Wl,--gc-sections` does not remove the unused ImGui DWM function and
 its `dwmapi.dll` import (measured), so it is no fix for import problems.
@@ -191,7 +191,7 @@ After the patch: 0 violations against both baselines, for the example and for `e
 else the backend needs beyond XP is already looked up at run time (read: `imgui_impl_win32.cpp`): XInput,
 `RtlVerifyVersionInfo`, `shcore.dll` (`SetProcessDpiAwareness`, `GetDpiForMonitor`), `SetProcessDpiAwarenessContext`,
 `SetThreadDpiAwarenessContext`, `GetThreadDpiAwarenessContext`, `AreDpiAwarenessContextsEqual`, `AdjustWindowRectExForDpi`.
-After the patch `third_party/README.md` must list the local change.
+The patch is applied in `third_party/imgui` and listed in `third_party/README.md`.
 
 What the DirectX 9 backend uses (read: `backends/imgui_impl_dx9.cpp`): only `d3d9.dll!Direct3DCreate9` is imported (by the
 example, measured); fixed-function pipeline with `SetPixelShader(nullptr)`/`SetVertexShader(nullptr)`, FVF
@@ -223,10 +223,11 @@ WASAPI is Vista+ and is skipped when `mmdevapi` does not load (assumed). Without
 | user32 / gdi32 / shell newer than XP | Absent from the XP baseline (measured): `SetProcessDPIAware`, `ChangeWindowMessageFilter(Ex)`, `RegisterPowerSettingNotification`, `GetDpiFor*`, `SHGetKnownFolderPath`, `TaskDialog`; the Vista `IFileDialog` COM interface is newer too but invisible in imports; XP has no `dwmapi`, `avrt`, `mmdevapi` or `propsys` at all (measured); `shcore`, `d2d1`, `dwrite` are newer still | Same: run-time lookup or COM with a fallback (`GetOpenFileNameW`, `SHGetFolderPathW` exist on XP). COM interfaces are invisible to the audit. |
 | WinLibs i686 | Its prebuilt `libstdc++.a` and `libgcc_eh.a` contain SSE2 code; every program linked with it needs SSE2 regardless of our flags (measured). | Use the mingw-builds archive named above. |
 | win32 thread model | Vista condition variables in libstdc++ (measured). | Use posix. |
-| x87 excess precision (i686 without SSE2) | A `double` returned in a register can compare unequal to the same value stored in memory (measured with `strtod`). Results can differ from the MSVC build in the last bits. | Tests compare floating point with a tolerance or after storing to a `double`; or decide for SSE2. |
+| x87 excess precision (i686 without SSE2) | A `double` returned in a register can compare unequal to the same value stored in memory (measured with `strtod`; stored to memory the bits are identical). `-fexcess-precision=standard` does not help with values returned by library functions such as `strtod` (measured). On 2026-12-14 the whole unit test program gave the same result in the MSVC, x87 MinGW and SSE2 MinGW builds: 122 test cases, 1407895 assertions, identical messages (measured). `Ini::getDouble` is safe because the parsed value goes through an out-parameter in memory before it is returned. | Tests compare floating point with a tolerance or after storing to a `double`. |
 | Exceptions through Win32 callbacks | A C++ exception thrown in a `WndProc` and caught around `SendMessageW` calls `std::terminate` (measured: exit code 3) because DWARF-2 unwinding cannot pass user32's frames. The same applies to miniaudio's audio callback and any C callback. | Catch everything inside every callback. |
 | `thread_local` with a destructor on old GCC | Crash at exit with GCC 8.1 (measured); fine with 16.2 (measured). | Only an issue if someone downgrades. |
-| Implicit TLS in DLLs | XP does not set up `__declspec(thread)`/static TLS for DLLs loaded with `LoadLibrary` (assumed, well-known XP loader limitation). Our EXE has a TLS directory from winpthreads/emutls, which is fine in an EXE. | Do not build our own DLLs with static TLS. The engine host loads Yamaha's DLLs, which is their business. |
+| Implicit TLS in DLLs | XP does not set up `__declspec(thread)`/static TLS for DLLs loaded with `LoadLibrary` (assumed, well-known XP loader limitation). GCC 16 puts `thread_local` variables into the native `.tls` section (measured: `@secrel32` addressing in the assembly), so our EXEs have a TLS directory; in an EXE that is fine. |
+| Over-aligned `thread_local` with SSE2 | GCC gives large `thread_local` objects 16-byte alignment and, with `-msse2`, initialises them with `movaps`. The Windows loader allocates each thread's TLS block with 8-byte alignment only, so the store faults. Measured: `edifon_tests.exe` of the SSE2 build crashed in doctest's `__tls_init` (`movaps %xmm0,0x110(%eax)`), and a 10-line program with two `thread_local` structs crashed the same way; the second object sat at an address with remainder 8 modulo 16. `-malign-data=abi` and `-mstackrealign` do not help, GCC 16 has no `-femulated-tls` for this target; `-fno-tree-slp-vectorize` (and `-fno-tree-vectorize`) removes the `movaps` and both programs run. The x87 build emits no SSE and is not affected. | Keep the vectoriser off in SSE2 builds (the toolchain file does). Avoid `thread_local` in our own code. | Do not build our own DLLs with static TLS. The engine host loads Yamaha's DLLs, which is their business. |
 | Subsystem version below 6.0 | On Vista and later, Windows reports some window frame metrics differently for programs whose subsystem version is below 6.0 (assumed from DWM documentation; not measured). This cannot be avoided while XP must load the exe. | Compute frame sizes with `AdjustWindowRectEx` at run time, never hard-code them. |
 | `-ffunction-sections -Wl,--gc-sections` | Does not drop an unused function's imports from the PE import table here (measured). | Fix imports at the source. |
 
@@ -291,13 +292,13 @@ for Windows 7, `7z e <iso> JINN/WinSetup/install7.esd` and `boot7x86.wim`, then
 `7z e -r- boot7x86.wim "2\Windows\System32\*.dll" "2\Windows\System32\*.drv"`. Image indexes come from the WIM's
 `[1].xml`.
 
-## Open decisions for the owner
+## Decisions taken
 
-1. **SSE2 or not.** Default here is plain i686 with x87 (runs on Pentium II/III and Athlon XP). `EDIFON_SSE2=ON`
-   gives reproducible double results that match the MSVC build and faster float code, and drops CPUs older than
-   Pentium 4 / Athlon 64. Yamaha's emulator DLLs set their own requirement, which nobody has checked yet.
-2. **Patch ImGui** as described (two functions in `imgui_impl_win32.cpp`, one line in `third_party/CMakeLists.txt`)
-   and record it in `third_party/README.md`. Without it the MinGW `edifon.exe` does not load on XP.
-3. **Size of the baselines in the repository**: about 3950 small text files, 12 MB. They could be cut to the DLLs a
-   desktop program may import (a few dozen) if that is preferred; the audit then reports any other DLL as unknown.
-4. **A real XP SP3 and Windows 7 SP1 run** (virtual machine) before calling the XP goal met.
+The owner decided on 2026-12-14:
+
+1. The shipped build stays plain i686 without SSE2. The `mingw-i686-sse2` preset exists so that the tests are run
+   both ways.
+2. Dear ImGui is patched as described (done, see `third_party/README.md`).
+3. The export baselines were cut to about 60 desktop DLLs per system.
+4. A run on a real Windows XP SP3 or Windows 7 SP1 has to wait. It has **not** been done; every compatibility
+   statement on this page is a static audit plus a run on Windows 11.

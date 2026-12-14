@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 
+#include "core/convert/smaf_media.h"
 #include "core/convert/smaf_source.h"
 #include "core/audio/smafwave.h"
 #include "core/model/edit.h"
@@ -829,11 +830,10 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     song.markers.start = startMs;
     song.markers.stop = stopMs > startMs ? stopMs : pattern->length > endMs && endMs > startMs ? endMs : -1;
 
-    // MEDIA HOOK 1 (smaf_media.h, branch wt/media2): the speech scripts (Mthv) and the pictures (GTR) go into the song
-    // here, before the snapshot, so that SourceFile::imported holds them too and the exporter can tell an edited script
-    // or picture from an unedited one:
-    //     importSmafMedia(file, &song, &fin);
-    // The speech channel's role (Speech) and its start events (the pressure lane) are already made above.
+    // The speech scripts (Mthv) and the pictures (GTR) go into the song here, before the snapshot, so that
+    // SourceFile::imported holds them too and the exporter can tell an edited script or picture from an unedited one
+    // (smaf_media.h). The speech channel's role (Speech) and its start events (the pressure lane) are made above.
+    importSmafMedia(file, &song, &fin);
     source->imported = song;
     song.source = source;
     if (options.afterImport) options.afterImport(song);

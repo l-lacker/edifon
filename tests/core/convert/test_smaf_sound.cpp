@@ -14,6 +14,9 @@
 #include "core/convert/smaf_import.h"
 #include "core/model/edit.h"
 #include "core/model/sample.h"
+#include "core/model/script.h"
+#include "core/gfx/gtr.h"
+#include "core/gfx/gtr_edit.h"
 #include "engine/engine_test_support.h"
 
 using namespace edifon::core;
@@ -249,4 +252,53 @@ TEST_CASE("sound: a sample written to a file comes back with its bytes, and only
         CHECK(again.samples[0]->fileWave != s.fileWave);
         CHECK(again.samples[0]->fileWave.size() == s.fileWave.size());
     }
+}
+
+TEST_CASE("engine: a tune made here with a speech script and a picture carries both, and the engine speaks") {
+    using namespace enginetest;
+    Target t;
+    t.chip = edifon::core::Chip::MA5;
+    Song s = makeEmptySong(t);
+    s.time.setTempoBpm(0, 120.0);
+    Pattern& p = editPattern(s, 0);
+    p.length = s.time.msToTicks(4000.0);
+    s.channels[15].role = ChannelRole::Speech;
+    Script sc;
+    sc.number = 3;
+    sc.text = "HV#J\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF";  // konnichiha
+    sc.dialect = ScriptDialect::Japanese;
+    addScript(s, sc);
+    setControl(editPart(s, 0, 15), kControlChannelPressure, 0, 3);  // starts script 3
+    gfx::GtrTrack pic = gfx::newTrack(120, 130);
+    gfx::TextSettings ts;
+    ts.utf8 = "Hello";
+    bool lossy = false;
+    gfx::addEvent(pic, gfx::sequenceFor(pic, 0x20), 5, 0x40, gfx::textEventBody(pic, ts, &lossy));
+    setGraphics(s, std::make_shared<const gfx::GtrTrack>(pic));
+    Findings f;
+    const Bytes file = exportSmaf(s, SmafExportOptions(), &f);
+    CHECK_MESSAGE(!f.hasErrors(), (f.all().empty() ? std::string() : f.all()[0].detail));
+    REQUIRE(!file.empty());
+    // read back: the script, the start event and the picture
+    const Song back = importSmaf(ByteSpan(file), SmafImportOptions(), nullptr);
+    REQUIRE(back.scripts.size() == 1);
+    CHECK(back.scripts[0]->number == 3);
+    CHECK(back.channels[15].role == ChannelRole::Speech);
+    REQUIRE(back.graphics.get() != nullptr);
+    CHECK(gfx::encodeGtr(*back.graphics) == gfx::encodeGtr(pic));
+    // saved again unchanged: the same file
+    CHECK(exportSmaf(back, SmafExportOptions(), nullptr) == file);
+    // heard: the engine speaks where the same tune without its script is silent
+    if (!haveEngine(edifon::engine::Chip::Ma5)) return;
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(edifon::engine::Chip::Ma5, ClientOptions(), &error), error);
+    const Heard spoken = listen(c, file, 4.0);
+    Song mute = s;
+    mute.scripts.clear();
+    const Heard silent = listen(c, exportSmaf(mute, SmafExportOptions(), nullptr), 4.0);
+    MESSAGE("speech: " << file.size() << " bytes, " << spoken.soundingMs << " ms heard (rms " << (int)spoken.leftRms << "); without the script " << silent.soundingMs << " ms");
+    CHECK(spoken.loaded);
+    CHECK(spoken.soundingMs >= 300.0);
+    CHECK(silent.soundingMs == 0.0);
 }

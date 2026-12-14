@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/audio/smafwave.h"
+#include "core/convert/smaf_media.h"
 #include "core/convert/smaf_source.h"
 #include "core/model/sample.h"
 #include "core/model/compare.h"
@@ -116,7 +117,7 @@ struct TrackOut {
     std::uint64_t startTick = 0, stopTick = 0;  // for the Pro chunk
     std::size_t voiceBytes = 0, waveBytes = 0;
     std::size_t defaultVoices = 0;  // voice definitions taken from the default set
-    // The speech data (Mthv) of the track: filled at MEDIA HOOK 2 below; until then the source track's Mthv is copied.
+    // The speech data (Mthv) of the track, from the song's scripts (smaf_media.h hvChunkData)
     bool hasHv = false;
     Bytes hv;
     bool hasStream = false;   // Mobile Standard: the stream waves (Mtsp) of the song's samples
@@ -1315,12 +1316,14 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         }
     }
     out.setup = setup;
-    // MEDIA HOOK 2 (smaf_media.h, branch wt/media2): the speech data of the track, from the song's scripts:
-    //     const smaf::Chunk* was = spec.source != nullptr ? <source track chunk>.lastChild(smaf::id::kHv) : nullptr;
-    //     out.hv = hvChunkData(song, spec.first, spec.count, was != nullptr ? &was->data : nullptr);
-    //     out.hasHv = !out.hv.empty();
-    // It takes part in sameTrack, so that a track whose only change is a script is written again; trackChunk puts it
-    // where the source track had its Mthv (or after Mtsq). hvChunkData gives the original bytes for unedited scripts.
+    // The speech data of the track from the song's scripts (smaf_media.h; MA-5 and MA-7 speak, smaf-container.md). It
+    // takes part in sameTrack, so a track whose only change is a script is written again; trackChunk puts it where
+    // the source track had its Mthv. hvChunkData gives the source's bytes for unedited scripts.
+    if (spec.number == 6 || spec.number == 7) {
+        const smaf::Chunk* was = source != nullptr && spec.source != nullptr ? source->file.chunks[spec.source->chunkIndex].lastChild(smaf::id::kHv) : nullptr;
+        out.hv = hvChunkData(song, spec.first, spec.count, was != nullptr ? &was->data : nullptr);
+        out.hasHv = !out.hv.empty();
+    }
     // the stream waves of a Mobile Standard track (the one track that carries all channels)
     if (!handy && firstTrack) {
         const audio::WaveTarget wt = spec.number == 6 ? audio::WaveTarget::StreamMa5 : spec.number == 7 ? audio::WaveTarget::StreamMa7 : audio::WaveTarget::StreamMa3;
@@ -1841,7 +1844,7 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
                 else if (k.id == smaf::id::kSetup) setupChunk();
                 else if (k.id == smaf::id::kSequence) sequenceChunk();
                 else if (k.id == smaf::id::kStreamPcm) streamChunk();  // made from the song's samples
-                else if (k.id == smaf::id::kHv && o.hasHv) hvChunk();      // made from the song's scripts (MEDIA HOOK 2)
+                else if (k.id == smaf::id::kHv && (s.number == 6 || s.number == 7)) hvChunk();  // made from the song's scripts
                 else c.children.push_back(k);
             }
         sequenceChunk();
@@ -1862,6 +1865,10 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         out.chunks.push_back(opda);
         countPart(opdaKept);
     }
+    // the pictures (smaf_media.h graphicsChunkData): unedited while the song writes what the imported song writes
+    const Bytes gfx = graphicsChunkData(song);
+    const bool gfxSame = before != nullptr && !options.reencode && gfx == graphicsChunkData(*before);
+    bool gfxPlaced = false;
     std::vector<bool> placed(specs.size(), false);
     std::size_t lastScore = out.chunks.size();
     if (src != nullptr) {
@@ -1869,10 +1876,18 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         for (std::size_t ci2 = 0; ci2 < src->file.chunks.size(); ci2++) {
             const smaf::Chunk& c = src->file.chunks[ci2];
             if (c.id == smaf::id::kContents || c.id == smaf::id::kOptional) continue;
-            // MEDIA HOOK 3 (smaf_media.h): the graphics track. Where the song's pictures are as imported, the chunk c is
-            // written as it is; otherwise graphicsChunkData(song) (empty: none). "As imported" is decided like the
-            // tracks: graphicsChunkData(song) == graphicsChunkData(*before). A song from another file or from no file
-            // gets the chunk from graphicsChunkData(song) after the score tracks.
+            // the graphics track: as it was while the song's pictures write the same, else the song's (none: gone)
+            if (c.hasPrefix(smaf::id::kGraphicsTrack) && c.number() == 0 && !gfxPlaced) {
+                gfxPlaced = true;
+                if (gfxSame) {
+                    out.chunks.push_back(c);
+                    countPart(true);
+                } else if (!gfx.empty()) {
+                    out.chunks.push_back(leaf(smaf::chunkId3("GTR", 0), gfx));
+                    countPart(false);
+                }
+                continue;
+            }
             if (src->audioTrack >= 0 && ci2 == (std::size_t)src->audioTrack) {
                 // the audio track: made from the song's sounds (gone when the song has none)
                 if (haveAtr) {
@@ -1895,7 +1910,7 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             if (!isTrack) out.chunks.push_back(c);
         }
     } else if (song.source != nullptr) {
-        fin.warn("convert.smaf.part_dropped", "the song came from a file for another chip; its graphics, audio, HV and other parts the song has no model for were not written");
+        fin.warn("convert.smaf.part_dropped", "the song came from a file for another chip; its parts the song has no model for (master track, unknown chunks) were not written");
     }
     for (std::size_t i = 0; i < specs.size(); i++)
         if (!placed[i]) {
@@ -1906,6 +1921,11 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     if (haveAtr) {
         // a new audio track, after the score tracks (smaf-audio.md 2.1)
         out.chunks.insert(out.chunks.begin() + (std::ptrdiff_t)lastScore, atr);
+        countPart(false);
+    }
+    if (!gfxPlaced && !gfx.empty()) {
+        // pictures of a song made here or from a file of another chip: after the tracks
+        out.chunks.push_back(leaf(smaf::chunkId3("GTR", 0), gfx));
         countPart(false);
     }
     (void)atrWaveBytes;  // counted with the chunks below

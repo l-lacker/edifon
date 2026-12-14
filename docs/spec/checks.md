@@ -21,7 +21,7 @@ chips play on; there a Warning below is an Error.
 | check.timing.short_note | Warning | a note shorter than the timebase becomes one tick | GL-L p.9-10 | lengthen it |
 | check.timing.long_note | Error | a note longer than 16511 timebase units (MA-2) | Gl100_e p.11 | none |
 | check.timing.off_grid | Advice | times not on the timebase grid are rounded; says by how much at most | Gl121 p.4, GL3 p.6 | none |
-| check.polyphony.fm / pcm / stream / hv / total / four_op / operators | Warning (strict: Error) | notes sounding at once against the mode's limits; a note that ends where another starts does not count; MA-2 counts operators (2 or 4 per note, 32 in all) and 4 operator notes (8) | GL3 p.6, UM5 p.7, GL5 p.7, UM7 p.8, Gl100_e p.4, um132_e p.56 | shorten the earliest note still sounding |
+| check.polyphony.fm / pcm / stream / hv / total / four_op / operators | Warning (strict: Error) | notes sounding at once against the mode's limits; a note that ends where another starts does not count; MA-2 counts operators (2 or 4 per note, 32 in all) and 4 operator notes (8) | GL3 p.6, UM5 p.7, GL5 p.7, UM7 p.8, Gl100_e p.4, um132_e p.56 | cut the earliest notes still sounding off where the overflow begins, one pass over the song; no fix when too many notes begin at one instant |
 | check.voices.count | Error (MA-7: Warning) | more than 128 voices in the song; a drum kit counts one voice per key | UM5 p.47, UM7 p.46, GL-L p.25 | none |
 | check.voices.change_while_sounding | Error (MA-7: Warning) | a voice change while a note of the channel sounds | UM5 p.89, UM-L p.78, Gl100_e p.5 | none |
 | check.voices.change_ignored | Warning | MA-1 keeps only the first voice of a channel | Gl121 p.5 | none |
@@ -29,7 +29,7 @@ chips play on; there a Warning below is an Error.
 | check.controls.unsupported | Warning (strict: Error) | a controller the chip ignores (MA-1: all but modulation; MA-2: only volume, pan, modulation, bend, bend range) | Gl121 p.5, Gl100_e p.5-9, um132_e p.58 | remove the lane |
 | check.controls.invalid_on_role | Warning (strict: Error) | volume, expression, modulation, hold or bend on a stream channel; modulation or hold on a speech channel; bend on an MA-2 drum channel | GL-L p.12-16, GL5 p.14-20 | remove the lane |
 | check.bend.range | Warning (strict: Error) | a bend range above 24 semitones | Gl100_e p.9, GL5 p.18, GL7 p.30 | limit to 24 |
-| check.controls.too_close | Warning | volume, pan or expression changes less than 22 ms before a note (MA-3, MA-5); at the same moment (MA-7) | GL-L p.22, GL3 p.28, GL5 p.32, GL7 p.51 | move 22 ms earlier |
+| check.controls.too_close | Warning | volume, pan or expression changes less than 22 ms before a note (MA-3, MA-5); at the same moment (MA-7); points at tick 0 are the tune's starting state and are not judged | GL-L p.22, GL3 p.28, GL5 p.32, GL7 p.51 | move 22 ms earlier |
 | check.controls.damper_late | Warning | hold on less than 10 ms before a note ends (MA-3) | GL-L p.14 | none |
 | check.mono.late | Warning | mono mode set after the channel's first note | GL5 p.20, GL7 p.33, GL-L p.16 | none |
 | check.mono.simultaneous | Warning | in mono mode, notes within 1.5 ms of each other (MA-3) | GL-L p.16 | none |

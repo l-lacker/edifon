@@ -38,7 +38,7 @@ TEST_CASE("messages have their arguments in and none left over") {
     REQUIRE(i != nullptr);
     const std::string text = issueText(*i);
     CHECK(text.find('{') == std::string::npos);
-    CHECK(text.find("Channel 1 has 1 notes outside the keys MA-3 can play") == 0);
+    CHECK(text.find("Channel 1 has notes outside the keys MA-3 can play on a melody channel (0 to 114): 1 in all, the first at bar 2, beat 1.") == 0);
     CHECK(i->message.find("{0}") != std::string::npos);  // the template stays for translation
     CHECK(i->place.channel == 0);
     CHECK(i->place.tick == 2000);
@@ -222,6 +222,36 @@ TEST_CASE("polyphony: FM notes at once") {
     CHECK(has(checkSong(fm32), "check.polyphony.fm"));
 }
 
+TEST_CASE("polyphony: the fix shortens as many notes as it takes") {
+    Song s = emptySong(Chip::MA3, 0);
+    for (int k = 0; k < 20; k++) put(s, 0, 400 + k, 2000, 40 + k);  // 20 notes that start one tick apart
+    put(s, 1, 600, 2000, 80);
+    const std::vector<Issue> issues = checkSong(s);
+    const Issue* i = find(issues, "check.polyphony.fm");
+    REQUIRE(i != nullptr);
+    CHECK(i->found == 17);  // the first moment over the limit: the 17th note starts
+    const Song f = i->fix.apply(s);
+    CHECK_FALSE(has(checkSong(f), "check.polyphony.fm"));
+}
+
+TEST_CASE("polyphony: notes that all start together cannot be shortened away, so there is no fix") {
+    Song s = emptySong(Chip::MA3, 0);
+    for (int k = 0; k < 17; k++) put(s, 0, 400, 2000, 40 + k);
+    const std::vector<Issue> issues = checkSong(s);
+    const Issue* i = find(issues, "check.polyphony.fm");
+    REQUIRE(i != nullptr);
+    CHECK_FALSE(i->fix.valid());
+    // an earlier note that can give way makes the same overflow fixable
+    Song t = emptySong(Chip::MA3, 0);
+    for (int k = 0; k < 16; k++) put(t, 0, 400, 2000, 40 + k);
+    put(t, 1, 100, 1000, 90);
+    const std::vector<Issue> ti = checkSong(t);
+    const Issue* j = find(ti, "check.polyphony.fm");
+    REQUIRE(j != nullptr);
+    REQUIRE(j->fix.valid());
+    CHECK_FALSE(has(checkSong(j->fix.apply(t)), "check.polyphony.fm"));
+}
+
 TEST_CASE("polyphony: a note that ends where another starts does not sound with it") {
     Song s = emptySong(Chip::MA3, 0);
     for (int k = 0; k < 16; k++) put(s, 0, 400, 400, 40 + k);
@@ -390,6 +420,14 @@ TEST_CASE("a volume change right before a note") {
     put(ma7b, 0, 400, 400, 60);
     control(ma7b, 0, kControlPan, 392, 20);
     CHECK_FALSE(has(checkSong(ma7b), "check.controls.too_close"));
+}
+
+TEST_CASE("controllers at the very start are the tune's setup, not changes") {
+    Song s = emptySong(Chip::MA3);
+    put(s, 0, 0, 400, 60);
+    control(s, 0, kControlVolume, 0, 100);
+    control(s, 0, kControlPan, 0, 64);
+    CHECK_FALSE(has(checkSong(s), "check.controls.too_close"));
 }
 
 TEST_CASE("hold and mono mode timing") {

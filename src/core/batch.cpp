@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <map>
+#include <set>
 
 #include "core/convert/smf_export.h"
 #include "core/convert/smf_import.h"
@@ -56,10 +58,21 @@ std::string join(const std::string& folder, const std::string& name) {
     return folder + sep + name;
 }
 
-// What a file name cannot hold becomes an underscore.
+// What a file name cannot hold becomes an underscore. So do the names Windows keeps for devices (CON, NUL, COM1 and
+// the like, with any extension): "nul.mid" is the null device, and "COM1.edifon" a serial port that may never answer.
+// Trailing dots and spaces, which Windows drops, would make another name than the one shown.
 std::string safeName(std::string s) {
     for (char& c : s)
         if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' || (unsigned char)c < 0x20) c = '_';
+    while (!s.empty() && (s.back() == '.' || s.back() == ' ')) s.back() = '_';
+    std::string device = lower(s.substr(0, s.find('.')));
+    while (!device.empty() && device.back() == ' ') device.pop_back();
+    static const char* const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"};
+    bool reserved = false;
+    for (const char* d : devices) reserved = reserved || device == d;
+    if (device.size() == 4 && (device.compare(0, 3, "com") == 0 || device.compare(0, 3, "lpt") == 0) && device[3] >= '0' && device[3] <= '9')
+        reserved = true;
+    if (reserved) s.insert(0, "_");
     return s;
 }
 
@@ -348,7 +361,21 @@ FileResult skip(FileResult r, const char* code, const char* message, std::vector
 
 void append(std::vector<Change>* to, const std::vector<Change>& from) { to->insert(to->end(), from.begin(), from.end()); }
 
-FileResult processOne(const std::string& path, std::size_t index, const Recipe& recipe, const BatchHooks& hooks) {
+// The places of a run's files: the inputs still to be read and the outputs written so far.
+struct Places {
+    std::function<std::string(const std::string&)> key;
+    std::map<std::string, int> pending;  // key to the number of inputs still to come with it
+    std::set<std::string> written;
+};
+
+std::string plainKey(const std::string& path) {
+    std::string k = lower(path);
+    for (char& c : k)
+        if (c == '/') c = '\\';
+    return k;
+}
+
+FileResult processOne(const std::string& path, std::size_t index, const Recipe& recipe, const BatchHooks& hooks, Places& places) {
     FileResult r;
     r.input = path;
     const FileKind kind = kindOfPath(path);
@@ -360,6 +387,16 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
         if (recipe.onExists == OnExists::Skip) return skip(r, "batch.skip.exists", "{0} exists already", {out});
         if (recipe.onExists == OnExists::Number) out = numberedPath(out, hooks.fileExists);
     }
+    // Overwriting may not reach a file this run has still to read (it would be read changed, and its own content lost)
+    // or one an earlier file of the run wrote. Writing over the input being read is the user's choice.
+    const std::string outKey = places.key(out);
+    if (outKey != places.key(path)) {
+        const std::map<std::string, int>::const_iterator p = places.pending.find(outKey);
+        if (p != places.pending.end() && p->second > 0)
+            return fail(r, "batch.fail.input_ahead", "{0} was not written: it is one of the files this run has still to read", {out});
+    }
+    if (places.written.count(outKey) != 0)
+        return fail(r, "batch.fail.written_twice", "{0} was not written: an earlier file of this run was written there", {out});
 
     // read
     if (!hooks.readFile) return fail(r, "batch.fail.read", "The file could not be read: {0}", {"no way to read files was given"});
@@ -415,6 +452,7 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
     const std::string folder = folderOf(out);
     if (!folder.empty() && hooks.makeFolder && !hooks.makeFolder(folder, &error)) return fail(r, "batch.fail.folder", "The folder {0} could not be made: {1}", {folder, error});
     if (!hooks.writeFile(out, bytes, &error)) return fail(r, "batch.fail.write", "{0} could not be written: {1}", {out, error});
+    places.written.insert(outKey);
 
     r.status = FileResult::Status::Done;
     r.output = out;
@@ -428,15 +466,29 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
 
 BatchReport runBatch(const std::vector<std::string>& inputs, const Recipe& recipe, const BatchHooks& hooks) {
     BatchReport report;
+    Places places;
+    places.key = hooks.placeKey ? hooks.placeKey : plainKey;
+    std::vector<std::string> keys;
+    keys.reserve(inputs.size());
+    for (const std::string& in : inputs) {
+        keys.push_back(places.key(in));
+        places.pending[keys.back()]++;
+    }
+    std::set<std::string> seen;
     for (std::size_t i = 0; i < inputs.size(); i++) {
         FileResult r;
+        places.pending[keys[i]]--;
         if (report.cancelled || (hooks.cancelled && hooks.cancelled())) {
             report.cancelled = true;
             r.input = inputs[i];
             r = skip(r, "batch.skip.cancelled", "The run was stopped before this file", {});
+        } else if (!seen.insert(keys[i]).second) {
+            // a folder and a file in it, or one file by two names: read once
+            r.input = inputs[i];
+            r = skip(r, "batch.skip.duplicate", "{0} is in the list already", {inputs[i]});
         } else {
             if (hooks.progress) hooks.progress(i, inputs.size(), inputs[i]);
-            r = processOne(inputs[i], i, recipe, hooks);
+            r = processOne(inputs[i], i, recipe, hooks, places);
         }
         switch (r.status) {
             case FileResult::Status::Done: report.done++; break;

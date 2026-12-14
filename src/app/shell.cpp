@@ -653,11 +653,15 @@ void toolbar(App& a) {
         // drag downwards (half a beat per pixel) rounded back up and never moved.
         static float s_dragBpm = 0.0f;
         static bool s_dragging = false;
+        // the drag's own gesture: one begun by another (a recording pass) is never written into, which would rebuild
+        // the song from that gesture's start and drop what it showed
+        static bool s_tempoGesture = false;
         float bpm = s_dragging ? s_dragBpm : (have ? (float)a.doc.song().time.bpmAt(0) : 120.0f);
         if (lcdDrag("##tempo", &bpm, 20, 400, 0.5f, "%.0f", 40, captions ? TR("TEMPO") : nullptr)) {
             const float rounded = std::floor(bpm + 0.5f);
             if (ImGui::IsItemActive()) {
-                if (!a.doc.inGesture()) a.doc.beginGesture("Change tempo");
+                if (!s_tempoGesture || !a.doc.inGesture()) a.doc.beginGesture("Change tempo");
+                s_tempoGesture = true;
                 a.doc.gestureEdit([&](core::Song& s) { s.time.setTempoBpm(0, rounded); });
             } else {
                 // the wheel: one step each, no drag that would end a gesture
@@ -666,7 +670,10 @@ void toolbar(App& a) {
         }
         s_dragging = ImGui::IsItemActive();
         s_dragBpm = bpm;
-        if (ImGui::IsItemDeactivated() && a.doc.inGesture()) a.doc.endGesture();
+        if (ImGui::IsItemDeactivated() && s_tempoGesture) {
+            if (a.doc.inGesture()) a.doc.endGesture();
+            s_tempoGesture = false;
+        }
         hint(TR("Tempo in beats per minute: drag up or down"));
         ImGui::SameLine(0, compact ? px(3) : px(10));
         toolbarDivider();

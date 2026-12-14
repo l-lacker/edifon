@@ -330,6 +330,32 @@ void formatPosition(const App& a, char* out, std::size_t size) {
     std::snprintf(out, size, "%d:%02d.%03d", (int)(ms / 60000), (int)(ms / 1000 % 60), (int)(ms % 1000));
 }
 
+// How much the toolbar leaves out when the window is narrow (or a language makes it wide). Each step gives way to
+// the one before it, so that nothing ever overlaps:
+//   0  everything;  1  the window buttons as pictures without their names;  2  the displays without captions and
+//   the problem count without words;  3  a short level meter;  4  no level meter;  5  no window buttons (the View
+//   menu and the function keys still open the windows).
+// The width each step needs is measured when it is drawn and remembered for the current scale and language.
+struct ToolbarFit {
+    int level = 0;
+    float needed[6] = {0, 0, 0, 0, 0, 0};
+    float scale = 0.0f;
+    std::string language;
+};
+ToolbarFit g_fit;
+
+int toolbarLevel(float avail) {
+    if (g_fit.scale != theme().scale || g_fit.language != language()) {
+        g_fit = ToolbarFit();
+        g_fit.scale = theme().scale;
+        g_fit.language = language();
+    }
+    int level = 0;
+    while (level < 5 && g_fit.needed[level] > avail) level++;
+    g_fit.level = level;
+    return level;
+}
+
 void toolbar(App& a) {
     const Theme& t = theme();
     ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -347,6 +373,8 @@ void toolbar(App& a) {
         dl->AddRectFilled(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y), t.c.outline);
         const float gap = px(3);
         const bool have = a.haveDocument;
+        const int level = toolbarLevel(ImGui::GetWindowWidth());
+        const bool captions = level < 2;
 
         if (iconButton("##new", Icon::New)) newTune(a);
         hint(TR("New: start an empty tune (Ctrl+N)"));
@@ -393,7 +421,7 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(10));
         char pos[32];
         formatPosition(a, pos, sizeof pos);
-        lcd("##time", pos, 86, TR("TIME"));
+        lcd("##time", pos, 86, captions ? TR("TIME") : nullptr);
         hint(TR("Position in the tune: minutes, seconds, milliseconds"));
         ImGui::SameLine(0, px(4));
         // While dragging, the display keeps the unrounded value: read back from the rounded song every frame, a slow
@@ -401,7 +429,7 @@ void toolbar(App& a) {
         static float s_dragBpm = 0.0f;
         static bool s_dragging = false;
         float bpm = s_dragging ? s_dragBpm : (have ? (float)a.doc.song().time.bpmAt(0) : 120.0f);
-        if (lcdDrag("##tempo", &bpm, 20, 400, 0.5f, "%.0f", 40, TR("TEMPO"))) {
+        if (lcdDrag("##tempo", &bpm, 20, 400, 0.5f, "%.0f", 40, captions ? TR("TEMPO") : nullptr)) {
             const float rounded = std::floor(bpm + 0.5f);
             if (ImGui::IsItemActive()) {
                 if (!a.doc.inGesture()) a.doc.beginGesture("Change tempo");
@@ -421,19 +449,22 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(6));
         chipButton(a, 78);
         ImGui::SameLine(0, px(4));
-        problemsLight(a);
+        problemsLight(a, captions);
         ImGui::SameLine(0, px(6));
-        lcd("##voices", "0/40", 50, TR("VOICES"));
+        lcd("##voices", "0/40", 50, captions ? TR("VOICES") : nullptr);
         hint(TR("Voices sounding now, and the most this chip can play at once"));
         ImGui::SameLine(0, px(4));
-        lcd("##size", "0 B", 56, TR("SIZE"));
+        lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
         hint(TR("Size of the finished file"));
-        ImGui::SameLine(0, px(8));
-        ImGui::BeginGroup();
-        ImGui::Dummy(ImVec2(0, px(2)));
-        meter("##out", 0.0f, 0.0f, false, false, ImVec2(110, 16));
-        ImGui::EndGroup();
-        hint(TR("Output level of the chip. The red lamps light when it clips"));
+        if (level < 4) {
+            ImGui::SameLine(0, px(8));
+            ImGui::BeginGroup();
+            // centred on the height of the buttons
+            ImGui::Dummy(ImVec2(0, std::floor((t.rowHeight + px(2) - px(16)) * 0.5f) - ImGui::GetStyle().ItemSpacing.y));
+            meter("##out", 0.0f, 0.0f, false, false, ImVec2(level < 3 ? 110.0f : 56.0f, 16));
+            ImGui::EndGroup();
+            hint(TR("Output level of the chip. The red lamps light when it clips"));
+        }
         ImGui::SameLine(0, px(8));
         lamp("##led", t.c.accent, 0.0f);
         hint(TR("The handset's lamp, as this tune drives it"));
@@ -451,13 +482,16 @@ void toolbar(App& a) {
             {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)")},
             {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
         };
-        const float avail = ImGui::GetWindowWidth() - (ImGui::GetItemRectMax().x - p0.x) - px(16);
+        const float leftEnd = ImGui::GetItemRectMax().x - p0.x;
+        const float avail = ImGui::GetWindowWidth() - leftEnd - px(16);
         float wordsW = 0.0f;
         for (const WindowButton& b : buttons) wordsW += ImGui::CalcTextSize(b.name).x + px(16) + px(5) + px(22) + gap;
-        const bool words = wordsW <= avail;  // words when there is room, pictures alone when not
+        const bool words = level < 1;  // words when there is room, pictures alone when not
         const float iconsW = (float)(sizeof buttons / sizeof buttons[0]) * (t.rowHeight + px(2) + gap);
         const float total = words ? wordsW : iconsW;
-        if (total <= avail) {
+        const bool show = level < 5;
+        g_fit.needed[level] = leftEnd + (show ? px(16) + total : 0.0f) + px(8);
+        if (show && total <= avail) {
             ImGui::SameLine(ImGui::GetWindowWidth() - total - px(8) + gap);
             for (const WindowButton& b : buttons) {
                 ImGui::PushID(b.name);

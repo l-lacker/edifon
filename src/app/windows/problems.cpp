@@ -333,7 +333,7 @@ void problemsWindow(App& app, bool* open) {
 }
 
 // The lamp in the toolbar: its colour is the worst kind of problem; the words beside it when there is room.
-void problemsLight(App& app) {
+void problemsLight(App& app, bool allowWords) {
     const Theme& t = theme();
     refresh(app);
     const problems::Result& res = g_cache.result();
@@ -346,16 +346,14 @@ void problemsLight(App& app) {
 
     char words[48] = "";
     const int count = res.errors + res.warnings + res.advice;
-    // The toolbar has more to show to the right (about 520 pixels at 100 %); the words only when they fit besides it.
-    if (light == problems::Light::Amber || light == problems::Light::Red) std::snprintf(words, sizeof words, count == 1 ? TR("%d problem") : TR("%d problems"), count);
-    const float wordsW = words[0] != 0 ? ImGui::CalcTextSize(words).x + px(4.0f) : 0.0f;
-    const bool room = ImGui::GetContentRegionAvail().x - wordsW > px(520.0f);
-    const float textW = room ? wordsW : 0.0f;
+    // the toolbar says whether there is room for the words (it leaves them out when the window is narrow)
+    if (allowWords && (light == problems::Light::Amber || light == problems::Light::Red)) std::snprintf(words, sizeof words, count == 1 ? TR("%d problem") : TR("%d problems"), count);
+    const float textW = words[0] != 0 ? ImGui::CalcTextSize(words).x + px(4.0f) : 0.0f;
 
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return;
     const float lampW = px(4.5f) * 2.0f + px(10.0f);
-    const ImVec2 size(lampW + textW, t.rowHeight);
+    const ImVec2 size(lampW + textW, t.rowHeight + px(2.0f));  // as high as the toolbar's buttons
     const ImVec2 pos = window->DC.CursorPos;
     const ImRect bb(pos, pos + size);
     const ImGuiID id = window->GetID("##problems");

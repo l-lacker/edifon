@@ -233,7 +233,7 @@ static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool ho
 }
 
 static float lcdHeight() {
-    return theme().rowHeight + px(4.0f);
+    return theme().rowHeight + px(2.0f);  // as high as a tool button, so that a toolbar's row has one height
 }
 
 static ImVec2 lcdSize(const char* text, float widthAt100, const char* caption = nullptr) {

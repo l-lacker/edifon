@@ -30,7 +30,7 @@ void helpWindow(App& app, bool* open);
 
 // The toolbar's light for the state of the tune: green when nothing is wrong for its chip, amber for warnings, red
 // when the file would not play. A click opens the Problems window.
-void problemsLight(App& app);
+void problemsLight(App& app, bool words = true);
 
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
 void exportDialog(App& app, bool* open);

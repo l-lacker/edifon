@@ -731,6 +731,7 @@ LFO speed = Скорость LFO
 Use this pan = Использовать это панорамирование
 Drum key = Клавиша ударного
 Built-in wave %d = Встроенная волна %d
+%s (built-in wave %d) = %s (встроенная волна %d)
 %s (wave %d of the tune) = %s (волна %d мелодии)
 Wave %d of the tune = Волна %d мелодии
 Wave %d of the tune (missing) = Волна %d мелодии (нет)

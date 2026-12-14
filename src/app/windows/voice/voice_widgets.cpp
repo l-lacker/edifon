@@ -10,6 +10,7 @@
 #include "app/windows/voice/voice_model.h"
 #include "core/model/edit.h"
 #include "core/model/sample.h"
+#include "core/presets.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
@@ -835,17 +836,23 @@ const core::Sample* voiceSample(const core::Song& song, int waveId) {
 }
 
 int romWaves(core::Chip chip) {
-    return chip == core::Chip::MA7 ? 29 : 7;  // docs/spec/smaf-voices.md 3.2.4, 3.3.3
+    return core::romWaveCount(chip);
+}
+
+// "Kick (built-in wave 0)", or "Built-in wave 9" when the wave has no name.
+std::string romWaveText(core::Chip chip, int id) {
+    char text[96];
+    const char* name = core::romWaveName(chip, id);
+    if (name[0] != 0) std::snprintf(text, sizeof text, TR("%s (built-in wave %d)"), name, id);
+    else std::snprintf(text, sizeof text, TR("Built-in wave %d"), id);
+    return text;
 }
 
 // What the wave chooser shows for the voice's wave.
 std::string waveText(const VoiceCtx& c) {
     const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
     char text[160];
-    if (core::voiceParam(c.voice, VoiceParam::WaveRom) != 0) {
-        std::snprintf(text, sizeof text, TR("Built-in wave %d"), id);
-        return text;
-    }
+    if (core::voiceParam(c.voice, VoiceParam::WaveRom) != 0) return romWaveText(c.voice.chip, id);
     const core::Sample* s = voiceSample(c.app->doc.song(), id);
     if (s != nullptr && !s->name.empty()) std::snprintf(text, sizeof text, TR("%s (wave %d of the tune)"), s->name.c_str(), id);
     else if (s != nullptr) std::snprintf(text, sizeof text, TR("Wave %d of the tune"), id);
@@ -879,10 +886,9 @@ void waveChooser(VoiceCtx& c, float width) {
         ImGui::TextUnformatted(TR("Built into the chip"));
         ImGui::PopStyleColor();
         for (int i = 0; i < romWaves(c.voice.chip); i++) {
-            char item[64];
-            std::snprintf(item, sizeof item, TR("Built-in wave %d"), i);
+            const std::string item = romWaveText(c.voice.chip, i);
             ImGui::PushID(i);
-            if (ImGui::Selectable(item, rom && id == i, 0, ImVec2(px(220.0f), 0))) chooseWave(c, true, i);
+            if (ImGui::Selectable(item.c_str(), rom && id == i, 0, ImVec2(px(220.0f), 0))) chooseWave(c, true, i);
             ImGui::PopID();
         }
         ImGui::Separator();

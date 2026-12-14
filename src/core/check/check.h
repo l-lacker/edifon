@@ -80,6 +80,16 @@ struct CheckOptions {
 // thousand notes and a few tens of milliseconds for twenty thousand (tests/core/check/test_check_speed.cpp).
 std::vector<Issue> checkSong(const Song& song, const CheckOptions& options = CheckOptions());
 
+// Does the chip keep changes of this control? Gl121 p.5 (MA-1: modulation only), Gl100_e p.5-9 and um132_e p.58
+// (MA-2), GL-L p.8, GL5 p.9, GL7 p.21 (the rest); fine and coarse tune are MA-7 messages (GL7 p.30). Bank select is
+// kept everywhere. The rules and the fit (core/convert/fit.h) both ask here.
+bool controlKept(Chip chip, ControlId control);
+
+// Changes of a control that do nothing on a channel of this role: volume, expression, modulation, hold, bend and mono
+// on a recorded sound channel (GL-L p.12-16, GL5 p.14-20); modulation, hold and mono on a speech channel (GL5 p.14,
+// p.16); pitch bend on an MA-2 drum channel (Gl100_e p.9).
+bool controlUselessOnRole(Chip chip, ChannelRole role, ControlId control);
+
 // What kind of voice sounds on a channel. This is the one place that decides it: until voices are merged into the
 // song, presets count as FM (4 operator for an MA-2 preset of bank LSB 1), a drum channel plays sampled drums on
 // every chip that has sampled voices (FM drums on MA-1 and MA-2), an audio channel plays a stream, a speech

@@ -1,4 +1,5 @@
 #include "app/windows/export/ringtone_export.h"
+#include "app/windows/export/ringtone_names.h"
 
 #include <cstdio>
 
@@ -125,7 +126,7 @@ std::vector<const char*> projectOnlyThings(const Song& song) {
     std::vector<const char*> out;
     if (song.patterns.size() > 1 || song.playlist.size() > 1) out.push_back("patterns and the playlist");
     bool names = false;
-    for (const core::Channel& c : song.channels) names = names || !c.name.empty() || c.color != 0;
+    for (int ch = 0; ch < (int)song.channels.size(); ch++) names = names || channelHasOwnName(song, ch) || song.channels[(std::size_t)ch].color != 0;
     if (names) out.push_back("channel names and colours");
     bool lines = false;
     for (const core::Channel& c : song.channels) lines = lines || !c.drumLines.empty();

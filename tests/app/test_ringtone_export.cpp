@@ -4,6 +4,7 @@
 
 #include "app/windows/export/ringtone_export.h"
 #include "core/model/edit.h"
+#include "core/presets.h"
 #include "core/model/sample.h"
 
 using namespace edifon;
@@ -198,4 +199,16 @@ TEST_CASE("ringtone export: a recorded sound that did not reach the file is said
         for (const std::string& n : p.notes) said = said || n.find("recorded sound") != std::string::npos;
         CHECK(said);
     }
+}
+
+TEST_CASE("ringtone export: names the program gave by itself are not something a ringtone loses") {
+    Song s = tune();
+    s.channels[0].name = "Sound";
+    CHECK(projectOnlyThings(s).empty());
+    s.channels[0].name = "Sounds";
+    CHECK(projectOnlyThings(s).empty());
+    s.channels[0].name = core::voiceLabel(s, s.channels[0].voice);
+    CHECK(projectOnlyThings(s).empty());
+    s.channels[0].name = "My lead";
+    CHECK(projectOnlyThings(s).size() == 1);
 }

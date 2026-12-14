@@ -96,9 +96,21 @@ void hintsNewFrame() {
 }
 
 void hint(const char* text) {
-    if (text == nullptr) return;
+    if (text == nullptr || *text == 0) return;
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || ImGui::IsItemActive())
         std::snprintf(g_hintNext, sizeof g_hintNext, "%s", text);
+    // The same sentence at the mouse after a moment, for those who do not look at the bottom of the window.
+    // Not while the item is being dragged: knobs and displays show their value there.
+    if (!ImGui::IsItemActive() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(8.0f), px(5.0f)));
+        if (ImGui::BeginTooltip()) {
+            ImGui::PushTextWrapPos(px(360.0f));
+            ImGui::TextUnformatted(text);
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+        ImGui::PopStyleVar();
+    }
 }
 
 const char* currentHint() {
@@ -176,9 +188,23 @@ bool lampToggle(const char* strId, bool* on, ImU32 color) {
     return pressed;
 }
 
-static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot) {
+static float lcdCaptionWidth(const char* caption) {
+    if (caption == nullptr || *caption == 0) return 0.0f;
+    ImGui::PushFont(nullptr, theme().f.smallSize * 0.86f);
+    const float w = ImGui::CalcTextSize(caption).x + px(7.0f);
+    ImGui::PopFont();
+    return w;
+}
+
+static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot, const char* caption = nullptr) {
     const Theme& t = theme();
     drawSurface(dl, bb.Min, bb.Max, Surface::Inset, hot ? lighten(t.c.lcdBack, 0.04f) : t.c.lcdBack, t.rounding);
+    if (caption != nullptr && *caption != 0) {
+        // what the number is, printed small on the glass as on a hardware display
+        ImGui::PushFont(nullptr, t.f.smallSize * 0.86f);
+        drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(4.0f), 1.0f), mix(t.c.lcdBack, t.c.lcdText, 0.55f), caption, ImVec2(0.0f, 0.5f));
+        ImGui::PopFont();
+    }
     ImGui::PushFont(t.f.lcd, t.f.lcdSize);
     drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), t.c.lcdText, text, ImVec2(1.0f, 0.5f));
     ImGui::PopFont();
@@ -188,33 +214,23 @@ static float lcdHeight() {
     return theme().rowHeight + px(4.0f);
 }
 
-static ImVec2 lcdSize(const char* text, float widthAt100) {
+static ImVec2 lcdSize(const char* text, float widthAt100, const char* caption = nullptr) {
     const Theme& t = theme();
-    float w = px(widthAt100);
+    float w = px(widthAt100) + lcdCaptionWidth(caption);
     if (widthAt100 <= 0.0f) {
         ImGui::PushFont(t.f.lcd, t.f.lcdSize);
-        w = ImGui::CalcTextSize(text).x + px(14.0f);
+        w = ImGui::CalcTextSize(text).x + px(14.0f) + lcdCaptionWidth(caption);
         ImGui::PopFont();
     }
     return ImVec2(w, lcdHeight());
-}
-
-static void lcdCaption(const char* caption, const ImRect& bb) {
-    if (caption == nullptr || *caption == 0) return;
-    const Theme& t = theme();
-    ImGui::PushFont(nullptr, t.f.smallSize);
-    const ImVec2 cs = ImGui::CalcTextSize(caption);
-    ImGui::GetWindowDrawList()->AddText(ImVec2(std::floor(bb.Min.x + (bb.GetWidth() - cs.x) * 0.5f), bb.Max.y + px(1.0f)), t.c.textDim, caption);
-    ImGui::PopFont();
 }
 
 void lcd(const char* strId, const char* text, float widthAt100, const char* caption) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return;
     ImRect bb;
-    if (!place(lcdSize(text, widthAt100), window->GetID(strId), &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return;
-    lcdFrame(window->DrawList, bb, text, false);
-    lcdCaption(caption, bb);
+    if (!place(lcdSize(text, widthAt100, caption), window->GetID(strId), &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return;
+    lcdFrame(window->DrawList, bb, text, false, caption);
 }
 
 bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perPixel, const char* format, float widthAt100, const char* caption) {
@@ -224,7 +240,7 @@ bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perP
     char text[48];
     std::snprintf(text, sizeof text, format, *value);
     ImRect bb;
-    if (!place(lcdSize(text, widthAt100), id, &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return false;
+    if (!place(lcdSize(text, widthAt100, caption), id, &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return false;
     bool hovered = false, held = false;
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     bool changed = false;
@@ -247,8 +263,7 @@ bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perP
         }
     }
     std::snprintf(text, sizeof text, format, *value);
-    lcdFrame(window->DrawList, bb, text, hovered || held);
-    lcdCaption(caption, bb);
+    lcdFrame(window->DrawList, bb, text, hovered || held, caption);
     ImGui::RenderNavCursor(bb, id);
     return changed;
 }

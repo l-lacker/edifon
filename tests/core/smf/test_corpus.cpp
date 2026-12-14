@@ -4,9 +4,9 @@
 // ';', a folder or a file each), or else under the two default folders of the reference material. When none of
 // them exists the corpus test says so and passes.
 //
-// Both tests have a short form for every run and a long one for EDIFON_LONG_TESTS=1 (see long_tests.h). The damage
-// test always starts from files built here, so that it finds the same things on every machine; the long form adds
-// real files from the corpus and many more damaged copies.
+// Both tests have a short form for every run and a long one for EDIFON_LONG_TESTS=1 (longTests in smf_test_util.h).
+// The damage test always starts from files built here, so that it finds the same things on every machine; the long
+// form adds real files from the corpus and many more damaged copies.
 #include "doctest.h"
 
 #include <cstdio>
@@ -17,52 +17,14 @@
 #include "core/smf/ops.h"
 #include "core/smf/smf.h"
 #include "core/smf/tempo.h"
-#include "long_tests.h"
-#include "platform/file.h"
-#include "platform/path.h"
+#include "platform/win32_util.h"
 #include "smf_test_util.h"
 
 using namespace edifon::core;
 using namespace edifon::core::smf;
 using namespace smftest;
-using edifon::testing::longTests;
 
 namespace {
-
-void collect(const std::string& path, std::vector<std::string>* out, int depth) {
-    if (edifon::platform::fileExists(path)) {
-        out->push_back(path);
-        return;
-    }
-    std::vector<edifon::platform::DirEntry> entries;
-    if (depth > 12 || !edifon::platform::listDir(path, &entries)) return;
-    for (const edifon::platform::DirEntry& e : entries) {
-        const std::string full = edifon::platform::join(path, e.name);
-        if (e.isDir) collect(full, out, depth + 1);
-        else if (edifon::platform::extension(e.name) == ".mid") out->push_back(full);
-    }
-}
-
-std::vector<std::string> corpusFiles() {
-    std::vector<std::string> roots;
-    const char* env = std::getenv("EDIFON_CORPUS_MIDI");
-    if (env != nullptr && *env != 0) {
-        const std::string s(env);
-        std::size_t start = 0;
-        while (start <= s.size()) {
-            std::size_t end = s.find(';', start);
-            if (end == std::string::npos) end = s.size();
-            if (end > start) roots.push_back(s.substr(start, end - start));
-            start = end + 1;
-        }
-    } else {
-        roots.push_back("D:\\GitHub\\edifon-ref\\yamaha");
-        roots.push_back("D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones");
-    }
-    std::vector<std::string> files;
-    for (const std::string& r : roots) collect(r, &files, 0);
-    return files;
-}
 
 std::size_t totalNotes(const File& f) {
     std::size_t n = 0;
@@ -73,7 +35,7 @@ std::size_t totalNotes(const File& f) {
 }  // namespace
 
 TEST_CASE("corpus: real MIDI files read without errors and round-trip") {
-    const std::vector<std::string> files = corpusFiles();
+    const std::vector<std::wstring> files = corpusFiles();
     if (files.empty()) {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
@@ -85,10 +47,9 @@ TEST_CASE("corpus: real MIDI files read without errors and round-trip") {
     MESSAGE("MIDI corpus: " << files.size() << " files, every " << stride << " fully");
     std::size_t formats[3] = {0, 0, 0};
     for (std::size_t index = 0; index < files.size(); index++) {
-        const std::string& name = files[index];
+        const std::string name = edifon::platform::narrow(files[index]);
         Bytes data;
-        std::string error;
-        REQUIRE_MESSAGE(edifon::platform::readFile(name, &data, &error), error);
+        REQUIRE_MESSAGE(readFileBytes(files[index], &data), name);
         Findings f;
         const File file = readBytes(data, &f);
         for (const Finding& fi : f.all())
@@ -218,10 +179,10 @@ TEST_CASE("damage: flipped, cut and repeated bytes never crash or hang") {
     const bool full = longTests();
     if (full) {
         // up to 8 real files spread over the corpus, none larger than 20000 bytes
-        const std::vector<std::string> files = corpusFiles();
+        const std::vector<std::wstring> files = corpusFiles();
         for (std::size_t i = 0; i < files.size() && bases.size() < 11; i += (files.size() / 8) + 1) {
             Bytes data;
-            if (edifon::platform::readFile(files[i], &data, nullptr) && data.size() <= 20000) bases.push_back(data);
+            if (readFileBytes(files[i], &data) && data.size() <= 20000) bases.push_back(data);
         }
     }
     const int iterations = full ? 20000 : 400;

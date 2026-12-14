@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include "platform/crash.h"
 #include "platform/win32_util.h"
 
 namespace {
@@ -44,6 +45,7 @@ int echoWide() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    edifon::platform::noErrorDialogs();  // a failed assertion ends the run with a message, not with a box
     if (argc >= 2) {
         if (std::strcmp(argv[1], "--edifon-echo-argv") == 0) return echoArgv(argc, argv);
         if (std::strcmp(argv[1], "--edifon-echo-wide") == 0) return echoWide();

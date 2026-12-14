@@ -1,0 +1,220 @@
+#include "app/files.h"
+
+#include <cstdio>
+#include <cstring>
+
+#include "app/settings.h"
+#include "app/shell.h"
+#include "app/tr.h"
+#include "core/findings.h"
+#include "core/smf/smf.h"
+#include "imgui.h"
+#include "platform/dialogs.h"
+#include "platform/file.h"
+#include "platform/path.h"
+#include "ui/theme.h"
+#include "ui/widgets.h"
+
+#if __has_include("core/convert/smf_import.h")
+#include "core/convert/smf_import.h"
+#define EDIFON_HAVE_SMF_IMPORT 1
+#endif
+#if __has_include("core/convert/smaf_import.h")
+#include "core/convert/smaf_import.h"
+#define EDIFON_HAVE_SMAF_IMPORT 1
+#endif
+
+namespace edifon::app {
+
+using namespace edifon::ui;
+
+namespace {
+
+Problem g_problem;
+bool g_problemRaise = false;
+
+std::string findingsText(const core::Findings& findings) {
+    std::string out;
+    for (const core::Finding& f : findings.all()) {
+        out += f.severity == core::Severity::Error ? "error  " : (f.severity == core::Severity::Warning ? "warning  " : "note  ");
+        out += f.code;
+        if (!f.detail.empty()) out += ": " + f.detail;
+        out += "\n";
+    }
+    return out;
+}
+
+}  // namespace
+
+FileKind sniffFile(const std::vector<std::uint8_t>& b, const std::string& path) {
+    auto starts = [&](const char* magic) { return b.size() >= std::strlen(magic) && std::memcmp(b.data(), magic, std::strlen(magic)) == 0; };
+    if (starts("MMMD")) return FileKind::Smaf;
+    if (starts("MThd")) return FileKind::Midi;
+    if (starts("RIFF") && b.size() >= 12) {
+        if (std::memcmp(b.data() + 8, "RMID", 4) == 0) return FileKind::Midi;
+        if (std::memcmp(b.data() + 8, "WAVE", 4) == 0) return FileKind::Wave;
+    }
+    if (starts("FORM") && b.size() >= 12 && std::memcmp(b.data() + 8, "AIF", 3) == 0) return FileKind::Wave;
+    if (starts("EDIFON")) return FileKind::Project;
+    const std::string ext = platform::extension(path);
+    if (ext == ".mmf" || ext == ".smaf") return FileKind::Smaf;
+    if (ext == ".mid" || ext == ".midi" || ext == ".rmi" || ext == ".kar") return FileKind::Midi;
+    if (ext == ".edifon") return FileKind::Project;
+    if (ext == ".wav" || ext == ".aif" || ext == ".aiff") return FileKind::Wave;
+    return FileKind::Unknown;
+}
+
+bool openDocument(App& app, const std::string& path, Problem* problem) {
+    Problem local;
+    Problem& p = problem != nullptr ? *problem : local;
+    p = Problem();
+    const std::string name = platform::baseName(path);
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (!platform::readFile(path, &bytes, &error, 64ull * 1024 * 1024)) {
+        p.title = TR("The file could not be read.");
+        p.text = TR("Check that it still exists and that another program is not holding it.");
+        p.details = path + "\n" + error;
+        return false;
+    }
+    const FileKind kind = sniffFile(bytes, path);
+    core::Findings findings;
+    core::Song song;
+    bool ok = false;
+    switch (kind) {
+        case FileKind::Midi: {
+#ifdef EDIFON_HAVE_SMF_IMPORT
+            const core::smf::File midi = core::smf::read(core::ByteSpan(bytes), &findings);
+            if (!findings.hasErrors()) {
+                core::SmfImportOptions options;
+                song = core::importSmf(midi, options, &findings);
+                ok = !findings.hasErrors();
+            }
+            if (!ok) {
+                p.title = TR("This MIDI file could not be read.");
+                p.text = TR("It may be damaged or cut short. Try saving it again from the program that made it.");
+            }
+#else
+            p.title = TR("MIDI files cannot be opened yet.");
+            p.text = TR("This part of the program is still being built.");
+#endif
+            break;
+        }
+        case FileKind::Smaf:
+#ifdef EDIFON_HAVE_SMAF_IMPORT
+            song = core::importSmaf(core::ByteSpan(bytes), core::SmafImportOptions(), &findings);
+            ok = !findings.hasErrors();
+            if (!ok) {
+                p.title = TR("This ringtone could not be read.");
+                p.text = TR("It may be damaged or cut short.");
+            }
+#else
+            p.title = TR("Ringtone files cannot be opened yet.");
+            p.text = TR("This part of the program is still being built.");
+#endif
+            break;
+        case FileKind::Wave:
+            p.title = TR("This is a sound recording, not a tune.");
+            p.text = TR("Open or start a tune first, then drop the recording onto its playlist.");
+            break;
+        case FileKind::Project:
+            p.title = TR("Project files cannot be opened yet.");
+            p.text = TR("This part of the program is still being built.");
+            break;
+        case FileKind::Unknown:
+            p.title = TR("Edifon does not know this kind of file.");
+            p.text = TR("It opens ringtones (.mmf), MIDI files (.mid) and its own projects (.edifon).");
+            break;
+    }
+    if (!ok) {
+        p.details = path + "\n" + findingsText(findings);
+        return false;
+    }
+    if (song.info.title.empty()) song.info.title = platform::stem(path);
+    app.doc.reset(std::move(song), path);
+    app.view.pattern = 0;
+    app.view.channel = 0;
+    for (std::size_t i = 0; i < app.doc.song().channels.size(); i++)
+        if (app.doc.song().patterns[0]->part((int)i) != nullptr) {
+            app.view.channel = (int)i;
+            break;
+        }
+    app.player.stop();
+    app.haveDocument = true;
+    addRecentFile(path);
+    saveSettings();
+    return true;
+}
+
+std::string askOpenPath(bool midiOnly) {
+    platform::OpenFileOptions o;
+    o.title = midiOnly ? TR("Choose a MIDI file") : TR("Open");
+    platform::FileFilter all;
+    all.name = TR("Ringtones, MIDI files and projects");
+    all.pattern = "*.mmf;*.mid;*.midi;*.rmi;*.kar;*.edifon";
+    platform::FileFilter mmf;
+    mmf.name = TR("Ringtones (*.mmf)");
+    mmf.pattern = "*.mmf";
+    platform::FileFilter mid;
+    mid.name = TR("MIDI files (*.mid)");
+    mid.pattern = "*.mid;*.midi;*.rmi;*.kar";
+    platform::FileFilter any;
+    any.name = TR("All files");
+    any.pattern = "*.*";
+    if (midiOnly) o.filters = {mid, all, any};
+    else o.filters = {all, mmf, mid, any};
+    o.startDir = settings().lastFolder;
+    std::vector<std::string> paths;
+    if (!platform::openFileDialog(frameNativeWindow(), o, &paths) || paths.empty()) return std::string();
+    return paths[0];
+}
+
+void showProblem(const Problem& problem) {
+    g_problem = problem;
+    g_problemRaise = true;
+}
+
+void problemBox() {
+    const Theme& t = theme();
+    const char* id = "###problem";
+    if (g_problemRaise) {
+        ImGui::OpenPopup(id);
+        g_problemRaise = false;
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(px(460), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(14)));
+    char title[96];
+    std::snprintf(title, sizeof title, "%s%s", TR("Edifon"), id);
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(g_problem.title.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0, px(2)));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(g_problem.text.c_str());
+        ImGui::PopTextWrapPos();
+        if (!g_problem.details.empty()) {
+            ImGui::Dummy(ImVec2(0, px(4)));
+            if (ImGui::TreeNode(TR("Details"))) {
+                ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(g_problem.details.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::PopStyleColor();
+                ImGui::TreePop();
+            }
+        }
+        ImGui::Dummy(ImVec2(0, px(8)));
+        const float w = px(90);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - w - px(16));
+        if (primaryButton(TR("OK"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
+}
+
+}  // namespace edifon::app

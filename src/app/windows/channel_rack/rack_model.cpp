@@ -197,6 +197,27 @@ bool removeChannel(Song& song, int channel) {
     return true;
 }
 
+int duplicateChannel(Song& song, int channel, const std::string& name) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return -1;
+    const bool drums = song.channels[(std::size_t)channel].role == core::ChannelRole::Drums;
+    int to = -1;
+    for (int i = 0; i < (int)song.channels.size() && to < 0; i++)
+        if (i != channel && !channelInUse(song, i) && (i != 9 || drums)) to = i;
+    if (to < 0) return -1;
+    core::Channel copy = song.channels[(std::size_t)channel];
+    copy.solo = false;
+    if (!name.empty()) copy.name = name;
+    song.channels[(std::size_t)to] = copy;
+    for (int p = 0; p < (int)song.patterns.size(); p++) {
+        const core::Part* part = song.patterns[(std::size_t)p]->part(channel);
+        if (part == nullptr) continue;
+        core::Pattern& pattern = core::editPattern(song, p);
+        if ((int)pattern.parts.size() <= to) pattern.parts.resize((std::size_t)to + 1);
+        pattern.parts[(std::size_t)to] = pattern.parts[(std::size_t)channel];  // parts are shared pieces: the copy shares it
+    }
+    return to;
+}
+
 void toggleMute(Song& song, int channel) {
     if (channel < 0 || channel >= (int)song.channels.size()) return;
     for (core::Channel& ch : song.channels) ch.solo = false;

@@ -661,3 +661,18 @@ Show the bars after these = Показать такты после этих
 Follow = Следить
 Keep the playing bar in view while the tune plays = Держать звучащий такт на виду, пока играет мелодия
 Show %d steps of the pattern at a time = Показывать по %d шагов паттерна
+
+# The channel rack: the channel's menu
+Choose a voice... = Выбрать голос...
+Open the channel's voice, to choose another one or change it = Открыть голос канала, чтобы выбрать другой или изменить его
+Duplicate channel = Дублировать канал
+%s, copy = %s, копия
+Copy the channel with its notes into a free channel = Скопировать канал с его нотами в свободный канал
+Make it a melody channel = Сделать мелодическим каналом
+Play the channel's notes with one voice, each key a pitch = Играть ноты канала одним голосом, каждая клавиша своя высота
+Make it a drum channel = Сделать каналом ударных
+Play the channel's notes with a drum kit, each key a drum = Играть ноты канала набором ударных, каждая клавиша свой барабан
+Now each key plays a different drum of the kit, and the rack shows a line of steps for each. = Сейчас каждая клавиша играет свой барабан набора, и для каждого показана строка шагов.
+Now each key plays the voice at that pitch. A drum channel plays a kit instead, with a line of steps for each drum. = Сейчас каждая клавиша играет голос на своей высоте. Канал ударных вместо этого играет набор, со строкой шагов для каждого барабана.
+Open the channel's menu: rename, colour, voice, duplicate, remove = Открыть меню канала: имя, цвет, голос, дублирование, удаление
+Duplicate the channel = дублирование канала

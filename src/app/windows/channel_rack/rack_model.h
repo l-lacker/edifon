@@ -2,6 +2,7 @@
 // channels are in use, whether a channel's part in a pattern can be shown as steps, and the edits the rack makes
 // (toggling and filling steps, muting and soloing, adding and removing a channel). Nothing here knows Dear ImGui.
 #pragma once
+#include <string>
 #include <vector>
 
 #include "core/model/song.h"
@@ -75,6 +76,11 @@ void addChannel(core::Song& song, int pattern, int channel);
 // Forgets a channel that has no notes: its parts in every pattern, its name and settings. Returns false (and does
 // nothing) when it has notes.
 bool removeChannel(core::Song& song, int channel);
+
+// Copies a channel (its settings and its parts in every pattern) to the first channel that is not in use, and
+// returns that channel, or -1 when every channel is in use. The drum channel (index 9) is taken only for a copy
+// of a drum channel. The copy gets the name given (empty keeps the channel's own).
+int duplicateChannel(core::Song& song, int channel, const std::string& name);
 
 // A click on the lamp: mutes or unmutes one channel. Any solo ends.
 void toggleMute(core::Song& song, int channel);

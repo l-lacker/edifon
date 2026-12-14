@@ -200,7 +200,8 @@ bool arrowButton(const char* strId, bool left) {
 struct NameButtonResult {
     bool clicked = false;
     bool doubleClicked = false;
-    bool rightClicked = false;
+    bool rightClicked = false;  // a right click, or a click on the small arrow that shows while the mouse is over it
+    bool arrowHovered = false;
 };
 
 NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 color, bool selected, bool muted, ImVec2 size) {
@@ -216,6 +217,14 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     r.clicked = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     r.doubleClicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     r.rightClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+    // the small arrow at the right end opens the channel's menu, as a right click does
+    const float arrowW = std::floor(size.y);
+    const ImRect arrow(ImVec2(bb.Max.x - arrowW, bb.Min.y), bb.Max);
+    r.arrowHovered = hovered && arrow.Contains(ImGui::GetIO().MousePos);
+    if (r.clicked && r.arrowHovered) {
+        r.clicked = false;
+        r.rightClicked = true;
+    }
 
     ImDrawList* dl = window->DrawList;
     ImU32 face = t.c.raised;
@@ -238,7 +247,11 @@ NameButtonResult nameButton(const char* strId, const std::string& name, ImU32 co
     ImGui::RenderNavCursor(bb, id);
 
     const float pad = px(6.0f);
-    const ImVec2 ta(s1.x + 1.0f + pad, bb.Min.y), tb(bb.Max.x - pad, bb.Max.y);
+    const ImVec2 ta(s1.x + 1.0f + pad, bb.Min.y), tb(bb.Max.x - pad - (hovered ? arrowW - pad : 0.0f), bb.Max.y);
+    if (hovered) {
+        dl->AddRectFilled(ImVec2(arrow.Min.x, arrow.Min.y + px(4.0f)), ImVec2(arrow.Min.x + 1.0f, arrow.Max.y - px(4.0f)), withAlpha(t.c.outline, 0.5f));
+        drawIcon(dl, Icon::ChevronDown, arrow.GetCenter(), px(12.0f), r.arrowHovered ? t.c.textBright : t.c.textDim);
+    }
     const std::string shown = fitText(name, tb.x - ta.x);
     const ImVec2 nudge = held ? ImVec2(0, 1) : ImVec2(0, 0);
     drawTextIn(dl, ta + nudge + ImVec2(0, 1), tb + nudge + ImVec2(0, 1), t.c.textShade, shown.c_str(), ImVec2(0.0f, 0.5f));
@@ -715,20 +728,50 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
         ImGui::EndMenu();
     }
     hint(TR("The colour of the channel's strip and of its notes"));
+    if (ImGui::MenuItem(TR("Choose a voice..."))) {
+        app.view.channel = channel;
+        app.view.showVoice = true;
+        ImGui::SetWindowFocus("###voice");
+    }
+    hint(TR("Open the channel's voice, to choose another one or change it"));
+    if (ImGui::MenuItem(TR("Duplicate channel"), nullptr, false, !rack::unusedChannels(song).empty())) {
+        char copyName[160];
+        std::snprintf(copyName, sizeof copyName, TR("%s, copy"), rowLabel(song, channel).c_str());
+        const std::string n = copyName;
+        int to = -1;
+        app.doc.edit("Duplicate the channel", [channel, n, &to](core::Song& s) { to = rack::duplicateChannel(s, channel, n); });
+        if (to >= 0) app.view.channel = to;
+    }
+    hint(TR("Copy the channel with its notes into a free channel"));
     ImGui::Separator();
     const bool drums = ch.role == core::ChannelRole::Drums;
-    if (ImGui::MenuItem(TR("Melody"), nullptr, ch.role == core::ChannelRole::Melody) && ch.role != core::ChannelRole::Melody)
-        app.doc.edit("Make channel a melody", [channel](core::Song& s) {
-            s.channels[(std::size_t)channel].role = core::ChannelRole::Melody;
-            s.channels[(std::size_t)channel].followsKey = true;
-        });
-    hint(TR("The channel plays notes of a voice: each key is a pitch"));
-    if (ImGui::MenuItem(TR("Drums"), nullptr, drums) && !drums)
-        app.doc.edit("Make channel drums", [channel](core::Song& s) {
-            s.channels[(std::size_t)channel].role = core::ChannelRole::Drums;
-            s.channels[(std::size_t)channel].followsKey = false;
-        });
-    hint(TR("The channel plays a drum kit: each key is a drum"));
+    if (drums) {
+        if (ImGui::MenuItem(TR("Make it a melody channel")))
+            app.doc.edit("Make channel a melody", [channel](core::Song& s) {
+                s.channels[(std::size_t)channel].role = core::ChannelRole::Melody;
+                s.channels[(std::size_t)channel].followsKey = true;
+            });
+        hint(TR("Play the channel's notes with one voice, each key a pitch"));
+    } else {
+        if (ImGui::MenuItem(TR("Make it a drum channel")))
+            app.doc.edit("Make channel drums", [channel](core::Song& s) {
+                s.channels[(std::size_t)channel].role = core::ChannelRole::Drums;
+                s.channels[(std::size_t)channel].followsKey = false;
+            });
+        hint(TR("Play the channel's notes with a drum kit, each key a drum"));
+    }
+    {
+        // what the choice means, in one sentence under it
+        const float wrap = px(260.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+        ImGui::PushFont(nullptr, theme().f.smallSize);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+        ImGui::TextUnformatted(drums ? TR("Now each key plays a different drum of the kit, and the rack shows a line of steps for each.")
+                                     : TR("Now each key plays the voice at that pitch. A drum channel plays a kit instead, with a line of steps for each drum."));
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::PopStyleColor();
+    }
     ImGui::Separator();
     if (ImGui::MenuItem(TR("Lamp follows this channel"), nullptr, ch.lamp))
         app.doc.edit("Lamp follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].lamp = !s.channels[(std::size_t)channel].lamp; });
@@ -1192,7 +1235,8 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
             g_menuChannel = channel;
             ImGui::OpenPopup(menuId);
         }
-        hint(TR("The channel and its voice. Click to select it, double-click to open its voice, right-click for more"));
+        if (r.arrowHovered) hint(TR("Open the channel's menu: rename, colour, voice, duplicate, remove"));
+        else hint(TR("The channel and its voice. Click to select it, double-click to open its voice, right-click for more"));
     }
 
     // the pattern's notes for this channel

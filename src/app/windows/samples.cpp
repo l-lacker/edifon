@@ -359,7 +359,7 @@ void waveform(App& app, const Sample& smp, Cache& cache, float width, float heig
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##wave", ImVec2(width, height), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     const bool hovered = ImGui::IsItemHovered();
-    hint(TR("Drag to select part of the sound. The wheel zooms around the mouse, Shift and the wheel scrolls, and dragging with the middle button moves the view."));
+    hint(TR("Drag to select part of the sound; the wheel zooms, Shift and the wheel scroll"));
     const ImGuiIO& io = ImGui::GetIO();
     if (s.needFit || s.viewFrames != (int)frames) {
         s.view = sm::fitView(frames, width);
@@ -523,12 +523,12 @@ void listPane(App& app, float width, float height) {
                 const bool entered = ImGui::InputText("##rename", s.renameText, sizeof s.renameText, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
                 ImGui::PopStyleVar();
                 s.renameSeen = ImGui::GetFrameCount();
-                hint(TR("Type the new name and press Enter. Escape keeps the old one."));
+                hint(TR("Type the new name and press Enter; Escape keeps the old one"));
                 if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s.renameIndex = -1;
                 else if (entered || ImGui::IsItemDeactivated()) commitRename(app);
             } else {
                 ImGui::Selectable(smp->name.c_str(), s.selected == i, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick);
-                hint(TR("A recorded sound of the tune. Click to see and edit it, double-click to rename it."));
+                hint(TR("Click to see and edit this sound, double-click to rename it"));
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
                     if (s.selected != i) {
                         s.selected = i;
@@ -564,7 +564,7 @@ void usedAs(App& app, int index, const Sample& smp, Cache& cache) {
     ImGui::BeginDisabled(!canNote);
     if (ImGui::RadioButton(TR("A sound that a note plays"), byNote)) setUse(app, index, sup.stream ? Sample::Use::StreamWave : Sample::Use::AudioTrackWave);
     ImGui::EndDisabled();
-    hint(TR("The sound is started by a note on a sound channel of the tune, like a drum hit or a spoken word"));
+    hint(TR("Start the sound with a note on a sound channel, like a drum hit or a spoken word"));
     ImGui::Indent(px(24.0f));
     wrappedText(canNote ? TR("A note on a sound channel starts it. The program picks the wave number and the key that starts it, and shows them here.")
                         : TR("This chip cannot play recorded sounds."),
@@ -589,7 +589,7 @@ void usedAs(App& app, int index, const Sample& smp, Cache& cache) {
                 say(TR(why.c_str()));
             }
         }
-        hint(TR("Gives the tune a sound channel if it has none, and puts a note there that starts this sound at the play position"));
+        hint(TR("Put a note that starts this sound at the play position, on a sound channel"));
     } else if (byNote) {
         wrappedText(TR("On this chip a recording is placed on the audio track at a time. Placing it there is not built yet."), true);
     }
@@ -599,7 +599,7 @@ void usedAs(App& app, int index, const Sample& smp, Cache& cache) {
     ImGui::BeginDisabled(!sup.wavetable);
     if (ImGui::RadioButton(TR("The wave of a voice"), byVoice)) setUse(app, index, Sample::Use::VoiceWave);
     ImGui::EndDisabled();
-    hint(TR("A wavetable voice plays the sound at the pitch of each key, like an instrument made from a recording"));
+    hint(TR("Play the sound at the pitch of each key, like an instrument made from a recording"));
     ImGui::Indent(px(24.0f));
     wrappedText(sup.wavetable ? TR("A wavetable voice of the tune plays it at the pitch of the key, like an instrument made from the recording.") : TR("This chip has no wavetable voices."), true);
     if (byVoice) {
@@ -619,13 +619,13 @@ void usedAs(App& app, int index, const Sample& smp, Cache& cache) {
                 say(TR(why.c_str()));
             }
         }
-        hint(TR("Makes a new wavetable voice that uses this sound and gives it to the channel shown in the Voice window, which opens"));
+        hint(TR("Make a wavetable voice of this sound for the channel in the Voice window"));
     }
     ImGui::Unindent(px(24.0f));
     if (smp.use != Sample::Use::None) {
         ImGui::Dummy(ImVec2(0, px(3.0f)));
         if (button(TR("Stop using it"))) setUse(app, index, Sample::Use::None);
-        hint(TR("Keeps the sound in the tune without playing it anywhere"));
+        hint(TR("Keep the sound in the tune without playing it anywhere"));
     }
     (void)cache;
 }
@@ -657,13 +657,13 @@ void detailPane(App& app, int index, float width, float height) {
     }
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     if (button(TR("Rename"))) beginRename(index, copy.name);
-    hint(TR("Changes the name of the sound. Double-clicking its name in the list does the same"));
+    hint(TR("Rename the sound; double-clicking its name in the list does the same"));
     ImGui::SameLine(0, px(4.0f));
     if (button(TR("Save as WAV..."))) saveAsWav(app, index);
-    hint(TR("Saves the sound as it is now, at its own rate, as a WAV file you can open in any sound program"));
+    hint(TR("Save the sound as a WAV file that any sound program opens"));
     ImGui::SameLine(0, px(4.0f));
     if (button(TR("Remove"))) requestRemove(app, index);
-    hint(TR("Takes the sound out of the tune. Undo brings it back"));
+    hint(TR("Take the sound out of the tune; Undo brings it back"));
     ImGui::Dummy(ImVec2(0, px(4.0f)));
 
     // the picture
@@ -674,19 +674,19 @@ void detailPane(App& app, int index, float width, float height) {
     if (s.playing && playFrame(copy) >= (double)(s.playFirst + s.playCount)) s.playing = false;
     if (s.playing) {
         if (iconTextButton(TR("Stop"), Icon::Stop)) stopPlaying(app);
-        hint(TR("Stops playing the sound"));
+        hint(TR("Stop playing the sound"));
     } else {
         if (iconTextButton(s.sel.has ? TR("Play the selection") : TR("Play"), Icon::Play)) play(app, copy);
-        hint(s.sel.has ? TR("Plays the selected part of the sound") : TR("Plays the whole sound"));
+        hint(s.sel.has ? TR("Play the selected part of the sound") : TR("Play the whole sound"));
     }
     ImGui::SameLine(0, px(8.0f));
     if (button(TR("Show it all"))) s.view = sm::fitView(sound.frames(), waveW);
-    hint(TR("Zooms out so that the whole sound is in view"));
+    hint(TR("Zoom out to see the whole sound"));
     ImGui::SameLine(0, px(4.0f));
     ImGui::BeginDisabled(!s.sel.has);
     if (button(TR("Zoom to the selection"))) s.view = sm::viewOfRange(s.sel.first, s.sel.count, sound.frames(), waveW);
     ImGui::EndDisabled();
-    hint(TR("Zooms in on the part you selected"));
+    hint(TR("Zoom in on the part you selected"));
     char sel[160];
     sel[0] = 0;
     if (s.sel.has) {
@@ -709,7 +709,7 @@ void detailPane(App& app, int index, float width, float height) {
         ImGui::SetCursorScreenPos(ImVec2(p.x + px(18.0f), p.y));
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(sm::planSentence(cache.plan, T).c_str());
-        hint(TR("What the chip of the tune will play: the format, the rate and the size in the file, after the program has fitted the sound to it"));
+        hint(TR("What the tune's chip will play: the format, the rate and the size in the file"));
         for (const std::string& line : sm::findingSentences(cache.plan, T)) {
             ImGui::Indent(px(18.0f));
             wrappedText(line.c_str(), true);
@@ -726,24 +726,24 @@ void detailPane(App& app, int index, float width, float height) {
     auto tool = [&](const char* label, sm::Tool which, const char* hintText, Icon icon = Icon::None) {
         if (toolButton(label, sm::toolBlocked(which, sound, s.sel, params), hintText, icon)) runTool(app, index, which, params);
     };
-    tool(TR("Trim to selection"), sm::Tool::TrimToSelection, TR("Keeps only the selected part of the sound and throws the rest away"), Icon::Cut);
+    tool(TR("Trim to selection"), sm::Tool::TrimToSelection, TR("Keep only the selected part of the sound and throw the rest away"), Icon::Cut);
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Cut selection"), sm::Tool::CutSelection, TR("Takes the selected part out and joins what was before it to what was after it"), Icon::Eraser);
+    tool(TR("Cut selection"), sm::Tool::CutSelection, TR("Take the selected part out and join what was before it to what was after it"), Icon::Eraser);
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Silence before"), sm::Tool::SilenceBefore, TR("Makes everything before the selection silent, and keeps the length of the sound"));
+    tool(TR("Silence before"), sm::Tool::SilenceBefore, TR("Make everything before the selection silent, keeping the sound's length"));
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Silence after"), sm::Tool::SilenceAfter, TR("Makes everything after the selection silent, and keeps the length of the sound"));
+    tool(TR("Silence after"), sm::Tool::SilenceAfter, TR("Make everything after the selection silent, keeping the sound's length"));
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Reverse"), sm::Tool::Reverse, TR("Plays the sound, or the selection, backwards"));
+    tool(TR("Reverse"), sm::Tool::Reverse, TR("Turn the sound, or the selection, backwards"));
 
     section(TR("Level and shape"));
-    tool(TR("Normalise"), sm::Tool::Normalise, TR("Makes the sound, or the selection, as loud as it can be without distorting"));
+    tool(TR("Normalise"), sm::Tool::Normalise, TR("Make the sound, or the selection, as loud as it can be without distorting"));
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Fade in"), sm::Tool::FadeIn, TR("Brings the sound, or the selection, up from silence smoothly"));
+    tool(TR("Fade in"), sm::Tool::FadeIn, TR("Bring the sound, or the selection, up from silence smoothly"));
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Fade out"), sm::Tool::FadeOut, TR("Takes the sound, or the selection, down to silence smoothly"));
+    tool(TR("Fade out"), sm::Tool::FadeOut, TR("Take the sound, or the selection, down to silence smoothly"));
     ImGui::SameLine(0, px(4.0f));
-    tool(TR("Remove offset"), sm::Tool::RemoveDc, TR("Takes away a constant push of the recording up or down, which wastes the chip's range and clicks at the ends"));
+    tool(TR("Remove offset"), sm::Tool::RemoveDc, TR("Take away a constant push of the recording up or down, which clicks at the ends"));
     {
         ImGui::AlignTextToFramePadding();
         label(TR("Gain"));
@@ -753,7 +753,7 @@ void detailPane(App& app, int index, float width, float height) {
         ko.bipolar = true;
         ko.format = "%+.1f dB";
         knob("##gain", &s.gainDb, -24.0f, 24.0f, 0.0f, ko);
-        hint(TR("How much louder or quieter to make the sound, in decibels. Drag up or down, double-click for no change"));
+        hint(TR("Drag up or down to make the sound louder or quieter, in decibels"));
         s.gainDb = std::floor(s.gainDb * 2.0f + 0.5f) / 2.0f;
         ImGui::SameLine(0, px(6.0f));
         char db[24];
@@ -762,14 +762,14 @@ void detailPane(App& app, int index, float width, float height) {
         hint(TR("The change in decibels that Apply gain will make"));
         ImGui::SameLine(0, px(6.0f));
         params.gainDb = s.gainDb;
-        if (toolButton(TR("Apply gain"), sm::toolBlocked(sm::Tool::Gain, sound, s.sel, params), TR("Makes the sound, or the selection, louder or quieter by this much"))) {
+        if (toolButton(TR("Apply gain"), sm::toolBlocked(sm::Tool::Gain, sound, s.sel, params), TR("Make the sound, or the selection, louder or quieter by this much"))) {
             runTool(app, index, sm::Tool::Gain, params);
             s.gainDb = 0.0f;
         }
     }
 
     section(TR("Format"));
-    tool(TR("Make mono"), sm::Tool::Mono, TR("Mixes the two channels into one, which halves the size in the file"));
+    tool(TR("Make mono"), sm::Tool::Mono, TR("Mix the two channels into one, which halves the size in the file"));
     ImGui::SameLine(0, px(12.0f));
     {
         if (s.rateForSample != index) {
@@ -780,10 +780,10 @@ void detailPane(App& app, int index, float width, float height) {
         label(TR("Rate"));
         ImGui::SameLine(0, px(6.0f));
         lcdDrag("##rate", &s.resampleRate, 1000.0f, 96000.0f, 40.0f, "%.0f", 58.0f, TR("Hz"));
-        hint(TR("The rate to convert to, in hertz. Drag up or down, or double-click to type. A lower rate makes a smaller file and a duller sound"));
+        hint(TR("Drag up or down to choose the rate in hertz; a lower one is smaller and duller"));
         ImGui::SameLine(0, px(6.0f));
         params.rate = (std::uint32_t)s.resampleRate;
-        tool(TR("Resample"), sm::Tool::Resample, TR("Converts the sound to this rate, with the program's own band-limited resampler"));
+        tool(TR("Resample"), sm::Tool::Resample, TR("Convert the sound to this rate"));
     }
     (void)none;
 
@@ -820,7 +820,7 @@ void samplesWindow(App& app, bool* open) {
 
         // the main action, always at the top
         if (primaryButton(TR("Add a sound..."))) askForFiles(app);
-        hint(TR("Chooses WAV or AIFF files, several at once, and adds them to the tune. Dropping files on this window does the same"));
+        hint(TR("Choose WAV or AIFF files to add to the tune, or drop them on this window"));
         ImGui::SameLine(0, px(10.0f));
         ImGui::AlignTextToFramePadding();
         label(TR("or drop WAV and AIFF files here"));
@@ -888,10 +888,10 @@ void samplesWindow(App& app, bool* open) {
                 removeSampleAt(app, s.askRemove);
                 ImGui::CloseCurrentPopup();
             }
-            hint(TR("Takes the sound out of the tune"));
+            hint(TR("Take the sound out of the tune"));
             ImGui::SameLine(0, px(6.0f));
             if (button(TR("Keep it")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
-            hint(TR("Leaves everything as it is"));
+            hint(TR("Leave everything as it is"));
             ImGui::EndPopup();
         }
 

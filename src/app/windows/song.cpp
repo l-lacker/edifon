@@ -98,7 +98,7 @@ void textField(App& app, FieldIndex index, const char* caption, const Metrics& m
             st.pending = false;
             if (value != current) app.doc.edit(undoLabel, [&](core::Song& s) { s.info.*member = value; });
         }
-        hint(TR("Fills in today's date from the computer's clock."));
+        hint(TR("Fill in today's date"));
     }
     ImGui::PopID();
 }
@@ -200,7 +200,7 @@ void songWindow(App& app, bool* open) {
             wrappedDim(TR("None of these details are filled in. They are optional: a phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file."));
             ImGui::Dummy(ImVec2(0, px(2.0f)));
             if (primaryButton(TR("Add a title"))) g_focusTitle = true;
-            hint(TR("Puts the cursor in the Title field so that you can type the name of the tune."));
+            hint(TR("Put the cursor in the Title field to type the tune's name"));
             ImGui::Dummy(ImVec2(0, px(2.0f)));
         }
 
@@ -273,14 +273,14 @@ void songWindow(App& app, bool* open) {
                 }
             }
             if (ImGui::IsItemDeactivated() && app.doc.inGesture()) app.doc.endGesture();
-            hint(TR("How loud the whole tune is, from 0 to 127. Drag up or down, or double-click to return to 100."));
+            hint(TR("Drag up or down to set how loud the whole tune is; double-click for 100"));
             ImGui::SetCursorPos(ImVec2(x0, y0 + (d - ImGui::GetTextLineHeight()) * 0.5f));
             label(TR("Master volume"));
             char number[16];
             std::snprintf(number, sizeof number, "%d", static_cast<int>(song.masterVolume));
             ImGui::SetCursorPos(ImVec2(factsX + d + px(8.0f), y0 + (d - (t.rowHeight + px(4.0f))) * 0.5f));
             lcd("##mastervalue", number, 34.0f, TR("level"));
-            hint(TR("The master volume as a number, from 0 to 127."));
+            hint(TR("The master volume as a number, from 0 to 127"));
             ImGui::SetCursorPosY(y0 + d + ImGui::GetStyle().ItemSpacing.y);
         }
 

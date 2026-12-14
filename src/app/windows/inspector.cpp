@@ -237,7 +237,7 @@ void drawStrip(State& s, App& app) {
         ImGui::SameLine(0, px(6.0f));
     }
     if (iconTextButton(open, Icon::Open, ImVec2(bw1, 0))) chooseAndLoad(s);
-    hint(TR("Choose a ringtone file to look inside. You can also drop one on this window."));
+    hint(TR("Choose a ringtone file to look inside, or drop one on this window"));
     if (!s.file) return;
 
     const ins::Inspected& in = *s.file;
@@ -265,7 +265,7 @@ void drawStrip(State& s, App& app) {
         char len[64];
         std::snprintf(len, sizeof len, TR("Plays for %s"), ins::lengthText(in.pass.ms()).c_str());
         ImGui::TextUnformatted(len);
-        hint(TR("How long one pass of the tune lasts, as Yamaha's loaders count it, in minutes and seconds"));
+        hint(TR("How long one pass of the tune lasts, as Yamaha's loaders count it"));
         ImGui::SameLine(0, px(16.0f));
         const std::string summary = ins::findingsSummary(in);
         const bool any = !in.findings.empty();
@@ -484,7 +484,7 @@ void fieldsTable(State& s, float height) {
             s.scrollHex = f.size > 0;
         }
         if (ImGui::IsItemHovered() && f.size > 0) s.hover = Range{f.offset, f.offset + f.size, true};
-        hint(f.size > 0 ? TR("Hover to see these bytes lit in the hex view below. Right click to copy.") : TR("Right click to copy this value."));
+        hint(f.size > 0 ? TR("Point here to light these bytes in the hex view; right-click to copy") : TR("Right-click to copy this value"));
         if (ImGui::BeginPopupContextItem("##fieldmenu")) {
             if (ImGui::MenuItem(TR("Copy value"))) ImGui::SetClipboardText(f.value.c_str());
             hint(TR("Copy the value as it is written here"));
@@ -586,7 +586,7 @@ void messagesTable(State& s, float height) {
             s.scrollHex = true;
         }
         if (ImGui::IsItemHovered() && m.size > 0) s.hover = Range{m.offset, m.offset + m.size, true};
-        hint(TR("Hover to see this message lit in the hex view below. Right click to copy its bytes."));
+        hint(TR("Point here to light this message in the hex view; right-click to copy its bytes"));
         if (ImGui::BeginPopupContextItem("##messagemenu")) {
             if (ImGui::MenuItem(TR("Copy bytes as hex"))) copyHex(s, m.offset, m.size);
             hint(TR("Copy the bytes of this message as hexadecimal numbers"));

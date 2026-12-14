@@ -220,7 +220,7 @@ void drawFiles(State& s, float width, float height) {
     if (iconTextButton(TR("Add a folder..."), Icon::Folder)) chooseFolderToAdd(s);
     hint(TR("Add every ringtone, MIDI file and project in a folder"));
     ImGui::Checkbox(TR("With the folders below it"), &s.plan.subfolders);
-    hint(TR("When on, adding a folder also takes the files in the folders inside it"));
+    hint(TR("Turn this on to add the files in the folders inside it too"));
     const bool has = s.selected >= 0 && s.selected < (int)s.list.files().size();
     ImGui::BeginDisabled(!has);
     if (button(TR("Remove"))) {
@@ -228,7 +228,7 @@ void drawFiles(State& s, float width, float height) {
         s.selected = -1;
     }
     ImGui::EndDisabled();
-    hint(TR("Take the chosen file off the list. The file itself stays where it is"));
+    hint(TR("Take the chosen file off the list; the file itself stays on the disk"));
     ImGui::SameLine();
     ImGui::BeginDisabled(s.list.files().empty());
     if (button(TR("Clear"))) {
@@ -297,7 +297,7 @@ void drawFiles(State& s, float width, float height) {
 
 void fitStep(bm::Plan& p) {
     if (!stepHeader("fit", TR("Fit to a chip"), TR("Changes each tune so that the chosen phone chip can play it."), &p.fit,
-                    TR("Fit every tune to a sound chip: notes, voices and controls the chip cannot play are changed, and each change is listed"))) {}
+                    TR("Fit every tune to a sound chip, and list each change it needs"))) {}
     if (!p.fit) return;
     ImGui::Indent(px(24.0f));
     core::Target& target = p.recipe.fitTarget;
@@ -312,7 +312,7 @@ void fitStep(bm::Plan& p) {
         ImGui::BeginDisabled(!enabled);
         if (toggleButton(core::chipName(chip), &on, ImVec2(px(54.0f), 0)) && on) target = chips::retarget(target, chip);
         ImGui::EndDisabled();
-        hint(enabled ? TR("Fit the tunes to this chip") : TR("Files for this chip can be played and imported, but nothing writes them yet"));
+        hint(enabled ? TR("Fit the tunes to this chip") : TR("You can play and import files for this chip, but not write them yet"));
         ImGui::PopID();
         if (i + 1 < chips::kChipCount) ImGui::SameLine(0, px(2.0f));
     }
@@ -330,7 +330,7 @@ void loudnessStep(bm::Plan& p) {
     bool relative = !o.absolute;
     bool absolute = o.absolute;
     if (toggleButton(TR("By decibels"), &relative, ImVec2(0, 0)) && relative) o.absolute = false;
-    hint(TR("Every volume goes up or down by the same number of decibels"));
+    hint(TR("Make every volume louder or quieter by the same number of decibels"));
     ImGui::SameLine(0, px(2.0f));
     if (toggleButton(TR("To a volume"), &absolute, ImVec2(0, 0)) && absolute) o.absolute = true;
     hint(TR("Set the volume to a number from 0 to 127"));
@@ -472,13 +472,13 @@ void tidyStep(bm::Plan& p) {
     ImGui::Indent(px(24.0f));
     core::TidyOptions& o = p.recipe.tidyOptions;
     ImGui::Checkbox(TR("Empty channels"), &o.emptyChannels);
-    hint(TR("A channel with no notes goes back to its plain state"));
+    hint(TR("Put channels with no notes back to their plain state"));
     ImGui::Checkbox(TR("Repeated controller values"), &o.redundantControls);
-    hint(TR("A change of volume, pan or another controller that repeats the one before it is removed"));
+    hint(TR("Remove changes of volume, pan and other controllers that repeat the one before"));
     ImGui::Checkbox(TR("Equal voices"), &o.duplicateVoices);
-    hint(TR("Voices that are the same become one"));
+    hint(TR("Make voices that are the same into one"));
     ImGui::Checkbox(TR("Notes with no length"), &o.zeroLengthNotes);
-    hint(TR("Notes that last no time at all are removed"));
+    hint(TR("Remove notes that last no time at all"));
     ImGui::Unindent(px(24.0f));
 }
 
@@ -500,7 +500,7 @@ void saveStep(State& s) {
         ImGui::BeginDisabled(!f.canWrite);
         if (toggleButton(formatName(f.kind), &on, ImVec2(0, 0)) && on) r.outputKind = f.kind;
         ImGui::EndDisabled();
-        hint(f.canWrite ? TR("Save the results as this kind of file") : TR("Files of this kind cannot be written yet"));
+        hint(f.canWrite ? TR("Save the results as this kind of file") : TR("You cannot write files of this kind yet"));
         ImGui::PopID();
     }
     // the folder
@@ -510,13 +510,13 @@ void saveStep(State& s) {
     bool beside = r.outputFolder.empty();
     bool chosen = !beside;
     if (toggleButton(TR("Beside the original"), &beside, ImVec2(0, 0)) && beside) r.outputFolder.clear();
-    hint(TR("Each result is saved in the folder of the file it comes from"));
+    hint(TR("Save each result in the folder of the file it comes from"));
     ImGui::SameLine(0, px(2.0f));
     if (toggleButton(TR("In one folder"), &chosen, ImVec2(0, 0)) && chosen && r.outputFolder.empty()) {
         std::string folder;
         if (platform::chooseFolder(frameNativeWindow(), TR("Choose the folder for the results"), std::string(), &folder)) r.outputFolder = folder;
     }
-    hint(TR("Every result is saved in one folder that you choose"));
+    hint(TR("Save every result in one folder that you choose"));
     if (!r.outputFolder.empty()) {
         ImGui::SetCursorPosX(px(96.0f) + ImGui::GetStyle().WindowPadding.x);
         const std::string shown = fitText(r.outputFolder, ImGui::GetContentRegionAvail().x - buttonWidth(TR("Choose..."), false) - px(10.0f));
@@ -540,7 +540,7 @@ void saveStep(State& s) {
     ImGui::SameLine(px(96.0f));
     ImGui::SetNextItemWidth(std::max(px(120.0f), ImGui::GetContentRegionAvail().x - px(8.0f)));
     if (ImGui::InputText("##pattern", s.pattern, sizeof s.pattern)) r.namePattern = s.pattern;
-    hint(TR("How the file is called, without its ending. {name} is the original's name, {index} its place in the run, {kind} its kind. For example {name}-quiet"));
+    hint(TR("Type the name of each result: {name}, {index} and {kind} become the original's name, number and kind"));
     // a live example
     std::string example = "song.mid";
     const std::vector<bm::InputFile>& files = s.list.files();
@@ -805,7 +805,7 @@ void drawBar(State& s) {
     const float width = ImGui::GetContentRegionAvail().x;
     if (s.running) {
         if (button(TR("Cancel"), ImVec2(px(90.0f), h))) s.job.cancel();
-        hint(TR("Stop after the file that is being worked on. Files already done stay done"));
+        hint(TR("Stop after the file being worked on; the files already done stay done"));
         ImGui::SameLine();
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float barW = std::max(px(100.0f), width - px(110.0f));
@@ -847,7 +847,7 @@ void drawBar(State& s) {
         if (!s.dev) bm::saveLastPlan(s.plan);
     }
     ImGui::EndDisabled();
-    hint(TR("Run the steps on the chosen file, or on the first one, without writing anything, and list what they change"));
+    hint(TR("Try the steps on the chosen file and see what they change, without writing anything"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!ok);
     if ((primaryButton(run, ImVec2(runW, h)) || dialogEnter()) && ok) startRun(s);
@@ -876,7 +876,7 @@ void drawEmpty(State& s) {
     if (button(TR("Add a folder..."), ImVec2(px(160.0f), 0))) chooseFolderToAdd(s);
     hint(TR("Add every ringtone, MIDI file and project in a folder"));
     ImGui::Checkbox(TR("With the folders below it"), &s.plan.subfolders);
-    hint(TR("When on, adding a folder also takes the files in the folders inside it"));
+    hint(TR("Turn this on to add the files in the folders inside it too"));
     if (!s.message.empty()) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
         label(s.message.c_str());

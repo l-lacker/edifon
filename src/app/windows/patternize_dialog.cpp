@@ -418,7 +418,7 @@ void patternizeDialog(App& app, bool* open) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     // as high as what it shows (measured at the frame before), so that it scrolls only when the screen is too low
     const float wanted = g.contentH > 0.0f ? g.contentH + g.extraH : px(540.0f);
-    ImGui::SetNextWindowSize(ImVec2(std::min(px(820.0f), vp->WorkSize.x - px(20.0f)), std::min(std::max(wanted, px(300.0f)), vp->WorkSize.y - px(20.0f))), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(820.0f), dialogRoom().x), std::min(std::max(wanted, px(300.0f)), dialogRoom().y)), ImGuiCond_Always);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)) {
         g.opened = false;

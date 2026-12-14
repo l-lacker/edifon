@@ -662,6 +662,11 @@ bool dialogEnter() {
     return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
 }
 
+ImVec2 dialogRoom() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    return ImVec2(vp->Size.x - px(12.0f), vp->Size.y - px(12.0f));
+}
+
 bool dialogEscape() {
     return dialogHasKeys() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 }

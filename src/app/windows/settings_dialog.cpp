@@ -20,6 +20,7 @@
 #include "ui/draw.h"
 #include "ui/i18n.h"
 #include "ui/icons.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -145,6 +146,7 @@ bool navItem(const char* text, Icon icon, bool selected, float width) {
     const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
     ImGui::ItemSize(size);
     if (!ImGui::ItemAdd(bb, id)) return false;
+    scriptItemLabel(id, text);  // a script clicks a section by its name
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
@@ -570,7 +572,7 @@ void settingsDialog(App& app, bool* open) {
     }
     g_tone.update();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const ImVec2 size(std::min(px(700.0f), vp->WorkSize.x - px(20.0f)), std::min(px(480.0f), vp->WorkSize.y - px(20.0f)));
+    const ImVec2 size(std::min(px(700.0f), dialogRoom().x), std::min(px(480.0f), dialogRoom().y));
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)) {

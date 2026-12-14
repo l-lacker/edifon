@@ -84,6 +84,9 @@ void emptyAbout(const char* text);
 // frame after it lets go too), both to a menu or list opened over the dialog, and Enter to the control the keyboard
 // cursor is on after Tab (Enter presses that one).
 bool dialogEnter();
+// The room a modal dialog may take: the whole window but a margin. A modal dialog dims everything behind it, so it may
+// cover the toolbars and the status bar; the work area alone left a dialog at 150 % in 1280x800 too short.
+ImVec2 dialogRoom();
 bool dialogEscape();
 // The flags for a child window of a dialog, so that Tab and the arrows go through it and on to the rest.
 constexpr int kDialogChild = ImGuiChildFlags_NavFlattened;

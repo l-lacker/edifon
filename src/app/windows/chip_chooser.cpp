@@ -82,7 +82,7 @@ void changeDialog(App& app) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     // centred every frame, so that it stays on the screen when the Details fold makes it taller
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(px(640.0f), vp->WorkSize.x - px(20.0f)), 0));
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(640.0f), dialogRoom().x), 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16.0f), px(14.0f)));
     const bool visible = ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleVar();

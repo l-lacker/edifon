@@ -107,8 +107,8 @@ void midiImportDialog(App& app) {
     }
     if (!g.open) return;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float width = std::min(px(1040.0f), vp->WorkSize.x - px(20.0f));
-    const float height = std::min(px(640.0f), vp->WorkSize.y - px(20.0f));
+    const float width = std::min(px(1040.0f), dialogRoom().x);
+    const float height = std::min(px(640.0f), dialogRoom().y);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16.0f), px(14.0f)));

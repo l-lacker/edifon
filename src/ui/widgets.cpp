@@ -520,7 +520,14 @@ bool actionRow(const char* strId, Icon icon, const char* title, const char* desc
     const Theme& t = theme();
     const ImGuiID id = window->GetID(strId);
     const float width = widthAt100 > 0.0f ? px(widthAt100) : ImGui::GetContentRegionAvail().x;
-    const float height = px(52.0f);
+    // the description wraps when the row is narrow (a large interface size beside the browser) and the row grows
+    const float textLeft = px(9.0f) + px(34.0f) + px(11.0f);
+    const float wrapW = std::max(px(60.0f), width - textLeft - px(8.0f));
+    ImGui::PushFont(t.f.bold, 0.0f);
+    const float titleH = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float descH = ImGui::CalcTextSize(description, nullptr, false, wrapW).y;
+    const float height = std::max(px(52.0f), std::floor(px(8.0f) + titleH + px(3.0f) + descH + px(8.0f)));
     ImRect bb;
     if (!place(ImVec2(width, height), id, &bb)) return false;
     bool hovered = false, held = false;
@@ -542,8 +549,7 @@ bool actionRow(const char* strId, Icon icon, const char* title, const char* desc
     const float lineH = ImGui::GetFontSize();
     dl->AddText(ImVec2(tx, bb.Min.y + px(8.0f)) + nudge, hovered ? t.c.textBright : t.c.text, title);
     ImGui::PopFont();
-    const ImVec4 clip(tx, bb.Min.y, bb.Max.x - px(8.0f), bb.Max.y);
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, bb.Min.y + px(8.0f) + lineH + px(3.0f)) + nudge, t.c.textDim, description, nullptr, 0.0f, &clip);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, bb.Min.y + px(8.0f) + lineH + px(3.0f)) + nudge, t.c.textDim, description, nullptr, wrapW);
     return pressed;
 }
 

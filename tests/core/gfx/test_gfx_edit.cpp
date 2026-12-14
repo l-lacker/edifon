@@ -281,7 +281,7 @@ TEST_CASE("gfx edit: the graphics track in the song and in the project file") {
     CHECK(f.empty());
     ProjectDetails details;
     const Song loaded = loadProject(file, &f, nullptr, &details);
-    CHECK(details.minor == 1);
+    CHECK(details.minor >= 1);  // 1.1 brought the graphics track
     REQUIRE(loaded.graphics.get() != nullptr);
     CHECK(songsEqual(loaded, s));
     // a project without a track still loads without one

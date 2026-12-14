@@ -13,7 +13,7 @@ All numbers are little-endian. The checksum covers every byte before it.
 | --- | --- | --- |
 | 0 | 6 | the ASCII bytes "EDIFON" |
 | 6 | 2 | format major version (now 1) |
-| 8 | 2 | format minor version (now 1; 1.1 added the graphics track) |
+| 8 | 2 | format minor version (now 2; 1.1 added the graphics track, 1.2 target.phrase) |
 | 10 | 4 | J: length of the JSON part in bytes |
 | 14 | 4 | N: number of binary pieces |
 | 18 | J | the JSON part: UTF-8, one object, written compact with a stable key order |
@@ -36,7 +36,8 @@ by saveProject, so that opening and saving a newer file with an older program do
 
 Keys, all optional on load (a missing key means the default of the model):
 
-- target: chip (1, 2, 3, 5, 7), fmMode, timebaseMs, compress.
+- target: chip (1, 2, 3, 5, 7), fmMode, timebaseMs, compress, and since 1.2 phrase (1 or 2 for a SMAF Phrase song,
+  written only when not 0; a 1.0 or 1.1 reader keeps it as an unknown key of "target").
 - time: tempos, a list of [tick, microsPerQuarter]; meters, a list of [tick, numerator, denominator].
 - info: the twelve text fields of Info (title, artist, composer, lyricist, arranger, copyright, genre, vendor, carrier,
   management, created, revised) and the booleans copyAllowed, saveAllowed, editAllowed.

@@ -71,7 +71,8 @@ struct TempoGuess {
     std::vector<TempoCandidate> runnersUp;    // other tempos for the whole tune, best first, not including the answer
 };
 
-// Below this confidence the importer keeps 125 beats per minute. 0.4 is just under the lowest confidence of a right
+// Below this confidence the importer keeps 125 beats per minute. A short tune (8 to 23 onsets) that sits exactly on one
+// lattice is given 0.45: see step 7 of docs/spec/tempo-detect.md. 0.4 is just under the lowest confidence of a right
 // answer in the test set (a tune of 12 notes, 0.43); the wrong answers there (a jingle of 20 notes and a tune that was
 // not quantised) have 0.76 and 0.57, so the confidence cannot reject them and no higher threshold would help without
 // losing right answers. See docs/spec/tempo-detect.md.

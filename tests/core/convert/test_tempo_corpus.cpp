@@ -35,6 +35,9 @@ TEST_CASE("tempo: real tunes without their tempo") {
     const std::vector<std::wstring> files = smftest::sampleFiles(all, 6);
     std::set<std::uint64_t> seen;
     int cuts = 0, singles = 0, exact = 0, octave = 0, multis = 0, multiRight = 0;
+    // what the importer does with the guess: it applies one that has the confidence of the threshold. applied/right
+    // count single-tempo tunes (right = exactly or half or double), shortApplied the applied ones with under 24 onsets
+    int applied = 0, appliedRight = 0, shortApplied = 0, shortAppliedRight = 0, shortTunes = 0;
     std::string failures, multiFailures;
     for (const std::wstring& path : files) {
         smftest::Bytes data;
@@ -51,6 +54,16 @@ TEST_CASE("tempo: real tunes without their tempo") {
         const bool isOctave = g.found && (withinRel(found, truth.bpm * 2, 0.01) || withinRel(found, truth.bpm / 2, 0.01));
         if (truth.distinctTempos <= 1) {
             singles++;
+            const bool isShort = notes.size() < 24;
+            if (isShort) shortTunes++;
+            if (g.found && g.confidence >= kTempoConfidenceThreshold) {
+                applied++;
+                if (isExact || isOctave) appliedRight++;
+                if (isShort) {
+                    shortApplied++;
+                    if (isExact || isOctave) shortAppliedRight++;
+                }
+            }
             if (isExact) exact++;
             else if (isOctave) octave++;
             else failures += "  " + edifon::platform::narrow(path) + ": truth " + std::to_string(truth.bpm) + ", found " + std::to_string(found) + ", confidence " + std::to_string(g.confidence) + "\n";
@@ -62,6 +75,8 @@ TEST_CASE("tempo: real tunes without their tempo") {
     }
     MESSAGE("single-tempo tunes: " << singles << ", exact " << exact << ", half or double " << octave << "; tunes that change tempo: " << multis
                                    << ", the main tempo found (or half or double) for " << multiRight << "; tunes cut at a change of tempo: " << cuts);
+    MESSAGE("applied by the importer (confidence of at least " << kTempoConfidenceThreshold << "): " << applied << " of " << singles << " single-tempo tunes, " << appliedRight
+            << " right; tunes of fewer than 24 notes: " << shortTunes << ", applied " << shortApplied << ", right " << shortAppliedRight);
     if (!failures.empty()) MESSAGE("single-tempo tunes not found:\n" << failures);
     if (!multiFailures.empty()) MESSAGE("tunes that change tempo, main tempo not found:\n" << multiFailures);
     if (singles > 0) {

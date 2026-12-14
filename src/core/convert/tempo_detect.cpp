@@ -13,6 +13,14 @@ namespace edifon::core {
 // just under it: it keeps the right answers and sends only what is too thin to say anything back to 125.
 const double kTempoConfidenceThreshold = 0.4;
 
+// A short tune whose every onset sits exactly on one lattice (within the rounding of the file and no more) is accepted, as
+// few notes as eight: that many onsets do not fall by chance on a lattice of the size a note takes, within a few
+// milliseconds, at any of the rates looked at (about (2 x 4 ms / 125 ms)^8 for each, 1e-10). Its confidence says "few notes,
+// exact fit": a little over the threshold, and never above what a long tune has.
+const double kFewNotesExactConfidence = 0.45;
+const std::size_t kFewNotesMin = 8;
+const std::size_t kFewNotesMax = 24;  // from here the number of onsets is enough in the confidence itself
+
 namespace {
 
 const double kPi = 3.14159265358979323846;
@@ -563,6 +571,13 @@ TempoGuess detectTempo(const std::vector<TimedNote>& notes, const TempoDetectOpt
     const double enough = std::min(1.0, (double)on.size() / 24.0);
     guess.confidence = std::max(0.0, std::min(1.0, whole.significance * (0.4 + 0.6 * share) * enough));
     if (pieces.size() > 1) guess.confidence *= 0.9;
+    // few notes, exact fit: every onset is within the rounding of the file of the lattice (half a step and 0.3 ms)
+    if (pieces.size() == 1 && on.size() >= kFewNotesMin && on.size() < kFewNotesMax && guess.confidence < kFewNotesExactConfidence) {
+        const double exact = (double)options.gridMicros * 0.5 + 300.0;
+        bool allExact = true;
+        for (std::size_t i = 0; i < on.size() && allExact; i++) allExact = std::fabs(latticeDeviation(on[i].t, whole.lattice, nullptr)) <= exact;
+        if (allExact) guess.confidence = kFewNotesExactConfidence;
+    }
     return guess;
 }
 

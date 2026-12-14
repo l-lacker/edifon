@@ -197,6 +197,71 @@ TEST_CASE("tempo: a sparse tune is reported with low confidence") {
     CHECK(!detectTempo(std::vector<TimedNote>()).found);
 }
 
+namespace {
+
+// Notes on eighth-note steps (the numbers are steps from the start) at a tempo, on a grid.
+Tune onEighths(double bpm, std::int64_t grid, std::initializer_list<int> steps) {
+    Tune t;
+    t.bpm = bpm;
+    t.grid = grid;
+    for (int s : steps) t.notes.push_back(Spec{0.5 * s, 0.4, 90, 0, false});
+    return t;
+}
+
+}  // namespace
+
+TEST_CASE("tempo: a short tune that sits exactly on its lattice is accepted") {
+    // the first tune a beginner writes: a dozen notes in two seconds at 120, saved on the 5 ms grid
+    const double tempos[] = {120.0, 100.0, 140.0, 90.0};
+    const std::int64_t grids[] = {5000, 4000, 10000};
+    for (double bpm : tempos)
+        for (std::int64_t grid : grids) {
+            const Tune t = onEighths(bpm, grid, {0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14});
+            TempoDetectOptions o;
+            o.gridMicros = grid;
+            const TempoGuess g = detectTempo(t.render(), o);
+            INFO("bpm " << bpm << " grid " << grid);
+            REQUIRE(g.found);
+            CHECK(g.confidence >= kTempoConfidenceThreshold);
+            CHECK(nearOctave(bpmOf(g), bpm));
+            CHECK(within(bpmOf(g), bpm, 0.01));  // and the octave of a musician: inside 70 to 180 and near 112
+        }
+    // eight is the fewest: seven notes, however exact, still say too little
+    const Tune seven = onEighths(120.0, 5000, {0, 1, 2, 3, 4, 6, 8});
+    TempoDetectOptions o;
+    o.gridMicros = 5000;
+    const TempoGuess g7 = detectTempo(seven.render(), o);
+    CHECK(g7.confidence < kTempoConfidenceThreshold);
+    const Tune eight = onEighths(120.0, 5000, {0, 1, 2, 3, 4, 6, 8, 9});
+    CHECK(detectTempo(eight.render(), o).confidence >= kTempoConfidenceThreshold);
+    // four notes still cannot be told, exact or not
+    const Tune four = onEighths(120.0, 5000, {0, 2, 4, 6});
+    CHECK(detectTempo(four.render(), o).confidence < kTempoConfidenceThreshold);
+    CHECK(!detectTempo(onEighths(120.0, 5000, {0, 2, 4}).render(), o).found);
+}
+
+TEST_CASE("tempo: a short tune whose notes are off the lattice is not accepted") {
+    // a dozen notes played by hand: gaps between 100 and 700 ms that follow no lattice
+    Rng rng;
+    for (int trial = 0; trial < 20; trial++) {
+        std::vector<TimedNote> notes;
+        double at = 0.0;
+        for (int i = 0; i < 12; i++) {
+            TimedNote n;
+            at += 100000.0 + rng.unit() * 600000.0;
+            n.startMicros = (std::int64_t)std::floor(at / 5000.0 + 0.5) * 5000;
+            n.lengthMicros = 100000;
+            n.velocity = 90;
+            notes.push_back(n);
+        }
+        TempoDetectOptions o;
+        o.gridMicros = 5000;
+        const TempoGuess g = detectTempo(notes, o);
+        INFO("trial " << trial);
+        CHECK(g.confidence < kTempoConfidenceThreshold);
+    }
+}
+
 TEST_CASE("tempo: a very dense tune and the extreme tempos") {
     {
         const Tune t = melody(150.0, 16, 4, 4, 0.95, 3);

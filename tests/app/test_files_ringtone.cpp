@@ -11,6 +11,7 @@
 #include "platform/path.h"
 #include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
+#include "core/model/edit.h"
 #include "core/media_test_util.h"
 
 using namespace edifon;
@@ -111,4 +112,30 @@ TEST_CASE("files: ringtones whose beat is found are still saved byte for byte wh
     }
     MESSAGE(kept << " of " << tried << " ringtones saved unchanged with their tempo found");
     CHECK(kept * 100 >= tried * 95);  // before the fix of review 5: 64 of 105
+}
+
+TEST_CASE("files: a short tune written at 120 beats a minute comes back at 120 with its tempo told") {
+    core::Target target;
+    target.timebaseMs = 5;
+    core::Song song = core::makeEmptySong(target);
+    song.time.setTempoBpm(0, 120.0);
+    const int steps[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14};  // eighth notes: twelve notes in two seconds
+    for (int s : steps) {
+        core::Note n;
+        n.start = s * (core::kTicksPerQuarter / 2);
+        n.length = core::kTicksPerQuarter / 4;
+        n.key = (std::uint8_t)(60 + s % 5);
+        core::addNote(core::editPart(song, 0, 0), n);
+    }
+    std::vector<std::uint8_t> bytes;
+    core::Findings f;
+    REQUIRE(app::writeRingtone(song, &bytes, &f));
+    core::Song back;
+    bool phrase = false, told = false;
+    REQUIRE(app::readRingtone(bytes, &back, &f, &phrase, &told));
+    CHECK(told);
+    REQUIRE(!back.time.tempos().empty());
+    const double bpm = core::bpmFromMicros(back.time.tempos()[0].microsPerQuarter);
+    CHECK(bpm > 118.0);
+    CHECK(bpm < 122.0);
 }

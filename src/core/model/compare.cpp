@@ -3,6 +3,8 @@
 #include <memory>
 
 #include "core/gfx/gtr.h"
+#include "core/model/sample.h"
+#include "core/model/script.h"
 #include "core/model/voice.h"
 
 namespace edifon::core {
@@ -107,8 +109,19 @@ bool songsEqual(const Song& a, const Song& b) {
 // To be replaced by the module that defines each type.
 // Voices compare by every stored parameter and their name (core/model/voice.h).
 bool contentEqualVoice(const Voice& a, const Voice& b) { return a == b; }
-bool contentEqualSample(const Sample& a, const Sample& b) { return &a == &b; }
-bool contentEqualScript(const Script& a, const Script& b) { return &a == &b; }
+// Samples compare by every field: the sound sample by sample, its loops, and what the file carried (core/model/sample.h).
+bool contentEqualSample(const Sample& a, const Sample& b) {
+    const audio::Sound &x = a.sound, &y = b.sound;
+    return a.name == b.name && a.sourcePath == b.sourcePath && a.use == b.use && a.waveNumber == b.waveNumber && a.coding == b.coding &&
+           a.rate == b.rate && a.stereo == b.stereo && x.rate == y.rate && x.channels == y.channels && x.unityNote == y.unityNote &&
+           x.loops == y.loops && x.samples == y.samples && a.fileWave == b.fileWave && a.fileHeader == b.fileHeader &&
+           a.fileDescription.coding == b.fileDescription.coding && a.fileDescription.channels == b.fileDescription.channels &&
+           a.fileDescription.rate == b.fileDescription.rate;
+}
+// Scripts compare by number, text, dialect and the bytes the file carried (core/model/script.h).
+bool contentEqualScript(const Script& a, const Script& b) {
+    return a.number == b.number && a.text == b.text && a.dialect == b.dialect && a.fileBytes == b.fileBytes && a.voiceBlock == b.voiceBlock;
+}
 bool contentEqualSource(const SourceFile& a, const SourceFile& b) { return &a == &b; }
 
 bool contentEqualGraphics(const gfx::GtrTrack& a, const gfx::GtrTrack& b) { return gfx::encodeGtr(a) == gfx::encodeGtr(b); }

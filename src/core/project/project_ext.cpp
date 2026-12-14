@@ -34,22 +34,6 @@ bool voiceFromJson(const json::Value&, std::size_t index, PieceSet*, std::shared
     if (findings != nullptr) findings->warn("project.voice_not_loaded", "voice " + std::to_string(index) + " cannot be loaded yet");
     return false;
 }
-bool sampleToJson(const Sample&, std::size_t index, json::Value*, PieceSet*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.sample_not_saved", "sample " + std::to_string(index) + " cannot be saved yet");
-    return false;
-}
-bool sampleFromJson(const json::Value&, std::size_t index, PieceSet*, std::shared_ptr<const Sample>*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.sample_not_loaded", "sample " + std::to_string(index) + " cannot be loaded yet");
-    return false;
-}
-bool scriptToJson(const Script&, std::size_t index, json::Value*, PieceSet*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.script_not_saved", "script " + std::to_string(index) + " cannot be saved yet");
-    return false;
-}
-bool scriptFromJson(const json::Value&, std::size_t index, PieceSet*, std::shared_ptr<const Script>*, Findings* findings) {
-    if (findings != nullptr) findings->warn("project.script_not_loaded", "script " + std::to_string(index) + " cannot be loaded yet");
-    return false;
-}
 bool sourceToPieces(const SourceFile&, PieceSet*, Findings* findings) {
     if (findings != nullptr) findings->warn("project.source_not_saved", "the source file of the song cannot be saved yet");
     return false;

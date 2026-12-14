@@ -404,7 +404,18 @@ the engine's length and the RMS of the first 15 s. Measured 2026-12-14:
 | MusicSample (MA-5) | 18, 6, 13,223 | 2 (2), 9,450 | the two voices of bank 7C/00 | Yamaha's other voices are from bank 7C/01 and wave drum kits of the tool's project, not the default set |
 | Wavetable_sample, StreamPCM_sample, ChineseDrum1 (MA-3); StreamPCMSample (MA-5) | 1 / 0 / 7 voices, 1 / 3 / 16 / 4 waves | 0 voices | length, time base | the waves are in the tool's project, not the MIDI file: ours is silent where only waves play |
 | MA7_Sample (MA-7) | 7, 3, 7,803 | 0, 3,597 | time base | no default set is known for the MA-7; Yamaha's file also runs 2.2 s longer than the MIDI file's end |
-| BigBoy, J-Walk (MA-3, by Dave Bristow) | 1 / 20 voices | 0 | length | his voices are his own, not the default set |
+| BigBoy, J-Walk (MA-3, by Dave Bristow) | 1 / 20 voices | 0 | length, the master volume (the MIDI file's own, 70) | his voices are his own, not the default set (below) |
+
+BigBoy in detail (measured 2026-12-14, 14 s on the MA-5 engine). Converted on main before this round, ours was
+6.3 dB quieter than Yamaha's: the MIDI file sets master volume 70 by a system exclusive, which became
+Song::masterVolume and was not written, so the MA-3 played at its default. With the master volume written (2.4b)
+ours is 1.8 dB louder (RMS 5183 against 4201) and its loudness follows Yamaha's only loosely (correlation 0.62 of
+the 100 ms envelopes). Putting Yamaha's setup data (`Mtsu`: Dave Bristow's voice 7C/01/52, a stream reserve and an
+unknown message 7F) into our file makes it render exactly as Yamaha's (the same checksum), so nothing else of the
+other differences found (channel 10 status 0x43 against 0x40, copy status 0xFD, the options CA, ES, A0, A2, the
+times of the set-up events) changes the sound. The voice is in no library of the voices folder, and the MIDI file
+cannot carry it: the check `check.voices.undefined` now says that a channel plays a voice of the tune's own banks
+that the tune does not define, with a fix to the built-in voice of the same number.
 
 What we do as Yamaha's tools did: the master volume first (2.4b; it was the whole difference in loudness for
 Music_sample), the default voices of the file banks, the same time base (4 ms) and length. Where theirs is the
@@ -429,19 +440,24 @@ Everything the exporter leaves out or changes with a Warning is also a problem o
 Not told before saving: `convert.smaf.no_voice` (whether the default set is there is known only when saving; the
 sentence says what to fetch) and `convert.smaf.text_code` (only with a code type the dialog forces).
 
-## 9. Speech and pictures (another module)
+## 9. Speech and pictures
 
-The speech scripts (`Mthv`) and the graphics track (`GTR`) are written by core/convert/smaf_media (branch
-wt/media2). importSmaf and exportSmaf mark three places (MEDIA HOOK 1 to 3):
+The speech scripts (`Mthv`, MA-5 and MA-7) and the graphics track (`GTR`) come from core/convert/smaf_media.h:
 
-1. importSmaf, before the snapshot: `importSmafMedia(file, &song, &fin)`, so that SourceFile::imported holds the
-   scripts and pictures too.
-2. buildTrack: `TrackOut::hv = hvChunkData(song, spec.first, spec.count, source Mthv data or null)`,
-   `hasHv = !hv.empty()`. It takes part in the track comparison (sameTrack), so a track whose only change is a script
-   is written again; trackChunk puts it where the source track had its Mthv. Until then the source's Mthv is copied.
-3. The file's chunks: the GTR chunk as it was where `graphicsChunkData(song) == graphicsChunkData(*before)`, else
-   the new data (empty: no chunk); a song without a source of the chip gets it after the score tracks.
+1. importSmaf calls `importSmafMedia` before the snapshot, so that SourceFile::imported holds the scripts and the
+   pictures too (Song::scripts, Song::graphics).
+2. Each MA-5 or MA-7 score track gets `TrackOut::hv = hvChunkData(song, first channel, channel count, the source
+   track's Mthv data or null)`; it takes part in the track comparison, so a track whose only change is a script is
+   written again, and its Mthv goes where the source track had one (none when the song has no script there).
+3. The graphics track is written as it was while `graphicsChunkData(song) == graphicsChunkData(imported)`, else from
+   the song (empty: none). A song made here, or from a file of another chip, gets the song's pictures after the
+   tracks: pictures are no longer lost when the chip changes.
 
-Both functions must return the data of the chunk (without its 8-byte header), the original bytes for an unchanged
-song, and empty for none; "unedited" is decided by comparing what they return for the song and for the imported
-song, as for every other part.
+Both functions return the chunk's data without its 8-byte header, the source bytes for an unchanged song, and
+nothing when there is none. A speech channel can move only within one track on a Mobile Standard chip (one track
+holds every channel), so the media module's note about chunks in two tracks does not arise here.
+
+Measured: every corpus file with speech or pictures is still saved byte for byte (the corpus check, section 5.1);
+a tune made here with one script (started by a channel pressure event on its speech channel) and one picture reads
+back with both, saves again as the same file, and the MA-5 engine speaks it for 830 ms where the same tune without
+the script is silent (`tests/core/convert/test_smaf_sound.cpp`).

@@ -683,3 +683,15 @@ TEST_CASE("recorded sounds: the kind, the number, the rate and the notes that st
     REQUIRE(kind != nullptr);
     CHECK(kind->fix.apply(m2).samples[0]->use == Sample::Use::AudioTrackWave);
 }
+
+TEST_CASE("a voice of the tune's own banks that the tune does not define") {
+    Song s = emptySong(Chip::MA3);
+    put(s, 0, 400, 400, 60);
+    s.channels[0].voice = VoiceRef::preset(0x7C, 1, 52);
+    const std::vector<Issue> issues = checkSong(s);
+    const Issue* u = find(issues, "check.voices.undefined");
+    REQUIRE(u != nullptr);
+    CHECK_FALSE(has(checkSong(u->fix.apply(s)), "check.voices.undefined"));
+    s.channels[0].voice = VoiceRef::preset(0x7C, 0, 52);  // the default set gives this one
+    CHECK_FALSE(has(checkSong(s), "check.voices.undefined"));
+}

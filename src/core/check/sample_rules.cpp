@@ -8,6 +8,7 @@
 #include "core/check/check_internal.h"
 #include "core/convert/smaf_source.h"
 #include "core/model/sample.h"
+#include "core/model/voice.h"
 
 namespace edifon::core::check_detail {
 
@@ -142,6 +143,39 @@ void ruleSamples(Context& c) {
             }
         }
     }
+    // A channel that plays a voice of the file's own melody banks (MSB 7C) that the tune does not define:
+    // the file then has no voice there and the chip plays another sound in its place. Measured: Dave Bristow's
+    // BigBoy.mid converted without his voice 7C/01/52 renders differently, and the same file with Yamaha's setup data
+    // put in renders exactly as Yamaha's BigBoy.mmf (docs/spec/conversion.md 7). The default set covers 7C/00 on MA-3 and
+    // MA-5 when the file is written (smaf_export.h defaultVoices), so that bank is not counted there.
+    if (c.on("check.voices") && (chip == Chip::MA3 || chip == Chip::MA5 || chip == Chip::MA7)) {
+        for (int ch = 0; ch < c.channelCount() && ch < (int)c.flat.size(); ch++) {
+            if (c.flat[(std::size_t)ch].notes.empty()) continue;
+            std::vector<VoiceRef> refs(1, song.channels[(std::size_t)ch].voice);
+            for (const VoiceChange& v : c.flat[(std::size_t)ch].voiceChanges) refs.push_back(v.voice);
+            for (const VoiceRef& r : refs) {
+                // melody banks only: what an undefined drum kit of the file plays is not measured
+                if (r.source != VoiceRef::Source::Preset || r.bankMsb != 0x7C) continue;
+                if (chip != Chip::MA7 && r.bankLsb == 0) continue;  // from the default set
+                bool defined = false;
+                for (const std::shared_ptr<const Voice>& v : song.voices)
+                    if (v && v->place.bankMsb == r.bankMsb && v->place.bankLsb == r.bankLsb && v->place.program == r.program) defined = true;
+                if (defined) continue;
+                Issue& is = c.add(CheckSeverity::Warning, "check.voices.undefined",
+                                  "Channel {0} plays voice {1}/{2}/{3} of the tune's own banks, which the tune does not define; the phone plays another sound in its place.",
+                                  {num(ch + 1), num(r.bankMsb), num(r.bankLsb), num(r.program + 1)});
+                is.place = c.placeAt(ch, -1);
+                is.fix.description = "Use the built-in voice of the same number";
+                const int program = r.program;
+                is.fix.apply = [ch, program](const Song& in) {
+                    Song out = in;
+                    if (ch < (int)out.channels.size()) out.channels[(std::size_t)ch].voice = VoiceRef::preset(0, 0, (std::uint8_t)program);
+                    return out;
+                };
+                break;
+            }
+        }
+    }
     // the parts of a SMAF the song came from that a file of another chip cannot hold
     if (c.on("check.source") && song.source != nullptr) {
         const SourceFile& src = *song.source;
@@ -150,9 +184,10 @@ void ruleSamples(Context& c) {
         if (src.generation != now) {
             std::string parts;
             for (const smaf::Chunk& k : src.file.chunks) {
-                const std::string what = k.hasPrefix(smaf::id::kGraphicsTrack) ? "the pictures" : k.hasPrefix(smaf::id::kAudioTrack) ? std::string() : k.hasPrefix(smaf::id::kMaster) ? "the master track" : std::string();
+                // the pictures and the recorded sound are the song's own now and go with it (smaf_media.h, samples)
+                const std::string what = k.hasPrefix(smaf::id::kMaster) ? "the master track" : std::string();
                 if (!what.empty() && parts.find(what) == std::string::npos) parts += (parts.empty() ? "" : ", ") + what;
-                if (k.hasPrefix(smaf::id::kScoreTrack))
+                if (k.hasPrefix(smaf::id::kScoreTrack) && chip != Chip::MA5 && chip != Chip::MA7)  // only these speak
                     for (const smaf::Chunk& sub : k.children)
                         if (sub.id == smaf::chunkId('M', 't', 'h', 'v') && parts.find("the speech") == std::string::npos) parts += std::string(parts.empty() ? "" : ", ") + "the speech";
             }

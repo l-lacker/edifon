@@ -34,6 +34,7 @@ struct HostInfo {
     unsigned pumpRva = 0;
     std::vector<DllInfo> dlls;  // version and hash of each DLL as the host found them
     bool referenceBuilds = false;  // every DLL is in the manifest
+    bool killedWithUs = false;     // the host is in this process's kill-on-close job (else only its own watchdog ends it)
 };
 
 // What is being heard: the status of the block that the audio thread is playing now, not of the one being

@@ -24,7 +24,6 @@ int waitAny(const Handle* handles, int count, unsigned timeoutMs);
 
 // Shared memory. name may be empty for an unnamed block (handed down by inheritance).
 Handle createMapping(std::size_t size, bool inheritable, const std::string& name, std::string* error);
-Handle openMapping(const std::string& name);
 void* mapView(Handle mapping, std::size_t size);
 void unmapView(void* view);
 
@@ -36,7 +35,13 @@ void makeNotInheritable(Handle h);
 std::string handleText(Handle h);
 Handle handleFromText(const std::string& text);
 
-// A name for a shared memory block that no other process uses at the same time.
-std::string uniqueName(const char* what);
+
+// A handle to a child host with the rights the client needs (duplicate handles into it, put it in a job, end it).
+Handle openChild(unsigned long processId);
+// h as a handle of the other process (same access), for it to use; nullptr when that failed.
+Handle duplicateInto(Handle process, Handle h);
+// Puts the process into this process's kill-on-close job, so that it ends when this process ends however that
+// happens. False where the system has no such job or refused (the host's own watchdog remains).
+bool killWithUs(Handle process);
 
 }  // namespace edifon::engine::ipc

@@ -150,7 +150,8 @@ private:
                 setMode(Mode::Idle);
                 flush();
                 const std::size_t size = (std::size_t)(std::uint32_t)q.a;
-                ipc::Handle mapping = ipc::openMapping(q.text);
+                // the client put a handle to the file's memory into this process; it is ours to close
+                ipc::Handle mapping = ipc::handleFromText(q.text);
                 void* view = mapping != nullptr && size > 0 ? ipc::mapView(mapping, size) : nullptr;
                 if (view == nullptr) {
                     reply.result = kBadArgument;
@@ -273,6 +274,18 @@ int main() {
         std::fprintf(stderr, "edifon-engine is started by Edifon, not by hand.\n");
         return 2;
     }
+    // The watchdog: when the client's process ends, this one ends too, even while its main thread hangs in a call
+    // into a vendor DLL and never looks at the pipe again.
+    static ipc::Handle parentProcess = h.parent;
+    HANDLE watchdog = CreateThread(
+        nullptr, 64 * 1024,
+        [](LPVOID) -> DWORD {
+            WaitForSingleObject((HANDLE)parentProcess, INFINITE);
+            TerminateProcess(GetCurrentProcess(), 9);
+            return 0;
+        },
+        nullptr, 0, nullptr);
+    if (watchdog != nullptr) CloseHandle(watchdog);
     void* memory = ipc::mapView(h.memory, sharedMemoryBytes(kRingBlocks));
     if (memory == nullptr) return 3;
     Ring ring(memory, kRingBlocks);

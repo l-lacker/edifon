@@ -35,6 +35,7 @@ struct Client::Impl {
     Ring ring;
     std::uint32_t seq = 0;
     std::uint16_t lastFlush = 0;
+    ipc::Handle hostProcess = nullptr;  // our handle to the host: to hand it a file's memory, to put it in the job
     platform::Mutex requestLock;
 
     // watchdog
@@ -71,6 +72,7 @@ struct Client::Impl {
         ipc::closeHandle(&wake);
         ipc::closeHandle(&data);
         ipc::closeHandle(&replyReady);
+        ipc::closeHandle(&hostProcess);
         process.close();
         started = false;
     }
@@ -106,6 +108,12 @@ int Client::Impl::request(Request& q, Reply* out, unsigned timeoutMs) {
     platform::LockGuard lock(requestLock);
     q.seq = ++seq;
     const std::vector<std::uint8_t> bytes = packRequest(q);
+    // A request always fits the pipe's buffer, and only one is ever on its way (a reply that does not come in time
+    // ends the host), so writing it never waits for the host to read.
+    if (bytes.size() > kMaxRequestBytes) {
+        lastError = "a request to the engine was too large";
+        return kBadArgument;
+    }
     if (!ipc::writeAll(commandWrite, bytes.data(), bytes.size())) {
         markDead("the engine host is gone");
         return kHostGone;
@@ -236,6 +244,8 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
         ipc::makeNotInheritable(m.data);
         ipc::makeNotInheritable(m.replyReady);
         if (!ok) return fail("the engine host could not be started: " + why);
+        m.hostProcess = ipc::openChild(m.process.id());
+        m.info.killedWithUs = ipc::killWithUs(m.hostProcess);
     }
     m.started = true;
     m.lastHeartbeat = 0;
@@ -319,8 +329,8 @@ LoadResult Client::load(core::ByteSpan data) {
     }
     // The file travels through a shared memory block of its own: the pipe stays small and never makes us wait.
     std::string why;
-    const std::string name = ipc::uniqueName("file");
-    ipc::Handle mapping = ipc::createMapping(data.size, false, name, &why);
+    // unnamed: the host gets its own handle to it, so no other process can find it by name
+    ipc::Handle mapping = ipc::createMapping(data.size, false, std::string(), &why);
     void* view = mapping != nullptr ? ipc::mapView(mapping, data.size) : nullptr;
     if (view == nullptr) {
         ipc::closeHandle(&mapping);
@@ -333,7 +343,21 @@ LoadResult Client::load(core::ByteSpan data) {
     Request q;
     q.command = Command::Load;
     q.a = (std::int32_t)data.size;
-    q.text = name;
+    const ipc::Handle remote = ipc::duplicateInto(m.hostProcess, mapping);
+    if (remote == nullptr) {
+        ipc::unmapView(view);
+        ipc::closeHandle(&mapping);
+        if (!m.started || m.dead || !m.process.isRunning()) {
+            m.markDead("the engine host is gone");
+            res.code = kHostGone;
+            res.message = m.lastError;
+        } else {
+            res.code = kBadArgument;
+            res.message = "the file could not be handed to the engine";
+        }
+        return res;
+    }
+    q.text = ipc::handleText(remote);  // a handle of the host's: it closes it
     Reply reply;
     const int r = m.request(q, &reply, m.options.loadTimeoutMs);
     ipc::unmapView(view);

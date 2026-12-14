@@ -246,3 +246,25 @@ TEST_CASE("engine host: the read marks follow on from block to block") {
     CHECK(checked > 40);
     CHECK(silent == 0);
 }
+
+TEST_CASE("engine host: in the job that ends it with us; requests too large refused; tempo and key clamped") {
+    if (!haveEngine(Chip::Ma5)) return;
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    // on Windows 8 and later always; on 7 and earlier only when this process is not in a job of its own
+    if (!c.info().killedWithUs) MESSAGE("the host could not be put into the kill-on-close job here; its watchdog remains");
+    std::vector<std::uint8_t> huge(40 * 1024, 0x00);
+    huge[0] = 0xF0;
+    huge.back() = 0xF7;
+    CHECK(c.midi(huge.data(), huge.size()) == kBadArgument);
+    CHECK(c.alive());
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) return;
+    REQUIRE(c.load(core::ByteSpan(data)).ok);  // the file's memory reaches the host by handle
+    CHECK(c.setTempo(500) == 0);   // clamped to 130 %
+    CHECK(c.setTempo(-5) == 0);    // clamped to 70 %
+    CHECK(c.setKey(40) == 0);      // clamped to 12
+    CHECK(c.setKey(-40) == 0);
+    CHECK(c.alive());
+}

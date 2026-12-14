@@ -93,9 +93,9 @@ void firstStepsCard(App& app) {
         drawSurface(dl, a, b, Surface::Raised, mix(t.c.panel, t.c.raised, 0.7f), px(4.0f));
         dl->PopClipRect();
 
-        // in a small window (a large interface size, say) the card starts folded to its title, so that it does not cover
-        // what a window offers in its middle; a click on the small button unfolds it
-        if (g_folded < 0) g_folded = vp->WorkSize.y < px(600.0f) ? 1 : 0;
+        // in a small window (1280x800, or a large interface size) the card starts folded to its title, so that it does not
+        // cover what a window offers in its middle, such as the empty playlist's button; a click on Show unfolds it
+        if (g_folded < 0) g_folded = vp->WorkSize.y < px(720.0f) ? 1 : 0;
         int doneCount = 0;
         for (int i = 0; i < firststeps::kStepCount; i++) doneCount += g_state.done[i] ? 1 : 0;
         ImGui::PushFont(t.f.bold, 0.0f);

@@ -1,7 +1,37 @@
 @title = Voice
-@keywords = instrument, fm, operator, wavetable, editor
-; REVISE: the Voice window is only a placeholder on main. Write it when voices can be chosen and edited.
+@keywords = instrument, fm, operator, wavetable, editor, filter, envelope, preset, zone, al, copy, paste
 
-The Voice window will show the voice of the selected channel: the instrument it plays. It will let you choose one of the chip's own voices or one from a library, and edit it: the operators of an FM voice with their envelopes drawn, the sample and loop of a wavetable voice, and a keyboard to try it. Press [F4] to show or hide it.
+The Voice window shows the voice of the selected channel: the instrument it plays. You choose a voice here, try it on the keyboard at the bottom, and change how it sounds. Press [F4] to show or hide the window. See [[words-voices]] for what the kinds of voice are.
 
-Today the window is empty and says that the voice of the selected channel comes here. See [[words-voices]] for what the kinds of voice are.
+# The tool row
+
+| Part | What it does |
+| --- | --- |
+| Copy | puts the voice on the clipboard as text, to paste it into another tune |
+| Paste | gives this channel a voice copied in Edifon, as a voice of this tune |
+| Save | writes the voice to a voice file of Yamaha's tools: .vma for MA-2, .vm3 for MA-3, .vm5 for MA-5 |
+| Load | reads a voice file (.vma, .vm3, .vm5, .m7p) and gives one of its voices to this channel |
+| Channel | the channel whose voice is shown |
+| Choose a voice... | the chip's presets, the tune's own voices and the voice libraries, with a search |
+
+# Presets and the tune's own voices
+
+A preset is built into the chip. When Yamaha's default voice list has its settings, the editor shows them at once. Change anything and the preset becomes the tune's own copy, which the line under the name says; Undo takes it back to the preset in one step. A preset whose settings are not known, such as an MA-7 preset, offers Make it my own to start a voice of the tune with its name.
+
+# Editing
+
+Every value is a knob, a switch or a small display. Drag a knob up or down, use the wheel, or double-click it for its default. The hint bar says what each one does. A small amber dot on a control means that what the value does is assumed, not established.
+
+| Part | What it is |
+| --- | --- |
+| Algorithm | how the operators of an FM voice are joined; the lit boxes are heard |
+| Operators | each with its envelope drawn: drag the points to change the rates and levels. MA-7 and MA-5 AL voices have a fixed frequency per operator |
+| The wave | the wave a wavetable voice plays: one built into the chip, or a wave of the tune drawn with its loop and end |
+| Filter | MA-7 voices and MA-5 AL voices: the cutoff as an envelope of five points to drag, resonance, key follow and the filter's own LFO |
+| Pitch envelope | MA-7 wave voices: how the pitch moves while a note sounds; it needs the filter, which comes on with it |
+| Key zones | an MA-7 voice made of zones of keys: click a zone to edit the voice of those keys |
+| The AL part | MA-5 AL voices: the source, noise and the filter |
+
+# Trying it
+
+Click the keys at the bottom, or with the window active play Z to M and Q to U on the computer's keyboard. Velocity sets how hard. Compare switches between the voice as it was when you opened it, or pressed Keep, and as it is now.

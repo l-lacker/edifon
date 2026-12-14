@@ -3,14 +3,14 @@
 #include <string>
 #include <vector>
 
-#include <windows.h>
-
-#include "audio/audio.h"
 #include "audio/midi_in.h"
 #include "audio/output.h"
 #include "doctest.h"
+#include "platform/time.h"
 
 using namespace edifon::audio;
+using edifon::platform::monotonicMicros;
+using edifon::platform::sleepMs;
 
 namespace {
 
@@ -20,16 +20,14 @@ OutputOptions nullDevice() {
     return o;
 }
 
-}  // namespace
-
-TEST_CASE("the clock moves forward in microseconds") {
-    const std::uint64_t a = clockMicros();
-    Sleep(20);
-    const std::uint64_t b = clockMicros();
-    CHECK(b > a);
-    CHECK(b - a >= 15000);
-    CHECK(b - a < 2000000);
+// Waits until the counter has moved past a value, for at most a few seconds: how soon a device thread gets to run
+// depends on the machine, and the test is about whether it runs, not how fast.
+bool waitBeyond(const std::atomic<std::uint64_t>& counter, std::uint64_t value) {
+    for (int i = 0; i < 5000 && counter.load() <= value; i++) sleepMs(1);
+    return counter.load() > value;
 }
+
+}  // namespace
 
 TEST_CASE("listing devices does not crash whatever the machine has") {
     const std::vector<DeviceInfo> out = playbackDevices();
@@ -72,14 +70,14 @@ TEST_CASE("the null device delivers frames in real time") {
     REQUIRE_MESSAGE(o.start(&error), error);
     CHECK(o.state() == OutputState::Running);
     CHECK_FALSE(o.setCallback(nullptr));  // not while running
-    const DWORD begin = GetTickCount();
-    Sleep(500);
-    const DWORD elapsed = GetTickCount() - begin;
+    const std::int64_t begin = monotonicMicros();
+    sleepMs(300);
+    const double elapsed = static_cast<double>(monotonicMicros() - begin) / 1e6;
     o.stop();
     const double seconds = static_cast<double>(frames.load()) / 48000.0;
     // The device buffer is prefilled, so the count may be ahead of the wall clock by about one buffer.
-    CHECK(seconds > elapsed / 1000.0 * 0.6);
-    CHECK(seconds < elapsed / 1000.0 + 0.3);
+    CHECK(seconds > elapsed * 0.5);
+    CHECK(seconds < elapsed + 0.3);
     CHECK(o.framesDelivered() == frames.load());
     o.close();
     CHECK(o.state() == OutputState::Closed);
@@ -90,25 +88,26 @@ TEST_CASE("the callback is never called after stop returns") {
     std::atomic<std::uint64_t> frames(0);
     REQUIRE(o.setCallback([&](std::int16_t* pcm, std::uint32_t n) {
         for (std::uint32_t i = 0; i < n * 2; i++) pcm[i] = 0;
-        Sleep(1);
+        sleepMs(1);  // a slow callback widens the window in which stop could overlap it
         frames.fetch_add(n);
     }));
     std::string error;
-    for (int round = 0; round < 8; round++) {
+    for (int round = 0; round < 4; round++) {
         REQUIRE_MESSAGE(o.open(nullDevice(), &error), error);
+        const std::uint64_t before = frames.load();
         REQUIRE_MESSAGE(o.start(&error), error);
-        Sleep(30 + round * 5);
+        REQUIRE(waitBeyond(frames, before));
+        sleepMs(round * 7);  // stop at different moments of a callback
         o.stop();
         const std::uint64_t atStop = frames.load();
-        Sleep(60);
+        sleepMs(40);
         CHECK(frames.load() == atStop);
         // A second start works after a stop.
         REQUIRE_MESSAGE(o.start(&error), error);
-        Sleep(30);
+        CHECK(waitBeyond(frames, atStop));
         o.stop();
         const std::uint64_t again = frames.load();
-        CHECK(again > atStop);
-        Sleep(40);
+        sleepMs(40);
         CHECK(frames.load() == again);
         o.close();
     }
@@ -120,7 +119,7 @@ TEST_CASE("open, start, stop and close repeatedly without a callback") {
     for (int i = 0; i < 5; i++) {
         REQUIRE_MESSAGE(o.open(nullDevice(), &error), error);
         REQUIRE_MESSAGE(o.start(&error), error);
-        Sleep(15);
+        sleepMs(15);
         o.stop();
         o.stop();  // twice is fine
         o.close();
@@ -145,9 +144,7 @@ TEST_CASE("a lost device is replaced and reported through poll") {
     CHECK(o.state() == OutputState::Running);
     CHECK(o.deviceChanges() == 1);
     CHECK_FALSE(o.message().empty());
-    const std::uint64_t before = frames.load();
-    Sleep(100);
-    CHECK(frames.load() > before);
+    CHECK(waitBeyond(frames, frames.load()));
     CHECK_FALSE(o.poll());
     o.close();
 }

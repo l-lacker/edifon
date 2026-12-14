@@ -330,7 +330,7 @@ void underlineProblems(const Layout& l, ImGuiID editorId) {
     ImDrawList* dl = child->DrawList;
     dl->PushClipRect(child->InnerClipRect.Min, child->InnerClipRect.Max, true);
     const std::string& text = l.text;
-    for (const Problem& p : l.problems) {
+    for (const speech::Problem& p : l.problems) {
         if (p.textEnd <= p.textBegin || p.textEnd > text.size()) continue;
         // line by line from the problem's start to its end
         std::size_t lineStart = text.rfind('\n', p.textBegin == 0 ? 0 : p.textBegin - 1);
@@ -668,7 +668,7 @@ void timeline(App& app, const Layout& l) {
 
 // --- what the check found ---------------------------------------------------------------------------------------------
 
-std::string problemSentence(const Problem& p, ScriptDialect d) {
+std::string problemSentence(const speech::Problem& p, ScriptDialect d) {
     char buf[320];
     if (p.code == "hv.header") return TR("The script must begin with HV#J for Japanese in kana, HV#G for romaji or HV#C for Chinese.");
     if (p.code == "hv.clause_length") {
@@ -703,7 +703,7 @@ void problemsList(App& app, const Layout& l) {
     if (window->SkipItems) return;
     (void)app;
     for (int i = 0; i < (int)l.problems.size(); i++) {
-        const Problem& p = l.problems[(std::size_t)i];
+        const speech::Problem& p = l.problems[(std::size_t)i];
         const std::string text = problemSentence(p, l.dialect);
         const float width = ImGui::GetContentRegionAvail().x;
         const float markW = px(18.0f);

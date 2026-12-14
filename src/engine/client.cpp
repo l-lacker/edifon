@@ -34,6 +34,7 @@ struct Client::Impl {
     void* view = nullptr;
     Ring ring;
     std::uint32_t seq = 0;
+    std::uint16_t lastFlush = 0;
     platform::Mutex requestLock;
 
     // watchdog
@@ -89,6 +90,7 @@ void Client::Impl::publish(const BlockRecord* b) {
     heard.peakLeft = b->peakLeft;
     heard.peakRight = b->peakRight;
     heard.blockIndex = b->index;
+    heard.flushCount = b->flushCount;
     statusSeq.fetch_add(1, std::memory_order_acq_rel);
     clips.fetch_add(b->railSamples, std::memory_order_relaxed);
 }
@@ -167,6 +169,11 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
     m.clips.store(0);
     m.haveBlock = false;
     m.dropBlock.store(false);
+    // a new process counts its flushes from 0 again: what the old one last reported must not pass for its status
+    // (no reader takes from a client while it starts)
+    m.statusSeq.fetch_add(1, std::memory_order_acq_rel);
+    m.heard = PlayStatus();
+    m.statusSeq.fetch_add(1, std::memory_order_release);
     auto fail = [&](const std::string& why) {
         m.lastError = why;
         if (error) *error = why;
@@ -345,11 +352,19 @@ int Client::send(Command c, int a, int b, int cc) {
     q.a = a;
     q.b = b;
     q.c = cc;
-    return impl_->request(q, nullptr, impl_->options.commandTimeoutMs);
+    Reply reply;
+    const int r = impl_->request(q, &reply, impl_->options.commandTimeoutMs);
+    if (r != kHostGone && r != kTimeout && c != Command::SetVolume && c != Command::SetTempo && c != Command::SetKey && c != Command::SetMode &&
+        c != Command::SetLead)
+        impl_->lastFlush = (std::uint16_t)reply.value;
+    return r;
 }
 
+std::uint16_t Client::lastFlushCount() const { return impl_->lastFlush; }
+
 int Client::play(int passes, int positionMs) { return send(Command::Start, passes, positionMs, (int)Mode::Play); }
-int Client::render(int passes) { return send(Command::Start, passes, -1, (int)Mode::Render); }
+int Client::render(int passes, int positionMs) { return send(Command::Start, passes, positionMs, (int)Mode::Render); }
+int Client::switchToPlay() { return send(Command::SetMode, (int)Mode::Play); }
 int Client::stop() { return send(Command::Stop); }
 int Client::seek(int positionMs) { return send(Command::Seek, positionMs); }
 int Client::setVolume(int v) { return send(Command::SetVolume, v); }
@@ -415,7 +430,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames) {
     }
 }
 
-PlayStatus Client::status() {
+PlayStatus Client::status(bool takeClips) {
     Impl& m = *impl_;
     PlayStatus s;
     for (int tries = 0; tries < 100; tries++) {
@@ -428,9 +443,15 @@ PlayStatus Client::status() {
         const std::uint32_t b = m.statusSeq.load(std::memory_order_relaxed);
         if (a == b) break;
     }
-    s.clippedSamples = m.clips.exchange(0, std::memory_order_relaxed);
+    s.clippedSamples = takeClips ? m.clips.exchange(0, std::memory_order_relaxed) : m.clips.load(std::memory_order_relaxed);
     s.underruns = m.underruns.load(std::memory_order_relaxed);
     return s;
+}
+
+unsigned Client::bufferedBlocks() const {
+    const Impl& m = *impl_;
+    if (!m.started || m.view == nullptr) return 0;
+    return m.ring.fresh();
 }
 
 bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {

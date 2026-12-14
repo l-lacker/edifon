@@ -3,6 +3,7 @@
 #include <string>
 
 #include "app/document.h"
+#include "app/player.h"
 #include "core/audio/pcm.h"
 #include "core/model/song.h"
 
@@ -16,6 +17,10 @@ struct View {
     int pattern = 0;        // the pattern being edited
     int channel = 0;        // the channel the piano roll and the voice window show
     bool songMode = false;  // play the playlist (true) or the current pattern (false)
+
+    // player
+    bool loop = false;      // song mode: start again at the end instead of stopping
+
     Tool tool = Tool::Draw;
     core::Tick snap = 120;  // the piano roll's grid step for drawing and moving, in ticks; -1 = a bar of the meter, 0 = off
 
@@ -47,37 +52,6 @@ struct View {
     // speech: the Speech window and the script it shows (an index into Song::scripts)
     bool showSpeech = false;
     int speechScript = 0;
-};
-
-// Playing. A stand-in until the engine host exists: it keeps a position that advances while "playing".
-class Player {
-public:
-    bool playing() const { return playing_; }
-    void play() { playing_ = true; }
-    void pause() { playing_ = false; }
-    void stop() { playing_ = false; position_ = 0; }
-    // Where the playback is, in ticks of the song (song mode) or of the pattern (pattern mode).
-    core::Tick position() const { return position_; }
-    void seek(core::Tick tick) { position_ = tick < 0 ? 0 : tick; }
-    // Sounds a key of a channel at once (a click on the piano, a note being drawn), until noteOff or for a time.
-    void noteOn(int channel, int key, int velocity) { (void)channel; (void)key; (void)velocity; }
-    void noteOff(int channel, int key) { (void)channel; (void)key; }
-    void allNotesOff() {}
-    // Plays a file from the browser without opening it (a click on it); stopPreview ends that.
-    void previewFile(const std::string& path) { (void)path; }
-    void stopPreview() {}
-    // Speaks a script of the song once, as the speech channel would (the Speak button of the Speech window).
-    void previewScript(int index) { (void)index; }
-    // Plays a recorded sound (a sample, or a part of one) through the sound device, until it ends or stopPreview.
-    // TODO: nothing is heard until the player has a device behind it; the Samples window already follows its clock.
-    void previewSound(const core::audio::Sound& sound) { (void)sound; }
-    // Called once a frame with the time that passed.
-    void advance(const core::Song& song, bool songMode, int pattern, double seconds);
-
-private:
-    bool playing_ = false;
-    core::Tick position_ = 0;
-    double carry_ = 0.0;
 };
 
 struct App {

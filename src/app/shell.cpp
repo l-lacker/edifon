@@ -16,6 +16,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include <windows.h>
+
 namespace edifon::app {
 
 using namespace edifon::ui;
@@ -28,7 +30,7 @@ void newTune(App& a) {
     a.doc.reset(core::makeEmptySong(core::Target()), std::string());
     a.view.pattern = 0;
     a.view.channel = 0;
-    a.player.stop();
+    a.player.reset();
     a.haveDocument = true;
 }
 
@@ -384,7 +386,7 @@ void toolbar(App& a) {
         hint(TR("Play or pause (Space)"));
         ImGui::SameLine(0, gap);
         if (iconButton("##stop", Icon::Stop)) a.player.stop();
-        hint(TR("Stop and return to the start"));
+        hint(TR("Stop and return to where play started; press again for the start"));
         ImGui::SameLine(0, px(8));
         bool pat = !a.view.songMode;
         if (toggleButton(TR("Pattern"), &pat, ImVec2(0, t.rowHeight + px(2)))) a.view.songMode = false;
@@ -393,6 +395,9 @@ void toolbar(App& a) {
         bool sng = a.view.songMode;
         if (toggleButton(TR("Song"), &sng, ImVec2(0, t.rowHeight + px(2)))) a.view.songMode = true;
         hint(TR("Play the whole tune as arranged in the playlist"));
+        ImGui::SameLine(0, px(4));
+        toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
+        hint(TR("Song mode: start again at the end instead of stopping"));
 
         ImGui::SameLine(0, px(10));
         char pos[32];
@@ -427,7 +432,11 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(4));
         problemsLight(a);
         ImGui::SameLine(0, px(6));
-        lcd("##voices", "0/40", 50, TR("VOICES"));
+        const Player::Meters meters = a.player.meters();
+        char voices[24];
+        if (meters.voicesMax > 0) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
+        else std::snprintf(voices, sizeof voices, "%d", meters.voices);
+        lcd("##voices", voices, 50, TR("VOICES"));
         hint(TR("Voices sounding now, and the most this chip can play at once"));
         ImGui::SameLine(0, px(4));
         lcd("##size", "0 B", 56, TR("SIZE"));
@@ -435,14 +444,14 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(8));
         ImGui::BeginGroup();
         ImGui::Dummy(ImVec2(0, px(2)));
-        meter("##out", 0.0f, 0.0f, false, false, ImVec2(110, 16));
+        meter("##out", meters.left, meters.right, meters.clipLeft, meters.clipRight, ImVec2(110, 16));
         ImGui::EndGroup();
         hint(TR("Output level of the chip. The red lamps light when it clips"));
         ImGui::SameLine(0, px(8));
-        lamp("##led", t.c.accent, 0.0f);
+        lamp("##led", t.c.accent, meters.lamp ? 1.0f : 0.0f);
         hint(TR("The handset's lamp, as this tune drives it"));
         ImGui::SameLine(0, 0);
-        lamp("##vib", t.c.motor, 0.0f);
+        lamp("##vib", t.c.motor, meters.motor ? 1.0f : 0.0f);
         hint(TR("The handset's vibration motor, as this tune drives it"));
 
         // the windows of the workspace, by name, at the right end
@@ -508,8 +517,13 @@ void statusBar(App& a) {
         dl->AddRectFilled(p0, ImVec2(p1.x, p0.y + 1.0f), t.c.outline);
         dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.0f), ImVec2(p1.x, p0.y + 2.0f), withAlpha(IM_COL32_WHITE, 0.07f));
         const char* text = currentHint();
+        const std::string playerLine = a.player.statusLine();
         if (text[0] != 0) ImGui::TextUnformatted(text);
-        else label(TR("Point at anything to see what it does."));
+        else if (!playerLine.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::TextUnformatted(playerLine.c_str());
+            ImGui::PopStyleColor();
+        } else label(TR("Point at anything to see what it does."));
         if (a.haveDocument) {
             char right[200];
             std::snprintf(right, sizeof right, "%s%s    %s", a.doc.title().c_str(), a.doc.modified() ? " *" : "", core::chipName(a.doc.song().target.chip));
@@ -570,7 +584,12 @@ void shellStoreSettings() {
 }
 
 bool shellWantsFrames() {
-    return app().haveDocument && app().player.playing();
+    const Player& p = app().player;
+    return p.playing() || p.previewing() || p.meters().left > 0.001f || p.meters().right > 0.001f;
+}
+
+void shellShutdown() {
+    app().player.shutdown();
 }
 
 bool shellFrame(const ShellOptions& options, double seconds) {
@@ -590,11 +609,17 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             a.haveDocument = true;
         }
         if (!options.openPath.empty()) openPath(a, options.openPath);
+        // a hidden run is a scripted one: nobody listens, so nothing reaches a sound device
+        if (frameNativeWindow() == nullptr || !IsWindowVisible((HWND)frameNativeWindow())) a.player.setDeviceOverride("null:0");
     }
     bool quit = false;
     if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);
-    if (a.haveDocument) a.player.advance(a.doc.song(), a.view.songMode, a.view.pattern, seconds);
+    a.player.advance(a.doc.song(), a.view.songMode, a.view.pattern, seconds);
+    {
+        Problem problem;
+        while (a.player.takeProblem(&problem)) showProblem(problem);
+    }
 
     menuBar(a, &quit);
     toolbar(a);

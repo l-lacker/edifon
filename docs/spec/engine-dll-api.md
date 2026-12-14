@@ -945,3 +945,10 @@ debug and release builds of the program on this PC unless marked:
   main thread idle for 200 ms at a time over 5 s, the reader had no underrun: the sound path does not involve it.
 - **Restarting playback after an edit** therefore costs a load with re-initialisation (about 20 ms) and a start
   (under 1 ms), and is heard after about one block plus the device buffer.
+- **What the player added** (`docs/dev/player.md`). Protocol version 2: every block carries the host's flush count,
+  and the replies to Start, Stop, Seek, StartLive, Unload and Reinit carry the count after the command, so that a
+  status from before a seek is never taken for the new position. The host counts its lead from the blocks written
+  after the last flush: before, blocks made stale by a flush counted, and a host that no reader took from (a second
+  host getting ready) rendered nothing after a start until a reader came, which delayed the player's start by
+  1.5 s. A host can render ahead from a position (Start in render mode with a position) and then switch to playing
+  in real time (SetMode) keeping what it rendered: the player uses that to switch to an edited version without a gap.

@@ -1,0 +1,18 @@
+# Piano roll input scripts
+
+Each file feeds recorded input to the program and saves pictures (see the comment at the top of src/app/main.cpp).
+Run them from the folder the pictures should go to, with the demo tune and the default layout:
+
+    edifon.exe --hidden --size 1280x800 --scale 1 --demo --script <file>
+
+The coordinates assume 1280x800 at scale 1; look.txt also works with `--theme silver` and `--scale 1.5`.
+
+| Script | What it checks |
+| --- | --- |
+| draw_move_resize_delete.txt | drawing three notes, moving, resizing, deleting with the right button, four undos |
+| select_copy_paste.txt | rectangle selection, moving a selection, Ctrl+C, seeking in the ruler, Ctrl+V, Ctrl+D, arrows, Delete, the Undo label |
+| lane.txt | a velocity ramp, dragging the divider, drawing and removing a Volume curve, the Pan lane |
+| zoom_scroll.txt | Ctrl+wheel, Alt+wheel, wheel, Shift+wheel and the middle button |
+| paint_erase_copy.txt | the Paint tool, deleting with a right-button drag, Shift+drag copies, the Erase tool |
+| channels_play.txt | the channel chooser, the first view of another channel, the keyboard, the view following playback |
+| look.txt | the window at rest, for judging themes and scales |

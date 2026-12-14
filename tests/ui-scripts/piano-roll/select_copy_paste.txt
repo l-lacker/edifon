@@ -1,0 +1,41 @@
+# Select tool: a rectangle around the notes of the first bar, dragging them a bar on, Ctrl+C, a click in the ruler
+# at bar 3, Ctrl+V, Ctrl+D, the arrow keys, Delete, and the Edit menu naming what Undo would undo.
+5 move 332 400
+6 click
+10 move 330 470
+11 down
+13 move 400 500
+15 move 560 540
+16 shot pr_sel_1_rect.png
+17 up
+20 move 447 481
+21 down
+23 move 500 481
+25 move 600 481
+27 move 703 481
+29 up
+31 move 900 640
+32 shot pr_sel_2_movesel.png
+34 key ctrl down
+35 press c
+36 key ctrl up
+38 move 819 427
+39 click
+42 key ctrl down
+43 press v
+44 key ctrl up
+46 move 900 640
+47 shot pr_sel_3_paste.png
+49 key ctrl down
+50 press d
+51 key ctrl up
+53 shot pr_sel_4_repeat.png
+55 press up
+57 press right
+59 shot pr_sel_5_arrows.png
+61 press delete
+63 shot pr_sel_6_delete.png
+65 move 75 15
+66 click
+70 shot pr_sel_7_menu.png
+72 quit

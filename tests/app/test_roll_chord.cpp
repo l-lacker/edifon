@@ -49,6 +49,12 @@ TEST_CASE("chords: inside the key they become the key's own chords") {
     CHECK(chordKeys(71, Chord::Major, c, true) == std::vector<int>{71, 74, 77});      // B D F
     CHECK(chordKeys(67, Chord::Seventh, c, true) == std::vector<int>{67, 71, 74, 77});  // G B D F
     CHECK(chordKeys(61, Chord::Major, c, true) == std::vector<int>{60, 64, 67});      // the root pulled down to C
+    const core::MusicKey a = key(9, core::Scale::Minor);
+    CHECK(chordKeys(65, Chord::MinorSeventh, a, true) == std::vector<int>{65, 69, 72, 76});  // F A C E
+    CHECK(chordKeys(71, Chord::Power, a, true) == std::vector<int>{71, 77});                 // B F
+    CHECK(chordKeys(65, Chord::Suspended, a, true) == std::vector<int>{65, 71, 72});         // F B C
+    // C pentatonic major has no third on D: the key's note nearest to F#, G
+    CHECK(chordKeys(62, Chord::Major, key(0, core::Scale::PentatonicMajor), true) == std::vector<int>{62, 67, 69});
     CHECK(chordKeys(62, Chord::Major, c, false) == std::vector<int>{62, 66, 69});     // not asked: left alone
     // every note of every chord on every root lands in the key, without doubles
     for (int s = 1; s < core::kScaleCount; s++)

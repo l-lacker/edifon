@@ -12,15 +12,16 @@ namespace edifon::app::roll {
 enum class Chord { Single, Major, Minor, Seventh, MinorSeventh, Suspended, Diminished, Power, Octave };
 constexpr int kChordCount = 9;
 
-// "Single note", "Major", ... in English, for TR().
+// "Single note", "Major chord", ... in English, for TR().
 const char* chordName(Chord chord);
 // "C E G": a short picture of the chord on C, for its menu.
 const char* chordExample(Chord chord);
 
 // The keys of a chord on a root, from the root up. With a key set and stayInKey, the root goes to the key's nearest
-// note and every other note to the key's note nearest to where the chord puts it, a halfway note going down: on D in
-// C major a major chord becomes D F A, the chord of the key on that note. Notes above 127 are left out, and notes
-// that land on the same key are written once.
+// note (a halfway one down) and every other note that is not in the key to the key's note that does the same job (a
+// minor third for a major one, a flat fifth for a fifth, a major seventh for a minor one), else to the key's nearest
+// note: on D in C major a major chord becomes D F A, on F in A minor a minor seventh becomes F A C E, the key's own
+// chords on those notes. Notes above 127 are left out, and notes that land on the same key are written once.
 std::vector<int> chordKeys(int root, Chord chord, const core::MusicKey& key, bool stayInKey);
 
 // The notes that have the flag, each pulled to the key's nearest note (a halfway note goes up when preferUp). Others

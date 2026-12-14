@@ -568,3 +568,35 @@ Show the row of window buttons under the toolbar when they do not fit beside it 
 Voice = Голос
 %d problem = Проблем: %d
 %d problems = Проблем: %d
+
+# piano roll: key and chords
+Single note = Одна нота
+Major chord = Мажорный аккорд
+Minor chord = Минорный аккорд
+Seventh chord = Септаккорд
+Minor seventh chord = Минорный септаккорд
+Suspended chord = Аккорд sus4
+Diminished chord = Уменьшённый аккорд
+Power chord = Квинтовый аккорд
+Octave = Октава
+Key = Тональность
+Stay in key = В тональности
+%s major = %s мажор
+%s minor = %s минор
+%s pentatonic major = %s мажорная пентатоника
+%s pentatonic minor = %s минорная пентатоника
+%s blues = %s блюз
+Major = Мажор
+Minor = Минор
+Pentatonic major = Мажорная пентатоника
+Pentatonic minor = Минорная пентатоника
+Blues = Блюз
+Guess from the notes = Угадать по нотам
+Set the key that most of the tune's notes belong to = Выбрать тональность, в которую попадает больше всего нот мелодии
+Draw some notes first; the guess counts them = Сначала нарисуйте несколько нот: угадывание считает их
+Choose what the pencil draws: one note, or a whole chord on the note you click = Выберите, что рисует карандаш: одну ноту или целый аккорд от ноты, на которой вы щёлкнули
+Choose the key of the tune: the rows outside it are shaded darker = Выберите тональность мелодии: строки вне её затемнены
+Pull the notes you draw and move onto the nearest note of the key = Притягивать рисуемые и перемещаемые ноты к ближайшей ноте тональности
+Choose a key first; then the notes you draw and move stay in it = Сначала выберите тональность, и рисуемые и перемещаемые ноты останутся в ней
+Set the key = выбор тональности
+Draw chord = рисование аккорда

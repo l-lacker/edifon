@@ -17,6 +17,7 @@
 
 #include "app/live_input.h"
 #include "app/tr.h"
+#include "app/windows/piano_roll/roll_chord.h"
 #include "app/windows/piano_roll/roll_model.h"
 #include "app/windows/piano_roll/roll_tools.h"
 #include "app/windows/piano_roll/roll_view.h"
@@ -98,6 +99,8 @@ struct State {
     Tick lastLength = 0;               // of the note last added or touched; 0 = one snap step
     int lastVelocity = 100;
     bool ghosts = true;
+    roll::Chord chord = roll::Chord::Single;  // what the pencil draws on the clicked key
+    bool stayInKey = false;                   // drawn and moved notes go to the nearest note of the tune's key
     LaneKind lane = LaneKind::Velocity;
     float laneHeight100 = 84.0f;
     Drag drag;
@@ -623,6 +626,78 @@ void gridMenu(State& st, const Ctx& c) {
 
 // --- the tool row -------------------------------------------------------------------------------------------------
 
+// "C major" in the interface's language.
+std::string keyLabel(const core::MusicKey& key) {
+    static const char* const formats[core::kScaleCount] = {"", "%s major", "%s minor", "%s pentatonic major", "%s pentatonic minor", "%s blues"};
+    if (!key.set()) return TR("None");
+    char text[96];
+    std::snprintf(text, sizeof text, TR(formats[(int)key.scale]), core::pitchName(key.root));
+    return text;
+}
+
+// Whether drawn and moved notes are pulled onto the key now.
+bool pullingToKey(const State& st, const Ctx& c) {
+    return st.stayInKey && c.song->markers.key.set();
+}
+
+void setKey(const Ctx& c, const core::MusicKey& key) {
+    if (key == c.song->markers.key) return;
+    c.app->doc.edit("Set the key", [&](core::Song& s) { s.markers.key = key; });
+}
+
+core::MusicKey makeKey(int root, core::Scale scale) {
+    core::MusicKey k;
+    k.root = root;
+    k.scale = scale;
+    return k;
+}
+
+void keyMenu(const Ctx& c) {
+    const core::MusicKey now = c.song->markers.key;
+    const float w = px(190.0f);
+    if (ImGui::Selectable(TR("None"), !now.set(), 0, ImVec2(w, 0))) setKey(c, core::MusicKey());
+    ImGui::Separator();
+    // the two keys that use only the white keys first: the ones most tunes for beginners are in
+    const core::MusicKey cMajor = makeKey(0, core::Scale::Major), aMinor = makeKey(9, core::Scale::Minor);
+    if (ImGui::Selectable(keyLabel(cMajor).c_str(), now == cMajor, 0, ImVec2(w, 0))) setKey(c, cMajor);
+    if (ImGui::Selectable(keyLabel(aMinor).c_str(), now == aMinor, 0, ImVec2(w, 0))) setKey(c, aMinor);
+    ImGui::Separator();
+    static const char* const scaleMenus[core::kScaleCount] = {"", "Major", "Minor", "Pentatonic major", "Pentatonic minor", "Blues"};
+    for (int s = 1; s < core::kScaleCount; s++) {
+        if (!ImGui::BeginMenu(TR(scaleMenus[s]))) continue;
+        for (int root = 0; root < 12; root++) {
+            const core::MusicKey k = makeKey(root, (core::Scale)s);
+            ImGui::PushID(root);
+            if (ImGui::Selectable(keyLabel(k).c_str(), now == k, 0, ImVec2(px(170.0f), 0))) setKey(c, k);
+            ImGui::PopID();
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
+    // a guess from how long each pitch class sounds in the whole tune
+    double weights[12];
+    roll::songPitchWeights(*c.song, weights);
+    const core::MusicKey guess = core::guessKey(weights);
+    std::string text = TR("Guess from the notes");
+    if (guess.set()) text += ": " + keyLabel(guess);
+    if (ImGui::Selectable((text + "##guess").c_str(), false, guess.set() ? 0 : ImGuiSelectableFlags_Disabled, ImVec2(w, 0))) setKey(c, guess);
+    hint(guess.set() ? TR("Set the key that most of the tune's notes belong to") : TR("Draw some notes first; the guess counts them"));
+}
+
+void chordMenu(State& st) {
+    for (int i = 0; i < roll::kChordCount; i++) {
+        const roll::Chord ch = (roll::Chord)i;
+        ImGui::PushID(i);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (ImGui::Selectable(TR(roll::chordName(ch)), st.chord == ch, 0, ImVec2(px(190.0f), 0))) st.chord = ch;
+        // the chord on C, faint at the right, as a picture of its shape
+        const char* example = roll::chordExample(ch);
+        const float ew = ImGui::CalcTextSize(example).x;
+        ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + px(190.0f) - ew, at.y), theme().c.textDim, example);
+        ImGui::PopID();
+    }
+}
+
 void toolRow(State& st, const Ctx& c) {
     App& app = *c.app;
     const Theme& t = theme();
@@ -656,6 +731,18 @@ void toolRow(State& st, const Ctx& c) {
         if (i > 0) ImGui::SameLine(0, gap);
         if (iconButton(tools[i].id, tools[i].icon, app.view.tool == tools[i].tool)) app.view.tool = tools[i].tool;
         hint(TR(tools[i].hint));
+        if (i == 0) {
+            // what the pencil draws, beside it
+            ImGui::SameLine(0, gap);
+            ImVec2 chordAt;
+            if (chooser("##chordchooser", 0, TR(roll::chordName(st.chord)), 136, &chordAt)) ImGui::OpenPopup("##chordmenu");
+            hint(TR("Choose what the pencil draws: one note, or a whole chord on the note you click"));
+            ImGui::SetNextWindowPos(chordAt, ImGuiCond_Appearing);
+            if (ImGui::BeginPopup("##chordmenu")) {
+                chordMenu(st);
+                ImGui::EndPopup();
+            }
+        }
     }
     group(ImGui::CalcTextSize(TR("Tools")).x + px(21.0f) + pad);
     if (iconTextButton(TR("Tools"), Icon::Sliders, ImVec2(0, h))) ImGui::OpenPopup("##toolsmenu");
@@ -689,6 +776,26 @@ void toolRow(State& st, const Ctx& c) {
         }
         ImGui::EndPopup();
     }
+    // the key of the tune
+    group(ImGui::CalcTextSize(TR("Key")).x + px(5.0f) + px(124.0f) + px(6.0f) + ImGui::CalcTextSize(TR("Stay in key")).x + pad);
+    rowLabel(TR("Key"));
+    ImGui::SameLine(0, px(5.0f));
+    const std::string keyText = keyLabel(c.song->markers.key);
+    if (chooser("##keychooser", 0, keyText.c_str(), 124, &at)) ImGui::OpenPopup("##keymenu");
+    hint(TR("Choose the key of the tune: the rows outside it are shaded darker"));
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+    if (ImGui::BeginPopup("##keymenu")) {
+        keyMenu(c);
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine(0, px(6.0f));
+    ImGui::BeginDisabled(!c.song->markers.key.set());
+    bool stay = st.stayInKey && c.song->markers.key.set();
+    if (toggleButton(TR("Stay in key"), &stay, ImVec2(0, h))) st.stayInKey = stay;
+    ImGui::EndDisabled();
+    hint(c.song->markers.key.set() ? TR("Pull the notes you draw and move onto the nearest note of the key")
+                                   : TR("Choose a key first; then the notes you draw and move stay in it"));
+
     // channel
     group(ImGui::CalcTextSize(TR("Channel")).x + px(5.0f) + px(150.0f) + px(6.0f) + ImGui::CalcTextSize(TR("Other channels")).x + pad);
     rowLabel(TR("Channel"));
@@ -833,17 +940,24 @@ void startDraw(State& st, const Ctx& c, const Pointer& p) {
     Note n;
     n.start = start;
     n.length = newLength(st, c);
-    n.key = (std::uint8_t)roll::clampKey(p.key);
     n.velocity = (std::uint8_t)roll::clampVelocity(st.lastVelocity);
     Notes base = roll::withFlags(*c.notes, zeros(c.notes->size()));  // drawing starts a new thought: no selection
     d.before = base.flags;
+    // the note, or the chord on it (lowest first, so its root), inside the key when asked; all of it moves with the
+    // mouse until the button is let go, and all of it is one undo step
+    const std::vector<int> keys = roll::chordKeys(p.key, st.chord, c.song->markers.key, pullingToKey(st, c));
+    for (std::size_t i = keys.size(); i-- > 1;) {
+        n.key = (std::uint8_t)keys[i];
+        roll::insertNote(base, n, roll::kMoving);
+    }
+    n.key = (std::uint8_t)keys[0];
     d.anchor = roll::insertNote(base, n, roll::kMoving);
     d.base = base;
     d.kind = DragKind::Move;
     d.isNew = true;
     d.changed = true;
     d.applied = true;
-    c.app->doc.beginGesture("Draw note");
+    c.app->doc.beginGesture(keys.size() > 1 ? "Draw chord" : "Draw note");
     d.gesture = true;
     gestureNotes(st, c, base);
     sound(st, c, n.key, n.velocity);
@@ -853,7 +967,8 @@ void paintAt(State& st, const Ctx& c, const Pointer& p) {
     Drag& d = st.drag;
     const Tick s = roll::paintSlot(d.paintAnchor, d.paintSlot, p.tick);
     if (s < 0 || (d.painted && s == d.paintLast)) return;
-    const int key = roll::clampKey(p.key);
+    int key = roll::clampKey(p.key);
+    if (pullingToKey(st, c)) key = core::nearestInKey(c.song->markers.key, key, false);
     // a fast stroke can cross several slots in one frame: fill each of them
     Tick from = s, step = d.paintSlot;
     if (d.painted) {
@@ -970,12 +1085,19 @@ void dragGrid(State& st, const Ctx& c, const Pointer& p, ChannelView& cv, const 
             int dk = (int)std::floor(p.coord) - d.pressKey;
             roll::clampMove(d.base, roll::kMoving, &dt, &dk);
             if (d.applied && dt == d.appliedTicks && dk == d.appliedKeys) break;
-            gestureNotes(st, c, roll::moveNotes(d.base, roll::kMoving, dt, dk));
+            Notes moved = roll::moveNotes(d.base, roll::kMoving, dt, dk);
+            // moved up or down with Stay in key: each note to the key's nearest one, halfway notes the way it went
+            int heard = a.key + dk;
+            if (pullingToKey(st, c) && dk != 0) {
+                moved = roll::pullToKey(moved, roll::kMoving, c.song->markers.key, dk > 0);
+                heard = core::nearestInKey(c.song->markers.key, heard, dk > 0);
+            }
+            gestureNotes(st, c, moved);
             d.applied = true;
             d.appliedTicks = dt;
             d.appliedKeys = dk;
             d.changed = d.isNew || dt != 0 || dk != 0;
-            sound(st, c, a.key + dk, a.velocity);
+            sound(st, c, heard, a.velocity);
             break;
         }
         case DragKind::Resize: {
@@ -1463,6 +1585,7 @@ void editor(State& st, Ctx c) {
     f.snap = c.snapper.bars ? 0 : c.snapper.step;
     f.patternLength = c.patternLength;
     f.ghosts = st.ghosts;
+    f.key = c.song->markers.key;
     f.laneDefault = laneDefault(c, st.lane);
     f.hoverKey = hoverKey;
     f.pressedKey = st.drag.sounding;

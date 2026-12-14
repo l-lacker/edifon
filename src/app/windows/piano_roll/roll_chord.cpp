@@ -7,23 +7,36 @@ namespace edifon::app::roll {
 
 namespace {
 
+// Each note of a chord: its place above the root, then the places that do the same job in other chords (a third is
+// a third whether major or minor), nearest first; 0 ends the list. Inside a key the first of them that is in the key
+// is taken, so a chord changes into the key's own chord on that note rather than into another shape.
+struct Tone {
+    int ideal;
+    int others[3];
+};
+
 struct ChordInfo {
     const char* name;
     const char* example;
-    int steps[4];
+    Tone tones[4];
     int count;
 };
 
+const Tone kRoot = {0, {0}};
+const Tone kMajorThird = {4, {3, 0}}, kMinorThird = {3, {4, 0}};
+const Tone kFifth = {7, {6, 8, 0}}, kFlatFifth = {6, {7, 0}};
+const Tone kSeventh = {10, {11, 9, 0}}, kFourth = {5, {6, 4, 0}}, kOctave = {12, {0}};
+
 const ChordInfo kChords[kChordCount] = {
-    {"Single note", "C", {0}, 1},
-    {"Major", "C E G", {0, 4, 7}, 3},
-    {"Minor", "C Eb G", {0, 3, 7}, 3},
-    {"Seventh", "C E G Bb", {0, 4, 7, 10}, 4},
-    {"Minor seventh", "C Eb G Bb", {0, 3, 7, 10}, 4},
-    {"Suspended", "C F G", {0, 5, 7}, 3},
-    {"Diminished", "C Eb Gb", {0, 3, 6}, 3},
-    {"Power", "C G", {0, 7}, 2},
-    {"Octave", "C C", {0, 12}, 2},
+    {"Single note", "C", {kRoot}, 1},
+    {"Major chord", "C E G", {kRoot, kMajorThird, kFifth}, 3},
+    {"Minor chord", "C Eb G", {kRoot, kMinorThird, kFifth}, 3},
+    {"Seventh chord", "C E G Bb", {kRoot, kMajorThird, kFifth, kSeventh}, 4},
+    {"Minor seventh chord", "C Eb G Bb", {kRoot, kMinorThird, kFifth, kSeventh}, 4},
+    {"Suspended chord", "C F G", {kRoot, kFourth, kFifth}, 3},
+    {"Diminished chord", "C Eb Gb", {kRoot, kMinorThird, kFlatFifth}, 3},
+    {"Power chord", "C G", {kRoot, kFifth}, 2},
+    {"Octave", "C C", {kRoot, kOctave}, 2},
 };
 
 const ChordInfo& info(Chord chord) {
@@ -43,10 +56,21 @@ std::vector<int> chordKeys(int root, Chord chord, const core::MusicKey& key, boo
     std::vector<int> keys;
     const ChordInfo& c = info(chord);
     for (int i = 0; i < c.count; i++) {
-        int k = root + c.steps[i];
+        const Tone& tone = c.tones[i];
+        int k = root + tone.ideal;
+        if (k > kKeyCount - 1) continue;  // past the top key: not pulled down into the chord
+        if (pull && i > 0 && !core::inKey(key, k)) {
+            // the same job done by a note of the key (a minor third for a major one), else the key's nearest note,
+            // a halfway one going down
+            bool found = false;
+            for (int j = 0; j < 3 && tone.others[j] != 0 && !found; j++)
+                if (core::inKey(key, root + tone.others[j])) {
+                    k = root + tone.others[j];
+                    found = true;
+                }
+            if (!found) k = core::nearestInKey(key, k, false);
+        }
         if (k > kKeyCount - 1) continue;
-        // a halfway note goes down: a major third between two notes of the key becomes the key's minor third
-        if (pull && i > 0) k = core::nearestInKey(key, k, false);
         if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
     }
     std::sort(keys.begin(), keys.end());

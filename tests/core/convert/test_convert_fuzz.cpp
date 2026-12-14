@@ -17,7 +17,11 @@
 #include "core/convert/tempo_detect.h"
 #include "core/media_test_util.h"
 #include "core/model/compare.h"
+#include "core/gfx/gtr.h"
+#include "core/gfx/gtr_edit.h"
 #include "core/model/edit.h"
+#include "core/model/sample.h"
+#include "core/model/script.h"
 #include "core/project/project.h"
 #include "platform/time.h"
 
@@ -139,6 +143,13 @@ void everything(const Bytes& data) {
     exportPhrase(s, PhraseExportOptions(), &q4);
 }
 
+bool holds(const Bytes& b, const char* tag) {
+    const std::size_t n = std::strlen(tag);
+    for (std::size_t i = 0; i + n <= b.size(); i++)
+        if (std::memcmp(&b[i], tag, n) == 0) return true;
+    return false;
+}
+
 std::vector<Bytes> bases(bool full) {
     std::vector<Bytes> out;
     std::vector<std::string> files;
@@ -151,6 +162,21 @@ std::vector<Bytes> bases(bool full) {
         if (mediatest::readBytes(files[i], &b) && b.size() <= 48 * 1024) {
             out.push_back(b);
             taken++;
+        }
+    }
+    // and ringtones with recorded sound: stream waves (Mtsp, Mwa) and audio tracks (ATR), which import turns into the
+    // song's samples since the converter's second round
+    const std::size_t wantSound = full ? 40 : 6;
+    std::size_t withStream = 0, withAudio = 0;
+    for (std::size_t i = 0; i < files.size() && (withStream < wantSound || withAudio < wantSound); i++) {
+        Bytes b;
+        if (!mediatest::readBytes(files[i], &b) || b.size() > 64 * 1024) continue;
+        if (withStream < wantSound && holds(b, "Mtsp")) {
+            out.push_back(b);
+            withStream++;
+        } else if (withAudio < wantSound && holds(b, "ATR")) {
+            out.push_back(b);
+            withAudio++;
         }
     }
     return out;
@@ -255,4 +281,84 @@ TEST_CASE("convert: a file of 16 or 17 bytes is not read past its end when sniff
         std::memcpy(b.data(), "MMMD\0\0\0\x08CNTI", 12);
         CHECK_FALSE(isPhraseFile(ByteSpan(b)));
     }
+}
+
+TEST_CASE("convert fuzz: tunes with samples, scripts and pictures go out as ringtones and come back") {
+    std::uint32_t seed = 0x5A3913u;
+    auto next = [&]() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; };
+    const int iterations = mediatest::longTests() ? 2000 : 60;
+    std::int64_t slowest = 0;
+    int written = 0, soundBack = 0, picturesBack = 0;
+    for (int iter = 0; iter < iterations; iter++) {
+        Target t;
+        static const Chip chips[] = {Chip::MA2, Chip::MA3, Chip::MA5, Chip::MA7};
+        t.chip = chips[next() % 4];
+        Song s = makeEmptySong(t);
+        // a few notes
+        for (int i = 0; i < 8; i++) {
+            Note n;
+            n.start = (Tick)(next() % 4000);
+            n.length = 1 + (Tick)(next() % 960);
+            n.key = (std::uint8_t)(next() % 128);
+            addNote(editPart(s, 0, (int)(next() % 4)), n);
+        }
+        // samples of any shape, used in any way
+        for (int k = 0, n = (int)(next() % 4); k < n; k++) {
+            Sample smp;
+            smp.name = "s" + std::to_string(k);
+            smp.sound.rate = next() % 5 == 0 ? (std::uint32_t)(next() % 400000) : 4000 + (std::uint32_t)(next() % 44000);
+            smp.sound.channels = 1 + (int)(next() % 2);
+            const std::size_t frames = next() % 8 == 0 ? 0 : (std::size_t)(next() % 6000);
+            for (std::size_t f = 0; f < frames * (std::size_t)smp.sound.channels; f++) smp.sound.samples.push_back((std::int16_t)next());
+            if (frames > 2 && next() % 2) smp.sound.loops.push_back({(std::uint32_t)(next() % frames), (std::uint32_t)frames});
+            static const Sample::Use uses[] = {Sample::Use::None, Sample::Use::StreamWave, Sample::Use::AudioTrackWave, Sample::Use::VoiceWave};
+            smp.use = uses[next() % 4];
+            smp.waveNumber = (std::int32_t)(next() % 70) - 2;
+            smp.coding = (audio::WaveCoding)(next() % 3);
+            smp.rate = next() % 3 == 0 ? 0 : (std::uint32_t)(next() % 50000);
+            smp.stereo = next() % 2 == 0;
+            if (next() % 4 == 0) smp.fileWave.assign(next() % 200, (std::uint8_t)next());
+            addSample(s, smp);
+        }
+        // scripts
+        for (int k = 0, n = (int)(next() % 3); k < n; k++) {
+            Script sc;
+            sc.number = (std::int32_t)(next() % 70);
+            sc.text = next() % 2 ? "HV#J" : "HV#Cni3hao3";
+            if (next() % 3 == 0) sc.text += std::string(next() % 300, (char)('a' + next() % 26));
+            sc.dialect = next() % 2 ? ScriptDialect::Japanese : ScriptDialect::Chinese;
+            addScript(s, sc);
+        }
+        // pictures: a graphics track with words
+        if (next() % 2) {
+            setGraphics(s, std::make_shared<const gfx::GtrTrack>(gfx::newTrack(120 + (int)(next() % 100), 130)));
+            gfx::GtrTrack& tr = editGraphics(s);
+            gfx::TextSettings ts;
+            ts.utf8 = "words";
+            bool lossy = false;
+            for (int k = 0; k < 3; k++) gfx::addEvent(tr, gfx::sequenceFor(tr, 0x20), (std::uint32_t)(next() % 30000), 0x40, gfx::textEventBody(tr, ts, &lossy));
+        }
+        const std::int64_t t0 = edifon::platform::monotonicMicros();
+        Findings f;
+        const Bytes out = exportSmaf(s, SmafExportOptions(), &f);
+        if (!out.empty()) {
+            written++;
+            Findings g;
+            const Song back = importSmaf(ByteSpan(out), SmafImportOptions(), &g);
+            CHECK_FALSE(g.hasErrors());
+            if (!back.samples.empty()) soundBack++;
+            if (back.graphics) picturesBack++;
+            // written again from what was read: the same bytes
+            Findings h;
+            const Bytes again = exportSmaf(back, SmafExportOptions(), &h);
+            CHECK(again == out);
+        }
+        const std::int64_t us = edifon::platform::monotonicMicros() - t0;
+        slowest = std::max(slowest, us);
+        INFO("case " << iter << ", chip " << (int)t.chip);
+        REQUIRE(us < 10000000);
+    }
+    MESSAGE(iterations << " tunes with samples, scripts and pictures: " << written << " written, " << soundBack << " came back with samples, " << picturesBack
+                       << " with pictures; the slowest " << slowest / 1000 << " ms");
+    CHECK(written > iterations / 4);
 }

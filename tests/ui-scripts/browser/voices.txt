@@ -1,0 +1,12 @@
+# The Voices section: the switch, a library opened, then a search. Needs EDIFON_VOICES_DIR (see the README).
+# Click positions are for scale 1, the English interface and 1280x800.
+5 move 169 144
+8 click
+60 move 100 212
+62 click
+100 shot out/browser-voices-open.png
+110 move 115 179
+112 click
+114 text kick
+150 shot out/browser-voices-search.png
+160 quit

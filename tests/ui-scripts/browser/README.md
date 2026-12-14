@@ -12,3 +12,11 @@ Click positions are for scale 1 and a 1280x800 window; other scales still run bu
 - drag.txt: a file dragged out of the list carries the EDIFON_FILE payload (the preview shows its name)
 - all-files.txt: "All files" lists everything, a missing place and an empty folder say so (clicks are for scale 1)
 - corpus.txt: 1400 files scroll with the keys and the wheel
+
+The Voices section and the player strip (taken with a small voices folder so that the files are read at once):
+
+- voices.txt, voices-drag.txt: EDIFON_VOICES_DIR names a folder with a few voice files in two sub-folders (for example
+  07_DrumsBank.vm3, 06_RomDrums.vm5, 01_Lead_2op.vm5 and fm_temp.vma from tools\fetch-voices.cmd). The first opens a
+  library and searches; the second drags a voice onto a channel. Pictures go to out\ (create it first). Sounds cannot be
+  checked in a hidden run: it has no engine, so clicking an FM voice shows the engine problem box.
+- strip.txt: the strip under the files, then More. Run with EDIFON_BROWSER_FOLDERS set to a folder with a few files.

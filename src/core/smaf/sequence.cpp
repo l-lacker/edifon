@@ -370,8 +370,13 @@ void decodeMobile(ByteSpan d, Sequence* seq, Findings* f) {
 void encodeHandyPhone(const Sequence& seq, std::vector<std::uint8_t>* out) {
     for (const Event& e : seq.events) {
         if (e.kind == EventKind::EndOfSequence) {
-            writeHpsNumber(out, e.duration, (e.quirks & 1) != 0);
-            out->insert(out->end(), {0x00, 0x00, 0x00});
+            // The reader knows the end only as four zero bytes where an event starts, so a duration of its own
+            // goes on a NOP before it; written as the duration and three zeros it would read as a control message.
+            if (e.duration != 0) {
+                writeHpsNumber(out, e.duration, (e.quirks & 1) != 0);
+                out->insert(out->end(), {0xFF, 0x00});
+            }
+            out->insert(out->end(), {0x00, 0x00, 0x00, 0x00});
             continue;
         }
         writeHpsNumber(out, e.duration, (e.quirks & 1) != 0);

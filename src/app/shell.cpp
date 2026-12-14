@@ -474,7 +474,7 @@ void toolbar(App& a) {
         const int level = toolbarLevel(ImGui::GetWindowWidth());
         const bool captions = level < 2;
 
-        if (iconButton("##new", Icon::New)) newTune(a);
+        if (iconButton("##new", Icon::New)) attempt(a, After::New);  // as Ctrl+N: a changed tune is not dropped unasked
         hint(TR("New: start an empty tune (Ctrl+N)"));
         ImGui::SameLine(0, gap);
         if (iconButton("##open", Icon::Open)) openWithDialog(a, false);

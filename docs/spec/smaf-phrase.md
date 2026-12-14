@@ -15,8 +15,9 @@ player), `maphrwrp.h` (the application API). It implements L1 only.
 
 **No emulator measurement is possible with the reference renderer:** `render-ma5.exe` and `render-ma7.exe` load files
 through the SMAF converter and refuse every `.spf` with -2018 (contents type) (measured: `OK.spf`, `DeadHeat.spf`).
-The emulator DLLs do have a phrase converter (masound.h `MASMW_CNVID_PHR 2`, read); measuring needs a harness that
-loads through converter 2. Until then the middleware source is the strongest evidence.
+The emulator DLLs refuse the phrase converter id 2 (`MASMW_CNVID_PHR`) but carry the middleware's own Phrase functions
+(engine-dll-api.md section 13, read); measuring needs a harness that calls them. Until then the middleware source is the
+strongest evidence.
 
 Corpus: 244 distinct `.spf` files (by MD5): 153 in Yamaha's middleware tests
 (`D:/GitHub/mmf_web_player/Yamaha SMAF demo ringtones/MA-3 middleware test audio/smaf_phrase/`: `default`, `Ma2`,
@@ -214,7 +215,7 @@ From the API (read: `maphrwrp.h`, `maphrcnv.c`):
 
 | Item | Limit | How known |
 | --- | --- | --- |
-| Channels per phrase | 4, one note each | read (guidelines, source) |
+| Channels per phrase | 4, one note each | read (guidelines, source); no phrase in the material overlaps notes on a channel (measured) |
 | Voices per phrase | 4 | read (source `MAX_PHRASE_VOICES`) |
 | Phrases at once | 4 | read |
 | Time base | 20 ms | read; 243 of 244 corpus files |
@@ -263,10 +264,48 @@ Lower-case IDs, big-endian sizes like SMAF. The name and the pairing suggest a p
 audio"?) of the same tune, the expected output of the middleware's converter for the test (assumed). Edifon does not
 need to read them; a corpus tool should skip them.
 
-## 10. Open questions
+## 10. How Edifon reads and writes a phrase
 
-- Phrase playback was not measured: the reference renderer refuses `.spf`. A harness that loads through the emulator's
-  converter 2 (masound.h `MASMW_CNVID_PHR`) would settle the questions below, and L2 support in particular.
+Code: src/core/convert/phrase_import.h, phrase_export.h, the phrase rules in src/core/check/phrase_rules.cpp; tests in
+tests/core/convert/test_phrase_convert.cpp and tests/core/check/test_phrase_check.cpp.
+
+- A phrase is a song with Target::phrase = 1 or 2 (the project file's target.phrase, format 1.2), chip MA-3 for L1 and
+  MA-5 for L2, and the file's time base. The tempo is 125 beats a minute, so one song tick is one millisecond and a
+  phrase tick of 20 ms is 20 song ticks exactly.
+- Keys are the player's: (octave + octave shift + 3) × 12 + key, clamped to 0..127. The shifts go into the keys; the
+  writer puts shifts back where a key needs one. Every key 0..127 can be written: 37..84 need no shift, key 0 is octave 0
+  key 12 with the shift 4 octaves down, key 127 octave 3 key 7 with the shift 4 up. Yamaha's own test files have keys
+  that the clamp changes: 2048 of 23,841 notes in 128 files (the `Voice/122-0-n.spf` tests and others) compute below
+  0 or above 127 (measured: ph.py over the corpus and the tools; the player's clamp is read, `MaPhr_Convert`).
+- Voices: DEVO is the preset (bank 0, program n) of the handset's phrase set; an MA-2 FM EXVO becomes an FM voice of the
+  song when core/smaf/voice_msg decodes and re-encodes it to the same bytes (it does for every one: 292 in the 335 files,
+  measured by the round-trip test); the
+  other EXVO and EXWV chunks are kept as raw voices with their bytes. The writer puts the voice channel 0 starts with
+  in slot 0, then the song's voices, then the presets used.
+- Volume (short and long forms), modulation (depth 0..4 as 0, 32, 64, 96, 127), pitch bend (vv - 64) × 128, pan and
+  the bend range exclusive 43 04 02 are control lanes. User events, the direct FM note exclusives, the short pitch form
+  and the long-control codes the L1 player skips are raw events, written back as they were.
+- The CNTI options of L1 files: ST, AN, SW, WW, AW, CR, CA, VN, CN, MI, CD, UD are the song's text fields; the material
+  has CR 193, ST 192, CD 154, and the binary M2 and the signatures A0, A2 176 each (measured: ph.py), which are not
+  kept. L2 files keep their text in OPDA, which the reader does not take yet.
+- Round trips (measured, tests): all 335 phrase files of the corpus and the tools that have an MMMG chunk are written
+  back byte for byte when the writer is given the file the song came from and the song is unchanged; written afresh,
+  every one reads back as the same song (every note, lane, voice change and raw event, the voices and the length).
+  No phrase in the material plays two notes at once on one channel (measured: the phrase rules over 334 files).
+
+The phrase rules (core/check, PhraseProfile): 4 channels of one note each; L1 4 voices; MA-2 FM, the phone's phrase
+voices or kept phrase voice chunks only; volume, pan, pitch bend, its range and modulation only; no velocity; 20 ms
+steps; more than 20 ms long; 256,000 bytes; L2 voice memory 1792 bytes. Yamaha's 334 phrases pass without an error
+except its 4 ms time base test (measured).
+
+How the emulator DLLs would play a phrase (their own Phrase functions, not MaSound_Create) is in
+[engine-dll-api.md](engine-dll-api.md) section 13 (read, not run).
+
+## 11. Open questions
+
+- Phrase playback was not measured: the reference renderer refuses `.spf`, and converter 2 (masound.h
+  `MASMW_CNVID_PHR`) is refused by every emulator build (engine-dll-api.md 3.1). A harness that calls the DLLs'
+  Phrase functions (engine-dll-api.md section 13) would settle the questions below, and L2 support in particular.
 - L2 (version 2): the MA-5 voice chunk layouts (`43 05 01/02`), `EXWV` fields, the long-control codes 1, 3, 5, 6, and
   whether L2 adds sequence features beyond L1. Only 3 real L2 files exist in the material.
 - The pitch of key 1 is inferred from one test file (section 4), not measured on an engine.

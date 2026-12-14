@@ -996,6 +996,10 @@ read from the thunks (`argcount.py`) agree with the header:
 | 40, 37 | `int Phrase_SetLink(int ch, unsigned long slave)`, `unsigned long Phrase_GetLink(int ch)` | +0x54, +0x58 |
 | 48 | `long malib_smafphrase_checker(unsigned char* data, unsigned long size, void* info)` | +0x64 |
 
+The MA-5 middleware header (`masound.h` 3.0.8, Kingmos-GUI copy in `scratch/engine-api/ext/kingmos_masound.h`) declares the
+same 22 functions with the same signatures and names converter 2 "SMAF/Phrase L1/L2" (read), so the MA-5 builds were
+meant to play level 2 too.
+
 How the DLL dispatches them (read, 2.0.1.4): every export calls a method of the one global object (0x1023B6E0) that
 enters the object's lock (EnterCriticalSection at +0x4E68), returns -1 when the byte at +0xC4 is 0xFF (assumed: the
 emulator is not initialised), and otherwise calls through a table of 28 pointers at 0x10391D30 ("table slot" above).
@@ -1031,7 +1035,12 @@ M7_EmuSmw7.dll exports `Mapi_Phrase_GetInfo` (53), `_CheckData` (54), `_SetData`
 `_SetLink` (71), `_SetEvHandler` (72), and `Mapi_Phrase_Audio{Load, Open, Control, Standby, Start, Stop, Seek, Close,
 Unload}` (73..81) (read). There is no `Mapi_Phrase_Initialize` or `_Terminate`: the phrase part is presumably set up
 by `Mapi_Initialize` (assumed). The names follow maphrwrp.h, so the arguments probably do too, but the x86 thunks go
-through further objects and their argument counts were not read.
+through further objects and their argument counts were not read. The Ghidra export of an ARM build of the MA-7 middleware
+(libsmaf, `docs/ghidra_ma7_arm32`) gives `Mapi_Phrase_SetData(int, uchar*, uint, int)`, `Mapi_Phrase_CheckData(uchar*, uint)`,
+`Mapi_Phrase_GetInfo(MAPI_PHRASEINFO*)`, `Mapi_Phrase_SetEvHandler(void (*)(MAPI_PHRASEEVENT*))`, `Mapi_Phrase_SetLink(int, uint)`,
+`Mapi_Phrase_Seek(int, int)`, and for the audio part `Mapi_Phrase_AudioLoad(uchar*, uint, uchar)`,
+`_AudioOpen(int, uint, callback)`, `_AudioStart(int, ushort)` (read); for some functions (Play, SetVolume) the decompiler
+shows fewer arguments than the MA-5 header has, which is a limit of the export, not established as a difference.
 
 ### 13.4 Calling sequence for the engine host (MA-5; assumed, to be measured)
 

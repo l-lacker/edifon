@@ -162,7 +162,7 @@ TEST_CASE("phrase convert: every phrase of the corpus round-trips") {
         MESSAGE("no .spf files found; skipped");
         return;
     }
-    std::size_t done = 0, byteExact = 0, eventExact = 0, notes = 0, voices = 0;
+    std::size_t done = 0, byteExact = 0, eventExact = 0, notes = 0, voices = 0, ma2Fm = 0, ma2Raw = 0;
     std::map<std::string, std::size_t> codes;
     for (const std::string& path : files) {
         Bytes b;
@@ -222,11 +222,16 @@ TEST_CASE("phrase convert: every phrase of the corpus round-trips") {
         eventExact += diff.empty() ? 1 : 0;
         for (const FlatChannel& c : flatten(s1)) notes += c.notes.size();
         voices += s1.voices.size();
+        for (const auto& v : s1.voices) {
+            if (v && v->kind == VoiceKind::Fm && v->chip == Chip::MA2) ma2Fm++;
+            if (v && v->kind == VoiceKind::Raw && v->chip == Chip::MA2) ma2Raw++;
+        }
     }
     std::string summary;
     for (const auto& kv : codes) summary += " " + kv.first + "=" + std::to_string(kv.second);
     MESSAGE(done << " phrase files: " << byteExact << " byte-exact with their source, " << eventExact << " event-exact written afresh; "
-            << notes << " notes, " << voices << " song voices; findings:" << summary);
+            << notes << " notes, " << voices << " song voices (" << ma2Fm << " MA-2 FM voices decoded, " << ma2Raw << " kept as bytes); findings:" << summary);
+    CHECK(ma2Raw == 0);  // every MA-2 voice of the material decodes and encodes to its own bytes
     CHECK(byteExact == done);
     CHECK(eventExact == done);
 }

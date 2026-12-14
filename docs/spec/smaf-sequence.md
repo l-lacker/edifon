@@ -500,7 +500,10 @@ boundary:
 - Data: for each of the "decoded size" bytes, start at the root and read bits, 0 = left, 1 = right, until a leaf.
 
 (read MW `Decode_init`, `Decode_byte`; TZ; PK `SmafScoreRead.huffman`; WJ `huffman.js`.) Corpus: all 131 format 1
-tracks decode, with fewer than 8 bits left over (measured corpus).
+tracks decode, with fewer than 8 bits left over (measured corpus). The bits after the last code are zeros and nothing
+follows them: every one of the 133 compressed tracks of the demo set and Yamaha's samples (duplicates included) is
+written again bit for bit by encoding its decoded data with its own tree, as `core/smaf/huffman.cpp` does
+(measured corpus, `tests/core/smaf/test_smaf_corpus.cpp`).
 
 ### 6.2 Decoding
 
@@ -602,6 +605,13 @@ shows two places where the library is more lenient than a strict reader: a `Dch`
 library does not parse OPDA contents at load) and a file with two `MTR\x05` of which only the second is complete (the
 later chunk wins). Conversely 86 files that parse are refused by both emulators, each for a rule of smaf-container.md
 section 7 (error tests, 1 and 2 ms time bases, missing voices, wave type errors in ATR, SMAF Phrase files).
+
+The reader and writer in `src/core/smaf` (lossless: bytes that form no event are kept) decode and encode every
+score sequence of the 1,262 corpus files (duplicates included) back to the same bytes: 1,640 sequences, formats
+0/1/2/3 in 756/134/757/8 tracks. Written by `edifon-cli rewrite` (every view and sequence decoded and encoded, the
+file written afresh) 241 playable files, 131 of them compressed, render identically to the originals on EMU5 or EMU7,
+also with every compressed sequence coded afresh with a new Huffman tree (`--recompress`) (measured EMU5/EMU7,
+first 4 s of each, `D:/GitHub/edifon-ref/scratch/spec-container-sequence/emu_rewrite.py`).
 
 ## 9. Where the sources disagree
 

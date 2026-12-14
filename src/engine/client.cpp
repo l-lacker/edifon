@@ -447,9 +447,12 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
         std::memset(out, 0, (std::size_t)frames * 4);
         return;
     }
-    if (m.dropBlock.exchange(false, std::memory_order_acquire) && m.haveBlock) {
-        m.ring.release(m.current);
+    // A load asked for the block in hand to be dropped. It is only forgotten, never released: the worker may have
+    // read far past it with readBlock since, and releasing it would move the reader back (review 4). Load and Start
+    // flush, so the next block is a new one.
+    if (m.dropBlock.exchange(false, std::memory_order_acquire)) {
         m.haveBlock = false;
+        m.haveLastEnd = false;
     }
     while (frames > 0) {
         if (!m.haveBlock) {
@@ -519,6 +522,11 @@ unsigned Client::bufferedBlocks() const {
 bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {
     Impl& m = *impl_;
     if (!m.started || m.view == nullptr) return false;
+    // the worker reads now (the device does not): the block the device last held is forgotten here as well
+    if (m.dropBlock.exchange(false, std::memory_order_acquire)) {
+        m.haveBlock = false;
+        m.haveLastEnd = false;
+    }
     const std::int64_t deadline = platform::monotonicMillis() + timeoutMs;
     for (;;) {
         std::uint32_t index = 0;

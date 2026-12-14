@@ -268,3 +268,41 @@ TEST_CASE("engine host: in the job that ends it with us; requests too large refu
     CHECK(c.setKey(-40) == 0);
     CHECK(c.alive());
 }
+
+TEST_CASE("engine host: a host reused after a load never plays its old blocks again") {
+    // review 4: the device held a block, load() asked for it to be dropped, the worker then read far ahead with
+    // readBlock; the device's next read must go on from there, not back to the slot after its old block
+    if (!haveEngine(Chip::Ma5)) return;
+    std::vector<std::uint8_t> data;
+    if (!readCorpusFile("GuitarMan.mmf", &data)) {
+        MESSAGE("GuitarMan.mmf not found; not tested");
+        return;
+    }
+    Client c;
+    std::string error;
+    REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.play(0) == 0);
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 4; i++) Sleep(5);
+    std::vector<std::int16_t> pcm(4096 * 2);
+    c.read(pcm.data(), kBlockFrames / 2);  // the device stops in the middle of a block
+    REQUIRE(c.load(core::ByteSpan(data)).ok);
+    REQUIRE(c.render(0, 5000) == 0);
+    BlockRecord b = {};
+    int last = 0;
+    for (int i = 0; i < 200; i++) {  // round the 64-slot ring three times
+        REQUIRE(c.readBlock(&b, 5000));
+        last = b.positionMs;
+    }
+    REQUIRE(c.switchToPlay() == 0);
+    Client::ReadMark marks[16];
+    unsigned count = 0;
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 2; i++) Sleep(5);
+    c.read(pcm.data(), 4 * kBlockFrames, marks, 16, &count);
+    REQUIRE(count >= 1);
+    REQUIRE(marks[0].valid);
+    // on from the drain: the first block after it (its start estimated as its end less 10 ms, the engine's steps are
+    // 8 or 12 ms); before the fix it went back about 80 ms, to the slots after the device's old block
+    CHECK(marks[0].ms >= last - 12.0);
+    CHECK(marks[0].ms < last + 100.0);
+}

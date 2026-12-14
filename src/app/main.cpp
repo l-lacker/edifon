@@ -22,6 +22,7 @@
 //   --windows <list>    show only these windows and dialogs, comma separated (browser, channels, pianoroll,
 //                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export)
 //   --new               start with an empty tune open (to look at empty states)
+//   --layout <file>     keep the window layout in this file also in a hidden or scripted run (to test it)
 //   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error
 //                       and quit (to measure what keeps the program awake)
 #include <windows.h>
@@ -72,6 +73,7 @@ struct Options {
     std::wstring windows;
     bool newTune = false;
     double idleSeconds = 0.0;
+    std::wstring layoutFile;
 };
 
 IDirect3D9* g_d3d = nullptr;
@@ -114,6 +116,7 @@ Options parseOptions() {
         else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
         else if (a == L"--windows" && more) o.windows = argv[++i];
         else if (a == L"--new") o.newTune = true;
+        else if (a == L"--layout" && more) o.layoutFile = argv[++i];
         else if (a == L"--idle-test" && more) o.idleSeconds = _wtof(argv[++i]);
     }
     if (argv != nullptr) LocalFree(argv);
@@ -566,7 +569,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(g_device);
     // where the windows were docked, kept beside edifon.ini (not for pictures and scripts)
-    if (!automated && !settingsFile.empty()) edifon::app::shellLoadLayout(edifon::platform::join(edifon::platform::dirName(settingsFile), "edifon-layout.ini"));
+    if (!options.layoutFile.empty()) edifon::app::shellLoadLayout(edifon::platform::narrow(options.layoutFile));
+    else if (!automated && !settingsFile.empty()) edifon::app::shellLoadLayout(edifon::platform::join(edifon::platform::dirName(settingsFile), "edifon-layout.ini"));
 
     if (!options.language.empty()) settings.language = edifon::platform::narrow(options.language);
     edifon::ui::setLanguage(settings.language.c_str());
@@ -699,8 +703,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         settings.language = edifon::ui::language();
         edifon::app::shellStoreSettings();
         edifon::app::saveSettings();
-        edifon::app::shellSaveLayout(true);
     }
+    edifon::app::shellSaveLayout(true);  // nothing without a layout file
     ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();

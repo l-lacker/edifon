@@ -19,7 +19,7 @@
 
 namespace edifon::core {
 
-constexpr int kDefaultWordsLineLength = 20;  // PsmPlayer's default (read: its settings)
+constexpr int kDefaultWordsLineLength = 20;  // PsmPlayer's default, as reported to us (not checked)
 
 // The track for the words, or null when there are none (or none that can be read).
 std::shared_ptr<const gfx::GtrTrack> wordsTrack(const smf::File& file, const smf::Words& words, int lineLength, Findings* findings = nullptr);

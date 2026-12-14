@@ -159,3 +159,12 @@ TEST_CASE("tempo: nonsense signatures do not break the map") {
     CHECK(b.bar >= 1);
     CHECK(m.tickToBarBeat(~0ull).bar >= 1);
 }
+
+TEST_CASE("tempo: a bar number past 32 bits is held at the largest one") {
+    // one tick per quarter and 1/4 time: every tick is a bar, so the last tick is bar 4294967296
+    const File f = fileWith(1, {timeSignature(0, 1, 2)});
+    const TempoMap m = TempoMap::fromFile(f);
+    CHECK(m.tickToBarBeat(1000).bar == 1001);
+    CHECK(m.tickToBarBeat(kMaxTick - 1).bar == 0xFFFFFFFFu);
+    CHECK(m.tickToBarBeat(kMaxTick).bar == 0xFFFFFFFFu);
+}

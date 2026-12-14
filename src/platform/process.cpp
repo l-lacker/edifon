@@ -2,12 +2,25 @@
 
 #include "platform/error.h"
 #include "platform/path.h"
+#include "platform/thread.h"
 #include "platform/time.h"
 #include "platform/win32_util.h"
 
 #include <windows.h>
 
 namespace edifon::platform {
+
+namespace {
+
+// A child started with handle inheritance gets every inheritable handle of this process, including the pipe ends
+// another thread is just handing to its own child. Such a stray copy keeps a pipe open for as long as the wrong
+// child lives. So inheritable handles are made inheritable only under this lock, and children start under it.
+Mutex& inheritLock() {
+    static Mutex m;
+    return m;
+}
+
+}  // namespace
 
 std::string quoteArgument(const std::string& argument) {
     if (!argument.empty() && argument.find_first_of(" \t\n\v\"") == std::string::npos) return argument;
@@ -68,6 +81,7 @@ bool Process::start(const std::string& exePath, const std::vector<std::string>& 
         inherit = TRUE;
     }
     PROCESS_INFORMATION pi = {};
+    LockGuard lock(inheritLock());
     const BOOL ok = CreateProcessW(hasFolder ? wexe.c_str() : nullptr, &wline[0], nullptr, nullptr, inherit, CREATE_NO_WINDOW, nullptr,
                                    wdir.empty() ? nullptr : wdir.c_str(), &si, &pi);
     if (!ok) {
@@ -108,24 +122,29 @@ void Process::close() {
 bool runCapture(const std::string& exePath, const std::vector<std::string>& args, const ProcessOptions& options,
                 std::string* output, unsigned long* exitCode, unsigned timeoutMs, std::string* error, std::size_t maxOutput) {
     if (output) output->clear();
-    SECURITY_ATTRIBUTES sa = {};
-    sa.nLength = sizeof sa;
-    sa.bInheritHandle = TRUE;
+    // Both ends start out private; only the child's end becomes inheritable, and only while the child is started.
     HANDLE readEnd = nullptr, writeEnd = nullptr;
-    if (!CreatePipe(&readEnd, &writeEnd, &sa, 0)) {
+    if (!CreatePipe(&readEnd, &writeEnd, nullptr, 0)) {
         if (error) *error = "cannot create a pipe: " + systemErrorText(GetLastError());
         return false;
     }
-    SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
 
     ProcessOptions po = options;
     po.redirectStd = true;
     po.stdOut = writeEnd;
     po.stdErr = writeEnd;
     Process child;
-    const bool started = child.start(exePath, args, po, error);
-    // Our copy of the write end must go, or the pipe never reports that the child is done.
-    CloseHandle(writeEnd);
+    bool started = false;
+    {
+        LockGuard lock(inheritLock());
+        if (SetHandleInformation(writeEnd, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) {
+            started = child.start(exePath, args, po, error);
+        } else if (error) {
+            *error = "cannot pass a pipe to " + exePath + ": " + systemErrorText(GetLastError());
+        }
+        // Our copy of the write end must go, or the pipe never reports that the child is done.
+        CloseHandle(writeEnd);
+    }
     if (!started) {
         CloseHandle(readEnd);
         return false;
@@ -135,6 +154,12 @@ bool runCapture(const std::string& exePath, const std::vector<std::string>& args
     bool timedOut = false;
     char buf[4096];
     for (;;) {
+        // Checked on every pass: a child that writes without a pause never lets the loop reach an idle moment.
+        if (timeoutMs != kInfinite && monotonicMicros() >= deadline) {
+            child.kill(1);
+            timedOut = true;
+            break;
+        }
         DWORD available = 0;
         if (!PeekNamedPipe(readEnd, nullptr, 0, nullptr, &available, nullptr)) break;  // every writer has gone
         if (available > 0) {
@@ -151,11 +176,6 @@ bool runCapture(const std::string& exePath, const std::vector<std::string>& args
             // The child is gone; whatever it wrote is already in the pipe, and a last look finds it.
             DWORD rest = 0;
             if (PeekNamedPipe(readEnd, nullptr, 0, nullptr, &rest, nullptr) && rest > 0) continue;
-            break;
-        }
-        if (timeoutMs != 0xFFFFFFFFu && monotonicMicros() >= deadline) {
-            child.kill(1);
-            timedOut = true;
             break;
         }
         Sleep(1);

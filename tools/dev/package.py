@@ -8,8 +8,9 @@ compatibility audit it runs needs pefile. Steps:
      (CMakeCache.txt and programs.txt, which cmake/compat_audit.cmake writes)
   2. audit the programs against Windows XP SP3 and Windows 7 SP1 (tools/compat/audit.py); refuse on any violation
      and also when the audit cannot run
-  3. copy the programs (not the test program), the engine pairs of tools/engines.manifest that EDIFON_ENGINES_DIR
-     holds with the right SHA-256, the licence texts, and a README.txt
+  3. copy the programs (not the test program), the engines of tools/engines.manifest that EDIFON_ENGINES_DIR
+     holds with the right SHA-256 (into engines/ma5 and engines/ma7, where the programs look), the licence texts,
+     and a README.txt
   4. zip the folder
 
 Nothing is written outside dist/. The engine DLLs are Yamaha's; they go into the package, never into the repository.
@@ -99,29 +100,29 @@ def read_programs(build):
 
 
 def read_manifest(path):
-    pairs = {}  # pair -> [(file, sha256)]
+    """tools/engines.manifest: "<engine folder> <source folder> <file name> <SHA-256>" per line.
+    Returns {engine folder: [(source folder, file, sha256)]}."""
+    engines = {}
     with open(path, encoding='utf-8') as fh:
         for n, line in enumerate(fh, 1):
             line = line.split('#', 1)[0].strip()
             if not line:
                 continue
             parts = line.split()
-            if len(parts) != 3 or len(parts[2]) != 64:
-                fail('%s line %d: expected "pair file sha256"' % (path, n))
-            pairs.setdefault(parts[0], []).append((parts[1], parts[2].lower()))
-    return pairs
+            if len(parts) != 4 or len(parts[3]) != 64:
+                fail('%s line %d: expected "<engine folder> <source folder> <file name> <SHA-256>"' % (path, n))
+            engines.setdefault(parts[0], []).append((parts[1], parts[2], parts[3].lower()))
+    return engines
 
 
-def find_engine_files(engines_dir, wanted):
-    """{(file name lower, sha256): path} for every wanted file found below engines_dir."""
-    names = set(f.lower() for f, _ in wanted)
-    found = {}
-    for dirpath, _, files in os.walk(engines_dir):
-        for f in files:
-            if f.lower() in names:
-                p = os.path.join(dirpath, f)
-                found.setdefault((f.lower(), sha256(p)), p)
-    return found
+def find_engine_file(engines_dir, engine, source, name, digest):
+    """The file in the source layout (<dir>/<source folder>/<file>, as in edifon-ref) or in the layout the programs
+    use (<dir>/<engine folder>/<file>), only if its SHA-256 is the manifest's."""
+    for folder in (source, engine):
+        p = os.path.join(engines_dir, folder, name)
+        if os.path.isfile(p) and sha256(p) == digest:
+            return p
+    return None
 
 
 def main(argv=None):
@@ -161,24 +162,22 @@ def main(argv=None):
     for _, f in programs:
         shutil.copy2(f, out)
 
-    pairs = read_manifest(a.manifest)
+    engines = read_manifest(a.manifest)
     engine_lines = []
     if os.path.isdir(a.engines_dir):
-        wanted = [w for files in pairs.values() for w in files]
-        found = find_engine_files(a.engines_dir, wanted)
-        for pair, files in sorted(pairs.items()):
-            paths = [found.get((f.lower(), h)) for f, h in files]
+        for engine, files in sorted(engines.items()):
+            paths = [find_engine_file(a.engines_dir, engine, src, f, h) for src, f, h in files]
             if all(paths):
-                dest = os.path.join(out, 'engines', pair)
+                dest = os.path.join(out, 'engines', engine)
                 os.makedirs(dest)
-                for (f, _), p in zip(files, paths):
-                    shutil.copy2(p, os.path.join(dest, f))
-                engine_lines.append('    engines\\%s: %s' % (pair, ', '.join(f for f, _ in files)))
-                print('engines: %s copied' % pair)
+                for (_, f, _), path in zip(files, paths):
+                    shutil.copy2(path, os.path.join(dest, f))
+                engine_lines.append('    engines\\%s: %s' % (engine, ', '.join(f for _, f, _ in files)))
+                print('engines: %s copied (%s)' % (engine, ', '.join(sorted(set(s for s, _, _ in files)))))
             else:
-                missing = [f for (f, _), p in zip(files, paths) if not p]
+                missing = [f for (_, f, _), path in zip(files, paths) if not path]
                 print('engines: %s not packaged, %s not found with the SHA-256 of the manifest under %s'
-                      % (pair, ', '.join(missing), a.engines_dir))
+                      % (engine, ', '.join(missing), a.engines_dir))
     else:
         print('engines: %s does not exist, the package has no engines folder' % a.engines_dir)
     if not engine_lines:

@@ -1,0 +1,196 @@
+#include "app/windows/channel_rack/rack_model.h"
+
+#include "core/model/edit.h"
+
+namespace edifon::app::rack {
+
+using core::Note;
+using core::Part;
+using core::Song;
+using core::Tick;
+
+bool channelInUse(const Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return false;
+    if (!song.channels[(std::size_t)channel].name.empty()) return true;
+    for (const std::shared_ptr<const core::Pattern>& p : song.patterns)
+        if (p && p->part(channel) != nullptr) return true;
+    return false;
+}
+
+std::vector<int> channelsInUse(const Song& song) {
+    std::vector<int> out;
+    for (int i = 0; i < (int)song.channels.size(); i++)
+        if (channelInUse(song, i)) out.push_back(i);
+    return out;
+}
+
+std::vector<int> unusedChannels(const Song& song) {
+    std::vector<int> out;
+    for (int i = 0; i < (int)song.channels.size(); i++)
+        if (!channelInUse(song, i)) out.push_back(i);
+    return out;
+}
+
+int patternSteps(const Song& song, int pattern) {
+    const Tick length = core::patternLength(song, pattern);
+    if (length <= 0) return 0;
+    const Tick steps = (length + kStepTicks - 1) / kStepTicks;
+    return steps > 1000000 ? 1000000 : (int)steps;
+}
+
+bool fitsSteps(const Part* part, int steps) {
+    if (steps <= 0 || steps > kMaxSteps) return false;
+    if (part == nullptr || part->notes.empty()) return true;
+    const int key = part->notes.front().key;
+    Tick previous = -1;
+    for (const Note& n : part->notes) {
+        if (n.key != key) return false;
+        if (n.start < 0 || n.start % kStepTicks != 0) return false;
+        if (n.start / kStepTicks >= steps) return false;
+        if (n.length <= 0 || n.length > kStepTicks) return false;
+        if (n.start == previous) return false;  // notes are sorted by start, so a repeat is next to its twin
+        previous = n.start;
+    }
+    return true;
+}
+
+std::vector<bool> stepStates(const Part* part, int steps) {
+    std::vector<bool> on(steps > 0 ? (std::size_t)steps : 0, false);
+    if (part == nullptr) return on;
+    for (const Note& n : part->notes) {
+        if (n.start < 0 || n.start % kStepTicks != 0) continue;
+        const Tick s = n.start / kStepTicks;
+        if (s < (Tick)on.size()) on[(std::size_t)s] = true;
+    }
+    return on;
+}
+
+int stepKey(const Song& song, int pattern, int channel) {
+    const core::Pattern* here = song.pattern(pattern);
+    const Part* part = here != nullptr ? here->part(channel) : nullptr;
+    if (part != nullptr && !part->notes.empty()) return part->notes.back().key;
+    // the nearest pattern before this one, then after it
+    const int count = (int)song.patterns.size();
+    for (int d = 1; d < count; d++) {
+        const int candidates[2] = {pattern - d, pattern + d};
+        for (int c : candidates) {
+            const core::Pattern* p = song.pattern(c);
+            const Part* other = p != nullptr ? p->part(channel) : nullptr;
+            if (other != nullptr && !other->notes.empty()) return other->notes.back().key;
+        }
+    }
+    const bool drums = channel >= 0 && channel < (int)song.channels.size() &&
+                       song.channels[(std::size_t)channel].role == core::ChannelRole::Drums;
+    return drums ? 36 : 60;
+}
+
+static Note stepNote(int step, int key) {
+    Note n;
+    n.start = (Tick)step * kStepTicks;
+    n.length = kStepNoteLength;
+    n.key = (std::uint8_t)(key < 0 ? 0 : (key > 127 ? 127 : key));
+    n.velocity = (std::uint8_t)kStepVelocity;
+    return n;
+}
+
+bool setStep(Part& part, int step, bool on, int key) {
+    if (step < 0) return false;
+    const Tick start = (Tick)step * kStepTicks;
+    std::vector<int> starting;
+    for (std::size_t i = 0; i < part.notes.size(); i++)
+        if (part.notes[i].start == start) starting.push_back((int)i);
+    if (on) {
+        if (!starting.empty()) return false;
+        core::addNote(part, stepNote(step, key));
+        return true;
+    }
+    if (starting.empty()) return false;
+    core::removeNotes(part, starting);
+    return true;
+}
+
+void fillSteps(Part& part, int steps, int every, int key) {
+    part.notes.clear();
+    if (every <= 0) return;
+    for (int s = 0; s < steps; s += every) core::addNote(part, stepNote(s, key));
+}
+
+void clearNotes(Part& part) {
+    part.notes.clear();
+}
+
+bool hasNotes(const Song& song, int channel) {
+    for (const std::shared_ptr<const core::Pattern>& p : song.patterns) {
+        const Part* part = p ? p->part(channel) : nullptr;
+        if (part != nullptr && !part->notes.empty()) return true;
+    }
+    return false;
+}
+
+void addChannel(Song& song, int pattern, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size() || song.pattern(pattern) == nullptr) return;
+    core::editPart(song, pattern, channel);
+    if (channel == 9) {
+        core::Channel& ch = song.channels[(std::size_t)channel];
+        ch.role = core::ChannelRole::Drums;
+        ch.followsKey = false;
+    }
+}
+
+bool removeChannel(Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size() || hasNotes(song, channel)) return false;
+    for (int i = 0; i < (int)song.patterns.size(); i++) {
+        if (song.patterns[(std::size_t)i]->part(channel) == nullptr) continue;
+        core::Pattern& p = core::editPattern(song, i);
+        p.parts[(std::size_t)channel].reset();
+        while (!p.parts.empty() && !p.parts.back()) p.parts.pop_back();
+    }
+    song.channels[(std::size_t)channel] = core::Channel();
+    return true;
+}
+
+void toggleMute(Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return;
+    for (core::Channel& ch : song.channels) ch.solo = false;
+    core::Channel& ch = song.channels[(std::size_t)channel];
+    ch.muted = !ch.muted;
+}
+
+void toggleSolo(Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return;
+    const bool undo = song.channels[(std::size_t)channel].solo;
+    for (int i = 0; i < (int)song.channels.size(); i++) {
+        core::Channel& ch = song.channels[(std::size_t)i];
+        ch.solo = !undo && i == channel;
+        if (!channelInUse(song, i) && i != channel) continue;
+        ch.muted = undo ? false : i != channel;
+    }
+}
+
+static bool partSounds(const Part* part, Tick tick) {
+    if (part == nullptr) return false;
+    for (const Note& n : part->notes) {
+        if (n.start > tick) break;
+        if (tick < n.end()) return true;
+    }
+    return false;
+}
+
+bool soundingAt(const Song& song, bool songMode, int pattern, int channel, Tick tick) {
+    if (!songMode) {
+        const core::Pattern* p = song.pattern(pattern);
+        return p != nullptr && partSounds(p->part(channel), tick);
+    }
+    for (const core::Clip& c : song.playlist) {
+        if (c.muted || c.start > tick) continue;
+        const core::Pattern* p = song.pattern(c.pattern);
+        if (p == nullptr) continue;
+        const Tick whole = core::patternLength(song, c.pattern);
+        const Tick length = c.length > 0 ? c.length : whole - c.offset;
+        if (tick >= c.start + length) continue;
+        if (partSounds(p->part(channel), tick - c.start + c.offset)) return true;
+    }
+    return false;
+}
+
+}  // namespace edifon::app::rack

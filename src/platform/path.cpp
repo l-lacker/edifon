@@ -185,12 +185,19 @@ std::string absolutePath(const std::string& path) {
 
 std::wstring toWidePath(std::string_view utf8) {
     std::wstring w = widen(utf8);
-    // MAX_PATH is 260 including the terminator, and folders are limited to 248; stay clear of both.
-    if (w.size() < 240) return w;
+    // MAX_PATH is 260 including the terminator, and folders are limited to 248; stay clear of both. The system adds
+    // the current folder to a relative path before it applies the limit, so that length counts too.
+    const size_t kLimit = 240;
+    if (w.size() < kLimit) {
+        if (isAbsolute(utf8) || w.empty()) return w;
+        const DWORD current = GetCurrentDirectoryW(0, nullptr);  // the length with the terminator
+        if (current == 0 || w.size() + current < kLimit) return w;
+    }
     std::string s(utf8);
     if (!isAbsolute(s)) s = absolutePath(s);
     s = normalise(s);
-    if (s.compare(0, 4, "\\\\?\\") == 0) return widen(s);
+    // A verbatim path, or a device such as \\.\NUL that a relative "NUL" turns into, is passed as it is.
+    if (s.compare(0, 4, "\\\\?\\") == 0 || s.compare(0, 4, "\\\\.\\") == 0) return widen(s);
     if (s.compare(0, 2, "\\\\") == 0) return L"\\\\?\\UNC\\" + widen(std::string_view(s).substr(2));
     if (isAbsolute(s)) return L"\\\\?\\" + widen(s);
     return widen(s);

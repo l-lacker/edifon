@@ -1,0 +1,36 @@
+10 press f9
+15 move 231 450
+16 down
+18 move 400 450
+20 move 620 450
+22 up
+30 move 380 145
+32 click
+34 key ctrl down
+35 press a
+36 key ctrl up
+37 press backspace
+38 press enter
+40 move 380 750
+42 shot out/song-empty.png
+44 move 300 400
+45 wheel -20
+46 shot out/song-bottom.png
+48 move 173 697
+49 down
+51 move 173 680
+53 move 173 660
+55 up
+60 shot out/song-knob.png
+61 move 173 697
+62 dblclick
+66 shot out/song-knob-default.png
+68 move 173 697
+69 down
+70 move 173 670
+71 up
+72 key ctrl down
+73 press z
+74 key ctrl up
+76 shot out/song-knob-undo.png
+78 quit

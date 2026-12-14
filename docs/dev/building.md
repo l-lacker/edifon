@@ -54,12 +54,12 @@ fails or cannot run), then assembles `dist\Edifon-<version>\` and zips it to `di
 | In the package | From |
 | --- | --- |
 | `edifon.exe`, `edifon-cli.exe` and every later program | the build's own list of executables (`programs.txt`), without the test program |
-| `engines\<pair>\*.dll` | `EDIFON_ENGINES_DIR` (default `D:\GitHub\edifon-ref\engines`), searched by file name and SHA-256 as listed in `tools\engines.manifest`; a pair is copied only when both files match, otherwise the package says it has none |
+| `engines\ma5\*.dll`, `engines\ma7\*.dll` | the files `tools\engines.manifest` lists, taken from `EDIFON_ENGINES_DIR` (default `D:\GitHub\edifon-ref\engines`) in its `<source folder>\` or `ma5\`/`ma7\` layout, only with the manifest's SHA-256; an engine is copied only when both of its files match, otherwise the package says it has none (see [engines.md](engines.md)) |
 | `licences\` | the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
 | `README.txt` | a few lines for the user, written by `tools\dev\package.py` |
 
 The version is the one in the top `CMakeLists.txt`. Yamaha's DLLs go into `dist` (which git ignores) and never into
-the repository. The engine manifest names the newest MA-5 and MA-7 pairs of `D:/GitHub/edifon-ref/installed/INDEX.md`.
+the repository. Which builds are the reference pairs, and why, is in `docs/spec/engine-dll-api.md`, section 10.6.
 
 ## Looking at the interface without a person
 

@@ -9,34 +9,14 @@
 #include "core/smf/ops.h"
 #include "core/smf/smf.h"
 #include "core/smf/tempo.h"
-#include "platform/win32_util.h"
+#include "platform/file.h"
 
 namespace {
 
 using namespace edifon::core;
 
-// TODO: replace these two with the file functions of platform/file.h once that module is merged.
-bool readWholeFile(const std::string& path, std::vector<std::uint8_t>* out) {
-    std::FILE* f = _wfopen(edifon::platform::widen(path).c_str(), L"rb");
-    if (f == nullptr) return false;
-    std::uint8_t buf[65536];
-    std::size_t n;
-    bool ok = true;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) {
-        out->insert(out->end(), buf, buf + n);
-        if (out->size() > (std::size_t)512 * 1024 * 1024) { ok = false; break; }  // no MIDI file is that large
-    }
-    if (std::ferror(f)) ok = false;
-    std::fclose(f);
-    return ok;
-}
-
-bool writeWholeFile(const std::string& path, const std::vector<std::uint8_t>& data) {
-    std::FILE* f = _wfopen(edifon::platform::widen(path).c_str(), L"wb");
-    if (f == nullptr) return false;
-    const bool ok = data.empty() || std::fwrite(data.data(), 1, data.size(), f) == data.size();
-    return std::fclose(f) == 0 && ok;
-}
+// No real MIDI file comes near this; a larger one is refused before it is read.
+constexpr std::uint64_t kMaxMidiBytes = 64ull * 1024 * 1024;
 
 void printFindings(const Findings& findings) {
     for (const Finding& f : findings.all()) {
@@ -63,8 +43,9 @@ std::string formatTime(std::uint64_t micros) {
 
 bool load(const std::string& path, smf::File* file, Findings* findings) {
     std::vector<std::uint8_t> data;
-    if (!readWholeFile(path, &data)) {
-        std::fprintf(stderr, "edifon-cli: cannot read \"%s\"\n", path.c_str());
+    std::string error;
+    if (!edifon::platform::readFile(path, &data, &error, kMaxMidiBytes)) {
+        std::fprintf(stderr, "edifon-cli: %s\n", error.c_str());
         return false;
     }
     *file = smf::read(ByteSpan(data), findings);
@@ -148,8 +129,9 @@ int runToFormat0(const std::vector<std::string>& args) {
     smf::WriteOptions options;
     options.format = smf::OutputFormat::Format0;
     const std::vector<std::uint8_t> bytes = smf::write(file, options, &findings);
-    if (!writeWholeFile(args[1], bytes)) {
-        std::fprintf(stderr, "edifon-cli: cannot write \"%s\"\n", args[1].c_str());
+    std::string error;
+    if (!edifon::platform::writeFileAtomic(args[1], bytes, &error)) {
+        std::fprintf(stderr, "edifon-cli: %s\n", error.c_str());
         return 1;
     }
     if (!findings.empty()) printFindings(findings);

@@ -1,0 +1,4 @@
+# The rack in the light theme, as the demo opens.
+5 move 386 241
+8 shot look-silver-1.png
+10 quit

@@ -1,0 +1,37 @@
+# Draws three notes, moves one up two keys and a beat on, makes it a beat long, deletes another with the right
+# button, then undoes four times. Expects the default layout at 1280x800, scale 1.
+5 move 823 510
+6 click
+10 move 855 538
+11 click
+15 move 887 552
+16 click
+20 move 700 600
+22 shot pr_draw_1_drawn.png
+25 move 823 510
+26 down
+28 move 840 500
+30 move 860 490
+32 move 887 482
+34 up
+36 shot pr_draw_2_moved.png
+40 move 895 482
+41 down
+43 move 910 482
+45 move 943 482
+47 up
+49 move 700 640
+50 shot pr_draw_3_resized.png
+55 move 885 552
+56 click 1
+58 move 700 640
+60 shot pr_draw_4_deleted.png
+62 key ctrl down
+63 press z
+65 shot pr_draw_5_undo1.png
+66 press z
+68 press z
+70 press z
+72 key ctrl up
+74 shot pr_draw_6_undo4.png
+76 quit

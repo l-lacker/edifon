@@ -1,0 +1,45 @@
+10 press f9
+12 move 231 450
+14 down
+16 move 400 450
+18 move 620 450
+20 up
+28 move 380 172
+30 click
+32 text Yamaha Band
+34 press enter
+36 move 380 199
+38 click
+40 text Иван Петров
+42 press enter
+44 move 380 226
+46 click
+48 text 着信メロディ
+50 press tab
+52 move 380 253
+54 click
+56 text discarded
+58 press escape
+60 move 380 280
+62 click
+64 text Pop
+66 move 380 145
+68 click
+72 shot out/song-fields.png
+74 move 570 564
+76 click
+78 move 380 700
+82 shot out/song-today.png
+84 move 170 449
+86 click
+90 shot out/song-check.png
+92 move 700 600
+94 click
+96 key ctrl down
+98 press z
+100 key ctrl up
+104 key ctrl down
+106 press z
+108 key ctrl up
+112 shot out/song-undo2.png
+114 quit

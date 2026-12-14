@@ -427,7 +427,7 @@ void selectionStrip(App& app) {
     }
     const Row& r = s.rows[(std::size_t)sel];
     float seconds = s.dragging ? s.dragSeconds : r.ms / 1000.0f;
-    if (lcdDrag("##start", &seconds, 0.0f, 1663.9f, 0.05f, "%.1f s", 58.0f, TR("starts"))) {
+    if (lcdDrag("##start", &seconds, 0.0f, 1663.9f, 0.05f, TR("%.1f s"), 58.0f, TR("starts"))) {
         if (!s.dragging) {
             s.dragging = true;
             s.dragSequence = r.sequence;
@@ -718,7 +718,7 @@ void wordsPopup(App& app) {
     ImGui::AlignTextToFramePadding();
     label(TR("Show for"));
     ImGui::SameLine(captionW);
-    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
+    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, TR("%.1f s"), 50.0f, TR("time"));
     hint(TR("Drag up or down to set how long the words stay on the screen"));
     if (f.editing) {
         // what becomes of the times at which they light up
@@ -1003,7 +1003,7 @@ void picturePopup(App& app) {
     ImGui::AlignTextToFramePadding();
     label(TR("Show for"));
     ImGui::SameLine(0.0f, px(8.0f));
-    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, "%.1f s", 50.0f, TR("time"));
+    lcdDrag("##seconds", &f.seconds, 0.1f, 1663.9f, 0.05f, TR("%.1f s"), 50.0f, TR("time"));
     hint(TR("Drag up or down to set how long the picture stays on the screen"));
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     if (primaryButton(TR("Add the picture"))) {

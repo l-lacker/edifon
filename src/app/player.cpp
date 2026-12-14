@@ -1267,7 +1267,7 @@ bool Player::Impl::engineReady(engine::Chip chip) {
         p.title = format(TR("Edifon cannot play: the %s sound engine is missing."), name);
         p.text = TR("Edifon plays through Yamaha's own chip emulators, which do not come with it. Put M5_EmuHw.dll and M5_EmuSmw5.dll "
                     "into the folder engines\\ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines\\ma7, both beside "
-                    "edifon.exe. In a copy built from the source code, tools\\fetch-engines.cmd puts them there.");
+                    "edifon.exe. Settings, Engines can set them up.");
         p.details = "searched: " + searched;
     }
     if (showOnce(key, p)) note(p.title + " (" + p.details + ")");

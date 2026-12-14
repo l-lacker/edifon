@@ -443,9 +443,9 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
         m.dlls.push_back(info);
         if (!info.inManifest && !options.acceptUnknown) {
             if (error)
-                *error = std::string(name) + " in " + m.folder + " is not a build Edifon knows (version " +
-                         (info.version.empty() ? "unknown" : info.version) + ", SHA-256 " + info.sha256 +
-                         "). Run tools\\fetch-engines.cmd, or accept unknown builds.";
+                *error = std::string(name) + " in " + m.folder + " is a build of the " + (chip == Chip::Ma7 ? "MA-7" : "MA-5") +
+                         " engine that Edifon does not know (version " + (info.version.empty() ? "unknown" : info.version) + ", SHA-256 " +
+                         info.sha256 + "), so it is not used. Settings, Engines can set up the engines Edifon knows.";
             return false;
         }
     }

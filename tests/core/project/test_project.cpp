@@ -600,3 +600,83 @@ TEST_CASE("project: unknown keys of many clips are written back") {
     loadProject(ByteSpan(b), nullptr, &back);
     CHECK(back.unknownKeys.size() == 500);
 }
+
+TEST_CASE("project: a project with no patterns gets one, which the editors read") {
+    for (const char* json : {"{\"patterns\": [], \"channels\": [{}]}", "{\"channels\": [{}, {}]}"}) {
+        Findings f;
+        const Song s = loadProject(ByteSpan(projectOf(json)), &f);
+        REQUIRE(s.patterns.size() == 1);
+        REQUIRE(s.patterns[0].get() != nullptr);
+        CHECK(s.patterns[0]->part(0) == nullptr);
+    }
+}
+
+TEST_CASE("project: what a newer version wrote about a pattern is dropped once the pattern was edited") {
+    Song s = makeEmptySong(Target());
+    s.patterns[0] = std::make_shared<Pattern>();
+    addNote(editPart(s, 0, 0), makeNote(0, 480, 60));
+    const int second = addPattern(s, "second");
+    addNote(editPart(s, second, 1), makeNote(0, 480, 62));
+    ProjectExtras made;
+    json::Value k0 = json::Value::object();
+    k0.set("swing", json::Value::integer(3));
+    json::Value k1 = json::Value::object();
+    k1.set("swing", json::Value::integer(5));
+    made.unknownKeys.push_back(std::make_pair(std::string("patterns/0"), k0));
+    made.unknownKeys.push_back(std::make_pair(std::string("patterns/1"), k1));
+    made.unknownKeys.push_back(std::make_pair(std::string("channels/0"), k0));
+    made.unknownPieces.push_back(std::make_pair(std::string("pattern/0/future"), Bytes{1, 2, 3}));
+    made.unknownPieces.push_back(std::make_pair(std::string("pattern/1/future"), Bytes{4, 5}));
+    made.unknownPieces.push_back(std::make_pair(std::string("other/thing"), Bytes{9}));
+    // made by hand: written as it is
+    const Bytes first = saveProject(s, &made);
+    ProjectExtras got;
+    Findings f;
+    const Song loaded = loadProject(ByteSpan(first), &f, &got);
+    CHECK(f.count(Severity::Warning) == 0);
+    CHECK(got.patternFingerprints.size() == 2);
+    // saved again without a change: everything comes back
+    Findings f1;
+    const Bytes again = saveProject(loaded, &got, &f1);
+    CHECK(f1.empty());
+    ProjectExtras got2;
+    loadProject(ByteSpan(again), nullptr, &got2);
+    CHECK(got2.unknownPieces.size() == 3);
+    CHECK(got2.unknownKeys.size() == 3);
+
+    // pattern 1 edited: what belonged to it is dropped, the rest stays
+    Song edited = loaded;
+    addNote(editPart(edited, 1, 2), makeNote(100, 100, 70));
+    Findings f2;
+    const Bytes afterEdit = saveProject(edited, &got, &f2);
+    CHECK(f2.has("project.unknown_dropped"));
+    CHECK(f2.count(Severity::Warning) == 1);
+    ProjectExtras got3;
+    loadProject(ByteSpan(afterEdit), nullptr, &got3);
+    bool key0 = false, key1 = false, channel = false, piece0 = false, piece1 = false, other = false;
+    for (const std::pair<std::string, json::Value>& u : got3.unknownKeys) {
+        key0 = key0 || u.first == "patterns/0";
+        key1 = key1 || u.first == "patterns/1";
+        channel = channel || u.first == "channels/0";
+    }
+    for (const std::pair<std::string, Bytes>& u : got3.unknownPieces) {
+        piece0 = piece0 || u.first == "pattern/0/future";
+        piece1 = piece1 || u.first == "pattern/1/future";
+        other = other || u.first == "other/thing";
+    }
+    CHECK((key0 && piece0 && channel && other));
+    CHECK(!key1);
+    CHECK(!piece1);
+
+    // pattern 0 removed: pattern 1 moves to its place, and neither pattern's data fits what is there now
+    Song removed = loaded;
+    removed.patterns.erase(removed.patterns.begin());
+    removed.playlist.clear();
+    Findings f3;
+    const Bytes afterRemove = saveProject(removed, &got, &f3);
+    CHECK(f3.count(Severity::Warning) == 2);
+    ProjectExtras got4;
+    loadProject(ByteSpan(afterRemove), nullptr, &got4);
+    for (const std::pair<std::string, json::Value>& u : got4.unknownKeys) CHECK(u.first.compare(0, 9, "patterns/") != 0);
+    CHECK(got4.unknownPieces.size() == 1);
+}

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/convert/text.h"
+#include "core/message.h"
 #include "core/model/edit.h"
 
 namespace edifon::core {
@@ -64,6 +65,45 @@ struct Item {
     smf::Event event;
 };
 
+// What a MIDI file cannot hold is brought into range when the events are made (a velocity above 127, a controller value outside its
+// range, a time before the start); this counts those cases beforehand so that nothing is cut without a word.
+void reportCuts(const Song& song, const std::vector<FlatChannel>& flat, Findings& fin) {
+    long long values = 0, times = 0;
+    auto badTick = [&](Tick t) { times += t < 0; };
+    for (const Channel& c : song.channels) {
+        values += c.volume > 127 || c.pan > 127 || c.expression > 127 || c.bendRange > 24;
+        values += c.voice.source == VoiceRef::Source::Preset && (c.voice.bankMsb > 127 || c.voice.bankLsb > 127 || c.voice.program > 127);
+    }
+    values += song.masterVolume > 127;
+    badTick(song.markers.start);
+    // what lies before the start of its pattern is left out by flatten
+    for (const std::shared_ptr<const Pattern>& p : song.patterns)
+        for (const std::shared_ptr<const Part>& part : p->parts) {
+            if (part == nullptr) continue;
+            for (const Note& n : part->notes) badTick(n.start);
+            for (const ControlLane& l : part->lanes)
+                for (const ControlPoint& pt : l.points) badTick(pt.tick);
+            for (const VoiceChange& v : part->voiceChanges) badTick(v.tick);
+            for (const RawEvent& r : part->raw) badTick(r.tick);
+        }
+    for (const FlatChannel& f : flat) {
+        for (const Note& n : f.notes) values += n.key > 127 || n.velocity == 0 || n.velocity > 127;
+        for (const ControlLane& l : f.lanes)
+            for (const ControlPoint& p : l.points) {
+                int lo = 0, hi = 127;
+                controlRange(l.control, &lo, &hi);
+                values += p.value < lo || p.value > hi;
+            }
+        for (const VoiceChange& v : f.voiceChanges) {
+            values += v.voice.source == VoiceRef::Source::Preset && (v.voice.bankMsb > 127 || v.voice.bankLsb > 127 || v.voice.program > 127);
+        }
+    }
+    if (values > 0)
+        fin.warn("convert.smf.value_cut", counted(values, "value|values") + pluralForm("en", values, " was| were") + " outside what a MIDI file holds and " + pluralForm("en", values, "was|were") + " brought into range");
+    if (times > 0)
+        fin.warn("convert.smf.tick_cut", counted(times, "event|events") + " before the start of the tune " + pluralForm("en", times, "was|were") + " left out (a marker before it is written at the start)");
+}
+
 }  // namespace
 
 smf::File exportSmf(const Song& song, const SmfExportOptions& options, Findings* findings) {
@@ -76,6 +116,7 @@ smf::File exportSmf(const Song& song, const SmfExportOptions& options, Findings*
     file.division = smf::Division::perQuarter(kTicksPerQuarter);
 
     const std::vector<FlatChannel> flat = flatten(song);
+    reportCuts(song, flat, fin);
     const std::uint64_t songEnd = unsignedTick(songLength(song));
 
     std::vector<Stream> streams;

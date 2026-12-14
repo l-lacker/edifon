@@ -152,6 +152,20 @@ struct Builder {
     bool handy() const { return spec.format == smaf::kFormatHandyPhone; }
     bool ma7() const { return spec.format == smaf::kFormatMa7; }
 
+    // A tick of the source file's song (SourceFile::imported) in steps: the state events and markers import kept are
+    // in its ticks, which an afterImport hook (applyTempo) may have given another map than the song's. Converted
+    // with the song's map they moved, the track no longer matched the file and an unchanged tune was re-encoded.
+    std::int64_t sourceTicks(Tick t) const { return stepsOf(source != nullptr ? source->imported.time : song.time, t); }
+    // Whether a marker of the song is where the source file put it, compared in steps.
+    bool sameMarker(Tick now, Tick was) const {
+        if (now < 0 || was < 0) return now < 0 && was < 0;
+        return stepsOf(song.time, now) == sourceTicks(was);
+    }
+    std::int64_t stepsOf(const TimeMap& map, Tick t) const {
+        const std::int64_t step = (std::int64_t)tbMs * 1000;
+        return (map.ticksToMicros(t) + step / 2) / step;
+    }
+
     std::int64_t ticks(Tick t) {
         const std::int64_t us = song.time.ticksToMicros(t);
         const std::int64_t step = (std::int64_t)tbMs * 1000;
@@ -319,9 +333,9 @@ struct Builder {
             auto writeKept = [&](SourceStateEvent::Field f) {
                 for (const SourceStateEvent& e : kept) {
                     if (e.field != f) continue;
-                    const std::int64_t t = ticks(e.tick);
+                    const std::int64_t t = sourceTicks(e.tick);
                     switch (f) {
-                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsb >= 0 ? ticks(e.bankMsb) : -1, e.bankLsb >= 0 ? ticks(e.bankLsb) : -1); break;
+                        case SourceStateEvent::Voice: addVoice(t, k, e.voice, e.bankMsb >= 0 ? sourceTicks(e.bankMsb) : -1, e.bankLsb >= 0 ? sourceTicks(e.bankLsb) : -1); break;
                         case SourceStateEvent::Volume: push(t, 4, controller(k, 7, e.value)); break;
                         case SourceStateEvent::Pan: push(t, 4, controller(k, 10, e.value)); break;
                         case SourceStateEvent::Expression: push(t, 4, controller(k, 11, e.value)); break;
@@ -520,7 +534,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     for (const Item& it : b.items) end = std::max<std::int64_t>(end, it.tick);
     const std::int64_t minimum = 20 / tbMs + 1;  // the loaders refuse a pass of 20 ms or less
     if (end < minimum) end = minimum;
-    const std::int64_t start = song.markers.start > 0 ? b.ticks(song.markers.start) : 0;
+    // a start marker after the end would put the start point after the end mark (and a negative last duration)
+    const std::int64_t start = std::min<std::int64_t>(song.markers.start > 0 ? b.ticks(song.markers.start) : 0, end);
     const std::int64_t stop = song.markers.stop >= 0 ? std::min<std::int64_t>(b.ticks(song.markers.stop), end) : -1;
 
     // A point or phrase of the source track names a time by the event it points at: the time before that event's
@@ -528,24 +543,27 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     // that time in front of the event keeps the time.
     if (source != nullptr && spec.source != nullptr && !pro) {
         std::vector<std::pair<std::int64_t, std::int64_t>> targets;  // event, the tick it names
-        if (start > 0 && song.markers.start == source->imported.markers.start)
+        if (start > 0 && b.sameMarker(song.markers.start, source->imported.markers.start))
             targets.push_back(std::make_pair(spec.source->startEvent, (std::int64_t)spec.source->startTick));
-        if (stop >= 0 && song.markers.stop == source->imported.markers.stop)
+        if (stop >= 0 && b.sameMarker(song.markers.stop, source->imported.markers.stop))
             targets.push_back(std::make_pair(spec.source->stopEvent, (std::int64_t)spec.source->stopTick));
         for (const SourceSeek& s : spec.source->seek)
             if (s.phrase)
                 for (int k = 0; k < 2; k++) targets.push_back(std::make_pair(s.event[k], (std::int64_t)s.tick[k]));
         std::map<std::size_t, std::int64_t> before;  // item index, the tick of a NOP to put in front of it
         std::int64_t atEnd = -1;
+        // the first item of each rank, looked up once: a scan of every item for every target made thousands of
+        // phrase records over a long track take minutes, as on import
+        std::map<std::size_t, std::size_t> itemOfRank;
+        for (std::size_t i = 0; i < b.items.size(); i++) itemOfRank.insert(std::make_pair(b.items[i].rank, i));
         for (const auto& t : targets) {
             if (t.first == -1) atEnd = t.second;
             if (t.first < 0) continue;
-            for (std::size_t i = 0; i < b.items.size(); i++)
-                if (b.items[i].rank == (std::size_t)t.first) {
-                    const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
-                    if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
-                    break;
-                }
+            const auto found = itemOfRank.find((std::size_t)t.first);
+            if (found == itemOfRank.end()) continue;
+            const std::size_t i = found->second;
+            const std::int64_t previous = i == 0 ? 0 : b.items[i - 1].tick;
+            if (previous != t.second && previous < t.second && t.second <= b.items[i].tick) before[i] = t.second;
         }
         if (!before.empty()) {
             std::vector<Item> withNops;
@@ -594,8 +612,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 if (it.rank == (std::size_t)event) return true;
             return false;
         };
-        if (start > 0 && song.markers.start == source->imported.markers.start && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
-        if (stop >= 0 && song.markers.stop == source->imported.markers.stop && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
+        if (start > 0 && b.sameMarker(song.markers.start, source->imported.markers.start) && present(spec.source->startEvent)) startTarget = spec.source->startEvent;
+        if (stop >= 0 && b.sameMarker(song.markers.stop, source->imported.markers.stop) && present(spec.source->stopEvent)) stopTarget = spec.source->stopEvent;
     }
     bool startDone = start <= 0 || pro || startTarget != -2, stopDone = stop < 0 || pro || stopTarget != -2;
     for (const Item& it : b.items) {
@@ -944,6 +962,20 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         }
         fin.error("convert.smaf.ma1_not_written", "MA-1 files can only be saved unchanged; choose MA-2 or later");
         return Bytes();
+    }
+
+    // A tune longer than a ringtone can sensibly be is refused: at the slowest tempo a note near the end of time is
+    // millions of hours away, and a HandyPhone track bridges every 16,511 steps with a NOP (bad_alloc); durations
+    // past 32 bits wrapped. Two hours is far beyond any ringtone and far inside every field.
+    {
+        Tick last = songLength(song);
+        last = std::max(last, std::max(song.markers.start, song.markers.stop));
+        const std::int64_t kMaxSongMicros = 2LL * 3600 * 1000000;
+        if (song.time.ticksToMicros(last) > kMaxSongMicros) {
+            fin.error("convert.smaf.too_long", "the tune lasts more than two hours; a ringtone cannot be written from it");
+            if (reportOut != nullptr) *reportOut = report;
+            return Bytes();
+        }
     }
 
     std::uint8_t timebase = 0x02;

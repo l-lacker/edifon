@@ -8,6 +8,10 @@
 #include "app/windows/batch/batch_model.h"
 #include "core/project/project.h"
 #include "doctest.h"
+#include "app/files_ringtone.h"
+#include "core/convert/phrase_import.h"
+#include "core/convert/smaf_import.h"
+#include "core/media_test_util.h"
 #include "platform/file.h"
 #include "platform/path.h"
 #include "platform/test_support.h"
@@ -234,4 +238,26 @@ TEST_CASE("batch: a run can be cancelled between files") {
     for (const ResultRow& r : rows)
         if (r.status == core::FileResult::Status::Skipped) cancelled++;
     CHECK(cancelled >= 1);  // the thread may have done the first files before the flag was seen
+}
+
+TEST_CASE("batch: a SMAF Phrase converted to Ringtone (MMF) is written as a ringtone") {
+    std::vector<std::string> files;
+    mediatest::findFiles(mediatest::corpusRoot(), ".spf", &files);
+    if (files.empty()) {
+        MESSAGE("no phrase files in the corpus; skipped");
+        return;
+    }
+    std::vector<std::uint8_t> in;
+    REQUIRE(mediatest::readBytes(files[0], &in));
+    edifon::core::Song song;
+    edifon::core::Findings f;
+    REQUIRE(edifon::app::readRingtone(in, &song, &f));
+    REQUIRE(song.target.phrase != 0);
+    std::vector<std::uint8_t> out;
+    edifon::core::Findings g;
+    REQUIRE(edifon::app::writeBatchRingtone(song, &out, &g));
+    CHECK_FALSE(edifon::core::isPhraseFile(edifon::core::ByteSpan(out)));  // the file is named .mmf: phrase bytes there were refused
+    edifon::core::Findings h;
+    edifon::core::importSmaf(edifon::core::ByteSpan(out), edifon::core::SmafImportOptions(), &h);
+    CHECK_FALSE(h.hasErrors());
 }

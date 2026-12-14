@@ -1,6 +1,9 @@
 #include "app/windows/problems/problems_model.h"
 
 #include "platform/time.h"
+#include "ui/i18n.h"
+
+#include <cstdio>
 
 namespace edifon::app::problems {
 
@@ -48,8 +51,30 @@ bool Cache::update(const core::Song& song, std::uint64_t revision, bool inGestur
 
 std::string sentence(const core::Issue& issue, Translate translate) {
     core::Issue shown = issue;
-    if (translate != nullptr) shown.message = translate(issue.message.c_str());
-    return core::issueText(shown);
+    if (translate != nullptr) {
+        shown.message = translate(issue.message.c_str());
+        // the arguments that are words (a kind of control, a kind of channel, lamp or motor) are translated too;
+        // numbers and names have no translation and come back as they are
+        for (std::string& a : shown.args) {
+            int bar = 0, beat = 0, used = 0;
+            if (std::sscanf(a.c_str(), "bar %d, beat %d", &bar, &beat) == 2) {
+                char buf[96];
+                std::snprintf(buf, sizeof buf, translate("bar %d, beat %d"), bar, beat);
+                a = buf;
+            } else if (std::sscanf(a.c_str(), "%d to %d%n", &bar, &beat, &used) == 2 && a.size() == (std::size_t)used) {
+                char buf[96];
+                std::snprintf(buf, sizeof buf, translate("%d to %d"), bar, beat);  // a range of keys
+                a = buf;
+            } else if (std::sscanf(a.c_str(), "%d ms%n", &bar, &used) == 1 && a.size() == (std::size_t)used) {
+                char buf[96];
+                std::snprintf(buf, sizeof buf, translate("%d ms"), bar);
+                a = buf;
+            } else {
+                a = translate(a.c_str());
+            }
+        }
+    }
+    return core::issueText(shown, ui::language());
 }
 
 PlaceParts placeParts(const core::Song& song, const core::Place& place) {

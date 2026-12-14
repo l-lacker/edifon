@@ -199,3 +199,70 @@ TEST_CASE("voice: editVoice clones, addVoice appends") {
     CHECK(b.voices[0]->name == "Changed");
     CHECK(core::operatorCount(*b.voices[0]) == 4);
 }
+
+TEST_CASE("voice: MA-7's 5-bit rates draw and drag back the same") {
+    for (int rate = 0; rate <= 31; rate++) {
+        EnvParams e;
+        e.rateMax = 31;
+        e.ar = rate; e.dr = rate == 0 ? 1 : rate; e.sl = 5; e.sr = rate; e.rr = rate; e.tl = 4;
+        const EnvShape s = envelopeShape(e);
+        CHECK(dragEnvelope(e, EnvPeak, s.p[1].x, s.p[1].y).ar == rate);
+        CHECK(dragEnvelope(e, EnvDecayEnd, s.p[2].x, s.p[2].y).dr == e.dr);
+        CHECK(dragEnvelope(e, EnvSustainEnd, s.p[3].x, s.p[3].y).sr == rate);
+        CHECK(dragEnvelope(e, EnvReleaseEnd, s.p[4].x, s.p[4].y).rr == rate);
+    }
+    EnvParams e;
+    e.rateMax = 31;
+    e.ar = 31;
+    CHECK(envelopeShape(e).p[1].x == doctest::Approx(0.0f));
+    e.ar = 15;  // half way, where 15 was the fastest on the older chips
+    CHECK(envelopeShape(e).p[1].x > 0.08f);
+}
+
+TEST_CASE("voice: the five-level envelope of the filter and the pitch") {
+    Eg5 e;
+    e.levelMin = 0; e.levelMax = 8191;
+    e.level[0] = 8191; e.level[1] = 4000; e.level[2] = 2000; e.level[3] = 1000; e.level[4] = 0;
+    e.rate[0] = 20; e.rate[1] = 10; e.rate[2] = 5; e.rate[3] = 12;
+    Eg5Shape s = eg5Shape(e);
+    for (int i = 1; i < 5; i++) CHECK(s.p[i].x > s.p[i - 1].x);
+    CHECK(s.p[3].x < kKeyOff);
+    CHECK(s.p[4].x > kKeyOff);
+    CHECK(s.p[0].y == doctest::Approx(1.0f));
+    CHECK(s.p[4].y == doctest::Approx(0.0f));
+    for (bool r : s.reached) CHECK(r);
+    CHECK(s.curveCount == 6);
+
+    // every point dragged to where it is gives the same envelope, for every rate
+    for (int rate = 0; rate <= 31; rate++)
+        for (int h = 0; h < 5; h++) {
+            Eg5 x = e;
+            if (h > 0) x.rate[h - 1] = rate;
+            const Eg5Shape xs = eg5Shape(x);
+            const Eg5 back = dragEg5(x, h, xs.p[h].x, xs.p[h].y);
+            CAPTURE(rate);
+            CAPTURE(h);
+            CHECK(sameEg5(back, x));
+        }
+
+    // a rate of 0 holds the level: the points after it are not reached
+    Eg5 hold = e;
+    hold.rate[1] = 0;
+    s = eg5Shape(hold);
+    CHECK(s.reached[1]);
+    CHECK_FALSE(s.reached[2]);
+    CHECK_FALSE(s.reached[3]);
+    CHECK(s.reached[4]);
+    CHECK(s.curve[s.curveCount - 2].y == doctest::Approx(s.p[1].y));  // at key-off still level 1
+
+    // dragged past its span a rate becomes 0; outside the picture the level clamps
+    Eg5 r = dragEg5(e, 2, s.p[1].x + kEgSpan[1] + 0.05f, 2.0f);
+    CHECK(r.rate[1] == 0);
+    CHECK(r.level[2] == 8191);
+    r = dragEg5(e, 4, 1.2f, -1.0f);
+    CHECK(r.rate[3] == 0);
+    CHECK(r.level[4] == 0);
+    r = dragEg5(e, 1, -1.0f, 0.5f);
+    CHECK(r.rate[0] == 31);
+    CHECK(r.rate[1] == e.rate[1]);
+}

@@ -58,6 +58,11 @@ void problemsLight(App& app, bool words = true);
 // tool it opens on.
 void tuneToolsDialog(App& app, bool* open);
 
+// "Find the patterns" (Tools menu): splits a tune into the patterns it repeats. joinIntoOnePattern is the reverse,
+// "Make it one pattern", as one undo step; false when it could not keep the sound (the tune is left as it is).
+void patternizeDialog(App& app, bool* open);
+bool joinIntoOnePattern(App& app);
+
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
 void exportDialog(App& app, bool* open);
 

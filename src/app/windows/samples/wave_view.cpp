@@ -23,6 +23,7 @@ float yOf(float top, float h, int v) {
 }  // namespace
 
 double playFrame(const WaveViewState& s, double rate) {
+    if (s.follow) return (double)s.playFirst + (double)s.heard;
     return (double)s.playFirst + (ImGui::GetTime() - s.playStart) * rate;
 }
 
@@ -31,9 +32,13 @@ void beginPlayHead(WaveViewState& s, std::size_t first, std::size_t count) {
     s.playStart = ImGui::GetTime();
     s.playFirst = first;
     s.playCount = count;
+    s.follow = false;
+    s.heard = 0;
+    s.heardPlaying = false;
 }
 
 bool playHeadRunning(const WaveViewState& s, double rate) {
+    if (s.follow) return s.playing && s.heardPlaying;
     return s.playing && playFrame(s, rate) < (double)(s.playFirst + s.playCount);
 }
 

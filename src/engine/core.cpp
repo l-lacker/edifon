@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -170,6 +171,13 @@ struct Core::Impl {
     std::string folder;
     OpenOptions options;
     std::vector<DllInfo> dlls;
+    // the DLL files, open from before they are hashed until the process ends: nobody can write, replace or rename
+    // them between the hash and the load (the folder cannot be renamed either while a file in it is open)
+    std::vector<HANDLE> dllFiles;
+    void releaseFiles() {
+        for (HANDLE h : dllFiles) CloseHandle(h);
+        dllFiles.clear();
+    }
     HMODULE smw = nullptr;
     unsigned pumpRva = 0;
     PumpFn pump = nullptr;
@@ -359,6 +367,7 @@ Core::~Core() {
     // The DLLs stay loaded until the process ends: freeing them was never measured without EmuTerminate first, and
     // the host process is short-lived anyway.
     if (impl_->open) impl_->terminate();
+    impl_->releaseFiles();
     delete impl_;
 }
 
@@ -369,6 +378,38 @@ unsigned Core::pumpRva() const { return impl_->pumpRva; }
 unsigned Core::swallowedEvents() { return (unsigned)g_swallowed; }
 bool Core::loaded() const { return impl_->loaded; }
 bool Core::liveActive() const { return impl_->live; }
+
+namespace {
+
+// Opens a file so that nobody can write, delete or rename it while the handle is held, and reads all of it through
+// that handle. The handle goes into *held.
+bool readHeld(const std::wstring& path, std::vector<HANDLE>* held, std::vector<std::uint8_t>* out, std::string* error) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        *error = "it cannot be opened (error " + std::to_string(GetLastError()) + ")";
+        return false;
+    }
+    held->push_back(h);
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= 0 || size.QuadPart > 64ll * 1024 * 1024) {
+        *error = "its size is not that of an engine";
+        return false;
+    }
+    out->resize((std::size_t)size.QuadPart);
+    std::size_t at = 0;
+    while (at < out->size()) {
+        DWORD got = 0;
+        const DWORD want = (DWORD)std::min<std::size_t>(out->size() - at, 1u << 20);
+        if (!ReadFile(h, out->data() + at, want, &got, nullptr) || got == 0) {
+            *error = "it cannot be read (error " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+        at += got;
+    }
+    return true;
+}
+
+}  // namespace
 
 bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& options, std::string* error) {
     Impl& m = *impl_;
@@ -384,11 +425,12 @@ bool Core::open(Chip chip, const std::string& folderIn, const OpenOptions& optio
     const std::vector<ManifestEntry>& manifest = options.manifest != nullptr ? *options.manifest : builtinManifest();
 
     m.dlls.clear();
+    m.releaseFiles();
     for (const char* name : {hwName, smwName}) {
         const std::string path = platform::join(m.folder, name);
         std::vector<std::uint8_t> bytes;
         std::string readError;
-        if (!platform::readFile(path, &bytes, &readError, 64ull * 1024 * 1024)) {
+        if (!readHeld(platform::toWidePath(path), &m.dllFiles, &bytes, &readError)) {
             if (error) *error = std::string(name) + " could not be read in " + m.folder + ": " + readError;
             return false;
         }
@@ -643,6 +685,9 @@ int Core::setTempo(int percent) {
     Impl& m = *impl_;
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
+    // MaSound_Control 1 takes 70..130 % (spec 3.2); nothing else is passed to the DLL
+    if (percent < 70) percent = 70;
+    if (percent > 130) percent = 130;
     if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelTempo, percent);
     return m.ctlValue(1, percent);
 }
@@ -651,6 +696,9 @@ int Core::setKey(int semitones) {
     Impl& m = *impl_;
     if (!m.open) return kNotOpen;
     if (!m.loaded) return kNothingLoaded;
+    // MaSound_Control 2 takes -12..12 semitones (spec 3.2)
+    if (semitones < -12) semitones = -12;
+    if (semitones > 12) semitones = 12;
     if (m.chip == Chip::Ma7 && m.midi) return m.melCtl(kMelKey, semitones);
     return m.ctlValue(2, semitones);
 }

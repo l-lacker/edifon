@@ -1,6 +1,7 @@
 // The Settings dialog: sound, look, folders and engines, each a section chosen at the left. What it edits lives in
 // app/settings.h and takes effect on Apply or OK; a change of the look is shown at once and put back on Cancel.
 // See docs/design/ui.md.
+#include "app/windows/chips/chip_rows.h"
 #include "app/windows.h"
 
 #include "app/settings.h"
@@ -13,6 +14,7 @@
 #include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "platform/assoc.h"
 #include "platform/dialogs.h"
 #include "platform/path.h"
 #include "ui/draw.h"
@@ -33,7 +35,7 @@ using namespace edifon::ui;
 
 namespace {
 
-enum Section { SectionSound, SectionLook, SectionFolders, SectionEngines, SectionCount };
+enum Section { SectionSound, SectionLook, SectionFolders, SectionRingtones, SectionEngines, SectionCount };
 
 // The dialog's working copy. Nothing reaches settings() before Apply or OK.
 struct DialogState {
@@ -44,6 +46,8 @@ struct DialogState {
     int audioBufferMs = 40;
     std::string midiInput;
     std::string projectFolder;
+    int newTuneChip = 3;
+    std::string assocError;
     std::vector<std::string> places;
     int selectedPlace = -1;
     // the look as previewed, and as it was when the dialog opened (or at the last Apply)
@@ -77,6 +81,7 @@ void begin(App&) {
     g.audioBufferMs = s.audioBufferMs;
     g.midiInput = s.midiInput;
     g.projectFolder = s.projectFolder;
+    g.newTuneChip = s.newTuneChip;
     g.places = s.browserFolders;
     g.look = g.appliedLook = look();
     g.language = g.appliedLanguage = ui::language();
@@ -87,7 +92,7 @@ void begin(App&) {
 bool changed() {
     const Settings& s = settings();
     return g.audioDevice != s.audioDevice || g.audioBufferMs != s.audioBufferMs || g.midiInput != s.midiInput ||
-           g.projectFolder != s.projectFolder || g.places != s.browserFolders || !sameLook(g.look, g.appliedLook) ||
+           g.projectFolder != s.projectFolder || g.newTuneChip != s.newTuneChip || g.places != s.browserFolders || !sameLook(g.look, g.appliedLook) ||
            g.language != g.appliedLanguage;
 }
 
@@ -97,6 +102,7 @@ void apply() {
     s.audioBufferMs = g.audioBufferMs;
     s.midiInput = g.midiInput;
     s.projectFolder = g.projectFolder;
+    s.newTuneChip = g.newTuneChip;
     s.browserFolders = g.places;
     s.look = g.look;
     s.language = g.language;
@@ -457,6 +463,61 @@ void foldersPage(float controlsX) {
     hint(TR("Take the selected folder off the list. The folder itself stays where it is"));
 }
 
+// --- Ringtones ----------------------------------------------------------------------------------------------------
+
+std::string edifonExe() {
+    return platform::join(platform::exeDirectory(), "edifon.exe");
+}
+
+void ringtonesPage(float controlsX) {
+    const Theme& t = theme();
+    const float h = t.rowHeight;
+    section(TR("New tunes"));
+    rowCaption(TR("New tunes are written for"), controlsX);
+    const core::Chip chosen = (core::Chip)g.newTuneChip;
+    ImGui::SetNextItemWidth(px(220.0f));
+    if (ImGui::BeginCombo("##newchip", chips::chipLabel(chips::retarget(core::Target(), chosen)).c_str())) {
+        for (int i = 0; i < chips::kChipCount; i++) {
+            const core::Chip chip = chips::kChips[i];
+            if (!chips::canTarget(chip)) continue;
+            if (ImGui::Selectable(chips::chipLabel(chips::retarget(core::Target(), chip)).c_str(), chip == chosen)) g.newTuneChip = (int)chip;
+            hint(TR("Write new tunes for this chip"));
+        }
+        ImGui::EndCombo();
+    }
+    hint(TR("The sound chip a new tune is made for. You can change it later for any tune"));
+    ImGui::SetCursorPosX(controlsX);
+    wrappedDim(TR("This applies to tunes you start with New. The tune you have open keeps its chip."));
+
+    ImGui::Dummy(ImVec2(0, px(10.0f)));
+    section(TR("Opening files"));
+    const bool registered = platform::fileTypesRegistered(edifonExe());
+    wrappedDim(registered ? TR("Double-clicking a ringtone (.mmf) or a project (.edifon) in Windows opens it in Edifon.")
+                          : TR("Windows does not open ringtones (.mmf) and projects (.edifon) in Edifon yet."));
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    if (!registered) {
+        if (iconTextButton(TR("Open ringtones with Edifon"), Icon::Note, ImVec2(0, h + px(2.0f)))) {
+            g.assocError.clear();
+            if (!platform::registerFileTypes(edifonExe(), &g.assocError) && g.assocError.empty()) g.assocError = TR("The file types could not be registered.");
+        }
+        hint(TR("Make Edifon the program that opens .mmf ringtones and .edifon projects, for you only. This takes effect at once"));
+    } else {
+        if (iconTextButton(TR("Stop opening ringtones with Edifon"), Icon::Minus, ImVec2(0, h + px(2.0f)))) {
+            g.assocError.clear();
+            if (!platform::unregisterFileTypes(&g.assocError) && g.assocError.empty()) g.assocError = TR("The file types could not be changed back.");
+        }
+        hint(TR("Give .mmf and .edifon files back to the program that opened them before. This takes effect at once"));
+    }
+    if (!g.assocError.empty()) {
+        ImGui::Dummy(ImVec2(0, px(4.0f)));
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.bad);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(g.assocError.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+    }
+}
+
 // --- Engines ------------------------------------------------------------------------------------------------------
 
 void enginesPage(float) {
@@ -540,6 +601,7 @@ void settingsDialog(App& app, bool* open) {
             {TR("Sound"), Icon::Speaker, TR("The sound device, the buffer and the MIDI keyboard")},
             {TR("Look"), Icon::Sliders, TR("Theme, font, size and language")},
             {TR("Folders"), Icon::Folder, TR("Where projects go and which folders the browser lists")},
+            {TR("Ringtones"), Icon::Note, TR("The chip new tunes are made for, and opening .mmf files with Edifon")},
             {TR("Engines"), Icon::Chip, TR("Yamaha's emulators that make the sound")},
         };
         for (int i = 0; i < SectionCount; i++) {
@@ -555,7 +617,7 @@ void settingsDialog(App& app, bool* open) {
     ImGui::SameLine(0, px(12.0f));
     ImGui::BeginChild("##page", ImVec2(0, bodyH), kDialogChild, ImGuiWindowFlags_None);
     {
-        const char* captions[] = {TR("Device"), TR("Buffer"), TR("Keyboard"), TR("Font"), TR("Size"), TR("Language"), TR("Save in"), TR("In use")};
+        const char* captions[] = {TR("Device"), TR("Buffer"), TR("Keyboard"), TR("Font"), TR("Size"), TR("Language"), TR("Save in"), TR("In use"), TR("New tunes are written for")};
         float controlsX = 0.0f;
         for (const char* c : captions) controlsX = std::max(controlsX, ImGui::CalcTextSize(c).x);
         controlsX = std::floor(controlsX + px(14.0f));
@@ -563,6 +625,7 @@ void settingsDialog(App& app, bool* open) {
             case SectionSound: soundPage(controlsX); break;
             case SectionLook: lookPage(controlsX); break;
             case SectionFolders: foldersPage(controlsX); break;
+            case SectionRingtones: ringtonesPage(controlsX); break;
             default: enginesPage(controlsX); break;
         }
     }

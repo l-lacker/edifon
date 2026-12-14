@@ -29,6 +29,14 @@ times.
 
 ## What is played
 
+The tune is compiled to SMAF with core::exportSmaf when the build has the SMAF exporter (player_smaf.cpp finds its
+header with __has_include; after the header first appears an existing build tree must compile player_smaf.cpp again,
+as ninja does not know the dependency). Then it sounds with its own voices, sample channels and speech, as the saved
+file will. Channels that are muted, or not soloed while another is, lose their parts first, since the SMAF writer
+saves every channel. When the exporter reports an error, or the engine refuses its file, the tune plays as a
+Standard MIDI File (core::exportSmf) with the chip's preset voices, and the status line says so. A build without the
+exporter plays MIDI and says nothing.
+
 compileForPlayback (player_compile.cpp) turns the document into a standard MIDI file with core::exportSmf:
 
 - Pattern mode: the pattern being edited, as one clip, repeated without end.
@@ -72,12 +80,36 @@ once when a gesture (a drag) ends; never during a gesture (RecompileGate). Then 
 When that cannot be done (the end of the tune or the turn of a loop is less than 300 ms away, or a host fails), the
 edited song starts where the sound is now, as a seek.
 
+## The metronome
+
+setMetronome (the switch beside Loop, kept in the settings) puts a click on every beat while the tune plays: a sine
+burst of 25 ms, higher and louder on the first beat of a bar, the meter map deciding what a beat is. The play worker
+gives each host the beats of the file it loads (beatsOf) before the host is switched in. The callback asks
+Client::read for marks (the frame where each block's sound begins, the sequence position there and how far it moves
+a frame: a block runs from where the one before it ended, as the engine's positions move on a 4 ms grid) and starts
+a click on the exact frame of each beat, loops included. Clicks are made only in the mixer: never in a preview, a
+render or an export.
+
+## Recording
+
+playCountIn(bars) starts with bars of count-in: the play worker sets up the clicks of the meter in force at the start
+and hands the new host to the callback as pending; the callback clicks the count-in and switches to the host on the
+frame it ends (measured: the tune moved 2.1 s after the press for one bar at 120, of which 2.0 s is the bar). Live
+input uses it when Record is pressed while stopped.
+
+positionNow() is the position being heard at this moment, between frames, with the device's latency taken off;
+positionAt(micros) the same for a moment on the monotonic clock (MidiEvent::timeMicros), which may lie a little
+before the last report (then the answer may lie before the start point, never below 0; just after a loop's turn it is
+not moved back to the end of the loop). liveControl and liveBend send a controller or the pitch bend to the live host. Measured on
+the live MA-5 (tests/engine/test_engine_live.cpp): a full bend up moves A4 from 439.5 to 492.7 Hz (493.9 expected for
+the default range of two semitones), modulation 127 makes the period wander by 3 of 109 frames, channel volume 16
+lowers the peak from 3605 to 122.
+
 ## Keys
 
 noteOn sends, through the live host, the channel's voice (bank select and program for a preset; a voice of the song
 as an MA-3 voice message into user bank 7C/09 at the channel's program; anything else as program 0, said once in the
-log), its volume and pan, then the note. The voice, volume and pan are sent only when they changed. A MIDI keyboard
-(Settings, MIDI input) plays the selected channel. allNotesOff sends all notes off and all sound off on every channel.
+log), its volume and pan, then the note. The voice, volume and pan are sent only when they changed. The MIDI keyboard (Settings, MIDI input) belongs to live input (src/app/live_input.cpp), which plays and records it through these calls. allNotesOff sends all notes off and all sound off on every channel.
 
 The live host is an MA-5 even for an MA-7 target: live MIDI on the MA-7 is not verified yet (engine-dll-api.md 4.6).
 
@@ -85,6 +117,28 @@ The live host is an MA-5 even for an MA-7 target: live MIDI on the MA-7 is not v
 
 previewFile reads the file on the play worker, tries the MA-5 engine, then the MA-7 engine for what the MA-5 refuses,
 and plays it once through a play host. Any play action, and stopPreview, ends it.
+
+## Recorded sounds
+
+previewSound plays a Sound of any rate, mono or stereo, once: the play worker converts it to the mixer's rate, 48 kHz
+(core::audio::resample; miniaudio converts to the device's own rate after the mixer), and hands it to the callback, which mixes it beside the live host. soundPreviewFrames says
+how much has been heard, in frames of the sound, the device's latency taken off; soundPreviewPlaying turns false when
+all of it has left the device or another play action ended it.
+
+## Speech
+
+previewScript speaks one script of the song through the engine of the target. speechFile (player_speech.cpp) builds
+the smallest file that carries it: CNTI (contents type 0x35 for the MA-5, 0x39 for the MA-7), OPDA with the play range
+the loaders require, one score track (format 2 or 3, 4 ms) whose sequence sets the speech channel's volume, expression
+and pan and starts the script with a channel pressure event, and Mthv with the channel, the voice block and the
+script. A romaji (HV#G) script is spoken as its kana, since the engines take only HV#J. Both engines speak it. canSpeak
+says why a tune cannot (a chip without the voice, a missing engine).
+
+## The size of the file
+
+Half a second after the document last changed (never during a drag) a worker of its own exports the song as it
+would be saved and publishes the size. The toolbar shows it, dimmed while a newer answer is being made, red over the
+target's limit (named in the hint), and a dash while no size is known: always without the SMAF exporter.
 
 ## Meters
 
@@ -95,8 +149,9 @@ notes sounding at the position by the song's own count (core::polyphonyAt), over
 
 ## When something is wrong
 
-- No engines folder: the first play shows a box saying where the DLLs belong (engines\ma5 or engines\ma7 beside
-  edifon.exe, or %EDIFON_ENGINES_DIR%\ma5) with the folders searched in its details, and the status bar says it
+- No engines folder: Play, keys and previews look for the host program and the chip's files on the main thread
+  first, so nothing starts and nothing looks as if it played. The first press shows a box saying where the DLLs belong (engines\ma5 and engines\ma7 beside
+  edifon.exe, the four file names, tools\fetch-engines.cmd) with the folders searched in its details, and the status bar says it
   in one sentence. Each kind of problem gets a box once per run.
 - No sound device: a box says so; playing stops.
 - A host that dies while playing is started again and goes on from where the sound was (after three restarts in one
@@ -126,6 +181,12 @@ busy with other builds; the MSVC debug build gives about the same numbers.
 | An edit on an MA-7 target | 290 to 330 ms to switch, longest near-silence 8 frames |
 
 ## What is not yet right
+
+- The metronome and recorded sounds do not move the level meter (it shows the tune's blocks).
+- Speech on an MA-7 target uses the MA-7 engine and a format 3 file; only one corpus file of that kind exists, so
+  the voice block and channel rules are taken from the MA-5 files.
+- The SMAF path was tried on a trial merge of the exporter branch (the player's tests pass with it); it is not in
+  main yet.
 
 - MA-7 targets: keys sound with MA-5 voices. Starting in the middle and seeking use a cut file, so a note that began
   before the cut does not sound, and a repeating cut is restarted at its end with a short gap.

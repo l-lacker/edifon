@@ -68,7 +68,7 @@ std::string factsText(core::Chip chip) {
         streams = streams || (l.streamVoices > 0 && !(l.voiceTypes & core::kVoiceAdpcm));
     }
     char text[256];
-    std::snprintf(text, sizeof text, TR("Up to %d notes at once, %d channels."), notes, channels);
+    std::snprintf(text, sizeof text, TC("Up to %d {0#note|notes} at once, %d {1#channel|channels}.", {notes, channels}).c_str(), notes, channels);
     std::string s = text;
     std::vector<const char*> words;
     if (kinds & (core::kVoiceFm2Op | core::kVoiceFm4Op)) words.push_back(TR("FM"));

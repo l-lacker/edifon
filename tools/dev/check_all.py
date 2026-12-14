@@ -59,6 +59,8 @@ def main():
     print('Edifon check, %s' % time.strftime('%Y-%m-%d %H:%M'))
     results = []
     tools = os.path.join(ROOT, 'tools')
+    # every text of the interface has its Russian line (a short list of names is kept as it is, see i18n_check.py)
+    results.append(run('texts in Russian', [sys.executable, '-I', os.path.join(tools, 'dev', 'i18n_check.py')]))
     results.append(run('build ' + MSVC, ['cmd', '/c', os.path.join(tools, 'dev', 'build.cmd'), MSVC]))
     results.append(run('build ' + MINGW, ['cmd', '/c', os.path.join(tools, 'dev', 'build-mingw.cmd'), MINGW]))
 

@@ -40,10 +40,12 @@ struct View {
     // tune tools: the dialog of the Tools menu (loudness, cut and fade, speed, transpose, tidy up) and the tool it opens on
     bool showTuneTools = false;
     int tuneTool = 0;           // a tunetools::Tool
+    bool showPatternize = false;  // the "Find the patterns" dialog of the Tools menu
     // samples
     bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export
     bool showExport = false;    // the Export dialog: MIDI file, sound
+    bool openChipChooser = false;  // asks the toolbar's chip button to open its chooser (the Export dialog's "Change...")
     // help
     bool showHelp = false;      // the Help window
     std::string helpPage;       // a page to show next: set by F1 from the window in front, cleared by the Help window

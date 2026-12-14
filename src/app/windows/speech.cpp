@@ -46,6 +46,18 @@ struct State {
     std::shared_ptr<const core::Script> pendingFor;
     Layout layout;
     bool layoutValid = false;
+    std::string layoutWords;  // the first words of the layout's text, for its row in the list
+    // what the list shows of each script, made again only when the script is another (a script is never changed in
+    // place: an edit makes a new one), so that a long script is not laid out every frame
+    struct Row {
+        std::shared_ptr<const core::Script> script;
+        std::string words;
+        std::int32_t ms = 0;
+    };
+    std::vector<Row> rows;
+    bool canSpeak = false;
+    std::string cannotSpeak;      // why the voice cannot be heard, for the Speak button's hint
+    double speakCheckedAt = -1.0;
     std::uint32_t cursor = 0, selStart = 0, selEnd = 0;  // in the text, as the editor last had them
     bool editorActive = false;
     int wantCursor = -1, wantSelEnd = -1;  // to give the editor when it is next active
@@ -175,9 +187,23 @@ const Layout& layoutOf(const std::string& text) {
     State& s = st();
     if (!s.layoutValid || s.layout.text != text) {
         s.layout = layoutScript(text);
+        s.layoutWords = firstWords(text, 40);
         s.layoutValid = true;
     }
     return s.layout;
+}
+
+const State::Row& rowOf(const core::Song& song, int index) {
+    State& s = st();
+    if (s.rows.size() != song.scripts.size()) s.rows.resize(song.scripts.size());
+    State::Row& r = s.rows[(std::size_t)index];
+    const std::shared_ptr<const core::Script>& sc = song.scripts[(std::size_t)index];
+    if (r.script != sc) {
+        r.script = sc;
+        r.words = sc ? firstWords(sc->text, 40) : std::string();
+        r.ms = sc ? layoutScript(sc->text).totalMs : 0;
+    }
+    return r;
 }
 
 std::string seconds(std::int32_t ms) {
@@ -243,9 +269,16 @@ void scriptRow(App& app, int index, float width) {
     if (window->SkipItems) return;
     const bool selected = index == app.view.speechScript;
     // the selected script shows the window's copy, so that the list follows the typing
-    const std::string& text = selected && st().script == index ? st().text : sc.text;
-    const std::string words = firstWords(text, 40);
-    const std::int32_t ms = layoutScript(text).totalMs;
+    std::string words;
+    std::int32_t ms = 0;
+    if (selected && st().script == index && st().text != sc.text) {
+        ms = layoutOf(st().text).totalMs;  // the editor's layout, already made for it
+        words = st().layoutWords;
+    } else {
+        const State::Row& row = rowOf(app.doc.song(), index);
+        words = row.words;
+        ms = row.ms;
+    }
 
     const float lineH = ImGui::GetTextLineHeight();
     const float rowH = std::floor(lineH * 2.0f + px(10.0f));
@@ -345,27 +378,44 @@ void underlineProblems(const Layout& l, ImGuiID editorId) {
     ImDrawList* dl = child->DrawList;
     dl->PushClipRect(child->InnerClipRect.Min, child->InnerClipRect.Max, true);
     const std::string& text = l.text;
+    // the starts of the lines, once; the problems come in text order, so a width measured on a line goes on from
+    // where the last one ended, and only the lines in view are measured at all
+    std::vector<std::size_t> lineStarts(1, 0);
+    for (std::size_t i = 0; i < text.size(); i++)
+        if (text[i] == '\n') lineStarts.push_back(i + 1);
+    const int firstVisible = (int)std::floor(child->Scroll.y / lineH) - 1;
+    const int lastVisible = (int)std::ceil((child->Scroll.y + child->InnerRect.GetHeight()) / lineH) + 1;
+    int measuredLine = -1;
+    std::size_t measuredTo = 0;
+    float measuredX = 0.0f;
+    auto xAt = [&](int line, std::size_t offset) {
+        const std::size_t start = lineStarts[(std::size_t)line];
+        if (measuredLine != line || offset < measuredTo) {
+            measuredLine = line;
+            measuredTo = start;
+            measuredX = 0.0f;
+        }
+        measuredX += ImGui::CalcTextSize(text.c_str() + measuredTo, text.c_str() + offset).x;
+        measuredTo = offset;
+        return origin.x + measuredX;
+    };
     for (const speech::Problem& p : l.problems) {
         if (p.textEnd <= p.textBegin || p.textEnd > text.size()) continue;
         // line by line from the problem's start to its end
-        std::size_t lineStart = text.rfind('\n', p.textBegin == 0 ? 0 : p.textBegin - 1);
-        lineStart = (lineStart == std::string::npos || p.textBegin == 0) ? 0 : lineStart + 1;
-        int line = 0;
-        for (std::size_t i = 0; i < lineStart; i++) line += text[i] == '\n' ? 1 : 0;
+        int line = (int)(std::upper_bound(lineStarts.begin(), lineStarts.end(), (std::size_t)p.textBegin) - lineStarts.begin()) - 1;
+        if (line > lastVisible) break;
         std::size_t from = p.textBegin;
-        while (from < p.textEnd) {
-            std::size_t lineEnd = text.find('\n', from);
-            if (lineEnd == std::string::npos) lineEnd = text.size();
+        while (from < p.textEnd && line <= lastVisible) {
+            const std::size_t lineEnd = (std::size_t)line + 1 < lineStarts.size() ? lineStarts[(std::size_t)line + 1] - 1 : text.size();
             const std::size_t to = std::min<std::size_t>(lineEnd, p.textEnd);
-            if (to > from) {
-                const float x0 = origin.x + ImGui::CalcTextSize(text.c_str() + lineStart, text.c_str() + from).x;
-                const float x1 = origin.x + ImGui::CalcTextSize(text.c_str() + lineStart, text.c_str() + to).x;
+            if (to > from && line >= firstVisible) {
+                const float x0 = xAt(line, from);
+                const float x1 = xAt(line, to);
                 const float y = std::floor(origin.y + (line + 1) * lineH) - 1.0f;
                 dl->AddRectFilled(ImVec2(std::floor(x0), y), ImVec2(std::floor(x1), y + px(2.0f)), severityColor(p.severity));
             }
             if (lineEnd >= p.textEnd) break;
             from = lineEnd + 1;
-            lineStart = from;
             line++;
         }
     }
@@ -463,12 +513,20 @@ void topRow(App& app, const core::Script& sc) {
     }
 
     ImGui::SameLine(0.0f, px(12.0f));
+    // whether the voice can be heard: the chip has it and its engine is there (looked at twice a second, not every
+    // frame, since it looks for the engine's files)
+    const double now = ImGui::GetTime();
+    if (now - s.speakCheckedAt > 0.5 || now < s.speakCheckedAt) {
+        s.canSpeak = app.player.canSpeak(&s.cannotSpeak);
+        s.speakCheckedAt = now;
+    }
+    ImGui::BeginDisabled(!s.canSpeak);
     if (iconTextButton(TR("Speak"), Icon::Speaker)) {
         commitPending(app);
         app.player.previewScript(app.view.speechScript);
-        say(app, TR("The voice cannot be heard in Edifon yet: the player for speech is still being built."), false);
     }
-    hint(TR("Hear the script once, as the phone would say it"));
+    ImGui::EndDisabled();
+    hint(s.canSpeak ? TR("Hear the script once, as the phone would say it") : s.cannotSpeak.c_str());
     (void)t;
 }
 
@@ -695,7 +753,7 @@ std::string problemSentence(const speech::Problem& p, ScriptDialect d) {
     char buf[320];
     if (p.code == "hv.header") return TR("The script must begin with HV#J for Japanese in kana, HV#G for romaji or HV#C for Chinese.");
     if (p.code == "hv.clause_length") {
-        std::snprintf(buf, sizeof buf, TR("This phrase takes %d bytes, and a phone takes at most 100. Put a pause or a stop into it."), p.value);
+        std::snprintf(buf, sizeof buf, TC("This phrase takes %d {#byte|bytes}, and a phone takes at most 100. Put a pause or a stop into it.", {(long long)p.value}).c_str(), p.value);
         return buf;
     }
     if (p.code == "hv.value_range") {

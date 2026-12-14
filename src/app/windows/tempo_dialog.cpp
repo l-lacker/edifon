@@ -221,7 +221,7 @@ void tempoDialog(App& app, bool* open) {
     ImGui::AlignTextToFramePadding();
     label(TR("beats per minute"));
     ImGui::SameLine(0, px(12.0f));
-    if (button(TR("Tap"), ImVec2(0, bh))) {
+    if (button(TR("Tap along"), ImVec2(0, bh))) {
         g.tapper.tap(ImGui::GetTime());
         if (g.tapper.taps() >= 3) {
             c.bpm = std::floor(g.tapper.bpm() * 10.0 + 0.5) / 10.0;

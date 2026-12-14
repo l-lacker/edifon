@@ -231,7 +231,7 @@ static float lcdCaptionWidth(const char* caption) {
     return w;
 }
 
-static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot, const char* caption = nullptr) {
+static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot, const char* caption = nullptr, ImU32 textColor = 0) {
     const Theme& t = theme();
     drawSurface(dl, bb.Min, bb.Max, Surface::Inset, hot ? lighten(t.c.lcdBack, 0.04f) : t.c.lcdBack, t.rounding);
     if (caption != nullptr && *caption != 0) {
@@ -241,7 +241,7 @@ static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool ho
         ImGui::PopFont();
     }
     ImGui::PushFont(t.f.lcd, t.f.lcdSize);
-    drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), t.c.lcdText, text, ImVec2(1.0f, 0.5f));
+    drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), textColor != 0 ? textColor : t.c.lcdText, text, ImVec2(1.0f, 0.5f));
     ImGui::PopFont();
 }
 
@@ -260,13 +260,13 @@ static ImVec2 lcdSize(const char* text, float widthAt100, const char* caption = 
     return ImVec2(w, lcdHeight());
 }
 
-void lcd(const char* strId, const char* text, float widthAt100, const char* caption) {
+void lcd(const char* strId, const char* text, float widthAt100, const char* caption, ImU32 textColor) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return;
     ImRect bb;
     if (!place(lcdSize(text, widthAt100, caption), window->GetID(strId), &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return;
     Fade fade(window->DrawList);
-    lcdFrame(window->DrawList, bb, text, false, caption);
+    lcdFrame(window->DrawList, bb, text, false, caption, textColor);
 }
 
 bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perPixel, const char* format, float widthAt100, const char* caption) {

@@ -13,6 +13,7 @@
 #include "app/windows.h"
 #include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
+#include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
 #include "engine/setup.h"
@@ -153,6 +154,7 @@ bool saveAs(App& a) {
     Problem problem;
     if (saveDocument(a, path, kind, &problem)) {
         recovery::autosaver().saved();
+        ringtoneSaved(a, kind);
         return true;
     }
     showProblem(problem);
@@ -420,6 +422,12 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(TR("Tempo and bars of this tune..."), nullptr, false, a.haveDocument)) a.view.showTempo = true;
         hint(TR("Check the tempo found for a ringtone and the place of its bars, and change them"));
         ImGui::Separator();
+        if (ImGui::MenuItem(TR("Find the patterns..."), nullptr, false, a.haveDocument)) a.view.showPatternize = true;
+        hint(TR("Splits a tune that is one long pattern into the patterns it repeats"));
+        const bool many = a.haveDocument && (a.doc.song().patterns.size() > 1 || a.doc.song().playlist.size() > 1);
+        if (ImGui::MenuItem(TR("Make it one pattern"), nullptr, false, many)) joinIntoOnePattern(a);
+        hint(TR("Joins the whole tune into one long pattern, as one step that Undo takes back"));
+        ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Set up the sound engines..."))) a.view.showEngineSetup = true;
@@ -630,6 +638,10 @@ void toolbar(App& a) {
         ImGui::SameLine(0, px(4));
         toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
         hint(TR("Song mode: start again at the end instead of stopping"));
+        ImGui::SameLine(0, px(4));
+        if (iconButton("##metronome", Icon::Metronome, settings().metronome)) settings().metronome = !settings().metronome;
+        hint(TR("Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune."));
+        a.player.setMetronome(settings().metronome);
 
         ImGui::SameLine(0, compact ? px(5) : px(10));
         char pos[32];
@@ -676,8 +688,26 @@ void toolbar(App& a) {
         }
         if (level < 6) {
             ImGui::SameLine(0, px(4));
-            lcd("##size", "0 B", 56, captions ? TR("SIZE") : nullptr);
-            hint(TR("Size of the finished file"));
+            // the size of the file as it would be saved: a dash until it is known, never a false number
+            const Player::FileSize fs = a.player.fileSize();
+            char size[24];
+            if (!fs.known) std::snprintf(size, sizeof size, "-");
+            else if (fs.bytes < 1024) std::snprintf(size, sizeof size, "%d B", (int)fs.bytes);
+            else if (fs.bytes < 1024 * 1024) std::snprintf(size, sizeof size, "%.1f KB", fs.bytes / 1024.0);
+            else std::snprintf(size, sizeof size, "%.2f MB", fs.bytes / (1024.0 * 1024.0));
+            const ImU32 color = !fs.known ? t.c.lcdDim : (fs.over ? t.c.bad : (fs.current ? 0 : t.c.lcdDim));
+            lcd("##size", size, captions ? 84.0f : 62.0f, captions ? TR("SIZE") : nullptr, color);  // room for "999.9 KB" beside the caption
+            char limit[32];
+            if (fs.limit >= 1024) std::snprintf(limit, sizeof limit, "%.1f KB", fs.limit / 1024.0);
+            else std::snprintf(limit, sizeof limit, "%d B", fs.limit);
+            char text[300];
+            if (!fs.known) std::snprintf(text, sizeof text, "%s", TR("Size of the finished file: not known yet"));
+            else if (fs.limit > 0 && fs.over)
+                std::snprintf(text, sizeof text, TR("Size of the finished file: larger than the %s takes (%s)"), core::chipName(a.doc.song().target.chip), limit);
+            else if (fs.limit > 0)
+                std::snprintf(text, sizeof text, TR("Size of the finished file. The %s takes files up to %s"), core::chipName(a.doc.song().target.chip), limit);
+            else std::snprintf(text, sizeof text, "%s", TR("Size of the finished file"));
+            hint(text);
         }
         if (level < 2) {
             ImGui::SameLine(0, px(8));
@@ -762,6 +792,7 @@ void statusBar(App& a) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(TR("The tempo of this tune could not be told: bars are in milliseconds."));
             ImGui::PopStyleColor();
+        } else if (a.haveDocument && drawRingtoneNotice(a)) {
         } else if (!playerLine.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
             ImGui::TextUnformatted(playerLine.c_str());
@@ -1085,6 +1116,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
     if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
+    if (a.view.showPatternize && a.haveDocument) patternizeDialog(a, &a.view.showPatternize);
     firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);

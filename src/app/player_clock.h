@@ -18,6 +18,11 @@ public:
     // The status of the block being heard: its index (changes when a new block is taken) and the position after it.
     void onStatus(std::uint32_t blockIndex, double positionAfterBlockMs, double nowMs);
     double positionMs(double nowMs);
+    // positionMs without remembering the answer (for a const look between frames); never less than the last answer.
+    double peekMs(double nowMs) const;
+    // The position at a moment that may lie before the last report (a key pressed earlier in the frame): moved back
+    // from the last report by the time between, never below 0; for stamping, not for showing.
+    double atMs(double whenMs) const;
 
 private:
     double latencyMs_ = 0.0;

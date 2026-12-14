@@ -39,6 +39,10 @@
 //   smf.write.bad_event     Warning  an event that cannot be written (invalid status, data longer than kMaxDelta) was left out
 //   smf.write.delta_too_large Warning two events are further apart than a variable-length number can say; clamped
 //   smf.write.format2       Warning  format 0 was asked for and the file is format 2; tracks were merged anyway
+//   smf.write.out_of_order  Warning  an event comes earlier than the one before it; it was written at the same time
+//   smf.write.data_cut      Warning  a data byte of a channel message above 127 was cut to 7 bits
+//   smf.write.bad_division  Warning  the division cannot be written; 480 ticks per quarter note was written
+//   smf.write.too_many_tracks Warning more tracks than a file holds; the rest were left out
 #pragma once
 #include <cstdint>
 #include <string>

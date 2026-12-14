@@ -70,7 +70,7 @@ std::vector<std::uint8_t> writeVmaFm(const VmaFmBank& bank, Findings* findings) 
     ByteWriter w;
     w.text("FM  ");
     w.u32be(0);
-    for (const VmaFmVoice* v : voices) writeNameField(w, v->voice.name, v->rawName);
+    for (const VmaFmVoice* v : voices) writeNameField(w, v->voice.name, v->rawName, findings);
     for (const VmaFmVoice* pv : voices) {
         const VmaFmVoice& v = *pv;
         w.u8(v.lead);
@@ -140,7 +140,7 @@ VmaAdpcmSet readVmaAdpcm(ByteSpan data, Findings* findings) {
     return set;
 }
 
-std::vector<std::uint8_t> writeVmaAdpcm(const VmaAdpcmSet& set) {
+std::vector<std::uint8_t> writeVmaAdpcm(const VmaAdpcmSet& set, Findings* findings) {
     ByteWriter w;
     w.text("ADP ");
     w.u32be(0);
@@ -151,7 +151,7 @@ std::vector<std::uint8_t> writeVmaAdpcm(const VmaAdpcmSet& set) {
     for (const AdpcmWaveInfo& info : set.infos) {
         w.u8(info.lead);
         w.u8(info.id);
-        writeNameField(w, info.name, info.rawName);
+        writeNameField(w, info.name, info.rawName, findings);
         w.u8(info.group);
         w.u8(info.index);
         w.u8(info.bits);

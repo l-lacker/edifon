@@ -512,9 +512,16 @@ void writeTrack(ByteWriter& out, const Track& t, bool runningStatus, Findings* f
     std::uint64_t endTick = 0;
     bool deltaWarned = false;
     bool badWarned = false;
+    bool dataWarned = false;
+    bool orderWarned = false;
 
     auto emitDelta = [&](std::uint64_t tick) {
-        if (tick < prev) tick = prev;
+        if (tick < prev) {
+            if (!orderWarned && findings != nullptr)
+                findings->warn("smf.write.out_of_order", "an event comes earlier than the one before it; it was written at the same time as that one");
+            orderWarned = true;
+            tick = prev;
+        }
         std::uint64_t d = tick - prev;
         if (d > kMaxDelta) {
             if (!deltaWarned && findings != nullptr)
@@ -545,8 +552,12 @@ void writeTrack(ByteWriter& out, const Track& t, bool runningStatus, Findings* f
         if (e.kind == EventKind::Channel) {
             if (!(runningStatus && running == e.status)) w.u8(e.status);
             running = e.status;
-            w.u8(e.data1 & 0x7F);
             const int type = e.status >> 4;
+            if ((e.data1 > 0x7F || (type != 0xC && type != 0xD && e.data2 > 0x7F)) && !dataWarned) {
+                if (findings != nullptr) findings->warn("smf.write.data_cut", "a data byte of a channel message was above 127; it was cut to 7 bits");
+                dataWarned = true;
+            }
+            w.u8(e.data1 & 0x7F);
             if (type != 0xC && type != 0xD) w.u8(e.data2 & 0x7F);
         } else if (e.kind == EventKind::SysEx) {
             running = 0;
@@ -594,8 +605,13 @@ std::vector<std::uint8_t> write(const File& file, const WriteOptions& options, F
 
     ByteWriter body;
     std::uint16_t divisionField = 480;
-    if (!src->division.toField(&divisionField)) divisionField = 480;
+    if (!src->division.toField(&divisionField)) {
+        divisionField = 480;
+        if (findings != nullptr) findings->warn("smf.write.bad_division", "the time division cannot be written; 480 ticks per quarter note was written instead");
+    }
     const std::size_t count = std::min<std::size_t>(src->tracks.size(), kMaxTracks);
+    if (src->tracks.size() > count && findings != nullptr)
+        findings->warn("smf.write.too_many_tracks", "a file holds at most " + std::to_string(kMaxTracks) + " tracks; the rest were left out");
     body.text("MThd");
     body.u32be(6);
     body.u16be((std::uint32_t)format);

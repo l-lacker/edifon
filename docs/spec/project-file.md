@@ -100,9 +100,9 @@ project_ext.cpp):
 - Content comparison for tests and for "has this changed" lives in model/compare.h (contentEqualVoice and the like),
   with the same stub arrangement.
 
-Voices are not written yet: their list is written with a null for each voice and read empty. Samples and scripts are
-written since 1.3, as below; a 1.2 reader turns each into a null (project.sample_not_loaded, project.script_not_loaded)
-and so loses them, which is why the minor version was raised: such a reader says the file is newer.
+Samples and scripts are written since 1.3 and voices since 1.4, as below. An older reader turns each into a null
+(project.sample_not_loaded, project.script_not_loaded, project.voice_not_loaded) and so loses them, which is why the
+minor version was raised each time: such a reader says the file is newer.
 
 ### Samples (src/core/project/project_sample.cpp, since 1.3)
 
@@ -133,6 +133,22 @@ as the piece "script/<index>/text" named by textPiece. What the file carried is 
 block). A missing file or voices piece gives project.piece_missing and the script without them; a missing text piece
 makes the script a null (project.script_not_loaded).
 
+### Voices (src/core/project/project_voice.cpp, since 1.4)
+
+A voice is an object with its name, chip (1, 2, 3, 5, 7 as in target), kind ("FM", "wave", "AL+FM", "AL+wave",
+"raw"), "values" (the parameters of the voice's table in core/model/voice.h that are not per operator, by their key,
+hidden ones left out), "operators" (for FM kinds: one object per stored operator, the same way) and "piece": the name
+of the piece "voice/<index>" that holds the voice message a SMAF file would carry for it (core/smaf/voice_msg.h).
+
+Loading decodes the message and then applies the values over it, clamped to each parameter's range, so that a value
+changed by hand counts and every bit the values do not name (unknown and reserved ones) survives. When the piece is
+missing or does not decode to the same chip and kind (project.piece_missing, project.voice_message), the values go
+onto a plain voice of the kind. A raw voice cannot do without its message and is then dropped. An unknown chip or
+kind gives project.voice_not_loaded and a null in the list.
+
+The clipboard carries the same object as text, with "edifon": "voice" first and the message inline as hex in
+"message" instead of a piece (src/core/project/voice_text.h).
+
 ## Unknown keys and pieces
 
 On load, each object this version knows (the top level, target, time, info, markers, one channel, one pattern, one
@@ -141,6 +157,11 @@ they were found ("", "target", "channels/3", "patterns/0", "playlist/2", ...). P
 unknownPieces. saveProject given the same ProjectExtras writes the keys back to the same place if it still exists
 (places are counted by position, so an unknown key of a channel that was deleted is dropped) and appends the pieces
 after the known ones. Unknown keys inside the lists of voices, samples and scripts belong to the module that owns them.
+
+What belongs to a pattern ("patterns/N" and the pieces "pattern/N/...") is bound to the pattern as it was read: loadProject records a fingerprint of the pattern
+(name, colour, length and packed content) in ProjectExtras::patternFingerprints, and saveProject writes that data back only while pattern N still has it. A
+pattern that was edited, moved or removed no longer matches, and its unknown data is left out with the warning project.unknown_dropped. Extras made by hand,
+without fingerprints, are written as they are.
 
 ## What load does with damage
 

@@ -400,7 +400,7 @@ TEST_CASE("fit: keys move by octaves, the whole channel when most of it is out o
     const Change* whole = findChange(r.changes, "fit.keys.channel_octave");
     REQUIRE(whole != nullptr);
     CHECK(whole->channel == 0);
-    CHECK(changeText(*whole) == "All 9 notes of channel 1 moved 1 octave down: most of them lay outside the keys MA-3 plays (0 to 114).");
+    CHECK(changeText(*whole) == "The whole of channel 1 (9 notes) moved 1 octave down: most of its notes lay outside the keys MA-3 plays (0 to 114).");
     const std::vector<Note>& n0 = r.song.patterns[0]->part(0)->notes;
     for (const Note& n : n0) CHECK(n.key <= 114);
     CHECK(n0.back().key == 88);  // the one that was in range moved with the others

@@ -1,0 +1,2 @@
+20 shot out/exm-notice.png
+22 quit

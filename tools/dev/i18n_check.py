@@ -101,6 +101,19 @@ def lang_keys(path):
     return keys
 
 
+# Texts that stay as they are in every language: names of formats and chips, which a translation file cannot hold
+# because the test wants some non-ASCII letter in every translation. They are not counted as missing.
+# The three "100 %" sentences wait for a source fix: "100 % p" reads as a printf conversion to the test, so the
+# Russian text cannot repeat it; written "100%" in the source they can be translated.
+KEEP_AS_IS = {
+    'ADPCM', 'CRC', 'Edifon', 'FM', 'JPEG', 'MA-3', 'MA-5', 'MA-7', 'MP3', 'PCM', 'PNG', 'SMAF Phrase', 'TwinVQ',
+    '%s: %s, %s, %s',
+    '100 % keeps the velocities, less makes the notes softer',
+    '200 % makes the notes twice as slow, 50 % twice as fast',
+    'How far the starts move: 100 % puts them on the grid',
+}
+
+
 def main():
     keys = source_keys()
     lang_dir = os.path.join(ROOT, 'src', 'ui', 'lang')
@@ -115,11 +128,15 @@ def main():
             continue
         code = name[:-4]
         have = lang_keys(os.path.join(lang_dir, name))
-        missing = sorted(k for k in keys if k not in have)
+        missing = sorted(k for k in keys if k not in have and k not in KEEP_AS_IS)
         unused = sorted(k for k in have if k not in keys)
         if want == code:
             for k in missing:
                 print('%s = ' % escape_key(k))
+            continue
+        if '--unused' in sys.argv:
+            for k in unused:
+                print(escape_key(k))
             continue
         if want is None:
             print('%s: %d texts in the sources, %d translated, %d missing, %d no longer used' % (code, len(keys), len(keys) - len(missing), len(missing), len(unused)))

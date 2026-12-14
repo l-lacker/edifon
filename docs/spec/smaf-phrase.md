@@ -2,7 +2,7 @@
 
 SMAF Phrase is Yamaha's format for short sound effects and jingles that an application (Java, BREW, a game, the phone
 menu) plays on demand, several at once, beside or instead of a ringtone. It keeps the SMAF container (MMMD, CNTI,
-CRC) but replaces the score tracks with one `MMMG` chunk that holds up to four voices and one 4-channel sequence.
+CRC) but replaces the score tracks with one `MMMG` chunk that holds up to four voices (more in L2, section 3) and one 4-channel sequence.
 Files have the extension `.spf` (Yamaha's PLF-L1 library renamed them from `.mmf` to `.spf` in version 1.1.0, read:
 `D:/GitHub/edifon-ref/text/SMAF Voice Libraries/PLF-L1-e/Document/PLF-L1_v110-e.txt`).
 
@@ -112,7 +112,10 @@ values: `"SMAF/Phrase "` + 2 zero bytes (10 files), `"SMAF/Phrase L1"` (4).
 
 ## 3. Voices (VOIC)
 
-`VOIC` holds up to four voice chunks; their order gives voice numbers 0..3, which the sequence selects (section 4).
+`VOIC` holds up to four voice chunks in L1; their order gives voice numbers 0..3, which the sequence selects (section 4).
+The L2 samples hold more: `DeadHeat.spf` 9 (8 `EXVO`, 1 `EXWV`), `ThinkingTime.spf` 14 (12 and 2), `LevelUp.spf` 5 (4 and
+1) (measured while writing core/phrase). How an L2 sequence selects a voice beyond the fourth is not known (perhaps the
+long controls 1, 3, 5, 6 of section 4; assumed).
 Further voice chunks and unknown IDs are skipped. A voice number without a chunk, or with a chunk the player does not
 understand, plays the built-in program 0 (read: `PhrChk_VoiceChunkCheck`). A file without `VOIC` plays every channel
 on program 0 (assumed from the same code; Yamaha's `NoVOIC.spf` test exists).

@@ -1,0 +1,14 @@
+# MA-7 wave voices: the tune's wave with its loop, the filter and the pitch envelope (EDIFON_VOICE_TUNE=ma7:3), or a
+# wave built into the chip with the filter (ma7:2).
+5 press f4
+7 press f6
+9 press f8
+16 shot wave7-1-top.png
+18 move 700 800
+20 wheel -8
+26 shot wave7-2-low.png
+28 move 530 284
+30 click
+34 shot wave7-3-wavemenu.png
+36 press escape
+38 quit

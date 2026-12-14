@@ -1,0 +1,25 @@
+# A preset shown at once (EDIFON_VOICE_TUNE=ma5:6): the wheel on Octave makes it the tune's own copy, undo brings the
+# preset back, a drag on operator 2's sustain point copies it again as one step, and the Edit menu names that step.
+5 press f4
+7 press f6
+9 press f8
+16 shot preset-1-shown.png
+18 move 354 284
+20 wheel 1
+26 shot preset-2-copied.png
+28 key ctrl down
+29 press z
+31 key ctrl up
+36 shot preset-3-undone.png
+40 move 502 526
+42 down 0
+44 move 470 540
+46 move 450 550
+50 shot preset-4-dragging.png
+52 up 0
+58 shot preset-5-dragged.png
+60 move 74 14
+62 click
+66 shot preset-6-editmenu.png
+68 press escape
+70 quit

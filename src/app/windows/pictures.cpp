@@ -71,6 +71,7 @@ struct Tapping {
     std::vector<std::uint32_t> taps;
     std::int32_t startMs = 0;  // when the event appears
     std::int32_t tickMs = 100;
+    std::int32_t lastMs = -1;  // the play position at the last frame, to see the tune go back to its start
 };
 
 struct PictureForm {
@@ -789,6 +790,7 @@ void startTapping(App& app) {
     tp.tickMs = song.graphics->tickMs > 0 ? song.graphics->tickMs : 100;
     tp.startMs = (std::int32_t)song.graphics->sequences[(std::size_t)tp.sequence].events[(std::size_t)tp.event].tick * tp.tickMs;
     tp.on = true;
+    tp.lastMs = -1;
     // from two seconds before the words appear, so that the first one can be met
     app.player.seek(positionOfMs(song, std::max(0, tp.startMs - 2000)));
     app.player.play();
@@ -861,6 +863,15 @@ void tappingPanel(App& app, float width) {
     dimWrappedText(count);
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     const std::int32_t now = msOfPosition(app.doc.song(), app.player.position());
+    // the tune went back (a loop came round, or the position was moved): times after that would not be the song's
+    const bool wentBack = tp.lastMs >= 0 && now + 100 < tp.lastMs;
+    tp.lastMs = now;
+    if (wentBack && !tp.taps.empty()) {
+        finishTapping(app);
+        if (tp.taps.size() < tp.pieces.size())
+            say(app, TR("The tune went back before all the words were tapped; the parts tapped light up. Tap the rest in again with a longer stretch of the tune, for example in song mode."), true);
+        return;
+    }
     const bool tap = primaryButton(TR("Tap"), ImVec2(px(140.0f), t.rowHeight * 1.6f)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     hint(TR("Light the marked part of the words at this moment of the tune (Enter)"));
     if (tap && tp.taps.size() < tp.pieces.size()) {
@@ -875,6 +886,7 @@ void tappingPanel(App& app, float width) {
     ImGui::SameLine(0.0f, px(6.0f));
     if (button(TR("Start again"), tall)) {
         tp.taps.clear();
+        tp.lastMs = -1;
         app.player.seek(positionOfMs(app.doc.song(), std::max(0, tp.startMs - 2000)));
         app.player.play();
     }

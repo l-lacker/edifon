@@ -1948,6 +1948,7 @@ the track's own = как задано в дорожке
 where it is now = где сейчас
 Change words = изменение слов
 Timing of words = задание времени слов
+The tune went back before all the words were tapped; the parts tapped light up. Tap the rest in again with a longer stretch of the tune, for example in song mode. = Мелодия вернулась к началу раньше, чем были отмечены все слова; отмеченные части загораются. Отстучите остальное заново на более длинном отрезке мелодии, например в режиме песни.
 # toolbar in two rows
 Window buttons = Кнопки окон
 Show the row of window buttons under the toolbar when they do not fit beside it = Показывать под панелью инструментов ряд кнопок окон, когда они не помещаются рядом с ней

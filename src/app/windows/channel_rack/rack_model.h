@@ -2,6 +2,7 @@
 // channels are in use, whether a channel's part in a pattern can be shown as steps, and the edits the rack makes
 // (toggling and filling steps, muting and soloing, adding and removing a channel). Nothing here knows Dear ImGui.
 #pragma once
+#include <string>
 #include <vector>
 
 #include "core/model/song.h"
@@ -30,6 +31,25 @@ int patternSteps(const core::Song& song, int pattern);
 // part fits. More than kMaxSteps steps never fit.
 bool fitsSteps(const core::Part* part, int steps);
 
+// The same without the limit of kMaxSteps: for a long pattern seen through a window of bars.
+bool fitsStepGrid(const core::Part* part, int steps);
+
+// The part of a long pattern the rack's steps show: a window of whole bars. A pattern of at most kMaxSteps steps
+// is shown whole and has no pager.
+struct StepWindow {
+    int total = 0;      // steps of the pattern
+    int first = 0;      // the first step shown
+    int count = 0;      // steps shown
+    int firstBar = 0;   // from 0
+    int bars = 0;       // bars of the pattern
+    int barSteps = 16;  // steps of a bar
+    bool paged = false; // the pattern is longer than the window
+};
+// wantSteps is the rack's Steps choice (16, 32 or 64); firstBar is kept inside the pattern.
+StepWindow stepWindow(int totalSteps, int barSteps, int wantSteps, int firstBar);
+// The first bar that keeps a playing step in view: the window's own when the step is in it, else the step's bar.
+int followBar(const StepWindow& window, int playStep);
+
 // Which steps are lit (only meaningful when fitsSteps is true).
 std::vector<bool> stepStates(const core::Part* part, int steps);
 
@@ -56,6 +76,11 @@ void addChannel(core::Song& song, int pattern, int channel);
 // Forgets a channel that has no notes: its parts in every pattern, its name and settings. Returns false (and does
 // nothing) when it has notes.
 bool removeChannel(core::Song& song, int channel);
+
+// Copies a channel (its settings and its parts in every pattern) to the first channel that is not in use, and
+// returns that channel, or -1 when every channel is in use. The drum channel (index 9) is taken only for a copy
+// of a drum channel. The copy gets the name given (empty keeps the channel's own).
+int duplicateChannel(core::Song& song, int channel, const std::string& name);
 
 // A click on the lamp: mutes or unmutes one channel. Any solo ends.
 void toggleMute(core::Song& song, int channel);

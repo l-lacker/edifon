@@ -1,0 +1,6 @@
+4 move 357 442
+5 click
+8 move 420 462
+9 click
+13 shot build/ui-shots/inspector/hv-1-setup.png
+14 quit

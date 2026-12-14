@@ -1,0 +1,15 @@
+# A long tune (run with EDIFON_IMPORT_DEMO set to a MIDI file and --size 1280x1400): imported, its channels show
+# steps through a window of bars with a pager; next bars, one bar at a time, the drum grid of the drum channel.
+8 move 912 840
+10 click
+20 shot long-1-opened.png
+22 move 246 421
+24 click
+30 shot long-2-drums.png
+32 move 859 111
+34 click
+40 shot long-3-next.png
+42 move 1170 111
+44 click
+50 shot long-4-onebar.png
+52 quit

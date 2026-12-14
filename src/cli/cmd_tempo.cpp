@@ -34,7 +34,7 @@ int runTempo(const std::vector<std::string>& args) {
     }
     const int gridMs = args.size() > 1 ? std::atoi(args[1].c_str()) : 4;
     TempoDetectOptions options;
-    options.gridMicros = (gridMs > 0 ? gridMs : 4) * 1000;
+    options.gridMicros = (gridMs > 0 && gridMs <= 1000 ? gridMs : 4) * 1000;  // gridMs * 1000 overflowed for large values
     SmfTempoTruth truth;
     const std::vector<TimedNote> notes = timedNotesOfSmf(file, options.gridMicros, &truth);
     const std::size_t distinct = truth.distinctTempos;

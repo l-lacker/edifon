@@ -6,6 +6,7 @@
 #include "app/settings.h"
 #include "app/shell.h"
 #include "app/tr.h"
+#include "app/windows/channel_rack/drum_lines.h"
 #include "core/findings.h"
 #include "core/convert/smf_export.h"
 #include "core/project/project.h"
@@ -115,6 +116,7 @@ bool readMidiForImport(const std::string& path, core::Song* out, Problem* proble
 void openImportedSong(App& app, core::Song song, const std::string& midiPath) {
     if (song.info.title.empty()) song.info.title = platform::stem(midiPath);
     app.doc.reset(std::move(song), std::string());
+    rack::clearAddedDrumLines();
     app.view.pattern = 0;
     app.view.channel = 0;
     for (std::size_t i = 0; i < app.doc.song().channels.size(); i++)
@@ -122,7 +124,7 @@ void openImportedSong(App& app, core::Song song, const std::string& midiPath) {
             app.view.channel = (int)i;
             break;
         }
-    app.player.stop();
+    app.player.reset();  // a new document: back to the start, as openDocument does (stop kept the old tune's place)
     app.haveDocument = true;
     app.view.showProblems = true;  // what the fit could not settle is listed there
 }
@@ -142,6 +144,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     }
     const FileKind kind = sniffFile(bytes, path);
     core::Findings findings;
+    core::ProjectExtras extras;  // the rack's drum lines travel here (channel_rack/drum_lines.h)
     core::Song song;
     bool ok = false;
     switch (kind) {
@@ -181,7 +184,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
             p.text = TR("Open or start a tune first, then drop the recording onto its playlist.");
             break;
         case FileKind::Project:
-            song = core::loadProject(core::ByteSpan(bytes), &findings);
+            song = core::loadProject(core::ByteSpan(bytes), &findings, &extras);
             ok = !findings.hasErrors();
             if (!ok) {
                 p.title = TR("This project could not be read.");
@@ -199,6 +202,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     }
     if (song.info.title.empty()) song.info.title = platform::stem(path);
     app.doc.reset(std::move(song), path);
+    rack::drumLinesFromExtras(kind == FileKind::Project ? &extras : nullptr);
     app.view.pattern = 0;
     app.view.channel = 0;
     for (std::size_t i = 0; i < app.doc.song().channels.size(); i++)
@@ -219,13 +223,33 @@ SaveKind saveKindOf(const std::string& path) {
     return SaveKind::Project;
 }
 
+std::string projectPartsNotSaved(const core::Findings& findings) {
+    // project_ext.cpp cannot write these yet; the file then holds the tune without them
+    static const char* const kinds[][2] = {{"project.voice_not_saved", "the song's own voices"},
+                                           {"project.sample_not_saved", "samples"},
+                                           {"project.script_not_saved", "speech scripts"}};
+    std::string out;
+    for (const auto& k : kinds) {
+        bool found = false;
+        for (const core::Finding& f : findings.all()) found = found || f.code == k[0];
+        if (!found) continue;
+        if (!out.empty()) out += ", ";
+        out += k[1];
+    }
+    return out;
+}
+
 bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* problem) {
     Problem local;
     Problem& p = problem != nullptr ? *problem : local;
     p = Problem();
     core::Findings findings;
     std::vector<std::uint8_t> bytes;
-    if (kind == SaveKind::Project) bytes = core::saveProject(app.doc.song(), nullptr, &findings);
+    if (kind == SaveKind::Project) {
+        core::ProjectExtras extras;
+        rack::drumLinesToExtras(&extras);
+        bytes = core::saveProject(app.doc.song(), &extras, &findings);
+    }
     else {
         const core::smf::File midi = core::exportSmf(app.doc.song(), core::SmfExportOptions(), &findings);
         bytes = core::smf::write(midi);
@@ -238,9 +262,18 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
         return false;
     }
     app.doc.setPath(path);
-    app.doc.markSaved();
     addRecentFile(path);
     saveSettings();
+    // A project that left parts out must not count as saved: the tune would close without a question and they would
+    // be gone. The file is kept (it has everything else); the tune stays marked as changed.
+    const std::string lost = kind == SaveKind::Project ? projectPartsNotSaved(findings) : std::string();
+    if (!lost.empty()) {
+        p.title = TR("Part of the tune was not saved.");
+        p.text = TR("The project file was written, but it cannot hold the song's own voices, samples and speech scripts yet. Keep the tune open, or export it as a ringtone, so that they are not lost.");
+        p.details = path + "\n" + lost + "\n" + findingsText(findings);
+        return false;
+    }
+    app.doc.markSaved();
     return true;
 }
 

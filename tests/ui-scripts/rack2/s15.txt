@@ -1,0 +1,6 @@
+# At 150 percent (run with --scale 1.5 --size 1400x1400): a new tune, the first steps card and the open kit.
+5 key ctrl down
+6 press n
+8 key ctrl up
+14 shot s15-first.png
+16 quit

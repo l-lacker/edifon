@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "app/windows/inspector/inspector_compare.h"
 #include "app/windows/inspector/inspector_model.h"
 #include "core/smaf/container.h"
 #include "core/smaf/text.h"
@@ -45,7 +46,7 @@ void checkTree(const Inspected& in) {
         const Node& n = in.nodes[i];
         CHECK(n.begin <= n.end);
         CHECK(n.end <= in.bytes.size());
-        if (i > 0) {
+        if (i > 0 && n.kind != NodeKind::Trailing) {
             REQUIRE(n.parent >= 0);
             REQUIRE((std::size_t)n.parent < i);
             const Node& p = in.nodes[(std::size_t)n.parent];
@@ -263,4 +264,110 @@ TEST_CASE("inspector: corpus files give a consistent tree and tables") {
     }
     MESSAGE("inspected " << checked << " files: " << withEvents << " sequences, " << withWaves << " waves, " << withMessages << " setup blocks");
     CHECK(checked > 0);
+}
+
+TEST_CASE("inspector: SMAF Phrase files open with their parts, events and voices") {
+    std::string dir = "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones";
+    if (const char* e = std::getenv("EDIFON_CORPUS_DIR")) dir = e;
+    if (!edifon::platform::dirExists(dir)) {
+        MESSAGE("corpus not found; skipped");
+        return;
+    }
+    std::vector<std::string> all;
+    std::vector<std::string> stack(1, dir);
+    while (!stack.empty()) {
+        const std::string d = stack.back();
+        stack.pop_back();
+        std::vector<edifon::platform::DirEntry> entries;
+        if (!edifon::platform::listDir(d, &entries)) continue;
+        for (const edifon::platform::DirEntry& e : entries) {
+            const std::string full = d + "\\" + e.name;
+            if (e.isDir) stack.push_back(full);
+            else if (edifon::platform::extension(full) == ".spf") all.push_back(full);
+        }
+    }
+    std::size_t checked = 0, withEvents = 0, withVoices = 0;
+    for (const std::string& path : all) {
+        Bytes raw;
+        std::string error;
+        if (!edifon::platform::readFile(path, &raw, &error)) continue;
+        Inspected in;
+        if (!inspect(raw, edifon::platform::baseName(path), &in, &error)) continue;
+        INFO("file: " << path);
+        checkTree(in);
+        for (std::size_t k = 0; k < in.nodes.size(); k++) {
+            const Detail d = describe(in, (int)k);
+            checkDetail(in, (int)k);
+            if (d.events.count() > 0) withEvents++;
+            if (in.nodes[k].idText == "VOIC" && !d.fields.empty()) withVoices++;
+        }
+        checked++;
+    }
+    MESSAGE("inspected " << checked << " phrase files: " << withEvents << " with events");
+    if (!all.empty()) CHECK(checked > 0);
+}
+
+TEST_CASE("inspector: two files are compared chunk by chunk and byte by byte") {
+    const Bytes seq1 = bytes({0x00, 0x90, 0x3C, 0x40, 0x10, 0x00, 0xC0, 0x05, 0x10, 0xFF, 0x2F, 0x00});
+    Bytes seq2 = seq1;
+    seq2[2] = 0x3E;  // another key
+    const Bytes a = file(cnti(0x32, 0, 1, Bytes()) + mtr(5, 2, chunk("Mtsq", seq1)));
+    const Bytes b = file(cnti(0x32, 0, 1, Bytes()) + mtr(5, 2, chunk("Mtsq", seq2)));
+    Inspected ia, ib, ic;
+    std::string error;
+    REQUIRE(inspect(a, "a.mmf", &ia, &error));
+    REQUIRE(inspect(b, "b.mmf", &ib, &error));
+    REQUIRE(inspect(a, "same.mmf", &ic, &error));
+
+    const Comparison same = compare(ia, ic);
+    CHECK(same.identical);
+    CHECK(same.differingA == 0);
+    for (const CompareRow& r : same.rows) CHECK(r.status == Same::Equal);
+    CHECK(same.summary == "The two files are the same, byte for byte.");
+
+    const Comparison c = compare(ia, ib);
+    CHECK_FALSE(c.identical);
+    // the key byte of the first note and the CRC differ, in both files
+    CHECK(c.differingA >= 2);
+    CHECK(c.differingA == c.differingB);
+    const int seqA = findNode(ia, "Mtsq");
+    REQUIRE(seqA > 0);
+    CHECK(c.diffA[ia.nodes[(std::size_t)seqA].dataBegin + 2]);
+    bool sawSequence = false;
+    for (const CompareRow& r : c.rows) {
+        if (r.idText == "Mtsq") {
+            sawSequence = true;
+            CHECK(r.status == Same::Different);
+        }
+        if (r.idText == "CNTI") CHECK(r.status == Same::Equal);
+    }
+    CHECK(sawSequence);
+    CHECK(c.summary.find("Different: notes") != std::string::npos);
+
+    // a chunk only one file has
+    const Bytes withInfo = file(cnti(0x32) + chunk("OPDA", Bytes()) + mtr(5, 2, chunk("Mtsq", seq1)));
+    Inspected id;
+    REQUIRE(inspect(withInfo, "c.mmf", &id, &error));
+    const Comparison d = compare(ia, id);
+    bool only = false;
+    for (const CompareRow& r : d.rows)
+        if (r.idText == "OPDA") {
+            only = true;
+            CHECK(r.status == Same::OnlyB);
+            CHECK(r.a == -1);
+        }
+    CHECK(only);
+
+    // the fields of a chunk side by side
+    const Detail da = describe(ia, seqA);
+    const Detail db = describe(ib, findNode(ib, "Mtsq"));
+    const std::vector<FieldPair> pairs = compareFields(da, db);
+    REQUIRE(!pairs.empty());
+    bool anyDifferent = false;
+    for (const FieldPair& p : pairs) {
+        CHECK(p.hasA);
+        CHECK(p.hasB);
+        if (!p.same) anyDifferent = true;
+    }
+    CHECK_FALSE(anyDifferent);  // the same events by count, kind and length
 }

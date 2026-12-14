@@ -229,3 +229,30 @@ TEST_CASE("rack: what sounds at the play position") {
     s.playlist[1].muted = true;
     CHECK_FALSE(soundingAt(s, true, 0, 2, 1920 + 600));
 }
+
+TEST_CASE("rack: duplicating a channel copies its settings and notes into a free channel") {
+    Song s = makeEmptySong(Target());
+    for (int c : {0, 1}) addChannel(s, 0, c);
+    s.channels[1].volume = 70;
+    s.channels[1].solo = true;
+    addNote(editPart(s, 0, 1), note(0, 120, 40));
+    const int second = addPattern(s, "Pattern 2");
+    addNote(editPart(s, second, 1), note(480, 120, 43));
+    const int to = duplicateChannel(s, 1, "Bass 2");
+    CHECK(to == 2);
+    CHECK(s.channels[2].volume == 70);
+    CHECK(s.channels[2].name == "Bass 2");
+    CHECK_FALSE(s.channels[2].solo);
+    REQUIRE(partOf(s, 0, 2) != nullptr);
+    CHECK(partOf(s, 0, 2)->notes.size() == 1);
+    REQUIRE(partOf(s, second, 2) != nullptr);
+    CHECK(partOf(s, second, 2)->notes[0].key == 43);
+    // the drum channel is left for drums
+    for (int c = 3; c < 16; c++)
+        if (c != 9) addChannel(s, 0, c);
+    CHECK(duplicateChannel(s, 0, "") == -1);
+    s.channels[1].role = ChannelRole::Drums;
+    CHECK(duplicateChannel(s, 1, "") == 9);
+    CHECK(duplicateChannel(s, 1, "") == -1);
+    CHECK(duplicateChannel(s, 40, "") == -1);
+}

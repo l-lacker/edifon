@@ -455,3 +455,24 @@ TEST_CASE("transforms compose") {
             CHECK(n.key <= 127);
         }
 }
+
+TEST_CASE("silence and trim: extreme amounts stay inside the song's limits") {
+    // at 1 microsecond a quarter, a billion milliseconds are far more ticks than a song may have
+    Song s = tune();
+    s.time.setTempo(0, 1);
+    s.time.setTempo(960, 500000);
+    const TransformResult r = addSilence(s, 1e9);
+    CHECK(songLength(r.song) <= kMaxTick);
+    REQUIRE(r.song.time.tempos().size() == 2);
+    CHECK(r.song.time.tempos()[1].tick < kMaxTick);  // the tempo change still before the end, not piled on the limit
+    CHECK(r.song.time.tempos()[1].tick == 960 + (songLength(r.song) - songLength(s)));
+    // bars far beyond any song
+    TrimOptions o;
+    o.unit = TimeUnit::Bars;
+    o.from = 1e12;
+    o.to = 2147483647.0;
+    trimSong(s, o);  // no undefined cast; nothing to keep
+    o.from = 1.0;
+    o.to = 1e12;
+    CHECK(songLength(trimSong(s, o).song) == songLength(s));
+}

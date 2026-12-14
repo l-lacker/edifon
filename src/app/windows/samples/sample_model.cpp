@@ -343,8 +343,12 @@ const char* toolBlocked(Tool tool, const Sound& sound, const Selection& selectio
             if (first + count >= frames) return "There is nothing after the selection.";
             break;
         case Tool::Normalise: {
-            const Sound part = slice(sound, first, count);
-            if (audio::peakOf(part) == 0) return "This part is silent, so it cannot be made louder.";
+            // asked on every frame the button is drawn: read the samples where they are instead of copying the part
+            bool silent = true;
+            const std::size_t ch = (std::size_t)std::max(sound.channels, 1);
+            const std::size_t end = std::min(sound.samples.size(), (first + count) * ch);
+            for (std::size_t i = first * ch; i < end && silent; i++) silent = sound.samples[i] == 0;
+            if (silent) return "This part is silent, so it cannot be made louder.";
             break;
         }
         case Tool::Gain:
@@ -362,6 +366,9 @@ const char* toolBlocked(Tool tool, const Sound& sound, const Selection& selectio
         case Tool::Resample:
             if (params.rate < audio::kMinRate || params.rate > 192000) return "The rate must be between 1 kHz and 192 kHz.";
             if (params.rate == sound.rate) return "The sound already has that rate.";
+            // audio::resample gives an empty sound for a result it cannot hold; applied, that emptied the sound
+            if ((std::uint64_t)audio::resampledFrames(frames, sound.rate, params.rate) * (std::uint64_t)std::max(sound.channels, 1) > audio::kMaxResampledSamples)
+                return "At that rate the sound would be too long to hold. Shorten it first.";
             break;
     }
     return nullptr;
@@ -443,7 +450,9 @@ bool applyTool(Sound& sound, Tool tool, const Selection& selection, const ToolPa
             break;
         case Tool::Resample: {
             const int unity = sound.unityNote;
-            sound = audio::resample(sound, params.rate);
+            Sound changed = audio::resample(sound, params.rate);
+            if (changed.frames() == 0) return false;  // nothing it could hold: the sound stays as it was
+            sound = std::move(changed);
             sound.unityNote = unity;
             keep = Selection();
             break;

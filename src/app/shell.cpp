@@ -1,5 +1,7 @@
 #include "app/shell.h"
 
+#include "app/layout_text.h"
+
 #include "app/app.h"
 #include "app/files.h"
 #include "app/recovery.h"
@@ -9,6 +11,8 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
+#include "app/windows/channel_rack/drum_lines.h"
+#include "app/windows/first_steps_card.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
 #include "imgui.h"
@@ -129,6 +133,7 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.reset();
     a.haveDocument = true;
+    rack::clearAddedDrumLines();
 }
 
 void openPath(App& a, const std::string& path) {
@@ -344,18 +349,24 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("View"))) {
-        ImGui::MenuItem(TR("Browser"), "F8", &a.view.showBrowser);
-        ImGui::MenuItem(TR("Channels"), "F6", &a.view.showChannels);
-        ImGui::MenuItem(TR("Piano roll"), "F7", &a.view.showPianoRoll);
-        ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
-        ImGui::MenuItem(TR("Voice"), "F4", &a.view.showVoice);
-        ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
-        ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
-        ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
-        ImGui::MenuItem(TR("Inspector"), "F12", &a.view.showInspector);
-        ImGui::MenuItem(TR("Speech"), nullptr, &a.view.showSpeech);
-        ImGui::MenuItem(TR("Samples"), nullptr, &a.view.showSamples);
-        ImGui::MenuItem(TR("Pictures"), nullptr, &a.view.showPictures);
+        // the windows about a tune are greyed without one, and say why
+        auto item = [&a](const char* label, const char* key, bool* flag, bool needsTune) {
+            const bool off = needsTune && !a.haveDocument;
+            ImGui::MenuItem(label, key, flag, !off);
+            if (off) hint(TR("Needs a tune: start or open one first"));
+        };
+        item(TR("Browser"), "F8", &a.view.showBrowser, false);
+        item(TR("Channels"), "F6", &a.view.showChannels, true);
+        item(TR("Piano roll"), "F7", &a.view.showPianoRoll, true);
+        item(TR("Playlist"), "F5", &a.view.showPlaylist, true);
+        item(TR("Voice"), "F4", &a.view.showVoice, true);
+        item(TR("Song"), "F9", &a.view.showSong, true);
+        item(TR("Events"), "F10", &a.view.showEvents, true);
+        item(TR("Problems"), "F11", &a.view.showProblems, true);
+        item(TR("Inspector"), "F12", &a.view.showInspector, false);
+        item(TR("Speech"), nullptr, &a.view.showSpeech, true);
+        item(TR("Samples"), nullptr, &a.view.showSamples, true);
+        item(TR("Pictures"), nullptr, &a.view.showPictures, true);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -396,6 +407,13 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
+        const char* toolItems[] = {TR("Loudness..."), TR("Cut and fade..."), TR("Speed..."), TR("Transpose..."), TR("Tidy up...")};
+        for (int i = 0; i < 5; i++)
+            if (ImGui::MenuItem(toolItems[i], nullptr, false, a.haveDocument)) {
+                a.view.tuneTool = i;
+                a.view.showTuneTools = true;
+            }
+        ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
@@ -403,6 +421,7 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("Help"))) {
         ImGui::MenuItem(TR("Contents"), "F1", &a.view.showHelp);
+        if (ImGui::MenuItem(TR("Show first steps"), nullptr, false, a.haveDocument)) showFirstSteps(a);
         if (ImGui::MenuItem(TR("About Edifon"))) a.view.showAbout = true;
         ImGui::EndMenu();
     }
@@ -491,7 +510,7 @@ void toolbar(App& a) {
         const int level = toolbarLevel(ImGui::GetWindowWidth());
         const bool captions = level < 2;
 
-        if (iconButton("##new", Icon::New)) newTune(a);
+        if (iconButton("##new", Icon::New)) attempt(a, After::New);  // as Ctrl+N: a changed tune is not dropped unasked
         hint(TR("New: start an empty tune (Ctrl+N)"));
         ImGui::SameLine(0, gap);
         if (iconButton("##open", Icon::Open)) openWithDialog(a, false);
@@ -625,15 +644,16 @@ void toolbar(App& a) {
         lamp("##vib", t.c.motor, meters.motor ? 1.0f : 0.0f);
         hint(TR("The handset's vibration motor, as this tune drives it"));
 
+        ImGui::EndDisabled();  // what follows is the windows: those about a tune are greyed one by one
         // the windows of the workspace, by name, at the right end
-        struct WindowButton { const char* name; Icon icon; bool* shown; const char* hintText; };
+        struct WindowButton { const char* name; Icon icon; bool* shown; const char* hintText; bool needsTune; };
         const WindowButton buttons[] = {
-            {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)")},
-            {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
-            {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
-            {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
-            {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)")},
-            {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
+            {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false},
+            {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true},
+            {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true},
+            {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true},
+            {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true},
+            {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true},
         };
         const float leftEnd = ImGui::GetItemRectMax().x - p0.x;
         const float avail = ImGui::GetWindowWidth() - leftEnd - px(16);
@@ -648,6 +668,7 @@ void toolbar(App& a) {
             ImGui::SameLine(ImGui::GetWindowWidth() - total - px(8) + gap);
             for (const WindowButton& b : buttons) {
                 ImGui::PushID(b.name);
+                ImGui::BeginDisabled(b.needsTune && !have);
                 if (words) {
                     // a latching button with a picture and the window's name
                     const bool on = *b.shown;
@@ -662,13 +683,13 @@ void toolbar(App& a) {
                     wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
                     if (on) ImGui::PopStyleColor();
                 } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
-                hint(b.hintText);
+                hint(b.needsTune && !have ? TR("Needs a tune: start or open one first") : b.hintText);
+                ImGui::EndDisabled();
                 ImGui::PopID();
                 ImGui::SameLine(0, gap);
             }
             ImGui::NewLine();
         }
-        ImGui::EndDisabled();
     }
     ImGui::End();
     ImGui::PopStyleColor();
@@ -727,6 +748,9 @@ void shortcuts(App& a) {
     const bool ctrl = io.KeyCtrl;
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) attempt(a, After::New);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) openWithDialog(a, false);
+    // the tools that need no tune work from the start page too
+    if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
+    if (ImGui::IsKeyPressed(ImGuiKey_F12, false)) a.view.showInspector = !a.view.showInspector;
     if (!a.haveDocument) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) togglePlay(a);
     if (ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_E, false)) a.view.showExport = true;
@@ -737,12 +761,10 @@ void shortcuts(App& a) {
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) a.view.showPlaylist = !a.view.showPlaylist;
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) a.view.showChannels = !a.view.showChannels;
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) a.view.showPianoRoll = !a.view.showPianoRoll;
-    if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false) && !io.KeyAlt) a.view.showVoice = !a.view.showVoice;
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
     if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
     if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) a.view.showProblems = !a.view.showProblems;
-    if (ImGui::IsKeyPressed(ImGuiKey_F12, false)) a.view.showInspector = !a.view.showInspector;
 }
 
 }  // namespace
@@ -752,7 +774,8 @@ void shellLoadLayout(const std::string& path) {
     std::vector<std::uint8_t> bytes;
     std::string error;
     if (path.empty() || !platform::fileExists(path) || !platform::readFile(path, &bytes, &error, 1u << 20) || bytes.empty()) return;
-    ImGui::LoadIniSettingsFromMemory((const char*)bytes.data(), bytes.size());
+    const std::string text = layoutWithoutLoops(std::string(bytes.begin(), bytes.end()));
+    ImGui::LoadIniSettingsFromMemory(text.data(), text.size());
     g_layoutLoaded = true;
 }
 
@@ -902,17 +925,36 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::ImportMidi) attempt(a, After::ImportMidi, askOpenPath(true));
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
+        // the tools that need no tune float over the start page
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (a.view.showBrowser) {
+            ImGui::SetNextWindowPos(vp->WorkPos + ImVec2(px(8.0f), px(8.0f)), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSize(ImVec2(px(300.0f), std::max(px(200.0f), vp->WorkSize.y - px(16.0f))), ImGuiCond_FirstUseEver);
+            browserWindow(a, &a.view.showBrowser);
+        }
+        if (a.view.showInspector) {
+            ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(std::min(px(920.0f), vp->WorkSize.x - px(40.0f)), std::min(px(580.0f), vp->WorkSize.y - px(40.0f))), ImGuiCond_FirstUseEver);
+            inspectorWindow(a, &a.view.showInspector);
+        }
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) attempt(a, After::Open, dropped[0]);
+        if (!dropped.empty() && !batchAcceptDrop(dropped) && !inspectorAcceptDrop(dropped[0])) {
+            // sound files let go over the Samples window are added there; anything else is opened as the tune
+            bool added = false;
+            for (const std::string& path : dropped) added = samplesAcceptDrop(path) || added;
+            if (!added) attempt(a, After::Open, dropped[0]);
+        }
         attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
     if (a.view.showBatch) batchWindow(a, &a.view.showBatch);
     if (a.view.showExport && a.haveDocument) exportDialog(a, &a.view.showExport);
+    if (a.view.showTuneTools && a.haveDocument) tuneToolsDialog(a, &a.view.showTuneTools);
+    firstStepsCard(a);
     if (a.view.showHelp) helpWindow(a, &a.view.showHelp);
     unsavedBox(a);
     revertBox(a);

@@ -1,0 +1,3 @@
+3 press f12
+8 shot build/ui-shots/inspector/start-1-no-tune.png
+9 quit

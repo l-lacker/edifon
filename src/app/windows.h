@@ -54,6 +54,10 @@ void picturesWindow(App& app, bool* open);
 // when the file would not play. A click opens the Problems window.
 void problemsLight(App& app, bool words = true);
 
+// The tune tools: loudness, cut and fade, speed, transpose and tidy up, as one dialog (Tools menu). View::tuneTool says which
+// tool it opens on.
+void tuneToolsDialog(App& app, bool* open);
+
 // The Export dialog (File > Export, Ctrl+E): every way a tune leaves Edifon.
 void exportDialog(App& app, bool* open);
 

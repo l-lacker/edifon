@@ -1,0 +1,9 @@
+4 move 400 442
+5 click
+9 shot build/ui-shots/inspector/graphics-1-scenes.png
+10 move 357 542
+11 click
+14 move 420 562
+15 click
+19 shot build/ui-shots/inspector/graphics-2-picture.png
+20 quit

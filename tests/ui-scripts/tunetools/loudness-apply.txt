@@ -1,0 +1,18 @@
+10 move 148 14
+11 click
+14 move 160 46
+15 click
+30 move 426 238
+31 down
+33 move 426 225
+35 move 426 205
+37 up
+42 shot out/tt-loud-db.png
+44 move 940 700
+45 click
+52 shot out/tt-loud-applied.png
+54 key ctrl down
+55 press z
+56 key ctrl up
+60 shot out/tt-loud-undone.png
+62 quit

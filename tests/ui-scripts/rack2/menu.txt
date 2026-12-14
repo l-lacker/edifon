@@ -1,0 +1,16 @@
+# The channel's menu: the small arrow that shows over the name opens it; Duplicate channel; a drum channel's menu.
+5 move 455 205
+8 shot menu-1-arrow.png
+10 click
+16 shot menu-2-open.png
+18 press escape
+20 move 455 277
+22 click 1
+28 shot menu-3-drums.png
+30 press escape
+32 move 455 205
+34 click
+38 move 510 283
+40 click
+46 shot menu-4-duplicated.png
+48 quit

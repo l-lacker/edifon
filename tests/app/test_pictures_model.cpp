@@ -3,7 +3,11 @@
 
 #include "app/windows/pictures/pictures_model.h"
 #include "core/gfx/gtr_edit.h"
+#include "core/gfx/gtr_scene.h"
+#include "app/windows/pictures/picture_file.h"
 #include "core/model/song.h"
+#include "platform/file.h"
+#include "platform/test_support.h"
 
 using namespace edifon;
 using namespace edifon::app::pictures;
@@ -57,6 +61,25 @@ TEST_CASE("pictures: time in the tune and on the track") {
     CHECK(clockText(65432) == "1:05.4");
     CHECK(zoomToFit(120, 130, 400.0f, 300.0f) == 2);
     CHECK(zoomToFit(120, 130, 100.0f, 100.0f) == 1);
+    // a refused header's screen, up to 65535 a side, is drawn at the limit, never allocated whole
+    CHECK(screenSide(65535) == gfx::kMaxScreenSide);
+    CHECK(screenSide(0) == 1);
+    CHECK(screenSide(-7) == 1);
+    CHECK(screenSide(120) == 120);
     CHECK(swatches()[0].colour == 0x00);
     CHECK(swatches()[1].colour == 0xFF);
+}
+
+TEST_CASE("pictures: a picture file that declares a huge size is refused before it is decoded") {
+    // a GIF of a few bytes may declare 8192 x 8192; read whole, that was 512 MB in a 32-bit program
+    edifon::testing::TempFolder dir;
+    const unsigned char gif[] = {'G', 'I', 'F', '8', '9', 'a', 0x00, 0x20, 0x00, 0x20, 0x00, 0x00, 0x00, ';'};
+    const std::string path = dir.file("huge.gif");
+    REQUIRE(edifon::platform::writeFileAtomic(path, gif, sizeof gif, nullptr));
+    int w = 0, h = 0;
+    std::vector<std::uint8_t> rgba;
+    std::string error;
+    CHECK_FALSE(loadPictureFile(path, &w, &h, &rgba, &error));
+    CHECK(error.find("4096") != std::string::npos);
+    CHECK(rgba.empty());
 }

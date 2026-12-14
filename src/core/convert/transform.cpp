@@ -216,8 +216,9 @@ TransformResult trimSong(const Song& song, const TrimOptions& options) {
             b = options.to < 0 ? length : song.time.msToTicks(options.to);
             break;
         case TimeUnit::Bars:
-            a = song.time.tickOfBar((int)std::max(1.0, std::floor(options.from)));
-            b = options.to < 0 ? length : song.time.tickOfBar((int)std::max(1.0, std::floor(options.to)) + 1);
+            // bars beyond a million are held there: the cast of a larger number to int was undefined
+            a = song.time.tickOfBar((int)std::min(1e6, std::max(1.0, std::floor(options.from))));
+            b = options.to < 0 ? length : song.time.tickOfBar((int)std::min(1e6, std::max(1.0, std::floor(options.to))) + 1);
             break;
         case TimeUnit::Ticks:
             a = (Tick)options.from;
@@ -317,7 +318,9 @@ TransformResult addSilence(const Song& song, double milliseconds) {
     TransformResult r;
     r.song = song;
     if (!(milliseconds > 0.0)) return r;
-    const Tick n = song.time.msToTicks(milliseconds);
+    // Clips and markers move by n without the clamp that tempo and meter ticks get, so n is held to what keeps the
+    // song's end inside kMaxTick; beyond it the tempo changes piled up on one tick while the clips went further.
+    const Tick n = std::min(song.time.msToTicks(milliseconds), kMaxTick - songLength(song));
     if (n <= 0) return r;
     Song& s = r.song;
     for (Clip& c : s.playlist) c.start += n;

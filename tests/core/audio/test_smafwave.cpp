@@ -330,6 +330,8 @@ TEST_CASE("smafwave: written waves play on Yamaha's emulator as decoded") {
     const AudioFile r2 = readAudioFile(rendered, &f);
     REQUIRE(r2.ok);
     CHECK(renderCorrelation(s.result, r2.sound) > 0.99);
+    edifon::platform::removeFile(in, nullptr);
+    edifon::platform::removeFile(out, nullptr);
 }
 
 TEST_CASE("smafwave: every wave chunk of the corpus decodes") {

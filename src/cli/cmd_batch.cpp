@@ -10,6 +10,7 @@
 #include "cli/command.h"
 #include "core/batch.h"
 #include "platform/file.h"
+#include "platform/path.h"
 
 namespace {
 
@@ -28,21 +29,28 @@ BatchHooks platformHooks() {
     h.fileExists = [](const std::string& path) { return edifon::platform::fileExists(path); };
     h.listFiles = [](const std::string& folder, std::vector<std::string>* files) {
         if (!edifon::platform::dirExists(folder)) return false;
-        // walk the folder and the folders in it
-        std::vector<std::string> pending(1, folder);
-        while (!pending.empty()) {
-            const std::string dir = pending.back();
+        // Walk the folder and the folders in it. Junctions and folder links are not followed: one that points to a
+        // folder above it repeated the tree until memory ran out. The depth and the number of files are bounded too.
+        const std::size_t kMaxFiles = 200000;
+        const int kMaxDepth = 64;
+        std::vector<std::pair<std::string, int>> pending(1, std::make_pair(folder, 0));
+        while (!pending.empty() && files->size() < kMaxFiles) {
+            const std::pair<std::string, int> dir = pending.back();
             pending.pop_back();
             std::vector<edifon::platform::DirEntry> entries;
-            if (!edifon::platform::listDir(dir, &entries)) continue;
+            if (!edifon::platform::listDir(dir.first, &entries)) continue;
             for (const edifon::platform::DirEntry& e : entries) {
-                const std::string full = dir + (dir.empty() || dir.back() == '\\' || dir.back() == '/' ? "" : "\\") + e.name;
-                if (e.isDir) pending.push_back(full);
-                else files->push_back(full);
+                const std::string full = edifon::platform::join(dir.first, e.name);
+                if (e.isDir) {
+                    if (!e.link && dir.second < kMaxDepth) pending.push_back(std::make_pair(full, dir.second + 1));
+                } else if (files->size() < kMaxFiles) {
+                    files->push_back(full);
+                }
             }
         }
         return true;
     };
+    h.placeKey = [](const std::string& path) { return edifon::platform::placeKey(path); };
     h.makeFolder = [](const std::string& folder, std::string* error) { return edifon::platform::makeDirs(folder, error); };
     return h;
 }
@@ -60,7 +68,8 @@ bool parseChip(const std::string& s, Chip* chip) {
 bool parseNumber(const std::string& s, double* v) {
     char* end = nullptr;
     *v = std::strtod(s.c_str(), &end);
-    return end != s.c_str() && *end == 0;
+    // strtod takes "nan" and "inf": --db nan passed the range checks as +60 dB, and casts of them to int are undefined
+    return end != s.c_str() && *end == 0 && std::isfinite(*v);
 }
 
 int usageError(const char* what, const char* usage) {

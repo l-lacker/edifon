@@ -92,4 +92,14 @@ void toggleSolo(core::Song& song, int channel);
 // True while a note of the channel sounds at a tick: of the pattern (pattern mode) or of the song (song mode).
 bool soundingAt(const core::Song& song, bool songMode, int pattern, int channel, core::Tick tick);
 
+// The clip that plays at a tick of the song, for the rack's Follow in Song mode: of the unmuted clips under the tick,
+// the first whose pattern has a part for the channel, else the first of them. pattern is -1 when no clip is under
+// the tick; within is where the tick falls in the pattern (offset counted).
+struct PlayedClip {
+    int clip = -1;
+    int pattern = -1;
+    core::Tick within = 0;
+};
+PlayedClip clipUnder(const core::Song& song, int channel, core::Tick tick);
+
 }  // namespace edifon::app::rack

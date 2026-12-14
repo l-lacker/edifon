@@ -262,4 +262,28 @@ bool soundingAt(const Song& song, bool songMode, int pattern, int channel, Tick 
     return false;
 }
 
+PlayedClip clipUnder(const Song& song, int channel, Tick tick) {
+    PlayedClip any, withPart;
+    for (std::size_t i = 0; i < song.playlist.size(); i++) {
+        const core::Clip& c = song.playlist[i];
+        if (c.muted || c.start > tick) continue;
+        const core::Pattern* p = song.pattern(c.pattern);
+        if (p == nullptr) continue;
+        const Tick offset = c.offset < 0 ? 0 : c.offset;
+        const Tick room = core::patternLength(song, c.pattern) - offset;
+        const Tick length = c.length > 0 ? std::min(c.length, room) : room;
+        if (tick >= c.start + length) continue;
+        PlayedClip pc;
+        pc.clip = (int)i;
+        pc.pattern = c.pattern;
+        pc.within = tick - c.start + offset;
+        if (any.pattern < 0) any = pc;
+        if (p->part(channel) != nullptr) {
+            withPart = pc;
+            break;
+        }
+    }
+    return withPart.pattern >= 0 ? withPart : any;
+}
+
 }  // namespace edifon::app::rack

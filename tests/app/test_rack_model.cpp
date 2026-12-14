@@ -258,3 +258,47 @@ TEST_CASE("rack: duplicating a channel copies its settings and notes into a free
     CHECK(duplicateChannel(s, 1, "") == -1);
     CHECK(duplicateChannel(s, 40, "") == -1);
 }
+
+TEST_CASE("rack model: the clip under the play position, for Follow in Song mode") {
+    Song s = makeEmptySong(Target());
+    const int drums = addPattern(s, "Drums");
+    addNote(editPart(s, 0, 0), Note{0, 480, 60, 100});
+    addNote(editPart(s, drums, 9), Note{0, 120, 36, 100});
+    editPattern(s, 0).length = 1920;
+    editPattern(s, drums).length = 1920;
+    s.playlist.clear();
+    Clip a;
+    a.pattern = drums;
+    a.start = 0;
+    a.row = 1;
+    addClip(s, a);
+    Clip b;
+    b.pattern = 0;
+    b.start = 0;
+    b.row = 0;
+    addClip(s, b);
+    Clip later;
+    later.pattern = 0;
+    later.start = 3840;
+    later.offset = 480;
+    later.length = 960;
+    addClip(s, later);
+    // channel 1 plays in pattern 0, so its clip is taken although the drum clip is under the tick too
+    PlayedClip pc = clipUnder(s, 0, 100);
+    CHECK(pc.pattern == 0);
+    CHECK(pc.within == 100);
+    // the drum channel follows the drum clip
+    CHECK(clipUnder(s, 9, 100).pattern == drums);
+    // a channel in neither: the first clip under the tick
+    CHECK(clipUnder(s, 5, 100).pattern >= 0);
+    // between the clips nothing plays
+    CHECK(clipUnder(s, 0, 2500).pattern == -1);
+    // the offset counts, and the clip ends after its own length
+    pc = clipUnder(s, 0, 3840 + 10);
+    CHECK(pc.pattern == 0);
+    CHECK(pc.within == 490);
+    CHECK(clipUnder(s, 0, 3840 + 960).pattern == -1);
+    // a muted clip does not play
+    s.playlist[s.playlist.size() - 1].muted = true;
+    CHECK(clipUnder(s, 0, 3850).pattern == -1);
+}

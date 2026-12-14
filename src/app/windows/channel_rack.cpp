@@ -102,6 +102,10 @@ int g_windowSteps = 32;      // the Steps choice for such a pattern: how many st
 int g_firstBar = 0;          // the first bar shown, from 0
 bool g_follow = true;        // keep the playing bar in view
 int g_windowPattern = -1;    // the pattern the window belongs to; another one starts at its first bar
+// Where the play position is in the pattern shown, -1 when it does not play that pattern: the pattern's own time in
+// Pattern mode; in Song mode the time inside the clip under the play position, when that clip plays this pattern.
+core::Tick g_playIn = -1;
+int g_followed = -1;         // the pattern Follow showed last in Song mode; another one chosen by hand stops Follow
 rack::StepWindow g_window;   // as worked out at the start of this frame
 
 // --- small helpers ----------------------------------------------------------------------------------------------
@@ -626,7 +630,15 @@ void headerRow(App& app, int patternCount) {
         hint(TR("Show the bars after these"));
         ImGui::SameLine(0, gap);
         toggleButton(TR("Follow"), &g_follow, ImVec2(0, h));
-        hint(TR("Keep the playing bar in view while the tune plays"));
+        hint(app.view.songMode ? TR("While the tune plays, show the pattern of the clip that plays and keep its playing bar in view")
+                               : TR("Keep the playing bar in view while the tune plays"));
+    } else if (app.view.songMode) {
+        // in Song mode Follow also chooses the pattern, so it is there for short patterns too
+        ImGui::SameLine(0, px(12.0f));
+        toolbarDivider();
+        ImGui::SameLine(0, px(4.0f));
+        toggleButton(TR("Follow"), &g_follow, ImVec2(0, h));
+        hint(TR("While the tune plays, show the pattern of the clip that plays and keep its playing bar in view"));
     }
 
     // the length of the pattern in steps, at the right end
@@ -1253,9 +1265,9 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         // a drum channel shows its notes as a picture in its row; its steps are in the grid under it
         const bool drums = isDrumChannel(app.doc.song(), channel);
         const bool showsSteps = !drums && L.grid && rack::fitsStepGrid(part, L.total);
-        const bool patternPlaying = playing && !app.view.songMode;
-        if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(playTick / rack::kStepTicks) - L.first : -1);
-        else miniature(app, L, channel, part, color, ch.muted, top, patternPlaying, playTick);
+        const bool patternPlaying = g_playIn >= 0;
+        if (showsSteps) stepsRow(app, L, channel, part, color, top, patternPlaying ? (int)(g_playIn / rack::kStepTicks) - L.first : -1);
+        else miniature(app, L, channel, part, color, ch.muted, top, patternPlaying, g_playIn);
         ImGui::PopClipRect();
     }
 
@@ -1282,7 +1294,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     if (drumRow) drumArrow(app, L, channel, top);
     at(L.x0, top);
     ImGui::Dummy(ImVec2(L.width, L.rowH));
-    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, playing && !app.view.songMode ? (int)(playTick / rack::kStepTicks) - L.first : -1);
+    if (drumRow && drumOpen(app, channel)) drumGrid(app, L, channel, color, g_playIn >= 0 ? (int)(g_playIn / rack::kStepTicks) - L.first : -1);
     ImGui::PopID();
 }
 
@@ -1352,6 +1364,19 @@ void channelRackWindow(App& app, bool* open) {
             {
                 // the window of bars over a long pattern, and Follow while it plays
                 const core::Song& song0 = app.doc.song();
+                g_playIn = -1;
+                if (app.player.playing() && !app.view.songMode) {
+                    g_playIn = app.player.position();
+                } else if (app.player.playing()) {
+                    // Song mode: the pattern of the clip under the play position, shown while Follow is on
+                    if (g_follow && g_followed >= 0 && app.view.pattern != g_followed) g_follow = false;  // chosen by hand
+                    const rack::PlayedClip pc = rack::clipUnder(song0, app.view.channel, app.player.position());
+                    if (g_follow && pc.pattern >= 0 && pc.pattern != app.view.pattern && !ImGui::IsAnyItemActive()) app.view.pattern = pc.pattern;
+                    g_followed = g_follow ? app.view.pattern : -1;
+                    if (pc.pattern >= 0 && pc.pattern == app.view.pattern) g_playIn = pc.within;
+                } else {
+                    g_followed = -1;
+                }
                 if (g_windowPattern != app.view.pattern) {
                     g_windowPattern = app.view.pattern;
                     g_firstBar = 0;
@@ -1359,8 +1384,8 @@ void channelRackWindow(App& app, bool* open) {
                 const core::Tick barTicks = std::max<core::Tick>(rack::kStepTicks, song0.time.ticksPerBarAt(0));
                 const int barSteps = (int)std::max<core::Tick>(1, barTicks / rack::kStepTicks);
                 g_window = rack::stepWindow(rack::patternSteps(song0, app.view.pattern), barSteps, g_windowSteps, g_firstBar);
-                if (g_window.paged && g_follow && app.player.playing() && !app.view.songMode) {
-                    g_firstBar = rack::followBar(g_window, (int)(app.player.position() / rack::kStepTicks));
+                if (g_window.paged && g_follow && g_playIn >= 0) {
+                    g_firstBar = rack::followBar(g_window, (int)(g_playIn / rack::kStepTicks));
                     g_window = rack::stepWindow(g_window.total, barSteps, g_windowSteps, g_firstBar);
                 }
                 g_firstBar = g_window.firstBar;

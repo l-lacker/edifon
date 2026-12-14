@@ -15,10 +15,10 @@
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
-#if __has_include("core/convert/smf_import.h")
 #include "core/convert/smf_import.h"
 #define EDIFON_HAVE_SMF_IMPORT 1
-#endif
+// The SMAF importer is on its way; when its header appears this file must be compiled again (touch it): the build
+// does not notice a header that did not exist before.
 #if __has_include("core/convert/smaf_import.h")
 #include "core/convert/smaf_import.h"
 #define EDIFON_HAVE_SMAF_IMPORT 1

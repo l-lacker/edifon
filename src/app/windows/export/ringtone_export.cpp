@@ -1,4 +1,5 @@
 #include "app/windows/export/ringtone_export.h"
+#include "app/files_ringtone.h"
 #include "app/windows/export/ringtone_names.h"
 
 #include <cstdio>
@@ -55,6 +56,7 @@ std::string findingSentence(const core::Finding& f, Translate tr) {
     const std::string& c = f.code;
     const char* s = nullptr;
     if (c == "convert.smaf.ma1_not_written") s = "An MA-1 ringtone can only be saved unchanged. Choose another chip for this tune.";
+    else if (c == "convert.smaf.no_voice" && f.detail.find("voices folder") != std::string::npos) s = "This chip needs voice definitions that are not in the voices folder. tools\\fetch-voices.cmd puts them there.";
     else if (c == "convert.smaf.no_voice") s = "A channel plays a voice that this chip does not keep, and no definition of it is known.";
     else if (c == "convert.smaf.text_code") s = "A text of the tune (its title, artist or another) cannot be written in the chosen character code. Choose another code under More.";
     else if (c == "convert.smaf.too_many_voices") s = "The tune has more voices than the chip's setup data holds.";
@@ -84,14 +86,13 @@ RingtonePlan planRingtone(const Song& song, const RingtoneOptions& options, Tran
     if (p.phrase) {
         p.bytes = core::exportPhrase(copy, core::PhraseExportOptions(), &findings);
     } else {
-        core::SmafExportOptions o;
-        o.codeType = codeTypeOf(options.textCode);
-        core::SmafExportReport report;
-        p.bytes = core::exportSmaf(copy, o, &findings, &report);
-        p.report.fileBytes = report.fileBytes;
-        p.report.sequenceBytes = report.sequenceBytes;
-        p.report.voiceBytes = p.voiceBytes = report.voiceBytes;
-        p.report.waveBytes = p.soundBytes = report.waveBytes;
+        // the same call that saves the file, so that the page and the file agree (default voices of the chip included)
+        RingtoneWritten written;
+        writeRingtone(copy, &p.bytes, &findings, &written, codeTypeOf(options.textCode));
+        p.report.fileBytes = p.bytes.size();
+        p.report.sequenceBytes = written.sequenceBytes;
+        p.report.voiceBytes = p.voiceBytes = written.voiceBytes;
+        p.report.waveBytes = p.soundBytes = written.waveBytes;
     }
     p.findings = findings;
     p.seconds = song.time.ticksToMs(core::songLength(song)) / 1000.0;

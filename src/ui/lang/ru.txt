@@ -3575,3 +3575,5 @@ These things change: = Вот что изменится:
 The tune itself stays as it is. = Сама мелодия останется как есть.
 Make the ringtone now... = Сделать рингтон сразу...
 Open the tune fitted to this chip and go straight to Export, to save the ringtone file = Откройте мелодию, подогнанную под этот чип, и сразу перейдите к экспорту, чтобы сохранить файл рингтона
+This chip needs voice definitions that are not in the voices folder. tools\fetch-voices.cmd puts them there. = Этому чипу нужны описания голосов, которых нет в папке voices. Их кладёт туда tools\fetch-voices.cmd.
+the chip's standard set, taking %s = стандартный набор чипа, занимает %s

@@ -83,7 +83,8 @@ void firstStepsCard(App& app) {
                                    ImGuiWindowFlags_AlwaysAutoResize;
     if (ImGui::Begin("##firststeps", nullptr, flags)) {
         ImGuiWindow* window = ImGui::GetCurrentWindow();
-        ImGui::BringWindowToDisplayFront(window);  // over the docked windows, without taking the keyboard
+        // over the docked windows, without taking the keyboard; not over a popup that is open (the voice chooser, a menu)
+        if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) ImGui::BringWindowToDisplayFront(window);
         ImDrawList* dl = window->DrawList;
         const ImVec2 a = window->Pos, b = window->Pos + window->Size;
         dl->PushClipRectFullScreen();

@@ -37,6 +37,15 @@ void clearControl(Part& part, ControlId control, Tick from, Tick to);
 // The value in force at a tick: the last point at or before it, else fallback.
 int controlAt(const Part& part, ControlId control, Tick tick, int fallback);
 
+// --- voices -----------------------------------------------------------------------------------------------------
+
+struct Voice;  // core/model/voice.h
+
+// A voice of the song that may be written to, cloned first. The index must exist.
+Voice& editVoice(Song& song, int index);
+// Adds a voice to the song's own voices and returns its index.
+int addVoice(Song& song, const Voice& voice);
+
 // --- patterns and clips -----------------------------------------------------------------------------------------
 
 // Adds an empty pattern and returns its index.

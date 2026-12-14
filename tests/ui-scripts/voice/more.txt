@@ -1,0 +1,25 @@
+# Rename the tune's own voice by double-clicking its name, change its octave with the wheel, compare with the
+# voice as it was, duplicate it (run with --size 1280x1400).
+5 press f4
+10 move 340 685
+12 click
+18 move 370 525
+20 dblclick
+26 key ctrl down
+27 press a
+28 key ctrl up
+30 text Soft bell
+32 press enter
+36 shot more-1-renamed.png
+40 move 585 645
+42 wheel 1
+46 shot more-2-changed.png
+50 move 1204 1012
+52 click
+56 shot more-3-compare.png
+58 move 1204 1012
+60 click
+62 move 614 519
+64 click
+70 shot more-4-duplicated.png
+72 quit

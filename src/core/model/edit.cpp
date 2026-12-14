@@ -1,5 +1,7 @@
 #include "core/model/edit.h"
 
+#include "core/model/voice.h"
+
 #include <algorithm>
 
 namespace edifon::core {
@@ -98,6 +100,19 @@ int controlAt(const Part& part, ControlId control, Tick tick, int fallback) {
     if (lane == nullptr) return fallback;
     auto it = std::upper_bound(lane->points.begin(), lane->points.end(), tick, [](Tick t, const ControlPoint& p) { return t < p.tick; });
     return it == lane->points.begin() ? fallback : (it - 1)->value;
+}
+
+Voice& editVoice(Song& song, int index) {
+    std::shared_ptr<const Voice>& slot = song.voices[(std::size_t)index];
+    auto copy = slot ? std::make_shared<Voice>(*slot) : std::make_shared<Voice>();
+    Voice* raw = copy.get();
+    slot = std::move(copy);
+    return *raw;
+}
+
+int addVoice(Song& song, const Voice& voice) {
+    song.voices.push_back(std::make_shared<const Voice>(voice));
+    return (int)song.voices.size() - 1;
 }
 
 int addPattern(Song& song, const std::string& name) {

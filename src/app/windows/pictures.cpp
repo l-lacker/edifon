@@ -688,22 +688,13 @@ void addButtons(App& app, bool primary) {
 }
 
 void emptyState(App& app) {
-    const Theme& t = theme();
-    ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("This tune shows nothing on the phone's screen."));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(2.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    emptySay(TR("Add words or a picture to show on the phone's screen"));
     if (primaryButton(TR("Add words or a picture"))) st().openWords = true;
     hint(TR("Start the tune's pictures with words at the play position"));
     ImGui::SameLine(0.0f, px(4.0f));
     if (iconTextButton(TR("Add a picture..."), Icon::Open)) choosePicture(app);
     hint(TR("Start the tune's pictures with a picture from a file"));
+    emptyAbout(TR("A ringtone can show pictures and words on the screen while it plays, for example a picture for each part of the tune or the words of a song lighting up as they are sung. Japanese phones with colour screens of the early 2000s showed them; Yamaha's SCAS tool made them."));
 }
 
 }  // namespace

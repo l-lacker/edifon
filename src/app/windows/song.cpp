@@ -197,11 +197,11 @@ void songWindow(App& app, bool* open) {
         const float factsX = m.stacked ? x0 + factsWidth : m.fieldX;  // the facts line up with the fields when there is room
 
         if (allTextEmpty(song.info)) {
-            wrappedDim(TR("None of these details are filled in. They are optional: a phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file."));
-            ImGui::Dummy(ImVec2(0, px(2.0f)));
+            emptySay(TR("Type the tune's title to begin; every detail here is optional"));
             if (primaryButton(TR("Add a title"))) g_focusTitle = true;
             hint(TR("Put the cursor in the Title field to type the tune's name"));
-            ImGui::Dummy(ImVec2(0, px(2.0f)));
+            emptyAbout(TR("A phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file."));
+            ImGui::Dummy(ImVec2(0, px(4.0f)));
         }
 
         section(TR("About the tune"));

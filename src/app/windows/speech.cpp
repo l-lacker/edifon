@@ -807,22 +807,20 @@ void startsSection(App& app, const core::Script& sc) {
 // --- the window -------------------------------------------------------------------------------------------------------
 
 void emptyNoChip(App& app) {
+    emptySay(TR("Choose MA-5 or MA-7 to give the tune a voice"));
+    if (primaryButton(TR("Choose the chip..."))) openChipChooser();
+    hint(TR("Open the chip button's list of chips in the toolbar"));
     char text[320];
-    std::snprintf(text, sizeof text,
-                  TR("This tune is written for %s, which has no voice. Speech, a voice that reads out text in the tune, exists on MA-5 and MA-7. To use it, choose one of them with the chip button in the toolbar."),
+    std::snprintf(text, sizeof text, TR("This tune is written for %s, which has no voice. Speech, a voice that reads out text in the tune, exists on MA-5 and MA-7."),
                   core::chipName(app.doc.song().target.chip));
-    dimWrapped(text);
+    emptyAbout(text);
 }
 
 void emptyNoScripts(App& app) {
-    ImGui::PushFont(theme().f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("This tune has no speech yet."));
-    ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(2.0f)));
-    dimWrapped(TR("A ringtone for MA-5 or MA-7 can talk or sing: you write what the voice says as a script, in Japanese kana, romaji or Chinese pinyin, and the tune starts it at the moment you choose."));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    emptySay(TR("Add a script to make the tune talk or sing"));
     if (primaryButton(TR("Add a script"))) addScriptNow(app);
     hint(TR("Add a script with a greeting in it, then change it"));
+    emptyAbout(TR("A ringtone for MA-5 or MA-7 can talk or sing: you write what the voice says as a script, in Japanese kana, romaji or Chinese pinyin, and the tune starts it at the moment you choose."));
 }
 
 void scriptPane(App& app, const core::Script& sc) {

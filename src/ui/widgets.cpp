@@ -4,6 +4,7 @@
 #include "ui/draw.h"
 #include "ui/theme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -601,6 +602,35 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
         dl->AddRectFilled(bb.Min + ImVec2(px(3.0f), px(3.0f)), ImVec2(bb.Max.x - px(3.0f), bb.Min.y + px(5.0f)), withAlpha(IM_COL32_BLACK, 0.25f), 1.0f);
     }
     return pressed;
+}
+
+// --- empty views --------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Lines of an empty view are kept to a readable width in a wide window.
+float emptyWrapX() {
+    return ImGui::GetCursorPosX() + std::min(ImGui::GetContentRegionAvail().x, px(560.0f));
+}
+
+}  // namespace
+
+void emptySay(const char* sentence) {
+    ImGui::PushFont(theme().f.bold, 0.0f);
+    ImGui::PushTextWrapPos(emptyWrapX());
+    ImGui::TextUnformatted(sentence);
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+}
+
+void emptyAbout(const char* text) {
+    ImGui::Dummy(ImVec2(0, px(6.0f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme().c.textDim);
+    ImGui::PushTextWrapPos(emptyWrapX());
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
 }
 
 // --- dialogs ------------------------------------------------------------------------------------------------------

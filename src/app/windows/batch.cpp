@@ -858,18 +858,7 @@ void drawBar(State& s) {
 // --- an empty window ----------------------------------------------------------------------------------------------------------------
 
 void drawEmpty(State& s) {
-    const Theme& t = theme();
-    section(TR("Convert many files"));
-    ImGui::Dummy(ImVec2(0, px(6.0f)));
-    const float w = std::min(ImGui::GetContentRegionAvail().x, px(560.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
-    ImGui::TextUnformatted(TR("Here many ringtones, MIDI files and projects are converted in one go: fit to a chip, louder or quieter, cut, faster or slower, in another key, tidied, and saved as another kind of file."));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
-    ImGui::TextUnformatted(TR("Add the files or a folder to begin, or drop them on this window from Explorer or from the browser."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(10.0f)));
+    emptySay(TR("Add the files or a folder to convert, or drop them on this window"));
     if (primaryButton(TR("Add files..."), ImVec2(px(180.0f), 0)) || dialogEnter()) chooseFiles(s);
     hint(TR("Choose ringtones, MIDI files or projects to convert"));
     ImGui::SameLine();
@@ -881,6 +870,7 @@ void drawEmpty(State& s) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
         label(s.message.c_str());
     }
+    emptyAbout(TR("Here many ringtones, MIDI files and projects are converted in one go: fit to a chip, louder or quieter, cut, faster or slower, in another key, tidied, and saved as another kind of file."));
 }
 
 }  // namespace

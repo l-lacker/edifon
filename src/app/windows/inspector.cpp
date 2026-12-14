@@ -759,14 +759,8 @@ void drawHex(State& s, float width, float height) {
 
 void drawEmpty(State& s, App& app) {
     const Theme& t = theme();
-    section(TR("Inspector"));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
     const float w = std::min(ImGui::GetContentRegionAvail().x, px(520.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
-    ImGui::TextUnformatted(TR("The Inspector shows a ringtone file as it is on disk: its chunks, what each field says and every byte. Use it to find out what is inside a file, or why a phone refuses it."));
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
+    emptySay(TR("Open a ringtone file to see what is inside it"));
     if (!s.error.empty()) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.bad);
@@ -775,21 +769,17 @@ void drawEmpty(State& s, App& app) {
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
     }
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
-    if (primaryButton(TR("Open a file to inspect..."), ImVec2(std::min(w, px(260.0f)), 0))) chooseAndLoad(s);
+    if (primaryButton(TR("Open a file to inspect..."))) chooseAndLoad(s);
     hint(TR("Choose a ringtone file to look inside"));
     if (app.haveDocument && endsWithMmf(app.doc.path())) {
-        ImGui::Dummy(ImVec2(0, px(2.0f)));
-        if (button(TR("Inspect the tune's file"), ImVec2(std::min(w, px(260.0f)), 0))) {
+        ImGui::SameLine(0.0f, px(4.0f));
+        if (button(TR("Inspect the tune's file"))) {
             s.userChose = false;
             load(s, app.doc.path(), true);
         }
         hint(TR("Show the file the tune was opened from, read again from the disk"));
     }
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextUnformatted(TR("You can also drop an .mmf file onto this window."));
-    ImGui::PopStyleColor();
+    emptyAbout(TR("The Inspector shows a ringtone file as it is on disk: its chunks, what each field says and every byte. Use it to find out what is inside a file, or why a phone refuses it. You can also drop an .mmf file onto this window."));
 }
 
 }  // namespace

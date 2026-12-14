@@ -818,7 +818,8 @@ void samplesWindow(App& app, bool* open) {
         if (s.selected >= (int)song.samples.size()) s.selected = (int)song.samples.size() - 1;
         if (s.selected < 0 && !empty) s.selected = 0;
 
-        // the main action, always at the top
+        // the main action, always at the top; with no sound yet, what to do above it
+        if (empty) emptySay(TR("Add a WAV or AIFF file to use a recorded sound in the tune"));
         if (primaryButton(TR("Add a sound..."))) askForFiles(app);
         hint(TR("Choose WAV or AIFF files to add to the tune, or drop them on this window"));
         ImGui::SameLine(0, px(10.0f));
@@ -826,7 +827,6 @@ void samplesWindow(App& app, bool* open) {
         label(TR("or drop WAV and AIFF files here"));
 
         if (empty) {
-            ImGui::Dummy(ImVec2(0, px(10.0f)));
             const sm::UseSupport sup = sm::supportFor(song.target);
             char text[400];
             if (sup.stream)
@@ -837,7 +837,7 @@ void samplesWindow(App& app, bool* open) {
                 std::snprintf(text, sizeof text,
                               TR("Samples are recordings that the chip plays instead of making the sound itself, such as drum hits and voices. %s plays them from its audio track. Add a WAV or AIFF file and Edifon converts it for the chip."),
                               core::chipName(song.target.chip));
-            wrappedText(text, false);
+            emptyAbout(text);
         } else {
             ImGui::Dummy(ImVec2(0, px(2.0f)));
             const float statusH = ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;

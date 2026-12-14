@@ -1760,3 +1760,19 @@ The times of Chinese scripts are a rough guess: they were measured only for Japa
 Problems (%d) = Проблемы (%d)
 Marks = Метки
 Where the tune says it = Где мелодия это произносит
+
+# empty views in one manner
+Choose MA-5 or MA-7 to give the tune a voice = Выберите MA-5 или MA-7, чтобы у мелодии появился голос
+Choose the chip... = Выбрать чип...
+Open the chip button's list of chips in the toolbar = Открыть список чипов у кнопки чипа на панели инструментов
+This tune is written for %s, which has no voice. Speech, a voice that reads out text in the tune, exists on MA-5 and MA-7. = Эта мелодия написана для %s, у которого нет голоса. Речь, голос, читающий текст в мелодии, есть у MA-5 и MA-7.
+Add a script to make the tune talk or sing = Добавьте текст, чтобы мелодия заговорила или запела
+Add words or a picture to show on the phone's screen = Добавьте слова или картинку, чтобы показать их на экране телефона
+Open a ringtone file to see what is inside it = Откройте файл рингтона, чтобы увидеть, что у него внутри
+The Inspector shows a ringtone file as it is on disk: its chunks, what each field says and every byte. Use it to find out what is inside a file, or why a phone refuses it. You can also drop an .mmf file onto this window. = Инспектор показывает файл рингтона таким, как он лежит на диске: его блоки, что говорит каждое поле, и каждый байт. С его помощью можно узнать, что внутри файла и почему телефон его не принимает. Файл .mmf можно также перетащить в это окно.
+Add the folder where you keep your ringtones and MIDI files = Добавьте папку, где вы храните рингтоны и файлы MIDI
+Its files are then listed here: click one to hear it, double-click it to open it. = Её файлы появятся здесь: щелчок по файлу даёт его послушать, двойной щелчок открывает.
+Add the files or a folder to convert, or drop them on this window = Добавьте файлы или папку для преобразования или перетащите их в это окно
+Add a WAV or AIFF file to use a recorded sound in the tune = Добавьте файл WAV или AIFF, чтобы использовать записанный звук в мелодии
+Type the tune's title to begin; every detail here is optional = Начните с названия мелодии; все сведения здесь необязательны
+A phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file. = Телефон может показывать название и исполнителя во время звучания мелодии, а права говорят, кто может копировать или менять файл.

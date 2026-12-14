@@ -70,6 +70,13 @@ void toolbarDivider();
 // A step of the step sequencer: lit when on; every fourth beat group is shaded differently.
 bool stepButton(const char* id, bool* on, int index, ImVec2 sizeAt100, ImU32 color);
 
+// --- empty views ----------------------------------------------------------------------------------------------
+// A list or a panel with nothing in it yet says at its top left what to do, in one sentence in bold, offers the
+// control that does it right under the sentence (drawn by the caller, the main action amber), and may explain the
+// view in dim lines under the controls. Editors put a plate in their middle instead (see docs/design/ui.md).
+void emptySay(const char* sentence);
+void emptyAbout(const char* text);
+
 // --- dialogs ------------------------------------------------------------------------------------------------------
 // Every dialog answers the same keys: Enter presses its primary button, Escape its Cancel or Close, and Tab walks
 // through its controls from the top left to the buttons at the bottom right. Ask inside the dialog's window, once

@@ -193,6 +193,14 @@ void chipOptions(App& app, float indent) {
 
 }  // namespace
 
+namespace {
+bool g_openRequest = false;  // openChipChooser was called: open the chooser under the button
+}  // namespace
+
+void openChipChooser() {
+    g_openRequest = true;
+}
+
 void chipButton(App& app, float widthAt100, bool compact) {
     const Theme& t = theme();
     const core::Target target = app.haveDocument ? app.doc.song().target : core::Target();
@@ -200,7 +208,8 @@ void chipButton(App& app, float widthAt100, bool compact) {
     const std::string text = compact ? std::string(core::chipName(target.chip)) : chipLabel(target);
     const float needed = ImGui::CalcTextSize(text.c_str()).x + px(16.0f) + px(5.0f) + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
     const float width = std::max(px(widthAt100), std::floor(needed));
-    if (iconTextButton((text + "##chip").c_str(), Icon::Chip, ImVec2(width, t.rowHeight + px(2)))) {
+    if (iconTextButton((text + "##chip").c_str(), Icon::Chip, ImVec2(width, t.rowHeight + px(2))) || (g_openRequest && app.haveDocument)) {
+        g_openRequest = false;
         ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + px(2.0f)));
         ImGui::OpenPopup("##chipchooser");
         g_change.done.clear();

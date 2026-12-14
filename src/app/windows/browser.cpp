@@ -496,14 +496,9 @@ void drawAddButtons(State& s) {
 }
 
 void drawEmpty(State& s) {
-    const Theme& t = theme();
-    section(TR("Files"));
-    ImGui::Dummy(ImVec2(0, px(4.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextWrapped("%s", TR("No folder is shown yet. Add the folder where you keep your ringtones and MIDI files, and they will be listed here."));
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, px(8.0f)));
+    emptySay(TR("Add the folder where you keep your ringtones and MIDI files"));
     drawAddButtons(s);
+    emptyAbout(TR("Its files are then listed here: click one to hear it, double-click it to open it."));
 }
 
 void drawToolbar(State& s) {

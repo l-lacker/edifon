@@ -174,6 +174,8 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
         ImGui::MenuItem(TR("Convert files..."), nullptr, false, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Help"))) {
@@ -296,8 +298,7 @@ void toolbar(App& a) {
         toolbarDivider();
 
         ImGui::SameLine(0, px(6));
-        iconTextButton(have ? core::chipName(a.doc.song().target.chip) : "MA-3", Icon::Chip, ImVec2(px(78), t.rowHeight + px(2)));
-        hint(TR("The sound chip this tune is written for. Click to choose another"));
+        chipButton(a, 78);
         ImGui::SameLine(0, px(6));
         lcd("##voices", "0/40", 50, TR("VOICES"));
         hint(TR("Voices sounding now, and the most this chip can play at once"));
@@ -491,6 +492,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         openPath(a, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
+    if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
     problemBox();
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one

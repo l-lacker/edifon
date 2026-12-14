@@ -19,6 +19,12 @@ void songWindow(App& app, bool* open);
 // The About box, a modal dialog opened from the Help menu.
 void aboutBox(bool* open);
 
+// The Settings dialog (Options menu): sound device, look, language, folders, the engines.
+void settingsDialog(App& app, bool* open);
+
+// The toolbar's chip button with its chooser: shows the chip the tune is written for and lets the user pick another.
+void chipButton(App& app, float widthAt100);
+
 // Every control of the theme in one window, for judging the look.
 void galleryWindow(bool* open);
 

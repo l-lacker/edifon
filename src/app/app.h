@@ -24,6 +24,7 @@ struct View {
     bool showPlaylist = false;
     bool showSong = false;      // the Song window: title, artist, rights, the target
     bool showAbout = false;
+    bool showSettings = false;
     bool showGallery = false;
 };
 

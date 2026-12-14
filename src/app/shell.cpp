@@ -7,6 +7,7 @@
 #include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows.h"
+#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/first_steps_card.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
@@ -125,6 +126,7 @@ void newTune(App& a) {
     a.view.channel = 0;
     a.player.reset();
     a.haveDocument = true;
+    rack::clearAddedDrumLines();
 }
 
 void openPath(App& a, const std::string& path) {

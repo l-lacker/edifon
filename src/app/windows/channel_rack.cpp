@@ -8,6 +8,7 @@
 
 #include "app/tr.h"
 #include "app/windows/channel_rack/drum_grid.h"
+#include "app/windows/channel_rack/drum_lines.h"
 #include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
@@ -93,7 +94,7 @@ DrumPaint g_drum;
 VelocityDrag g_velocity;
 Audition g_audition;
 std::map<int, bool> g_drumOpen;               // drum channels the user opened or closed; the others follow the selection
-std::map<int, std::vector<int>> g_drumExtra;  // sounds added with "Add a sound" that have no hits yet (not saved)
+// sounds added with "Add a sound" live in channel_rack/drum_lines.h, which the project file keeps with the tune
 Rename g_rename;
 int g_menuChannel = -1;     // the channel whose right-click menu is open
 float g_stepScroll = 0.0f;  // how far the steps are scrolled sideways when they do not fit
@@ -1152,7 +1153,7 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
     const Theme& t = theme();
     ImGui::PushID("drums");
     const float top = ImGui::GetCursorScreenPos().y;
-    std::vector<int>& extra = g_drumExtra[channel];
+    const std::vector<int>& extra = rack::addedDrumLines(channel);
     const std::vector<int> lines = rack::drumLines(app.doc.song(), channel, partOf(app.doc.song(), app.view.pattern, channel), extra);
     for (int key : lines) drumLineRow(app, L, channel, key, color, playStep);
     // Add a sound
@@ -1169,7 +1170,7 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
             if (name.empty()) std::snprintf(text, sizeof text, TR("Key %d"), key);
             else std::snprintf(text, sizeof text, "%s", name.c_str());
             ImGui::PushID(key);
-            if (ImGui::MenuItem(text)) extra.push_back(key);
+            if (ImGui::MenuItem(text)) rack::addDrumLine(channel, key);
             hint(TR("Add a line for this sound"));
             ImGui::PopID();
         }

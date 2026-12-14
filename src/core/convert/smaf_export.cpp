@@ -935,6 +935,7 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
         if (src != nullptr) {
             Song a = song;
             a.source = nullptr;
+            for (Channel& c : a.channels) c.drumLines.clear();  // lines added in the rack are not in a ringtone
             if (describeDifference(a, *before).empty()) {
                 report.identical = true;
                 report.fileBytes = src->bytes.size();

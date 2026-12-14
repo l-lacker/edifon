@@ -252,19 +252,18 @@ void emptyState(App& app, const problems::Result& res) {
 }
 
 void filterRow(App& app, const problems::Result& res) {
-    const Theme& t = theme();
     char label[64];
     std::snprintf(label, sizeof label, TR("Errors (%d)"), res.errors);
-    toggleButton(label, &g_showErrors);
-    hint(TR("Shows the problems that stop the tune from playing on this chip. Click again to hide them."));
+    toggleButton(label, &g_showErrors, ImVec2(0, toolRowHeight()));
+    hint(TR("Show or hide the problems that stop the tune from playing on this chip"));
     ImGui::SameLine(0, px(4.0f));
     std::snprintf(label, sizeof label, TR("Warnings (%d)"), res.warnings);
-    toggleButton(label, &g_showWarnings);
-    hint(TR("Shows the problems where the tune plays, but not as it is written. Click again to hide them."));
+    toggleButton(label, &g_showWarnings, ImVec2(0, toolRowHeight()));
+    hint(TR("Show or hide the problems where the tune plays, but not as written"));
     ImGui::SameLine(0, px(4.0f));
     std::snprintf(label, sizeof label, TR("Advice (%d)"), res.advice);
-    toggleButton(label, &g_showAdvice);
-    hint(TR("Shows things worth knowing that do not change how the tune plays. Click again to hide them."));
+    toggleButton(label, &g_showAdvice, ImVec2(0, toolRowHeight()));
+    hint(TR("Show or hide advice that does not change how the tune plays"));
 
     if (res.fixable > 1) {
         char all[96];
@@ -274,12 +273,12 @@ void filterRow(App& app, const problems::Result& res) {
             ImGui::SameLine(0, px(12.0f));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - w);
         }
-        if (button(all, ImVec2(w, t.rowHeight))) {
+        if (button(all, ImVec2(w, toolRowHeight()))) {
             const problems::Result copy = res;  // the edit replaces the song, and the result is made again after it
             app.doc.edit("Fix problems", [&](core::Song& s) { int n = 0; s = problems::applyAllFixes(s, copy, &n); });
             g_cache.refresh(app.doc.song(), app.doc.revision());
         }
-        hint(TR("Makes every change on the list in one step. Ctrl+Z takes all of them back."));
+        hint(TR("Make every change on the list in one step; Ctrl+Z takes them all back"));
     }
 }
 

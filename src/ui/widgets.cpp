@@ -138,6 +138,10 @@ const char* currentHint() {
     return g_hint;
 }
 
+float toolRowHeight() {
+    return theme().rowHeight + px(2.0f);
+}
+
 // --- buttons ------------------------------------------------------------------------------------------------------
 
 bool button(const char* label, ImVec2 size) {

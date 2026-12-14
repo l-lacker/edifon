@@ -119,7 +119,10 @@ bool qualityRow(st::Quality quality, bool current, float width) {
     ImGui::PushFont(nullptr, t.f.smallSize);
     const float descH = ImGui::CalcTextSize(TR(st::qualityDescription(quality)), nullptr, false, width - textX - pad).y;
     ImGui::PopFont();
-    const float h = pad * 2.0f + t.rowHeight * 2.0f + descH + px(2.0f);
+    // the numbers wrap in a narrow column (Russian at 150 % in a small window)
+    const std::string numbers = numbersText(q);
+    const float numbersH = std::max(t.rowHeight, ImGui::CalcTextSize(numbers.c_str(), nullptr, false, width - textX - pad).y);
+    const float h = pad * 2.0f + t.rowHeight + numbersH + descH + px(2.0f);
     char id[32];
     std::snprintf(id, sizeof id, "##quality%d", (int)quality);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -142,9 +145,10 @@ bool qualityRow(st::Quality quality, bool current, float width) {
     if (sum.fileBytes > 0) std::snprintf(size, sizeof size, TR("about %s"), exporting::formatSize(sum.fileBytes).c_str());
     else size[0] = 0;
     drawTextIn(dl, ImVec2(p.x + width * 0.55f, p.y + pad), ImVec2(b.x - pad, p.y + pad + t.rowHeight), sum.canMake || sum.fileBytes == 0 ? t.c.text : t.c.bad, size, ImVec2(1.0f, 0.5f));
-    drawTextIn(dl, ImVec2(x, p.y + pad + t.rowHeight), ImVec2(b.x - pad, p.y + pad + t.rowHeight * 2.0f), current ? t.c.text : t.c.textDim, numbersText(q).c_str(), ImVec2(0.0f, 0.5f));
+    const float numbersTop = p.y + pad + t.rowHeight + std::floor((numbersH - ImGui::CalcTextSize(numbers.c_str(), nullptr, false, width - textX - pad).y) * 0.5f);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, numbersTop), current ? t.c.text : t.c.textDim, numbers.c_str(), nullptr, width - textX - pad);
     ImGui::PushFont(nullptr, t.f.smallSize);
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, p.y + pad + t.rowHeight * 2.0f), current ? t.c.text : t.c.textDisabled, TR(st::qualityDescription(quality)), nullptr, width - textX - pad);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, p.y + pad + t.rowHeight + numbersH), current ? t.c.text : t.c.textDisabled, TR(st::qualityDescription(quality)), nullptr, width - textX - pad);
     ImGui::PopFont();
     return pressed;
 }
@@ -265,8 +269,8 @@ void soundTuneDialog(App& app) {
     }
     if (!g.open) return;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float width = std::min(px(1080.0f), vp->WorkSize.x - px(20.0f));
-    const float height = std::min(px(720.0f), vp->WorkSize.y - px(20.0f));
+    const float width = std::min(px(1080.0f), dialogRoom().x);
+    const float height = std::min(px(720.0f), dialogRoom().y);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16.0f), px(14.0f)));
@@ -308,6 +312,12 @@ void soundTuneDialog(App& app) {
         }
         ImGui::Dummy(ImVec2(0, px(2.0f)));
         const double rate = (double)g.source.rate;
+        // the next button on this line when it fits, else on the next
+        auto next = [](const char* label) {
+            ImGui::SameLine(0, px(4.0f));
+            const float w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
+            if (ImGui::GetContentRegionAvail().x < w) ImGui::NewLine();
+        };
         if (g.wave.playing && !sm::playHeadRunning(g.wave, rate)) g.wave.playing = false;
         if (g.wave.playing) {
             if (iconTextButton(TR("Stop"), Icon::Stop)) stopPart(app);
@@ -315,17 +325,17 @@ void soundTuneDialog(App& app) {
         } else {
             if (iconTextButton(TR("Play the part"), Icon::Play)) playPart(app, false);
             hint(TR("Plays the part you kept, as it is now with the fades and the level"));
-            ImGui::SameLine(0, px(4.0f));
+            next(TR("Hear it on the chip"));
             if (button(TR("Hear it on the chip"))) playPart(app, true);
             hint(TR("Plays the part as the phone will play it, at the quality you chose, so that you can hear what is lost"));
         }
-        ImGui::SameLine(0, px(4.0f));
+        next(TR("Keep it all"));
         if (button(TR("Keep it all"))) {
             g.wave.sel.first = 0;
             g.wave.sel.count = g.source.frames();
         }
         hint(TR("Keeps the whole recording"));
-        ImGui::SameLine(0, px(4.0f));
+        next(TR("Zoom to the part"));
         if (button(TR("Zoom to the part"))) g.wave.view = sm::viewOfRange(g.wave.sel.first, g.wave.sel.count, g.source.frames(), w);
         hint(TR("Zooms in on the part you kept, to place its edges more exactly"));
         char part[200];
@@ -375,7 +385,11 @@ void soundTuneDialog(App& app) {
         for (core::Chip chip : chips::kChips) {
             const bool enabled = st::chipUsable(chip);
             bool on = g.options.target.chip == chip;
-            if (chip != chips::kChips[0]) ImGui::SameLine(0, px(4.0f));
+            if (chip != chips::kChips[0]) {
+                // on to the next line when the column is too narrow for another (150 % in a small window)
+                ImGui::SameLine(0, px(4.0f));
+                if (ImGui::GetContentRegionAvail().x < px(58.0f)) ImGui::NewLine();
+            }
             ImGui::BeginDisabled(!enabled);
             const bool pressed = toggleButton(core::chipName(chip), &on, ImVec2(px(58.0f), 0));
             ImGui::EndDisabled();

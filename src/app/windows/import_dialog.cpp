@@ -89,7 +89,7 @@ void wordsRow() {
     if (!g.words.readable) {
         char line[200];
         std::snprintf(line, sizeof line, TR("The words are in a character set Edifon cannot read (%s), so they are left out."), g.words.charsetName.c_str());
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(line);
         ImGui::PopStyleColor();
         return;
@@ -132,7 +132,7 @@ void wordsRow() {
     std::snprintf(line, sizeof line, TC("%d {#line|lines} of words, the first: %s", {g.wordLines}).c_str(), g.wordLines, first.c_str());
     chips::wrappedDim(line);
     if (g.wordsTrack && g.wordsTrack->utf8) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(TR("Some letters are not in Shift-JIS, the character set of the first phones with pictures: the words are stored as UTF-8, which later phones read. Which phones show them is not known."));
         ImGui::PopTextWrapPos();
@@ -208,8 +208,8 @@ void midiImportDialog(App& app) {
     }
     if (!g.open) return;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float width = std::min(px(1040.0f), vp->WorkSize.x - px(20.0f));
-    const float height = std::min(px(640.0f), vp->WorkSize.y - px(20.0f));
+    const float width = std::min(px(1040.0f), dialogRoom().x);
+    const float height = std::min(px(640.0f), dialogRoom().y);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16.0f), px(14.0f)));

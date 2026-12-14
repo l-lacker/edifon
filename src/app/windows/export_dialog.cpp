@@ -29,6 +29,7 @@
 #include "platform/path.h"
 #include "ui/draw.h"
 #include "ui/icons.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -162,6 +163,7 @@ bool kindRow(const char* id, Icon icon, const char* title, const char* descripti
     const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
     ImGui::ItemSize(size);
     if (!ImGui::ItemAdd(bb, wid)) return false;
+    scriptItemLabel(wid, title);  // a script clicks it by its title
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, wid, &hovered, &held) && !locked;
     ImDrawList* dl = window->DrawList;
@@ -746,7 +748,7 @@ void exportDialog(App& app, bool* open) {
         ImGui::OpenPopup(title);
     }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(ImVec2(std::min(px(760.0f), vp->WorkSize.x - px(20.0f)), std::min(px(520.0f), vp->WorkSize.y - px(20.0f))), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(760.0f), dialogRoom().x), std::min(px(520.0f), dialogRoom().y)), ImGuiCond_Always);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)) {
         g.job.cancel();

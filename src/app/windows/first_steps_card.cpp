@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "app/first_steps.h"
 #include "app/settings.h"
@@ -22,6 +23,7 @@ namespace {
 firststeps::State g_state;
 bool g_putAway = false;        // closed in this run; a new tune does not bring it back until Help asks
 double g_allDoneAt = -1.0;     // when the last step was ticked: the card stays a moment to show it
+int g_folded = -1;             // the card shows only its title row; -1: not decided yet (by the window's room)
 
 firststeps::Observation observeNow(const App& app) {
     firststeps::Observation o;
@@ -92,9 +94,35 @@ void firstStepsCard(App& app) {
         drawSurface(dl, a, b, Surface::Raised, mix(t.c.panel, t.c.raised, 0.7f), px(4.0f));
         dl->PopClipRect();
 
+        // in a small window (1280x800, or a large interface size) the card starts folded to its title, so that it does not
+        // cover what a window offers in its middle, such as the empty playlist's button; a click on Show unfolds it
+        // (the window's whole height: on the first frame the work area does not yet leave out the status bar)
+        if (g_folded < 0) g_folded = vp->Size.y < px(820.0f) ? 1 : 0;
+        int doneCount = 0;
+        for (int i = 0; i < firststeps::kStepCount; i++) doneCount += g_state.done[i] ? 1 : 0;
         ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(TR("First steps"));
         ImGui::PopFont();
+        if (g_folded == 1) {
+            char count[64];
+            std::snprintf(count, sizeof count, TR("%d of %d done"), doneCount, firststeps::kStepCount);
+            ImGui::SameLine(0, px(8.0f));
+            ImGui::AlignTextToFramePadding();
+            label(count);
+        }
+        {
+            const char* foldText = g_folded == 1 ? TR("Show") : TR("Fold");
+            const float fw = ImGui::CalcTextSize(foldText).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
+            ImGui::SameLine(ImGui::GetWindowWidth() - fw - px(12.0f));
+            if (button(foldText, ImVec2(fw, 0))) g_folded = g_folded == 1 ? 0 : 1;
+            hint(g_folded == 1 ? TR("Show the four first steps") : TR("Fold the card to its title, to see what is under it"));
+        }
+        if (g_folded == 1) {
+            ImGui::End();
+            ImGui::PopStyleVar(2);
+            return;
+        }
         ImGui::PushFont(nullptr, t.f.smallSize);
         const char* lines[firststeps::kStepCount] = {
             TR("Click some steps or draw notes"),

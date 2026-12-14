@@ -82,7 +82,7 @@ void changeDialog(App& app) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     // centred every frame, so that it stays on the screen when the Details fold makes it taller
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(px(640.0f), vp->WorkSize.x - px(20.0f)), 0));
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(640.0f), dialogRoom().x), 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16.0f), px(14.0f)));
     const bool visible = ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleVar();
@@ -241,10 +241,7 @@ void chipButton(App& app, float widthAt100, bool compact) {
         ImGui::TextUnformatted(g_change.done.c_str());
     } else if (tuneHasNotes(app.doc.song())) {
         ImGui::PopStyleColor();
-        // the warning colour is made for dark panels; on a light one it is darkened to stay readable
-        const ImU32 p = t.c.panel;
-        const bool light = 0.299f * (float)(p & 0xFF) + 0.587f * (float)((p >> 8) & 0xFF) + 0.114f * (float)((p >> 16) & 0xFF) > 140.0f;
-        ImGui::PushStyleColor(ImGuiCol_Text, light ? darken(t.c.warn, 0.4f) : t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);  // readable on light panels too
         ImGui::TextUnformatted(TR("Before the chip changes, Edifon shows what has to change so that the tune plays on it."));
     }
     ImGui::PopStyleColor();

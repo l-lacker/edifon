@@ -170,7 +170,7 @@ Summary summarize(const Sound& source, const Options& o, Translate tr) {
         r.sayings.push_back(tr("The part is shorter than 20 ms, so it is lengthened with silence: some chips skip anything shorter."));
         frames = minFrames;
     }
-    if (q.rate > made.rate) r.sayings.push_back(format2(tr("The recording has only %s, so a higher rate (%s) makes the file bigger but not better."), samples::formatRate(made.rate), samples::formatRate(q.rate)));
+    if (q.rate > made.rate) r.sayings.push_back(format2(tr("The recording has only %s, so a higher rate (%s) makes the file bigger but not better."), samples::formatRate(made.rate, tr), samples::formatRate(q.rate, tr)));
     audio::WaveDescription d;
     d.coding = audio::WaveCoding::Adpcm4;
     d.channels = q.channels;

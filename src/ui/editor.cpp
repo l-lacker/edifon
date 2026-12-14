@@ -1,4 +1,6 @@
 #include "ui/editor.h"
+#include "ui/script_items.h"
+#include <string>
 
 #include <algorithm>
 #include <cmath>
@@ -133,6 +135,7 @@ bool chooser(const char* id, ImU32 swatch, const char* text, float widthAt100, I
     if (popupAt != nullptr) *popupAt = ImVec2(bb.Min.x, bb.Max.y + px(2.0f));
     ImGui::ItemSize(size, ImGui::GetStyle().FramePadding.y);
     if (!ImGui::ItemAdd(bb, gid)) return false;
+    if (scriptItemsEnabled()) scriptItemLabel(gid, (std::string(text) + "##" + labelId(id)).c_str());  // findable by its text or id
     bool hovered = false, held = false;
     const bool pressed = ImGui::ButtonBehavior(bb, gid, &hovered, &held);
     ImDrawList* dl = window->DrawList;

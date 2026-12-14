@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "ui/script_items.h"
 
 #include "imgui_internal.h"
 #include "ui/draw.h"
@@ -68,6 +69,7 @@ bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Ico
     ImRect bb;
     if (!place(size, id, &bb, st.FramePadding.y)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, label);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
 
     ImDrawList* dl = window->DrawList;
@@ -178,6 +180,7 @@ bool iconButton(const char* strId, Icon icon, bool on, ImU32 onColor, float side
     ImRect bb;
     if (!place(ImVec2(side, side), id, &bb, ImGui::GetStyle().FramePadding.y)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
     Fade fade(dl);
@@ -215,6 +218,7 @@ bool lampToggle(const char* strId, bool* on, ImU32 color) {
     ImRect bb;
     if (!place(ImVec2(r * 2.0f + px(8.0f), t.rowHeight), id, &bb, ImGui::GetStyle().FramePadding.y)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     if (pressed) *on = !*on;
     Fade fade(window->DrawList);
@@ -278,6 +282,7 @@ bool lcdDrag(const char* strId, float* value, float vmin, float vmax, float perP
     ImRect bb;
     if (!place(lcdSize(text, widthAt100, caption), id, &bb, ImGui::GetStyle().FramePadding.y + px(2.0f))) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     bool changed = false;
     if (held) {
@@ -316,6 +321,7 @@ bool knob(const char* strId, float* value, float vmin, float vmax, float vdefaul
     ImRect bb;
     if (!place(ImVec2(d, d), id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     const float range = vmax - vmin;
     bool changed = false;
@@ -396,6 +402,7 @@ bool fader(const char* strId, float* value, float vmin, float vmax, float vdefau
     ImRect bb;
     if (!place(size, id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     ImGui::ButtonBehavior(bb, id, &hovered, &held);
     const float range = vmax - vmin;
     const float capLen = px(vertical ? 18.0f : 10.0f);
@@ -513,10 +520,18 @@ bool actionRow(const char* strId, Icon icon, const char* title, const char* desc
     const Theme& t = theme();
     const ImGuiID id = window->GetID(strId);
     const float width = widthAt100 > 0.0f ? px(widthAt100) : ImGui::GetContentRegionAvail().x;
-    const float height = px(52.0f);
+    // the description wraps when the row is narrow (a large interface size beside the browser) and the row grows
+    const float textLeft = px(9.0f) + px(34.0f) + px(11.0f);
+    const float wrapW = std::max(px(60.0f), width - textLeft - px(8.0f));
+    ImGui::PushFont(t.f.bold, 0.0f);
+    const float titleH = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float descH = ImGui::CalcTextSize(description, nullptr, false, wrapW).y;
+    const float height = std::max(px(52.0f), std::floor(px(8.0f) + titleH + px(3.0f) + descH + px(8.0f)));
     ImRect bb;
     if (!place(ImVec2(width, height), id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, title);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
     ImDrawList* dl = window->DrawList;
     Fade fade(dl);
@@ -534,8 +549,7 @@ bool actionRow(const char* strId, Icon icon, const char* title, const char* desc
     const float lineH = ImGui::GetFontSize();
     dl->AddText(ImVec2(tx, bb.Min.y + px(8.0f)) + nudge, hovered ? t.c.textBright : t.c.text, title);
     ImGui::PopFont();
-    const ImVec4 clip(tx, bb.Min.y, bb.Max.x - px(8.0f), bb.Max.y);
-    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, bb.Min.y + px(8.0f) + lineH + px(3.0f)) + nudge, t.c.textDim, description, nullptr, 0.0f, &clip);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, bb.Min.y + px(8.0f) + lineH + px(3.0f)) + nudge, t.c.textDim, description, nullptr, wrapW);
     return pressed;
 }
 
@@ -587,6 +601,7 @@ bool stepButton(const char* strId, bool* on, int index, ImVec2 sizeAt100, ImU32 
     ImRect bb;
     if (!place(ImVec2(px(sizeAt100.x), px(sizeAt100.y)), id, &bb)) return false;
     bool hovered = false, held = false;
+    scriptItemLabel(id, strId);  // a script can click it by its label (ui/script_items.h)
     const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_PressedOnClick);
     if (pressed) *on = !*on;
     const bool oddGroup = ((index / 4) & 1) != 0;
@@ -651,6 +666,11 @@ bool dialogEnter() {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     if (g.NavCursorVisible && g.NavId != 0) return false;  // Dear ImGui presses the control under the keyboard cursor
     return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+}
+
+ImVec2 dialogRoom() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    return ImVec2(vp->Size.x - px(12.0f), vp->Size.y - px(12.0f));
 }
 
 bool dialogEscape() {

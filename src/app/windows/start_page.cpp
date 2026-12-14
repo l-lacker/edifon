@@ -44,7 +44,7 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
     const Theme& t = theme();
     const std::vector<recovery::Entry> list = recovery::leftovers();
     if (list.empty()) return;
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
     ImGui::PushFont(t.f.bold, 0.0f);
     ImGui::TextUnformatted(TR("Edifon was closed without saving these tunes"));
     ImGui::PopFont();
@@ -54,8 +54,10 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + columnW, p.y);
         ImGui::Dummy(ImVec2(columnW, px(6.0f)));
     }
-    const float rowH = t.rowHeight * 2.0f + px(8.0f);
     const float buttonW = px(104.0f);
+    // in a narrow column (beside the browser at 150 percent) the buttons go under the words instead of over them
+    const bool stacked = columnW - 2.0f * buttonW - px(30.0f) < px(220.0f);
+    const float rowH = t.rowHeight * (stacked ? 3.0f : 2.0f) + px(stacked ? 12.0f : 8.0f);
     bool askConfirm = false;
     for (std::size_t i = 0; i < list.size(); i++) {
         const recovery::Entry& e = list[i];
@@ -63,7 +65,7 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(at, ImVec2(at.x + columnW, at.y + rowH), withAlpha(t.c.raised, 0.55f), t.rounding);
-        const float textW = columnW - 2.0f * buttonW - px(30.0f);
+        const float textW = stacked ? columnW - px(16.0f) : columnW - 2.0f * buttonW - px(30.0f);
         const std::string title = e.title.empty() ? std::string(TR("Untitled")) : e.title;
         std::string second;
         if (e.damaged) second = TR("This copy cannot be read.");
@@ -76,10 +78,10 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         const float y1 = at.y + px(4.0f), y2 = y1 + t.rowHeight - px(2.0f);
         dl->AddText(ImVec2(at.x + px(8.0f), y1), t.c.text, title.c_str());
         const float titleW = ImGui::CalcTextSize(title.c_str()).x;
-        dl->AddText(ImVec2(at.x + px(8.0f) + titleW + px(12.0f), y1), t.c.textDisabled, timeText(e.savedMillis).c_str());
+        dl->AddText(ImVec2(at.x + px(8.0f) + titleW + px(12.0f), y1), t.c.textDim, timeText(e.savedMillis).c_str());
         dl->AddText(ImVec2(at.x + px(8.0f), y2), e.damaged ? t.c.bad : t.c.textDim, second.c_str());
         dl->PopClipRect();
-        const float by = at.y + std::floor((rowH - t.rowHeight) * 0.5f);
+        const float by = stacked ? at.y + rowH - t.rowHeight - px(5.0f) : at.y + std::floor((rowH - t.rowHeight) * 0.5f);
         ImGui::SetCursorScreenPos(ImVec2(at.x + columnW - 2.0f * buttonW - px(10.0f), by));
         if (!e.damaged) {
             if (primaryButton(TR("Open it"), ImVec2(buttonW, 0))) {
@@ -141,10 +143,11 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, t.c.workspace);
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                   ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
+    // a scroll bar when the rows, the recovery block and the recent files do not fit (150 % in a small window)
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
     if (ImGui::Begin("##start", nullptr, flags)) {
-        const float columnW = px(520.0f);
+        float columnW = px(520.0f);
         const float contentH = px(480.0f) + recoveryBlockHeight();
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         float x0 = std::floor((avail.x - columnW) * 0.5f);
@@ -153,7 +156,11 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         if (const ImGuiWindow* browser = ImGui::FindWindowByName("###browser")) {
             if (browser->WasActive && !browser->Hidden) {
                 const float left = std::max(0.0f, browser->Pos.x + browser->Size.x + px(12.0f) - vp->WorkPos.x);
-                if (x0 < left) x0 = left + std::max(0.0f, std::floor((avail.x - left - columnW) * 0.5f));
+                if (x0 < left) {
+                    // beside a wide browser (1024x720 at 150 percent) the column narrows rather than run off the window
+                    columnW = std::floor(std::min(columnW, std::max(px(300.0f), avail.x - left - px(16.0f))));
+                    x0 = left + std::max(0.0f, std::floor((avail.x - left - columnW) * 0.5f));
+                }
             }
         }
         float y0 = std::floor((avail.y - contentH) * 0.42f);
@@ -168,19 +175,19 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         ImGui::Dummy(ImVec2(0, px(10.0f)));
 
         if (recovery != nullptr) recoveryBlock(columnW, recovery);
-        if (actionRow("##open", Icon::Open, TR("Open a ringtone..."), TR("Listen to an MMF file, look inside it, change it."), 520)) choice = StartChoice::Open;
+        if (actionRow("##open", Icon::Open, TR("Open a ringtone..."), TR("Listen to an MMF file, look inside it, change it."), columnW / t.scale)) choice = StartChoice::Open;
         hint(TR("Open an MMF, a MIDI file or an Edifon project (Ctrl+O)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##midi", Icon::Note, TR("Turn a MIDI file into a ringtone..."), TR("Choose the phone's chip, pick the voices, save an MMF."), 520)) choice = StartChoice::ImportMidi;
+        if (actionRow("##midi", Icon::Note, TR("Turn a MIDI file into a ringtone..."), TR("Choose the phone's chip, pick the voices, save an MMF."), columnW / t.scale)) choice = StartChoice::ImportMidi;
         hint(TR("Import a Standard MIDI File and fit it to a chip"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##sound", Icon::Wave, TR("Make a ringtone from a sound..."), TR("A recording or a song as a file: keep the part you like, pick the chip, make a tune."), 520)) choice = StartChoice::SoundTune;
+        if (actionRow("##sound", Icon::Wave, TR("Make a ringtone from a sound..."), TR("A recording or a song as a file: keep the part you like, pick the chip, make a tune."), columnW / t.scale)) choice = StartChoice::SoundTune;
         hint(TR("Turn a WAV, FLAC or MP3 file into a ringtone"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), TR("Start with an empty pattern and the chip's own voices."), 520)) choice = StartChoice::New;
+        if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), TR("Start with an empty pattern and the chip's own voices."), columnW / t.scale)) choice = StartChoice::New;
         hint(TR("Start an empty tune (Ctrl+N)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##batch", Icon::Playlist, TR("Convert many files..."), TR("MMF, MIDI and audio files, a folder at a time."), 520)) choice = StartChoice::Batch;
+        if (actionRow("##batch", Icon::Playlist, TR("Convert many files..."), TR("MMF, MIDI and audio files, a folder at a time."), columnW / t.scale)) choice = StartChoice::Batch;
         hint(TR("Convert, check or change many files in one go"));
 
         ImGui::Dummy(ImVec2(0, px(12.0f)));
@@ -211,11 +218,11 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
             dl->AddText(ImVec2(at.x + px(6), ty), t.c.text, name.c_str());
             const float nameW = ImGui::CalcTextSize(name.c_str()).x;
             const ImVec4 clip(at.x, at.y, at.x + columnW - px(6), at.y + t.rowHeight);
-            dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + px(6) + nameW + px(12), ty), t.c.textDisabled, folder.c_str(), nullptr, 0.0f, &clip);
+            dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + px(6) + nameW + px(12), ty), t.c.textDim, folder.c_str(), nullptr, 0.0f, &clip);
             ImGui::PopID();
         }
         ImGui::Dummy(ImVec2(0, px(14.0f)));
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDisabled);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
         ImGui::TextUnformatted(TR("You can also drop files anywhere on this window."));
         ImGui::PopStyleColor();
         ImGui::EndGroup();

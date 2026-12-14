@@ -1,6 +1,5 @@
 10 press f11
-20 move 1120 445
-22 click
+20 click-item fix0
 32 shot out/problems-fix-applied.png
 34 key ctrl down
 35 press z

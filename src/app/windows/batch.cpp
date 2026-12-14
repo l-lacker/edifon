@@ -667,7 +667,7 @@ void changesList(const bm::ResultRow& r, const char* none) {
         ImGui::Dummy(ImVec2(0, px(2.0f)));
     }
     for (const std::string& n : r.notes) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(n.c_str());
         ImGui::PopStyleColor();
     }

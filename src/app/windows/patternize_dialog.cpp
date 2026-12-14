@@ -301,7 +301,7 @@ void numbers(const core::Song& song, const core::PatternizeResult& r) {
     }
     if (r.mutedClips > 0 || r.unplayedPatterns > 0) {
         std::snprintf(text, sizeof text, TR("Muted clips (%d) and patterns that no clip plays (%d) do not sound, so they are left out."), r.mutedClips, r.unplayedPatterns);
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         wrapped(text, false);
         ImGui::PopStyleColor();
     }
@@ -418,7 +418,7 @@ void patternizeDialog(App& app, bool* open) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     // as high as what it shows (measured at the frame before), so that it scrolls only when the screen is too low
     const float wanted = g.contentH > 0.0f ? g.contentH + g.extraH : px(540.0f);
-    ImGui::SetNextWindowSize(ImVec2(std::min(px(820.0f), vp->WorkSize.x - px(20.0f)), std::min(std::max(wanted, px(300.0f)), vp->WorkSize.y - px(20.0f))), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(820.0f), dialogRoom().x), std::min(std::max(wanted, px(300.0f)), dialogRoom().y)), ImGuiCond_Always);
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)) {
         g.opened = false;
@@ -456,7 +456,7 @@ void patternizeDialog(App& app, bool* open) {
             ImGui::Dummy(ImVec2(0, px(6.0f)));
             numbers(song, g.result);
         } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             wrapped(TR(g.result.problem.c_str()), false);
             ImGui::PopStyleColor();
         }

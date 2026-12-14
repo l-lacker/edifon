@@ -29,6 +29,7 @@
 #include "platform/path.h"
 #include "ui/draw.h"
 #include "ui/image.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -474,6 +475,7 @@ void drawTree(State& s, float width, float height) {
                 const float w = ImGui::GetContentRegionAvail().x;
                 ImGui::PushID(ni);
                 ImGui::InvisibleButton("##row", ImVec2(w, rowH));
+                if (scriptItemsEnabled()) scriptItemLabel(ImGui::GetItemID(), (n.name + "##" + n.idText).c_str());  // a script clicks a chunk by its name
                 ImGui::PopID();
                 const bool hovered = ImGui::IsItemHovered();
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {

@@ -1,7 +1,5 @@
-10 move 148 14
-11 click
-14 move 180 156
-15 click
+10 click-item Tools
+14 click-item Find the patterns...
 20 press enter
 30 shot build/ui-shots/patterns/split-dialog.png
 32 press escape

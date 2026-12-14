@@ -466,4 +466,28 @@ inline NoteBounds noteBounds(const std::vector<Note>& notes) {
     return b;
 }
 
+// The same for the notes that sound somewhere in [from, to): what a view of those ticks shows.
+inline NoteBounds noteBoundsIn(const std::vector<Note>& notes, Tick from, Tick to) {
+    std::vector<Note> inside;
+    for (const Note& n : notes)
+        if (n.start < to && n.end() > from) inside.push_back(n);
+    return noteBounds(inside);
+}
+
+// The key coordinate to put in the middle of a view that shows visibleKeys keys, for the notes of [from, to) (or all
+// of them when none sounds there): the middle of their range when it fits, else their median key, so that the
+// thick of the notes is in view rather than the empty keys between a low part and a few high notes. 66 without notes.
+inline double centreKey(const std::vector<Note>& notes, Tick from, Tick to, double visibleKeys) {
+    std::vector<int> keys;
+    for (const Note& n : notes)
+        if (n.start < to && n.end() > from) keys.push_back(n.key);
+    if (keys.empty())
+        for (const Note& n : notes) keys.push_back(n.key);
+    if (keys.empty()) return 66.0;
+    std::sort(keys.begin(), keys.end());
+    const int low = keys.front(), high = keys.back();
+    if ((double)(high - low + 1) <= visibleKeys) return (double)(low + high + 1) * 0.5;
+    return (double)keys[keys.size() / 2] + 0.5;
+}
+
 }  // namespace edifon::app::roll

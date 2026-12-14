@@ -35,6 +35,7 @@ struct Palette {
     ImU32 good;         // lamp green
     ImU32 bad;          // clipping, errors, recording
     ImU32 warn;
+    ImU32 warnInk = 0;  // the warning colour as text: readable on the theme's panels (0: the same as warn)
     ImU32 info;         // selection in editors
     ImU32 motor;        // the vibration motor's colour
     // displays

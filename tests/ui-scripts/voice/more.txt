@@ -3,26 +3,22 @@
 5 press f4
 7 press f6
 9 press f8
-14 move 100 164
-16 dblclick
+11 click-item Fold
+14 dblclick-item voicename
 20 key ctrl down
 21 press a
 22 key ctrl up
 24 text Soft bell
 26 press enter
 30 shot more-1-renamed.png
-32 move 354 284
+32 move-item Octave##0
 34 wheel 1
 38 shot more-2-changed.png
-40 move 1203 1012
-42 click
+40 click-item Compare
 46 shot more-3-compare.png
-48 move 1203 1012
-50 click
-52 move 246 158
-54 click
+48 click-item Compare
+52 click-item Duplicate
 58 shot more-4-duplicated.png
-60 move 437 111
-62 click
+60 click-item Choose a voice...
 68 shot more-5-chooser.png
 70 quit

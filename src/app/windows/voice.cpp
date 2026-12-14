@@ -32,6 +32,7 @@
 #include "platform/file.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -315,7 +316,7 @@ void chooser(App& app, int channel) {
     // what happened, and where the libraries come from
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(210.0f) + px(8.0f) + entriesW);
     if (!g.chooserMessage.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(g.chooserMessage.c_str());
         ImGui::PopStyleColor();
     }
@@ -375,6 +376,7 @@ void header(App& app, int channel) {
     } else {
         const std::string text = describe(song, channel);
         ImGui::TextUnformatted(text.c_str());
+        scriptItemHere("##voicename");  // a script double-clicks it as "voicename" (ui/script_items.h)
         if (own != nullptr) {
             hint(TR("The voice of this channel. Double-click to rename it"));
             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -440,7 +442,7 @@ void header(App& app, int channel) {
         label(shared);
     }
     if (!g.toolMessage.empty() && g.toolMessageChannel == channel) {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         label(g.toolMessage.c_str());
         ImGui::PopStyleColor();
     }
@@ -740,7 +742,7 @@ void voiceEditor(VoiceCtx& c, const std::vector<VoiceZone>& zones) {
     label(line);
     if (c.readOnly) {
         ImGui::SameLine(0, px(10.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+        ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
         ImGui::TextUnformatted(TR("Showing the voice as it was. Release Compare to edit."));
         ImGui::PopStyleColor();
     }

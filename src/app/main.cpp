@@ -10,6 +10,12 @@
 //   --script <file>     feed recorded input and take pictures, one command a line: "<frame> <command> ..."
 //                         move x y | down [button] | up [button] | click [button] | dblclick | wheel dy
 //                         key <name> down|up | press <name> | text <utf-8 text> | shot <file.png> | quit
+//                         click-item <label> | rclick-item <label> | dblclick-item <label> | move-item <label>:
+//                         the mouse goes to the control with that label or id, from the frame drawn last
+//                         (ui/script_items.h: "Export...", "play", "Settings...@2"); one not found is named on
+//                         standard error and the line is skipped; dump-items <file.txt> writes every label found;
+//                         move-in <fx> <fy> <label> goes to a point inside the item (0 0 its top left, 1 1 its
+//                         bottom right), for a drag in a grid or a wave
 //                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
 //                       down, home, end, ctrl, shift, alt)
 //   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D: only for runs that
@@ -25,7 +31,9 @@
 //   --lang <code>       en or ru
 //   --uiscale <s>       the user's interface scale (1 = 100 %)
 //   --windows <list>    show only these windows and dialogs, comma separated (browser, channels, pianoroll,
-//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export)
+//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export,
+//                       speech, samples, pictures, batch, enginesetup, tempo, history, stats, tunetools,
+//                       patternize)
 //   --new               start with an empty tune open (to look at empty states)
 //   --layout <file>     keep the window layout in this file also in a hidden or scripted run (to test it)
 //   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error
@@ -63,6 +71,7 @@
 #include "platform/time.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -259,6 +268,41 @@ void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
             st.releaseKeys.push_back(std::make_pair(frame + 1, k));
         } else if (l.command == "text") io.AddInputCharactersUTF8(l.rest.c_str());
         else if (l.command == "shot") st.shots.push_back(l.rest);
+        else if (l.command == "dump-items") edifon::ui::dumpScriptItems(l.rest);
+        else if (l.command == "move-in" && l.args.size() >= 3) {
+            // move-in <fx> <fy> <label>: a point inside the item, for a drag in a grid or a wave
+            const std::size_t a = l.rest.find(' '), b = a == std::string::npos ? a : l.rest.find(' ', a + 1);
+            ImVec2 p;
+            if (b != std::string::npos && edifon::ui::findScriptItemAt(l.rest.substr(b + 1), (float)std::atof(l.args[0].c_str()), (float)std::atof(l.args[1].c_str()), &p)) {
+                st.mouseX = p.x;
+                st.mouseY = p.y;
+                io.AddMousePosEvent(p.x, p.y);
+            } else {
+                std::fprintf(stderr, "script: frame %d: no item \"%s\"\n", frame, l.rest.c_str());
+            }
+        }
+        else if (l.command == "click-item" || l.command == "rclick-item" || l.command == "dblclick-item" || l.command == "move-item") {
+            ImVec2 c;
+            if (!edifon::ui::findScriptItem(l.rest, &c)) {
+                std::fprintf(stderr, "script: frame %d: no item \"%s\"\n", frame, l.rest.c_str());
+                continue;
+            }
+            st.mouseX = c.x;
+            st.mouseY = c.y;
+            io.AddMousePosEvent(c.x, c.y);
+            // the mouse arrives in this frame and the button goes down in the next, as a hand does: the control is
+            // hovered before it is pressed
+            const int b = l.command == "rclick-item" ? 1 : 0;
+            if (l.command == "click-item" || l.command == "rclick-item") {
+                st.pressButtons.push_back(std::make_pair(frame + 1, b));
+                st.releaseButtons.push_back(std::make_pair(frame + 2, b));
+            } else if (l.command == "dblclick-item") {
+                st.pressButtons.push_back(std::make_pair(frame + 1, 0));
+                st.releaseButtons.push_back(std::make_pair(frame + 2, 0));
+                st.pressButtons.push_back(std::make_pair(frame + 3, 0));
+                st.releaseButtons.push_back(std::make_pair(frame + 4, 0));
+            }
+        }
         else if (l.command == "quit") st.quit = true;
     }
 }
@@ -733,6 +777,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (!options.script.empty()) {
         script.lines = loadScript(options.script);
         script.active = true;
+        edifon::ui::scriptItemsEnable(true);
     }
     int frame = 0;
     bool done = false;
@@ -788,7 +833,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         g_frameScale = edifon::ui::theme().scale;
 
         if (options.haveMouse) io.AddMousePosEvent(options.mouseX, options.mouseY);
-        if (script.active) scriptFrame(script, frame, io);
+        if (script.active) {
+            edifon::ui::scriptItemsNewFrame();  // the items of the frame just drawn are the ones scripts find
+            scriptFrame(script, frame, io);
+        }
         if (!g_useSoft) ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
         if (script.active) io.DeltaTime = 1.0f / 60.0f;  // a script's frames are a steady sixtieth of a second apart

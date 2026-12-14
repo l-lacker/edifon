@@ -22,10 +22,12 @@
 #include "platform/path.h"
 #include "platform/time.h"
 #include "ui/draw.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
 #include <cstring>
+#include <cfloat>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -44,7 +46,8 @@ bool g_layoutDone = false;
 // Dear ImGui keeps where every window is docked or floats; it is saved beside edifon.ini (edifon-layout.ini) when it
 // changes and when the program ends, and read back at the start. A window opened for the first time, of which
 // nothing is known yet, goes to its home: Song with the browser at the left; Voice as a tab beside the piano roll;
-// Events and Problems in a strip under the piano roll; Inspector and Help floating.
+// Events and Problems in a strip under the piano roll (a tab beside it when the strip would leave it too short);
+// Inspector and Help floating.
 
 std::string g_layoutPath;   // empty: the layout is not kept (pictures, scripts, tests)
 bool g_layoutLoaded = false;
@@ -78,7 +81,13 @@ void placeOnFirstOpen(const char* name, Home home) {
                 // a strip under the editors, made the first time one of these windows opens
                 ImGuiID above = nodeOfWindow("###pianoroll");
                 if (above == 0) above = nodeOfWindow("###playlist");
-                if (above != 0 && ImGui::DockBuilderGetNode(above) != nullptr) {
+                ImGuiDockNode* aboveNode = above != 0 ? ImGui::DockBuilderGetNode(above) : nullptr;
+                // in a low window (1280x800 at 100 percent) a strip would leave the piano roll too short to show notes:
+                // a tab beside it. The window's work area decides; the node's own size may not be known yet in the
+                // frame a tune is opened.
+                if (aboveNode != nullptr && !aboveNode->IsSplitNode() && ImGui::GetMainViewport()->WorkSize.y < px(760.0f)) {
+                    target = above;
+                } else if (aboveNode != nullptr && !aboveNode->IsSplitNode()) {
                     ImGuiID down = 0, up = 0;
                     ImGui::DockBuilderSplitNode(above, ImGuiDir_Down, 0.34f, &down, &up);
                     target = down;
@@ -109,7 +118,9 @@ void buildDefaultLayout(ImGuiID dock, const ImGuiViewport* vp) {
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
     ImGuiID left = 0, rest = 0, top = 0, bottom = 0;
-    ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, 0.18f, &left, &rest);
+    // the browser's names need about 230 pixels at 100 percent; at a larger interface size it gets wider, up to 30 percent
+    const float leftShare = std::min(0.3f, std::max(0.18f, px(230.0f) / std::max(1.0f, vp->WorkSize.x)));
+    ImGui::DockBuilderSplitNode(dock, ImGuiDir_Left, leftShare, &left, &rest);
     ImGui::DockBuilderSplitNode(rest, ImGuiDir_Up, 0.36f, &top, &bottom);
     ImGui::DockBuilderDockWindow("###browser", left);
     ImGui::DockBuilderDockWindow("###channels", top);
@@ -526,6 +537,7 @@ struct WindowButton {
     bool* shown;
     const char* hintText;
     bool needsTune;  // greyed while no tune is open (the Browser is not: it is how a tune gets opened)
+    const char* scriptId;  // for scripts: "click-item show-browser" (ui/script_items.h)
 };
 
 // The width of a window button with its name.
@@ -550,11 +562,15 @@ void windowButtons(const WindowButton* buttons, int count, bool words, bool have
             const float w = windowButtonWidth(b);
             const ImVec2 at = ImGui::GetCursorScreenPos();
             if (toggleButton("##w", &latched, ImVec2(w, t.rowHeight + px(2)))) *b.shown = latched;
+            if (scriptItemsEnabled()) scriptItemLabel(ImGui::GetItemID(), (std::string("##") + b.scriptId).c_str());
             const ImU32 ink = on ? t.c.accentInk : t.c.text;  // lit, as every latched button
             ImDrawList* wdl = ImGui::GetWindowDrawList();
             drawIcon(wdl, b.icon, ImVec2(at.x + px(8) + px(8), at.y + std::floor((t.rowHeight + px(2)) * 0.5f)), px(16), ink);
             wdl->AddText(ImVec2(at.x + px(8) + px(16) + px(5), at.y + std::floor((t.rowHeight + px(2) - ImGui::GetFontSize()) * 0.5f)), ink, b.name);
-        } else if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+        } else {
+            if (iconButton("##w", b.icon, *b.shown)) *b.shown = !*b.shown;
+            if (scriptItemsEnabled()) scriptItemLabel(ImGui::GetItemID(), (std::string("##") + b.scriptId).c_str());
+        }
         hint(greyed ? TR("Needs a tune: start or open one first") : b.hintText);
         ImGui::EndDisabled();
         ImGui::PopID();
@@ -567,12 +583,12 @@ void toolbar(App& a) {
     const float height = t.rowHeight + px(2) + px(8) * 2;
     // the windows of the workspace: at the right end of the toolbar, or in a row of their own under it
     const WindowButton buttons[] = {
-        {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false},
-        {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true},
-        {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true},
-        {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true},
-        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true},
-        {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true},
+        {TR("Browser"), Icon::Browser, &a.view.showBrowser, TR("Show or hide the browser: files, voices and samples (F8)"), false, "show-browser"},
+        {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true, "show-channels"},
+        {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true, "show-pianoroll"},
+        {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true, "show-playlist"},
+        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true, "show-voice"},
+        {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true, "show-song"},
     };
     const int buttonCount = (int)(sizeof buttons / sizeof buttons[0]);
     toolbarReset();
@@ -806,12 +822,12 @@ void statusBar(App& a) {
         }
         if (text[0] != 0) ImGui::TextUnformatted(text);
         else if (tempoUntold) {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             ImGui::TextUnformatted(TR("The tempo of this tune could not be told: bars are in milliseconds."));
             ImGui::PopStyleColor();
         } else if (a.haveDocument && drawRingtoneNotice(a)) {
         } else if (!playerLine.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+            ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
             ImGui::TextUnformatted(playerLine.c_str());
             ImGui::PopStyleColor();
         } else label(TR("Point at anything to see what it does."));
@@ -1012,15 +1028,33 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
             if (!plays) a.view.showEngineSetup = true;
         }
+        // for pictures of a second start: EDIFON_RECENT_DEMO=<path>|<path>|... fills the recent files (a hidden run never
+        // saves the settings, so the user's list is not touched)
+        {
+            const char* recent = std::getenv("EDIFON_RECENT_DEMO");
+            if (recent != nullptr && recent[0] != 0) {
+                std::vector<std::string> paths;
+                std::string all = recent;
+                for (std::size_t at = 0; at <= all.size();) {
+                    std::size_t end = all.find('|', at);
+                    if (end == std::string::npos) end = all.size();
+                    if (end > at) paths.push_back(all.substr(at, end - at));
+                    at = end + 1;
+                }
+                settings().recentFiles = paths;
+            }
+        }
         if (!options.windows.empty()) {
             // for pictures of one window at a time: exactly the windows named
             View& v = a.view;
             bool* flags[] = {&v.showBrowser, &v.showChannels, &v.showPianoRoll, &v.showPlaylist, &v.showVoice, &v.showSong, &v.showEvents,
                              &v.showProblems, &v.showInspector, &v.showHelp, &v.showGallery, &v.showAbout, &v.showSettings, &v.showExport,
-                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory, &v.showStats};
+                             &v.showSpeech, &v.showSamples, &v.showPictures, &v.showBatch, &v.showEngineSetup, &v.showTempo, &v.showHistory, &v.showStats,
+                             &v.showTuneTools, &v.showPatternize};
             const char* names[] = {"browser", "channels", "pianoroll", "playlist", "voice", "song", "events",
                                    "problems", "inspector", "help", "gallery", "about", "settings", "export",
-                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history", "stats"};
+                                   "speech", "samples", "pictures", "batch", "enginesetup", "tempo", "history", "stats",
+                                   "tunetools", "patternize"};
             const std::string list = "," + options.windows + ",";
             for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++) *flags[i] = list.find(std::string(",") + names[i] + ",") != std::string::npos;
         }
@@ -1113,6 +1147,10 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showBrowser) {
             ImGui::SetNextWindowPos(vp->WorkPos + ImVec2(px(8.0f), px(8.0f)), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSize(ImVec2(px(300.0f), std::max(px(200.0f), vp->WorkSize.y - px(16.0f))), ImGuiCond_FirstUseEver);
+            // never down over the status bar: at the very first frame the work area did not leave room for it yet
+            const ImGuiWindow* placed = ImGui::FindWindowByName("###browser");
+            const float top = placed != nullptr ? std::max(vp->WorkPos.y, placed->Pos.y) : vp->WorkPos.y + px(8.0f);
+            ImGui::SetNextWindowSizeConstraints(ImVec2(px(160.0f), px(120.0f)), ImVec2(FLT_MAX, std::max(px(120.0f), vp->WorkPos.y + vp->WorkSize.y - px(8.0f) - top)));
             browserWindow(a, &a.view.showBrowser);
         }
         if (a.view.showInspector) {

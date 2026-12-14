@@ -82,7 +82,7 @@ bool drawRingtoneNotice(App& app) {
     if (g.text.empty() || ImGui::GetTime() - g.raisedAt > kSeconds) return false;
     const Theme& t = theme();
     ImGui::AlignTextToFramePadding();
-    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warn);
+    ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);
     ImGui::TextUnformatted(g.text.c_str());
     ImGui::PopStyleColor();
     ImGui::SameLine(0, px(10.0f));

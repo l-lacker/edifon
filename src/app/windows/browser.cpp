@@ -23,6 +23,7 @@
 #include "platform/file.h"
 #include "platform/path.h"
 #include "ui/draw.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -345,6 +346,7 @@ void drawRows(App& a, State& s, Action* action, Node** actionNode) {
             const ImGuiID id = ImGui::GetID(i);
             ImGui::ItemSize(bb);
             if (!ImGui::ItemAdd(bb, id)) continue;
+            if (n != nullptr) scriptItemLabel(id, n->name.c_str());  // a script clicks a file or folder by its name
 
             bool hovered = false, held = false;
             bool pressed = false;

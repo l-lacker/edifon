@@ -238,3 +238,28 @@ TEST_CASE("the bounds of the notes place the first view") {
     CHECK(b.low == 50);
     CHECK(b.high == 90);
 }
+
+TEST_CASE("the first view takes the keys of the notes it shows") {
+    // a bass at the start and a high line much later: the view opens on the bass
+    const std::vector<Note> notes = {note(0, 240, 36), note(480, 240, 40), note(7680, 240, 96)};
+    NoteBounds b = noteBoundsIn(notes, 0, 1920);
+    CHECK(b.any);
+    CHECK(b.low == 36);
+    CHECK(b.high == 40);
+    // a note that began before the view and still sounds in it counts
+    b = noteBoundsIn({note(0, 3000, 60)}, 1920, 3840);
+    CHECK(b.any);
+    CHECK(b.low == 60);
+    CHECK_FALSE(noteBoundsIn(notes, 2000, 7680).any);
+}
+
+TEST_CASE("the first view centres the notes it shows") {
+    // a range that fits: its middle
+    CHECK(centreKey({note(0, 240, 60), note(480, 240, 64)}, 0, 1920, 12.0) == doctest::Approx(62.5));
+    // taller than the view: the thick of the notes, not the empty keys between
+    const std::vector<Note> spread = {note(0, 240, 48), note(240, 240, 48), note(480, 240, 50), note(720, 240, 84)};
+    CHECK(centreKey(spread, 0, 1920, 9.0) == doctest::Approx(50.5));
+    // nothing in view: all the notes; no notes at all: the middle of the keyboard
+    CHECK(centreKey({note(7680, 240, 70)}, 0, 1920, 12.0) == doctest::Approx(70.5));
+    CHECK(centreKey({}, 0, 1920, 12.0) == doctest::Approx(66.0));
+}

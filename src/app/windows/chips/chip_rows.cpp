@@ -11,6 +11,7 @@
 #include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/icons.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -130,8 +131,9 @@ bool chipRow(core::Chip chip, bool current, bool enabled, float width) {
     const float pad = px(6.0f);
     const float iconW = px(30.0f);
     const float textX = pad + iconW;
-    const float rightW = enabled ? px(24.0f) : ImGui::CalcTextSize(TR("Play and import only")).x + pad;
-    const float textW = std::max(px(80.0f), width - textX - rightW - pad);
+    // the check mark and "Play and import only" stand at the right of the name's line only: the lines under it take
+    // the whole width (they were wrapped a word a line beside the note, Russian at 150 percent)
+    const float textW = std::max(px(80.0f), width - textX - pad);
     const std::string descriptionString = descriptionText(chip);
     const char* description = descriptionString.c_str();
     const std::string facts = factsText(chip);
@@ -144,6 +146,7 @@ bool chipRow(core::Chip chip, bool current, bool enabled, float width) {
     const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + ImVec2(width, height));
     ImGui::ItemSize(bb.GetSize());
     if (!ImGui::ItemAdd(bb, id, nullptr, enabled ? 0 : ImGuiItemFlags_Disabled)) return false;
+    ui::scriptItemLabel(id, core::chipName(chip));  // a script clicks it by the chip's name
     bool hovered = false, held = false;
     const bool pressed = enabled && ImGui::ButtonBehavior(bb, id, &hovered, &held);
     if (!enabled) hovered = ImGui::IsMouseHoveringRect(bb.Min, bb.Max);

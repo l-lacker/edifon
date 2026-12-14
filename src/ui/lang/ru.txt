@@ -2023,7 +2023,7 @@ Recording is armed: what you play is written into the pattern. Click to stop rec
 Record: plays the pattern and writes what you play on the typing or MIDI keyboard into it = Запись: проигрывает паттерн и записывает в него то, что вы играете на клавиатуре компьютера или на MIDI-клавиатуре
 Typing keyboard: the Z and Q rows play notes in the piano roll and channels; Page Up and Down change the octave = Клавиатура компьютера: ряды Z и Q играют ноты в пиано-ролле и в каналах; Page Up и Page Down меняют октаву
 Now written for %s. Nothing needed to change. = Теперь мелодия написана для %s. Менять ничего не пришлось.
-Change the chip = сменить чип
+Change the chip = Сменить чип
 Changing to %s changes nothing in this tune = Переход на %s ничего не меняет в этой мелодии
 Changing to %s will change this tune = Переход на %s изменит эту мелодию
 This is what changes so that the tune plays on %s. Nothing changes until you press Change the chip; Undo takes it back. = Вот что изменится, чтобы мелодия играла на %s. Пока вы не нажмёте «Сменить чип», ничего не меняется; «Отменить» вернёт всё назад.
@@ -3211,6 +3211,11 @@ Nothing has changed yet. = Пока ничего не изменено.
 Each change you make is listed here by its name. Click one to take the tune back to it, and a later one to bring it forward again. = Каждое ваше изменение появляется здесь под своим названием. Щёлкните по нему, чтобы вернуть мелодию к нему, а по более позднему, чтобы снова пройти вперёд.
 %d bar = %d такт
 %d bars = тактов: %d
+%d of %d done = выполнено %d из %d
+Show = Показать
+Fold = Свернуть
+Show the four first steps = Показать четыре первых шага
+Fold the card to its title, to see what is under it = Свернуть карточку до заголовка, чтобы видеть, что под ней
 Nothing is wrong with the tune for its chip, and the list has advice. Click to open it. = Для своего чипа мелодия в порядке, а в списке есть советы. Щёлкните, чтобы открыть его.
 
 

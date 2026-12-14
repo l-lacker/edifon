@@ -239,7 +239,8 @@ void unsavedBox(App& a) {
         bool close = false;
         if (primaryButton(TR("Save"), ImVec2(w, 0)) || dialogEnter()) {
             close = true;
-            if (saveCurrent(a)) perform(a, g_pending.after, g_pending.path);
+            // a ringtone that could not keep everything leaves the tune changed: then nothing is lost by going on unasked
+            if (saveCurrent(a) && !a.doc.modified()) perform(a, g_pending.after, g_pending.path);
         }
         hint(TR("Save the tune, then go on"));
         ImGui::SameLine(0, px(6));

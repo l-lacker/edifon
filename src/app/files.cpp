@@ -10,6 +10,7 @@
 #include "app/shell.h"
 #include "app/tr.h"
 #include "app/windows/browser/browser_files.h"
+#include "app/windows/export/ringtone_export.h"
 #include "core/findings.h"
 #include "core/convert/smf_export.h"
 #include "core/project/project.h"
@@ -373,6 +374,10 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
     app.doc.setPath(path);
     addRecentFile(path);
     saveSettings();
+    // A ringtone or a sound effect cannot keep patterns, channel names and drum lines (exporting::projectOnlyThings).
+    // Written in place it was marked saved all the same, so closing asked nothing and they were gone (the status
+    // bar's notice, if seen at all, was the only word). The file is written; the tune stays marked as changed.
+    if ((kind == SaveKind::Ringtone || kind == SaveKind::Phrase) && !exporting::projectOnlyThings(app.doc.song()).empty()) return true;
     // A project that left parts out must not count as saved: the tune would close without a question and they would
     // be gone. The file is kept (it has everything else); the tune stays marked as changed.
     const std::string lost = kind == SaveKind::Project ? projectPartsNotSaved(findings) : std::string();

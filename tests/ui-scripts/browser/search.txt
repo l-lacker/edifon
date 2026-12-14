@@ -1,0 +1,11 @@
+3 move 100 110
+4 click
+5 text song
+8 shot build/ui-shots/browser/search-1-song.png
+9 text 1
+12 shot build/ui-shots/browser/search-2-song1.png
+13 press escape
+16 shot build/ui-shots/browser/search-3-cleared.png
+17 text old
+21 shot build/ui-shots/browser/search-4-one-level-below.png
+22 quit

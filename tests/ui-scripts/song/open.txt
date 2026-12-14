@@ -1,0 +1,3 @@
+10 press f9
+20 shot out/song-open.png
+25 quit

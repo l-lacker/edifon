@@ -1,0 +1,3 @@
+10 press f11
+20 shot out/problems-empty.png
+24 quit

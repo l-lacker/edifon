@@ -12,6 +12,7 @@ namespace {
 Settings g_settings;
 std::string g_path;
 std::string g_lastWritten;
+bool g_unreadable = false;  // the file is there but could not be read: writing would replace it with defaults
 core::Ini g_ini;  // kept, so that comments and unknown keys of the file survive
 
 const int kRecentCount = 10;
@@ -35,7 +36,9 @@ ui::ThemeId themeOf(const std::string& key) {
 std::string settingsPath() {
     const std::string beside = platform::join(platform::exeDirectory(), "edifon.ini");
     if (platform::fileExists(beside)) return beside;
-    return platform::join(platform::appDataDir(), "edifon.ini");
+    // without a usable %APPDATA% the file goes beside the program, never into whatever the current folder is
+    const std::string data = platform::appDataDir();
+    return data.empty() ? beside : platform::join(data, "edifon.ini");
 }
 
 void fill(core::Ini& ini, const Settings& s) {
@@ -60,6 +63,10 @@ void fill(core::Ini& ini, const Settings& s) {
         ini.set("browser", key, s.browserFolders[i]);
     }
     ini.set("files", "folder", s.lastFolder);
+    ini.set("files", "projects", s.projectFolder);
+    ini.set("sound", "device", s.audioDevice);
+    ini.setInt("sound", "buffer", s.audioBufferMs);
+    ini.set("midi", "input", s.midiInput);
     ini.eraseSection("recent");
     for (std::size_t i = 0; i < s.recentFiles.size() && (int)i < kRecentCount; i++) {
         char key[16];
@@ -74,12 +81,16 @@ Settings& settings() {
     return g_settings;
 }
 
-std::string loadSettings() {
-    g_path = settingsPath();
+std::string loadSettings(const std::string& path) {
+    g_path = path.empty() ? settingsPath() : path;
+    g_ini = core::Ini();
     Settings s;
     std::vector<std::uint8_t> bytes;
     std::string error;
-    if (platform::readFile(g_path, &bytes, &error, 1024 * 1024)) {
+    g_unreadable = false;
+    if (!platform::readFile(g_path, &bytes, &error, 1024 * 1024)) {
+        g_unreadable = platform::fileExists(g_path);
+    } else {
         g_ini.load(std::string_view((const char*)bytes.data(), bytes.size()));
         s.look.theme = themeOf(g_ini.getString("look", "theme", "slate"));
         s.look.font = g_ini.getString("look", "font", "segoe") == "tahoma" ? ui::FontId::Tahoma : ui::FontId::Segoe;
@@ -105,11 +116,17 @@ std::string loadSettings() {
             if (!folder.empty()) s.browserFolders.push_back(folder);
         }
         s.lastFolder = g_ini.getString("files", "folder");
+        s.projectFolder = g_ini.getString("files", "projects");
+        s.audioDevice = g_ini.getString("sound", "device");
+        s.audioBufferMs = g_ini.getInt("sound", "buffer", 40);
+        if (s.audioBufferMs < 10) s.audioBufferMs = 10;
+        if (s.audioBufferMs > 500) s.audioBufferMs = 500;
+        s.midiInput = g_ini.getString("midi", "input");
         for (int i = 0; i < kRecentCount; i++) {
             char key[16];
             std::snprintf(key, sizeof key, "file%d", i);
-            const std::string path = g_ini.getString("recent", key);
-            if (!path.empty()) s.recentFiles.push_back(path);
+            const std::string recent = g_ini.getString("recent", key);
+            if (!recent.empty()) s.recentFiles.push_back(recent);
         }
     }
     g_settings = s;
@@ -120,6 +137,7 @@ std::string loadSettings() {
 
 bool saveSettings() {
     if (g_path.empty()) g_path = settingsPath();
+    if (g_unreadable) return false;
     fill(g_ini, g_settings);
     const std::string text = g_ini.serialise();
     if (text == g_lastWritten) return true;

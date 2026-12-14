@@ -1,0 +1,9 @@
+10 press f11
+20 move 1190 399
+22 click
+32 shot out/problems-fixall-applied.png
+34 key ctrl down
+35 press z
+36 key ctrl up
+46 shot out/problems-fixall-undone.png
+48 quit

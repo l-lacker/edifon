@@ -1,0 +1,11 @@
+10 press f9
+15 move 231 450
+16 down
+18 move 400 450
+20 move 620 450
+22 up
+30 shot out/song-wide.png
+32 move 300 400
+34 wheel -20
+40 shot out/song-wide-scrolled.png
+45 quit

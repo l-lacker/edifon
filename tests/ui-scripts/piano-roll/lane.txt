@@ -1,0 +1,34 @@
+# The lane under the notes: a velocity ramp over the first bar, the divider dragged up, then the Volume lane with a
+# curve drawn and part of it removed with the right button, then the Pan lane.
+5 move 330 735
+6 down
+8 move 400 725
+10 move 480 700
+12 move 560 690
+14 up
+16 shot pr_lane_1_velocity.png
+18 move 700 668
+19 down
+21 move 700 640
+23 move 700 620
+24 up
+26 shot pr_lane_2_divider.png
+28 move 880 400
+29 click
+33 shot pr_lane_3_menu.png
+35 move 880 457
+36 click
+40 move 330 715
+41 down
+43 move 400 700
+45 move 500 650
+47 move 600 670
+49 move 700 700
+51 up
+53 shot pr_lane_4_volume.png
+55 move 450 700
+56 down 1
+58 move 520 700
+60 up 1
+62 shot pr_lane_5_erased.png
+64 quit

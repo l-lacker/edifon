@@ -1,0 +1,25 @@
+# Ctrl+C on a selected clip, a click in the ruler at bar 4, Ctrl+V pastes there; Ctrl+wheel zooms, the wheel
+# scrolls the rows.
+3 press f5
+6 move 332 400
+7 click
+10 move 480 478
+11 down
+13 move 300 450
+14 up
+16 key ctrl down
+17 press c
+18 key ctrl up
+20 move 545 432
+21 click
+24 key ctrl down
+25 press v
+26 key ctrl up
+28 move 700 560
+29 key ctrl down
+30 wheel 2
+31 key ctrl up
+33 shot h1_paste_zoom.png
+35 wheel -2
+37 shot h2_scroll.png
+38 quit

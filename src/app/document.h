@@ -35,14 +35,16 @@ public:
     void cancelGesture();
     bool inGesture() const { return gesture_; }
 
-    bool canUndo() const { return index_ > 0; }
+    bool canUndo() const { return index_ > 0 || (gesture_ && gestureChanged_); }
     bool canRedo() const { return index_ + 1 < (int)history_.size(); }
     const char* undoLabel() const;  // what Undo would undo, or ""
     const char* redoLabel() const;
+    // During a gesture that has changed the song, undo and redo only cancel the gesture: what the hand is doing is
+    // the newest change, and the step before it stays.
     void undo();
     void redo();
 
-    bool modified() const { return index_ != savedIndex_ || savedLost_; }
+    bool modified() const { return index_ != savedIndex_ || savedLost_ || (gesture_ && gestureChanged_); }
     void markSaved();
 
     const std::string& path() const { return path_; }

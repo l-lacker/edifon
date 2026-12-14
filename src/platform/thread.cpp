@@ -45,7 +45,8 @@ void nameCurrentThread(const std::wstring& name) {
         HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
         FARPROC p = k ? GetProcAddress(k, "SetThreadDescription") : nullptr;
         if (!p && kb) p = GetProcAddress(kb, "SetThreadDescription");
-        return reinterpret_cast<SetDescription>(p);
+        // through void* because GCC warns about a direct cast between unrelated function pointer types
+        return reinterpret_cast<SetDescription>(reinterpret_cast<void*>(p));
     }();
     if (setDescription) setDescription(GetCurrentThread(), name.c_str());
 }

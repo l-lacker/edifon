@@ -283,8 +283,9 @@ static void loadFonts(FontId wanted) {
     addFallbacks(f.uiSize);
 
     const wchar_t* mono = gdiFontInstalled(L"Consolas") ? L"Consolas" : L"Lucida Console";
-    f.mono = addGdiFont(io.Fonts, mono, segoe ? 15.0f : 12.0f, 400);
-    addFallbacks(f.uiSize);
+    const float monoSize = segoe ? 15.0f : 12.0f;
+    f.mono = addGdiFont(io.Fonts, mono, monoSize, 400);
+    addFallbacks(monoSize);  // at the mono size: a merged font is scaled by its size over the main font's
     f.lcd = addGdiFont(io.Fonts, mono, f.lcdSize, 700);
 
     io.FontDefault = f.ui;

@@ -18,11 +18,18 @@ struct View {
     Tool tool = Tool::Draw;
     core::Tick snap = 120;  // grid step for drawing and moving, in ticks; 0 = off
 
+    // playlist: its own tool and snap, so that switching windows does not change what a click does
+    Tool playlistTool = Tool::Draw;
+    core::Tick playlistSnap = -1;  // ticks; -1 = one bar of the song's meter, 0 = off
+
     bool showBrowser = true;
     bool showChannels = true;
     bool showPianoRoll = true;
     bool showPlaylist = false;
     bool showSong = false;      // the Song window: title, artist, rights, the target
+    bool showEvents = false;    // the Events window: a channel's events as a list
+    bool showProblems = false;  // the Problems window: what the checks found
+    bool showVoice = false;     // the Voice window: the selected channel's voice
     bool showAbout = false;
     bool showSettings = false;
     bool showGallery = false;

@@ -1,17 +1,19 @@
 // Changing a song.
 //
-// A Song is copied and the copy is changed; the pieces behind shared pointers are cloned at the moment they are
-// first written to. These helpers do the cloning, keep the sorted orders the model promises, and are the only way
-// code should change a pattern or a part.
+// A Song is copied and the copy is changed; the pieces behind shared pointers are cloned when they are written to.
+// These helpers do the cloning, keep the sorted orders the model promises, and are the only way code should change
+// a pattern or a part. They clone on every call, shared or not, so a reference they return stays valid only until
+// the next call for the same pattern, and must not be kept across a copy of the Song (an undo step): writing
+// through it afterwards would change the copy too.
 #pragma once
 #include "core/model/song.h"
 
 namespace edifon::core {
 
-// A pattern of the song that may be written to: cloned if it is shared with another Song. The index must exist.
+// A pattern of the song that may be written to, cloned first. The index must exist.
 Pattern& editPattern(Song& song, int pattern);
 
-// The part of a channel in a pattern, created empty when there is none, cloned if shared.
+// The part of a channel in a pattern, created empty when there is none, cloned first (and its pattern with it).
 Part& editPart(Song& song, int pattern, int channel);
 
 // Puts a part's notes and events back into the promised order after free editing.

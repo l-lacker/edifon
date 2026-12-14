@@ -917,3 +917,31 @@ Mapi_Melody path on the older pairs; USER values other than 2.
 - Why USER 0 live MIDI is louder than USER 2 (4.3).
 - Pause/Restart, Phrase_*, converters 4, 9, 11, the Mapi_Phrase/Hvs/Stm/Din/Dtmf/Rec families: not exercised.
 - Mono output, other channel layouts: none found, not searched exhaustively.
+
+## 12. What building the engine host showed
+
+The engine of the program (`src/engine`: `Core` drives a pair in-process, `edifon-engine.exe` runs one Core per
+process, `Client` talks to a host) follows sections 1 to 8. What implementing it added, all measured with the
+debug and release builds of the program on this PC unless marked:
+
+- **Threads.** The host loads the DLLs, initialises them and renders on its one thread, which also reads the
+  commands between blocks. The only other thread in the host is the middleware's worker (1.8); with the SetEvent
+  guard of 2.3 it never runs the pump. Nothing in the DLLs needs a message loop or a window. A Core must stay on the
+  thread that opened it: the guard recognises the rendering thread by its id.
+- **Output equal to the reference** through the host: the 9 MA-5 and 3 MA-7 tones of the short list (2 s each) and
+  57 MA-5 and 27 MA-7 tones of the long list (whole tones with their tails), each loaded into a host that had played
+  the tones before it, give the reference renderers' lines exactly (`tests/engine/test_engine_host.cpp`,
+  `tests/data/engine/golden.txt`). The same with the MinGW build of the host.
+- **The reference renderers at hand do not play MIDI.** `edifon-ref/tools/polyfon-render/render-ma5.exe` and
+  `render-ma7.exe` answer every Standard MIDI File of the corpus with `load=-2016`: they predate polyfon's MIDI
+  support. The MIDI lines of the golden list therefore come from the engine-api harness of section 9, which drives the
+  original DLLs; the host gives the same lines.
+- **Timing** (release build, MinGW, GuitarMan, default lead of 6 blocks, a real-time reader on miniaudio's null
+  device with a 39 ms buffer): host start with the hash check of the DLLs 83 ms (debug build 160 to 480 ms); a load
+  0.7 ms, or 19 to 26 ms when the DLLs are initialised again first, which every load after the first one does (5.2);
+  the play command 0.3 ms; the first loud sample is read 15 ms after the play command, a seek is heard after 31 ms
+  (both flush what was rendered ahead), a live note 48 ms after it is sent (no flush: it waits behind the lead); the
+  device buffer adds its 39 ms to each. The host used 1.8 % of one core while playing (debug build 5 %). With the
+  main thread idle for 200 ms at a time over 5 s, the reader had no underrun: the sound path does not involve it.
+- **Restarting playback after an edit** therefore costs a load with re-initialisation (about 20 ms) and a start
+  (under 1 ms), and is heard after about one block plus the device buffer.

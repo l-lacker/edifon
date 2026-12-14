@@ -15,13 +15,10 @@
 # Options (cache variables):
 #   EDIFON_SSE2=OFF   ON adds -msse2 -mfpmath=sse: reproducible double maths and faster float code, but the program
 #                     then needs a CPU with SSE2 (Pentium 4 / Athlon 64 or later). OFF keeps plain i686 + x87 so
-#                     that Pentium III and Athlon XP machines run it. Owner decision; see the doc.
-#   EDIFON_PYTHON     Python used by edifon_compat_audit() (default: the edifon-ref venv, else python on PATH).
+#                     that Pentium III and Athlon XP machines run it. The owner chose OFF for the shipped build;
+#                     the preset mingw-i686-sse2 builds the other way so that the tests run both ways.
 #
-# A target gets the post-build import audit with
-#   edifon_compat_audit(<target>)
-# (defined at the end of this file). It fails the build when the executable imports anything that Windows XP SP3
-# or Windows 7 SP1 does not export, depends on a runtime DLL, or has a subsystem version above 5.01.
+# The compatibility audit of the built programs is a ctest test, set up by cmake/compat_audit.cmake.
 
 if(DEFINED EDIFON_MINGW_ROOT AND NOT EDIFON_MINGW_ROOT STREQUAL "")
   set(_edifon_root "${EDIFON_MINGW_ROOT}")
@@ -61,7 +58,13 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 #  NTDDI_VERSION         Windows XP SP3.
 set(_edifon_cflags "-march=i686 -mtune=generic -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -DNTDDI_VERSION=0x05010300")
 if(EDIFON_SSE2)
-  string(APPEND _edifon_cflags " -msse2 -mfpmath=sse")
+  # -fno-tree-vectorize -fno-tree-slp-vectorize: GCC 16 places thread_local variables in the native .tls section and
+  # assumes 16-byte alignment for large ones, but the Windows loader allocates each thread's TLS block with only
+  # 8-byte alignment. Auto-vectorised code then stores with movaps to a misaligned address and crashes (measured:
+  # doctest's thread_local objects, and a small repro; see docs/dev/toolchain.md). Scalar SSE maths is unaffected.
+  # -mstackrealign: Windows hands callbacks (thread start, window procedure, audio callback) a stack aligned to only
+  # 4 bytes; realigning keeps any 16-byte stack spill safe.
+  string(APPEND _edifon_cflags " -msse2 -mfpmath=sse -fno-tree-vectorize -fno-tree-slp-vectorize -mstackrealign")
 endif()
 set(CMAKE_C_FLAGS_INIT   "${_edifon_cflags}")
 set(CMAKE_CXX_FLAGS_INIT "${_edifon_cflags}")
@@ -76,34 +79,3 @@ set(_edifon_ldflags "-static -static-libgcc -static-libstdc++ -Wl,--major-subsys
 set(CMAKE_EXE_LINKER_FLAGS_INIT    "${_edifon_ldflags}")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${_edifon_ldflags}")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "${_edifon_ldflags}")
-
-# Post-build compatibility audit (tools/compat/audit.py).
-get_filename_component(_edifon_repo "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(EDIFON_COMPAT_AUDIT_SCRIPT "${_edifon_repo}/tools/compat/audit.py" CACHE FILEPATH "Compatibility audit script")
-if(NOT DEFINED EDIFON_PYTHON)
-  if(EXISTS "D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe")
-    set(EDIFON_PYTHON "D:/GitHub/edifon-ref/tools/venv/Scripts/python.exe" CACHE FILEPATH "Python with pefile")
-  else()
-    set(EDIFON_PYTHON "python" CACHE FILEPATH "Python with pefile")
-  endif()
-endif()
-
-if(NOT COMMAND edifon_compat_audit)
-  # edifon_compat_audit(<target> [BASELINES xp-sp3 win7-sp1])
-  # Runs the audit after every link of <target>. A violation fails the build step, so the target stays out of date
-  # and is linked and audited again on the next build.
-  function(edifon_compat_audit target)
-    cmake_parse_arguments(ARG "" "" "BASELINES" ${ARGN})
-    if(NOT ARG_BASELINES)
-      set(ARG_BASELINES xp-sp3 win7-sp1)
-    endif()
-    set(_b "")
-    foreach(b IN LISTS ARG_BASELINES)
-      list(APPEND _b --baseline ${b})
-    endforeach()
-    add_custom_command(TARGET ${target} POST_BUILD
-      COMMAND "${EDIFON_PYTHON}" -I "${EDIFON_COMPAT_AUDIT_SCRIPT}" ${_b} "$<TARGET_FILE:${target}>"
-      COMMENT "Compatibility audit of ${target} (${ARG_BASELINES})"
-      VERBATIM)
-  endfunction()
-endif()

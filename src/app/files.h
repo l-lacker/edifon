@@ -12,6 +12,9 @@ enum class FileKind { Unknown, Smaf, Midi, Project, Wave };
 // What a file is, by its first bytes, and by its name when the bytes do not say.
 FileKind sniffFile(const std::vector<std::uint8_t>& bytes, const std::string& path);
 
+// The kinds of file the document can be saved as.
+enum class SaveKind { Project, Midi };
+
 // A message for the user about something that went wrong: what happened, and what can be done.
 struct Problem {
     std::string title;    // one short sentence
@@ -21,6 +24,13 @@ struct Problem {
 
 // Opens a file as the document. False and a filled Problem when it cannot be opened.
 bool openDocument(App& app, const std::string& path, Problem* problem);
+
+// Writes the document to a file of a kind and, on success, makes that file the document's own (its path, "saved").
+bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* problem);
+// The kind a path's extension stands for; Project for anything unknown.
+SaveKind saveKindOf(const std::string& path);
+// Shows the system's Save dialog. Returns the chosen path (with its extension) or an empty string, and the kind.
+std::string askSavePath(const App& app, SaveKind* kind);
 
 // Asks for a file to be opened as the document at the start of the next frame (from a window, a drop, the
 // browser). The shell opens it and shows a problem box if it cannot be opened.

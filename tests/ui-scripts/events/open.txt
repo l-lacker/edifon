@@ -1,0 +1,3 @@
+10 press f10
+20 shot out/events-open.png
+22 quit

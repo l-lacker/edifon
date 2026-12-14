@@ -36,8 +36,111 @@ void openPath(App& a, const std::string& path) {
     if (!openDocument(a, path, &problem)) showProblem(problem);
 }
 
+// --- saving -------------------------------------------------------------------------------------------------------
+
+bool saveAs(App& a) {
+    SaveKind kind = SaveKind::Project;
+    const std::string path = askSavePath(a, &kind);
+    if (path.empty()) return false;
+    Problem problem;
+    if (saveDocument(a, path, kind, &problem)) return true;
+    showProblem(problem);
+    return false;
+}
+
+// Saves to the document's own file. A tune that has none yet, or that came from a kind of file Edifon cannot write
+// back yet, is asked for a name.
+bool saveCurrent(App& a) {
+    const std::string& path = a.doc.path();
+    const std::string ext = path.size() >= 4 ? path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.')) : std::string();
+    const bool writable = ext == ".edifon" || ext == ".mid" || ext == ".midi";
+    if (path.empty() || !writable) return saveAs(a);
+    Problem problem;
+    if (saveDocument(a, path, saveKindOf(path), &problem)) return true;
+    showProblem(problem);
+    return false;
+}
+
+// --- things that would lose unsaved changes ---------------------------------------------------------------------
+// New, Open and closing the window first ask what to do with a changed tune.
+
+enum class After { Nothing, Quit, New, Open };
+struct Pending {
+    After after = After::Nothing;
+    std::string path;
+    bool raise = false;
+};
+Pending g_pending;
+bool g_quit = false;
+
+void perform(App& a, After after, const std::string& path) {
+    if (after == After::Quit) g_quit = true;
+    else if (after == After::New) newTune(a);
+    else if (after == After::Open) openPath(a, path);
+}
+
+void attempt(App& a, After after, const std::string& path = std::string()) {
+    if (after == After::Open && path.empty()) return;
+    if (a.haveDocument && a.doc.modified()) {
+        g_pending.after = after;
+        g_pending.path = path;
+        g_pending.raise = true;
+    } else perform(a, after, path);
+}
+
+void unsavedBox(App& a) {
+    const Theme& t = theme();
+    char title[96];
+    std::snprintf(title, sizeof title, "%s###unsaved", TR("Edifon"));
+    if (g_pending.raise) {
+        ImGui::OpenPopup(title);
+        g_pending.raise = false;
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(px(440), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(14)));
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        char text[300];
+        std::snprintf(text, sizeof text, TR("Save the changes to %s?"), a.doc.title().c_str());
+        ImGui::PushFont(t.f.bold, 0.0f);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0, px(2)));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(TR("If you do not save, what you changed since the last save is lost."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, px(10)));
+        const float w = px(110);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - (w * 3 + px(6) * 2) - px(16));
+        bool close = false;
+        if (primaryButton(TR("Save"), ImVec2(w, 0))) {
+            close = true;
+            if (saveCurrent(a)) perform(a, g_pending.after, g_pending.path);
+        }
+        hint(TR("Save the tune, then go on"));
+        ImGui::SameLine(0, px(6));
+        if (button(TR("Don't save"), ImVec2(w, 0))) {
+            close = true;
+            perform(a, g_pending.after, g_pending.path);
+        }
+        hint(TR("Go on and lose the changes"));
+        ImGui::SameLine(0, px(6));
+        if (button(TR("Cancel"), ImVec2(w, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+        hint(TR("Go back to the tune"));
+        if (close) {
+            g_pending = Pending();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
+}
+
 void openWithDialog(App& a, bool midiOnly) {
-    openPath(a, askOpenPath(midiOnly));
+    attempt(a, After::Open, askOpenPath(midiOnly));
 }
 
 void togglePlay(App& a) {
@@ -103,21 +206,21 @@ void menuBar(App& a, bool* quit) {
         ImGui::Dummy(ImVec2(px(18.0f), 0));
     }
     if (ImGui::BeginMenu(TR("File"))) {
-        if (ImGui::MenuItem(TR("New"), "Ctrl+N")) newTune(a);
+        if (ImGui::MenuItem(TR("New"), "Ctrl+N")) attempt(a, After::New);
         if (ImGui::MenuItem(TR("Open..."), "Ctrl+O")) openWithDialog(a, false);
         if (ImGui::BeginMenu(TR("Open recent"), !settings().recentFiles.empty())) {
             const std::vector<std::string> recent = settings().recentFiles;
             for (const std::string& path : recent)
-                if (ImGui::MenuItem(path.c_str())) openPath(a, path);
+                if (ImGui::MenuItem(path.c_str())) attempt(a, After::Open, path);
             ImGui::EndMenu();
         }
-        ImGui::MenuItem(TR("Save"), "Ctrl+S", false, false);
-        ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, false);
+        if (ImGui::MenuItem(TR("Save"), "Ctrl+S", false, a.haveDocument)) saveCurrent(a);
+        if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Import MIDI..."))) openWithDialog(a, true);
         ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, false);
         ImGui::Separator();
-        if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) *quit = true;
+        if (ImGui::MenuItem(TR("Exit"), "Alt+F4")) attempt(a, After::Quit);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Edit"))) {
@@ -133,7 +236,10 @@ void menuBar(App& a, bool* quit) {
         ImGui::MenuItem(TR("Channels"), "F6", &a.view.showChannels);
         ImGui::MenuItem(TR("Piano roll"), "F7", &a.view.showPianoRoll);
         ImGui::MenuItem(TR("Playlist"), "F5", &a.view.showPlaylist);
+        ImGui::MenuItem(TR("Voice"), "F4", &a.view.showVoice);
         ImGui::MenuItem(TR("Song"), "F9", &a.view.showSong);
+        ImGui::MenuItem(TR("Events"), "F10", &a.view.showEvents);
+        ImGui::MenuItem(TR("Problems"), "F11", &a.view.showProblems);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
             Look l = look();
@@ -246,7 +352,7 @@ void toolbar(App& a) {
         hint(TR("Open: load a ringtone, a MIDI file or a project (Ctrl+O)"));
         ImGui::SameLine(0, gap);
         ImGui::BeginDisabled(!have);
-        iconButton("##save", Icon::Save);
+        if (iconButton("##save", Icon::Save)) saveCurrent(a);
         hint(TR("Save the tune (Ctrl+S)"));
         ImGui::EndDisabled();
         ImGui::SameLine(0, gap);
@@ -287,11 +393,23 @@ void toolbar(App& a) {
         lcd("##time", pos, 86, TR("TIME"));
         hint(TR("Position in the tune: minutes, seconds, milliseconds"));
         ImGui::SameLine(0, px(4));
-        float bpm = have ? (float)a.doc.song().time.bpmAt(0) : 120.0f;
+        // While dragging, the display keeps the unrounded value: read back from the rounded song every frame, a slow
+        // drag downwards (half a beat per pixel) rounded back up and never moved.
+        static float s_dragBpm = 0.0f;
+        static bool s_dragging = false;
+        float bpm = s_dragging ? s_dragBpm : (have ? (float)a.doc.song().time.bpmAt(0) : 120.0f);
         if (lcdDrag("##tempo", &bpm, 20, 400, 0.5f, "%.0f", 40, TR("TEMPO"))) {
-            if (!a.doc.inGesture()) a.doc.beginGesture("Change tempo");
-            a.doc.gestureEdit([&](core::Song& s) { s.time.setTempoBpm(0, std::floor(bpm + 0.5f)); });
+            const float rounded = std::floor(bpm + 0.5f);
+            if (ImGui::IsItemActive()) {
+                if (!a.doc.inGesture()) a.doc.beginGesture("Change tempo");
+                a.doc.gestureEdit([&](core::Song& s) { s.time.setTempoBpm(0, rounded); });
+            } else {
+                // the wheel: one step each, no drag that would end a gesture
+                a.doc.edit("Change tempo", [&](core::Song& s) { s.time.setTempoBpm(0, rounded); });
+            }
         }
+        s_dragging = ImGui::IsItemActive();
+        s_dragBpm = bpm;
         if (ImGui::IsItemDeactivated() && a.doc.inGesture()) a.doc.endGesture();
         hint(TR("Tempo in beats per minute: drag up or down"));
         ImGui::SameLine(0, px(10));
@@ -299,6 +417,8 @@ void toolbar(App& a) {
 
         ImGui::SameLine(0, px(6));
         chipButton(a, 78);
+        ImGui::SameLine(0, px(4));
+        problemsLight(a);
         ImGui::SameLine(0, px(6));
         lcd("##voices", "0/40", 50, TR("VOICES"));
         hint(TR("Voices sounding now, and the most this chip can play at once"));
@@ -325,6 +445,7 @@ void toolbar(App& a) {
             {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)")},
             {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)")},
             {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)")},
+            {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)")},
             {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)")},
         };
         const float avail = ImGui::GetWindowWidth() - (ImGui::GetItemRectMax().x - p0.x) - px(16);
@@ -399,17 +520,22 @@ void shortcuts(App& a) {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
     const bool ctrl = io.KeyCtrl;
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) newTune(a);
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) attempt(a, After::New);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) openWithDialog(a, false);
     if (!a.haveDocument) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) togglePlay(a);
+    if (ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) saveCurrent(a);
+    if (ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) saveAs(a);
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, true)) a.doc.undo();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, true)) a.doc.redo();
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) a.view.showPlaylist = !a.view.showPlaylist;
     if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) a.view.showChannels = !a.view.showChannels;
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) a.view.showPianoRoll = !a.view.showPianoRoll;
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) a.view.showBrowser = !a.view.showBrowser;
+    if (ImGui::IsKeyPressed(ImGuiKey_F4, false) && !io.KeyAlt) a.view.showVoice = !a.view.showVoice;
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) a.view.showSong = !a.view.showSong;
+    if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) a.view.showEvents = !a.view.showEvents;
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) a.view.showProblems = !a.view.showProblems;
 }
 
 }  // namespace
@@ -446,6 +572,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (!options.openPath.empty()) openPath(a, options.openPath);
     }
     bool quit = false;
+    if (frameTakeCloseRequest()) attempt(a, After::Quit);
     shortcuts(a);
     if (a.haveDocument) a.player.advance(a.doc.song(), a.view.songMode, a.view.pattern, seconds);
 
@@ -469,6 +596,9 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             ImGui::DockBuilderDockWindow("###pianoroll", bottom);
             ImGui::DockBuilderDockWindow("###playlist", bottom);
             ImGui::DockBuilderDockWindow("###song", left);
+            ImGui::DockBuilderDockWindow("###events", bottom);
+            ImGui::DockBuilderDockWindow("###problems", bottom);
+            ImGui::DockBuilderDockWindow("###voice", bottom);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpaceOverViewport(dock, vp);
@@ -477,29 +607,33 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         if (a.view.showPlaylist) playlistWindow(a, &a.view.showPlaylist);
         if (a.view.showPianoRoll) pianoRollWindow(a, &a.view.showPianoRoll);
         if (a.view.showSong) songWindow(a, &a.view.showSong);
+        if (a.view.showEvents) eventsWindow(a, &a.view.showEvents);
+        if (a.view.showProblems) problemsWindow(a, &a.view.showProblems);
+        if (a.view.showVoice) voiceWindow(a, &a.view.showVoice);
     } else {
         std::string recentPath;
         const StartChoice choice = startPage(&recentPath);
         if (choice == StartChoice::New) newTune(a);
         else if (choice == StartChoice::Open) openWithDialog(a, false);
         else if (choice == StartChoice::ImportMidi) openWithDialog(a, true);
-        else if (choice == StartChoice::Recent) openPath(a, recentPath);
+        else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
     }
     if (a.view.showGallery) galleryWindow(&a.view.showGallery);
     {
         const std::vector<std::string> dropped = frameTakeDroppedFiles();
-        if (!dropped.empty()) openPath(a, dropped[0]);
-        openPath(a, takeOpenRequest());
+        if (!dropped.empty()) attempt(a, After::Open, dropped[0]);
+        attempt(a, After::Open, takeOpenRequest());
     }
     if (a.view.showAbout) aboutBox(&a.view.showAbout);
     if (a.view.showSettings) settingsDialog(a, &a.view.showSettings);
+    unsavedBox(a);
     problemBox();
     if (!frameIsMaximized()) {
         // the window's own outline, since no system frame draws one
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         ImGui::GetForegroundDrawList()->AddRect(vp->Pos, vp->Pos + vp->Size, frameIsActive() ? mix(theme().c.outline, theme().c.edgeLight, 0.35f) : theme().c.outline);
     }
-    return !quit;
+    return !quit && !g_quit;
 }
 
 }  // namespace edifon::app

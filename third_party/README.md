@@ -9,7 +9,14 @@ Everything here is vendored as released; local changes, if any, are listed per l
 | doctest | 2.5.x | d44d4f6e66232d716af82f00a063759e9d0e50d6 | MIT (doctest/LICENSE.txt) | unit tests |
 | stb_image, stb_image_write | head of 2026-12-11 | 21866938dc8288aec83f31bb02e655a0d3847cd7 | MIT or public domain (stb/LICENSE) | PNG and other images |
 
-Local changes: none.
+Local changes:
+
+| Library | File | Change | Why |
+| --- | --- | --- | --- |
+| Dear ImGui | `imgui/backends/imgui_impl_win32.cpp` | `ImGui_ImplWin32_EnableAlphaCompositing()` finds `DwmIsCompositionEnabled`, `DwmGetColorizationColor` and `DwmEnableBlurBehindWindow` with `LoadLibraryA("dwmapi.dll")` / `GetProcAddress` instead of importing them; `ImGui_ImplWin32_EnableDpiAwareness()` finds `SetProcessDPIAware` the same way instead of calling it only when `_WIN32_WINNT >= 0x0600`. Both places are marked "Edifon patch". | An import of `dwmapi.dll` stops the program from loading on Windows XP, where that DLL does not exist; and with our `_WIN32_WINNT=0x0501` the original code never made Vista and 7 DPI aware. See docs/dev/toolchain.md. |
+
+When ImGui is updated, apply the same change again (the diff is small: `git diff` of that file against the release)
+and check with `tools/compat/audit.py` that `edifon.exe` imports nothing from `dwmapi.dll`.
 
 ## Data taken into the source tree
 

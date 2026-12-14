@@ -241,6 +241,49 @@ int ma2DrumKit(const Channel& ch, const VoiceRef& r) {
     return ch.role == ChannelRole::Drums ? 0 : -1;
 }
 
+// A voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's.
+bool defaultVoiceAt(const Song& song, const SmafExportOptions& options, bool handy, int g, const VoiceRef& r, int key, Voice* v) {
+    // MA-2: a MIDI file for the MA-2 tools selects the user banks with MSB 122 (melody) and 123 (drums), LSB the
+    // bank (GL ATS-MA3 L781); the MA-2 file numbers them 0..9 and 128 + kit (smaf-voices.md 3.1)
+    int bank = r.bankMsb;
+    if (handy && (r.bankMsb == 122 || r.bankMsb == 0)) bank = r.bankLsb;
+    if (handy && r.bankMsb == 123) bank = 0x80 + r.bankLsb;
+    if (options.defaultVoices != nullptr)
+        for (const Voice& d : *options.defaultVoices) {
+            const bool drumKit = handy ? (bank & 0x80) != 0 : r.bankMsb == 0x7D;
+            if (d.place.bankMsb != bank || (!handy && d.place.bankLsb != r.bankLsb)) continue;
+            if (handy ? d.place.program != (drumKit ? key : r.program) : (d.place.program != r.program || (drumKit && d.place.key != key))) continue;
+            *v = d;
+            return true;
+        }
+    return options.defaultVoice && options.defaultVoice(song.target.chip, g, r, v);
+}
+
+// MA-2, a new file: the drum notes (channel, key) that have no voice because the kit has none for the key (its keys
+// are 24 to 84, kMa2DrumKeyLow). They are left out, with convert.smaf.dropped, instead of stopping the save; a kit of
+// which the default set has no key at all (no voices folder) is left to convert.smaf.no_voice.
+// Every channel of the song is looked at: the first track's setup data holds the voices of all of them.
+std::set<std::pair<int, int>> ma2SilentDrumKeys(const Song& song, const std::vector<FlatChannel>& flat, const SmafExportOptions& options) {
+    std::set<std::pair<int, int>> out;
+    if (options.defaultVoices == nullptr && !options.defaultVoice) return out;
+    for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
+        const Channel& chan = song.channels[(std::size_t)g];
+        if (chan.role == ChannelRole::Audio) continue;
+        const int kit = ma2DrumKit(chan, chan.voice);
+        if (kit < 0 || flat[(std::size_t)g].notes.empty()) continue;
+        Voice v;
+        bool kitThere = false;
+        for (int key = kMa2DrumKeyLow; key <= kMa2DrumKeyHigh && !kitThere; key++)
+            kitThere = defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, (std::uint8_t)key), key, &v);
+        if (!kitThere) continue;
+        std::set<int> keys;
+        for (const Note& n : flat[(std::size_t)g].notes) keys.insert(n.key);
+        for (int key : keys)
+            if (!defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, (std::uint8_t)key), key, &v)) out.insert(std::make_pair(g, key));
+    }
+    return out;
+}
+
 struct Builder {
     const Song& song;
     const std::vector<FlatChannel>& flat;
@@ -253,6 +296,7 @@ struct Builder {
     std::vector<Item> items;
     std::size_t counter = 0;
     const SourceFile* source = nullptr;  // the song's source file: starting state events, octave shifts, NOPs, order
+    std::set<std::pair<int, int>> silentDrumKeys;  // MA-2: (channel, key) of drum notes without a voice, left out
 
     bool handy() const { return spec.format == smaf::kFormatHandyPhone; }
     bool ma7() const { return spec.format == smaf::kFormatMa7; }
@@ -503,6 +547,10 @@ struct Builder {
             const int drumKit = handy() && source == nullptr ? ma2DrumKit(ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
             int lastDrumKey = -1;
             for (const Note& n : f.notes) {
+                if (drumKit >= 0 && silentDrumKeys.count(std::make_pair(g, (int)n.key)) != 0) {
+                    dropped->add("drum notes on keys the MA-2 drum kits have no sound for (they have 24 to 84)");
+                    continue;
+                }
                 const std::int64_t start = ticks(n.start);
                 if (drumKit >= 0 && n.key != lastDrumKey) {
                     addVoice(start, k, VoiceRef::preset((std::uint8_t)(0x80 + drumKit), 0, n.key));
@@ -829,6 +877,9 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                     std::int64_t* largestMove, std::size_t* clampedGates, const EventRank* rank, const SourceFile* source) {
     TrackOut out;
     Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source};
+    std::set<std::pair<int, int>> silentDrumKeys;
+    if (spec.format == smaf::kFormatHandyPhone && source == nullptr) silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
+    b.silentDrumKeys = silentDrumKeys;
     b.build();
     // the source track's NOPs, where the time base is the same (SourceTrack::nops)
     if (source != nullptr && spec.source != nullptr && spec.source->timebase == timebase && !spec.source->nops.empty()) {
@@ -1135,22 +1186,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     std::set<int> written;
     std::set<int> wavesWritten;  // wave IDs of wavetable samples written
     // a voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's
-    auto defaultAt = [&](int g, const VoiceRef& r, int key, Voice* v) {
-        // MA-2: a MIDI file for the MA-2 tools selects the user banks with MSB 122 (melody) and 123 (drums), LSB the
-        // bank (GL ATS-MA3 L781); the MA-2 file numbers them 0..9 and 128 + kit (smaf-voices.md 3.1)
-        int bank = r.bankMsb;
-        if (handy && (r.bankMsb == 122 || r.bankMsb == 0)) bank = r.bankLsb;
-        if (handy && r.bankMsb == 123) bank = 0x80 + r.bankLsb;
-        if (options.defaultVoices != nullptr)
-            for (const Voice& d : *options.defaultVoices) {
-                const bool drumKit = handy ? (bank & 0x80) != 0 : r.bankMsb == 0x7D;
-                if (d.place.bankMsb != bank || (!handy && d.place.bankLsb != r.bankLsb)) continue;
-                if (handy ? d.place.program != (drumKit ? key : r.program) : (d.place.program != r.program || (drumKit && d.place.key != key))) continue;
-                *v = d;
-                return true;
-            }
-        return options.defaultVoice && options.defaultVoice(song.target.chip, g, r, v);
-    };
+    auto defaultAt = [&](int g, const VoiceRef& r, int key, Voice* v) { return defaultVoiceAt(song, options, handy, g, r, key, v); };
     auto voiceMessage = [&](int index) -> Bytes {
         if (index < 0 || index >= (int)song.voices.size() || !song.voices[(std::size_t)index]) return Bytes();
         Voice v = *song.voices[(std::size_t)index];
@@ -1229,7 +1265,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 const Channel& chan = song.channels[(std::size_t)g];
                 const int kit = ma2DrumKit(chan, chan.voice);
                 if (kit >= 0) {
-                    for (const Note& n : flat[(std::size_t)g].notes) refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, n.key));
+                    for (const Note& n : flat[(std::size_t)g].notes)
+                        if (silentDrumKeys.count(std::make_pair(g, (int)n.key)) == 0) refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, n.key));
                 } else {
                     refs.push_back(chan.voice);
                     for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);

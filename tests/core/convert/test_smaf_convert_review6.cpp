@@ -14,6 +14,7 @@
 #include "core/gfx/gtr_edit.h"
 #include "core/model/edit.h"
 #include "core/model/sample.h"
+#include "core/model/voice.h"
 #include "core/check/check.h"
 #include "core/smaf/container.h"
 #include "core/smaf/voice_msg.h"
@@ -239,6 +240,64 @@ TEST_CASE("review 6, 2: setup data of more messages than any file needs is split
         if (s && s->use == Sample::Use::VoiceWave) waves++;
     CHECK(waves == 128);
     CHECK(exportSmaf(song, SmafExportOptions(), nullptr) == file);
+}
+
+TEST_CASE("review 6, 12: MA-2 drum notes on keys the kits have no sound for are left out, and the check says so") {
+    Target t;
+    t.chip = edifon::core::Chip::MA2;
+    Song s = makeEmptySong(t);
+    s.channels[9].role = ChannelRole::Drums;
+    s.channels[9].voice = VoiceRef::preset(123, 0, 0);
+    int at = 0;
+    for (int key : {36, 38, 87, 36}) {
+        Note n;
+        n.start = (Tick)(at++ * 240);
+        n.length = 120;
+        n.key = (std::uint8_t)key;
+        addNote(editPart(s, 0, 9), n);
+    }
+    // a default set with the kit's keys 24 to 84, as fm_temp.vma has them
+    std::vector<Voice> defaults;
+    for (int key = kMa2DrumKeyLow; key <= kMa2DrumKeyHigh; key++) {
+        Voice v = makeVoice(edifon::core::Chip::MA2, VoiceKind::Fm, 2);
+        v.place.bankMsb = 0x80;
+        v.place.bankLsb = 0;
+        v.place.program = (std::uint8_t)key;
+        defaults.push_back(v);
+    }
+    SmafExportOptions o;
+    o.defaultVoices = &defaults;
+    Findings f;
+    const Bytes file = exportSmaf(s, o, &f);
+    for (const Finding& x : f.all())
+        if (x.severity == Severity::Error) MESSAGE(x.code << ": " << x.detail);
+    CHECK(!f.hasErrors());
+    REQUIRE(!file.empty());
+    bool told = false;
+    for (const Finding& x : f.all())
+        if (x.code == "convert.smaf.dropped" && x.detail.find("drum notes on keys") != std::string::npos) told = true;
+    CHECK(told);
+    const Song back = importSmaf(ByteSpan(file), SmafImportOptions(), nullptr);
+    std::size_t notes = 0;
+    for (const FlatChannel& fc : flatten(back)) notes += fc.notes.size();
+    CHECK(notes == 3);
+    // the check: one issue for the channel, its fix removes the note
+    int issues = 0;
+    for (const Issue& is : checkSong(s))
+        if (is.code == "check.voices.drum_key") {
+            issues++;
+            CHECK(is.found == 1);
+            REQUIRE(is.fix.apply);
+            const Song fixed = is.fix.apply(s);
+            CHECK(flatten(fixed)[9].notes.size() == 3);
+        }
+    CHECK(issues == 1);
+    // no voice of the kit at all (no voices folder): the save still stops, as before
+    std::vector<Voice> none;
+    o.defaultVoices = &none;
+    Findings g;
+    exportSmaf(s, o, &g);
+    CHECK(hasFinding(g, "convert.smaf.no_voice"));
 }
 
 TEST_CASE("review 6, 7: a graphics track of another number than 0 is the one replaced") {

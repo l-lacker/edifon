@@ -177,6 +177,46 @@ void ruleSamples(Context& c) {
             }
         }
     }
+    // MA-2: a drum channel of a new file plays one voice of the default set per key, and the MA-2 drum kits have keys
+    // 24 to 84 only (fm_temp.vma: 61 voices in each of its two kits, the other places hold a silent placeholder;
+    // read with edifon-cli voice-info). A note on another key has no voice, so the exporter leaves it out (smaf_export.h
+    // convert.smaf.dropped). A file of MA-2 keeps its own program changes and is not counted.
+    if (c.on("check.voices") && chip == Chip::MA2 && (song.source == nullptr || song.source->generation != smaf::Generation::MA2)) {
+        for (int ch = 0; ch < c.channelCount() && ch < (int)c.flat.size(); ch++) {
+            const Channel& chan = song.channels[(std::size_t)ch];
+            if (chan.role == ChannelRole::Audio) continue;
+            const VoiceRef& v = chan.voice;
+            const bool kit = v.source == VoiceRef::Source::Preset && (v.bankMsb == 123 || v.bankMsb == 125 || (v.bankMsb & 0x80) != 0 || chan.role == ChannelRole::Drums);
+            if (!kit) continue;
+            long long outside = 0;
+            Tick first = -1;
+            int firstKey = -1;
+            for (const Note& n : c.flat[(std::size_t)ch].notes)
+                if (n.key < kMa2DrumKeyLow || n.key > kMa2DrumKeyHigh) {
+                    if (outside++ == 0) {
+                        first = n.start;
+                        firstKey = n.key;
+                    }
+                }
+            if (outside == 0) continue;
+            Issue& is = c.add(CheckSeverity::Warning, "check.voices.drum_key",
+                              "Channel {0} plays {1} drum {1#note|notes} on keys the MA-2 drum kits have no sound for (they have keys 24 to 84); {1#it is|they are} left out of the file.",
+                              {num(ch + 1), num(outside)});
+            is.place = c.placeAt(ch, first, firstKey);
+            is.found = outside;
+            is.fix.description = "Remove these notes";
+            is.fix.apply = [ch](const Song& in) {
+                Song out = in;
+                forEachPart(out, ch, [](Part& part) {
+                    std::vector<int> drop;
+                    for (std::size_t i = 0; i < part.notes.size(); i++)
+                        if (part.notes[i].key < kMa2DrumKeyLow || part.notes[i].key > kMa2DrumKeyHigh) drop.push_back((int)i);
+                    removeNotes(part, drop);
+                });
+                return out;
+            };
+        }
+    }
     // the parts of a SMAF the song came from that a file of another chip cannot hold
     if (c.on("check.source") && song.source != nullptr) {
         const SourceFile& src = *song.source;

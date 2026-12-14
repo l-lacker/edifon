@@ -530,7 +530,7 @@ std::vector<Voice> defaultVoices(const Target& target, VoiceCatalogue& catalogue
         const VoicePlace& p = f.voices[i].place;
         bool take;
         // MA-2: banks 0 and 1 (the 2-op and 4-op General MIDI sets) and drum kits 0 and 1, keys 24..84
-        if (target.chip == Chip::MA2) take = p.bankMsb <= 1 || ((p.bankMsb == 0x80 || p.bankMsb == 0x81) && p.program >= 24 && p.program <= 84);
+        if (target.chip == Chip::MA2) take = p.bankMsb <= 1 || ((p.bankMsb == 0x80 || p.bankMsb == 0x81) && p.program >= kMa2DrumKeyLow && p.program <= kMa2DrumKeyHigh);
         else take = (p.bankMsb == 0x7C && p.bankLsb == 0) || (p.bankMsb == 0x7D && p.bankLsb == 0 && p.program <= 1);
         if (!take) continue;
         if (target.chip == Chip::MA7) {

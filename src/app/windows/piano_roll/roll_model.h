@@ -466,4 +466,12 @@ inline NoteBounds noteBounds(const std::vector<Note>& notes) {
     return b;
 }
 
+// The same for the notes that sound somewhere in [from, to): what a view of those ticks shows.
+inline NoteBounds noteBoundsIn(const std::vector<Note>& notes, Tick from, Tick to) {
+    std::vector<Note> inside;
+    for (const Note& n : notes)
+        if (n.start < to && n.end() > from) inside.push_back(n);
+    return noteBounds(inside);
+}
+
 }  // namespace edifon::app::roll

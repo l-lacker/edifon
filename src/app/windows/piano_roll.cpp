@@ -1370,9 +1370,14 @@ void editor(State& st, Ctx c) {
         cv.placed = true;
         cv.placedHeight = L.grid.GetHeight();
         const roll::NoteBounds b = roll::noteBounds(*c.notes);
-        const double mid = b.any ? (double)(b.low + b.high + 1) * 0.5 : 66.0;
-        cv.top = ui::clampTop(mid + visibleKeys * 0.5, visibleKeys);
         cv.origin = b.any ? (double)ui::barFloor(c.meter, (double)b.first) : 0.0;
+        axes();
+        // the keys of the notes in the first view, not of the whole channel: a channel that goes far up and down
+        // later would otherwise open on the empty keys between (GuitarMan.mmf, channel 8)
+        const roll::NoteBounds seen = roll::noteBoundsIn(*c.notes, (Tick)cv.origin, (Tick)std::ceil(cv.origin + ta.ticksFor(L.grid.GetWidth())));
+        const roll::NoteBounds& keys = seen.any ? seen : b;
+        const double mid = keys.any ? (double)(keys.low + keys.high + 1) * 0.5 : 66.0;
+        cv.top = ui::clampTop(mid + visibleKeys * 0.5, visibleKeys);
         axes();
     }
 

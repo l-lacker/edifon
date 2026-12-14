@@ -56,12 +56,13 @@ void Document::edit(const char* label, const std::function<void(core::Song&)>& c
     push(std::move(next), label);
 }
 
-void Document::beginGesture(const char* label) {
+std::uint64_t Document::beginGesture(const char* label) {
     if (gesture_) endGesture();
     gesture_ = true;
     gestureChanged_ = false;
     gestureBase_ = current_;
     gestureLabel_ = label != nullptr ? label : "";
+    return ++gestureSerial_;
 }
 
 void Document::gestureEdit(const std::function<void(core::Song&)>& change) {

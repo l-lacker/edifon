@@ -54,8 +54,10 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         drawEtchedH(ImGui::GetWindowDrawList(), p.x, p.x + columnW, p.y);
         ImGui::Dummy(ImVec2(columnW, px(6.0f)));
     }
-    const float rowH = t.rowHeight * 2.0f + px(8.0f);
     const float buttonW = px(104.0f);
+    // in a narrow column (beside the browser at 150 percent) the buttons go under the words instead of over them
+    const bool stacked = columnW - 2.0f * buttonW - px(30.0f) < px(220.0f);
+    const float rowH = t.rowHeight * (stacked ? 3.0f : 2.0f) + px(stacked ? 12.0f : 8.0f);
     bool askConfirm = false;
     for (std::size_t i = 0; i < list.size(); i++) {
         const recovery::Entry& e = list[i];
@@ -63,7 +65,7 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(at, ImVec2(at.x + columnW, at.y + rowH), withAlpha(t.c.raised, 0.55f), t.rounding);
-        const float textW = columnW - 2.0f * buttonW - px(30.0f);
+        const float textW = stacked ? columnW - px(16.0f) : columnW - 2.0f * buttonW - px(30.0f);
         const std::string title = e.title.empty() ? std::string(TR("Untitled")) : e.title;
         std::string second;
         if (e.damaged) second = TR("This copy cannot be read.");
@@ -79,7 +81,7 @@ void recoveryBlock(float columnW, RecoveryChoice* out) {
         dl->AddText(ImVec2(at.x + px(8.0f) + titleW + px(12.0f), y1), t.c.textDim, timeText(e.savedMillis).c_str());
         dl->AddText(ImVec2(at.x + px(8.0f), y2), e.damaged ? t.c.bad : t.c.textDim, second.c_str());
         dl->PopClipRect();
-        const float by = at.y + std::floor((rowH - t.rowHeight) * 0.5f);
+        const float by = stacked ? at.y + rowH - t.rowHeight - px(5.0f) : at.y + std::floor((rowH - t.rowHeight) * 0.5f);
         ImGui::SetCursorScreenPos(ImVec2(at.x + columnW - 2.0f * buttonW - px(10.0f), by));
         if (!e.damaged) {
             if (primaryButton(TR("Open it"), ImVec2(buttonW, 0))) {
@@ -145,7 +147,7 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
                                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
     if (ImGui::Begin("##start", nullptr, flags)) {
-        const float columnW = px(520.0f);
+        float columnW = px(520.0f);
         const float contentH = px(480.0f) + recoveryBlockHeight();
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         float x0 = std::floor((avail.x - columnW) * 0.5f);
@@ -154,7 +156,11 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         if (const ImGuiWindow* browser = ImGui::FindWindowByName("###browser")) {
             if (browser->WasActive && !browser->Hidden) {
                 const float left = std::max(0.0f, browser->Pos.x + browser->Size.x + px(12.0f) - vp->WorkPos.x);
-                if (x0 < left) x0 = left + std::max(0.0f, std::floor((avail.x - left - columnW) * 0.5f));
+                if (x0 < left) {
+                    // beside a wide browser (1024x720 at 150 percent) the column narrows rather than run off the window
+                    columnW = std::floor(std::min(columnW, std::max(px(300.0f), avail.x - left - px(16.0f))));
+                    x0 = left + std::max(0.0f, std::floor((avail.x - left - columnW) * 0.5f));
+                }
             }
         }
         float y0 = std::floor((avail.y - contentH) * 0.42f);
@@ -169,19 +175,19 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         ImGui::Dummy(ImVec2(0, px(10.0f)));
 
         if (recovery != nullptr) recoveryBlock(columnW, recovery);
-        if (actionRow("##open", Icon::Open, TR("Open a ringtone..."), TR("Listen to an MMF file, look inside it, change it."), 520)) choice = StartChoice::Open;
+        if (actionRow("##open", Icon::Open, TR("Open a ringtone..."), TR("Listen to an MMF file, look inside it, change it."), columnW / t.scale)) choice = StartChoice::Open;
         hint(TR("Open an MMF, a MIDI file or an Edifon project (Ctrl+O)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##midi", Icon::Note, TR("Turn a MIDI file into a ringtone..."), TR("Choose the phone's chip, pick the voices, save an MMF."), 520)) choice = StartChoice::ImportMidi;
+        if (actionRow("##midi", Icon::Note, TR("Turn a MIDI file into a ringtone..."), TR("Choose the phone's chip, pick the voices, save an MMF."), columnW / t.scale)) choice = StartChoice::ImportMidi;
         hint(TR("Import a Standard MIDI File and fit it to a chip"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##sound", Icon::Wave, TR("Make a ringtone from a sound..."), TR("A recording or a song as a file: keep the part you like, pick the chip, make a tune."), 520)) choice = StartChoice::SoundTune;
+        if (actionRow("##sound", Icon::Wave, TR("Make a ringtone from a sound..."), TR("A recording or a song as a file: keep the part you like, pick the chip, make a tune."), columnW / t.scale)) choice = StartChoice::SoundTune;
         hint(TR("Turn a WAV, FLAC or MP3 file into a ringtone"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), TR("Start with an empty pattern and the chip's own voices."), 520)) choice = StartChoice::New;
+        if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), TR("Start with an empty pattern and the chip's own voices."), columnW / t.scale)) choice = StartChoice::New;
         hint(TR("Start an empty tune (Ctrl+N)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##batch", Icon::Playlist, TR("Convert many files..."), TR("MMF, MIDI and audio files, a folder at a time."), 520)) choice = StartChoice::Batch;
+        if (actionRow("##batch", Icon::Playlist, TR("Convert many files..."), TR("MMF, MIDI and audio files, a folder at a time."), columnW / t.scale)) choice = StartChoice::Batch;
         hint(TR("Convert, check or change many files in one go"));
 
         ImGui::Dummy(ImVec2(0, px(12.0f)));

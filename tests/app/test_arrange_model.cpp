@@ -264,3 +264,20 @@ TEST_CASE("numbers are read as people type them") {
     CHECK(meterDenominatorOk(8));
     CHECK_FALSE(meterDenominatorOk(6));
 }
+
+TEST_CASE("opening a clip's pattern shows a channel that plays in it") {
+    core::Song s = core::makeEmptySong(core::Target());
+    const int second = core::addPattern(s, "B");
+    core::Note n;
+    n.start = 0;
+    n.length = 480;
+    core::addNote(core::editPart(s, 0, 2), n);
+    core::addNote(core::editPart(s, second, 5), n);
+    core::addNote(core::editPart(s, second, 9), n);
+    CHECK(channelToShow(s, 0, 2) == 2);   // the current channel plays: it stays
+    CHECK(channelToShow(s, second, 2) == 5);  // it does not: the first that does
+    CHECK(channelToShow(s, second, 9) == 9);
+    core::editPart(s, second, 1);  // an empty part does not count
+    CHECK(channelToShow(s, second, 1) == 5);
+    CHECK(channelToShow(s, 40, 3) == 3);  // no such pattern
+}

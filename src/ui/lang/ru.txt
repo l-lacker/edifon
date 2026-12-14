@@ -3152,3 +3152,5 @@ The tune is too long to split into sections. = Мелодия слишком д�
 Muted clips (%d) and patterns that no clip plays (%d) do not sound, so they are left out. = Выключенные клипы (%d) и паттерны, которые не стоят ни в одном клипе (%d), не звучат, поэтому они не войдут.
 Add a drum line = добавление строки ударных
 While the tune plays, show the pattern of the clip that plays and keep its playing bar in view = Пока мелодия играет, показывать паттерн звучащего клипа и держать звучащий такт на виду
+%s: drag to move the selected clips (Shift copies), double-click opens the pattern, right-click deletes = %s: перетащите, чтобы переместить выделенные клипы (с Shift копируются); двойной щелчок открывает паттерн, правая кнопка удаляет
+%s: drag to move the clip (Shift copies), double-click opens the pattern, right-click deletes = %s: перетащите, чтобы переместить клип (с Shift копируется); двойной щелчок открывает паттерн, правая кнопка удаляет

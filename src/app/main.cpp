@@ -36,6 +36,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/crash.h"
+#include "platform/time.h"
 #include "platform/win32_util.h"
 #include "ui/i18n.h"
 #include "ui/theme.h"
@@ -246,6 +247,9 @@ void resetDevice() {
     ImGui_ImplDX9_InvalidateDeviceObjects();
     const HRESULT hr = g_device->Reset(&g_present);
     if (hr == D3DERR_INVALIDCALL) IM_ASSERT(0);
+    // A reset fails while the device is lost (a locked screen, a remote session taking over): try again once
+    // TestCooperativeLevel says it can be reset.
+    if (FAILED(hr)) g_deviceLost = true;
     ImGui_ImplDX9_CreateDeviceObjects();
 }
 
@@ -277,6 +281,34 @@ bool saveBackBuffer(const std::wstring& path) {
     }
     back->Release();
     return ok;
+}
+
+// A maximised window that covers the whole monitor leaves an auto-hide taskbar no pixel to wake up on, so it could
+// never be shown again. When the work area is the whole monitor, give back one pixel on the edge where such a bar
+// lives.
+void leaveRoomForAutoHideBar(HMONITOR monitor, const MONITORINFO& mi, RECT* r) {
+    if (!EqualRect(&mi.rcWork, &mi.rcMonitor)) return;
+    APPBARDATA state;
+    ZeroMemory(&state, sizeof state);
+    state.cbSize = sizeof state;
+    if ((SHAppBarMessage(ABM_GETSTATE, &state) & ABS_AUTOHIDE) == 0) return;
+    const UINT kGetAutoHideBarEx = 0x0000000B;  // ABM_GETAUTOHIDEBAREX, Windows 8 and later; older ones answer null
+    const UINT edges[4] = {ABE_BOTTOM, ABE_TOP, ABE_LEFT, ABE_RIGHT};
+    for (UINT edge : edges) {
+        APPBARDATA q;
+        ZeroMemory(&q, sizeof q);
+        q.cbSize = sizeof q;
+        q.uEdge = edge;
+        q.rc = mi.rcMonitor;
+        HWND bar = (HWND)SHAppBarMessage(kGetAutoHideBarEx, &q);
+        if (bar == nullptr) bar = (HWND)SHAppBarMessage(ABM_GETAUTOHIDEBAR, &q);  // the primary monitor's only
+        if (bar == nullptr || MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST) != monitor) continue;
+        if (edge == ABE_BOTTOM) r->bottom -= 1;
+        else if (edge == ABE_TOP) r->top += 1;
+        else if (edge == ABE_LEFT) r->left += 1;
+        else r->right -= 1;
+        return;
+    }
 }
 
 LRESULT hitTest(HWND hwnd, LPARAM lParam) {
@@ -319,7 +351,11 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     MONITORINFO mi;
                     ZeroMemory(&mi, sizeof mi);
                     mi.cbSize = sizeof mi;
-                    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) p->rgrc[0] = mi.rcWork;
+                    const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    if (GetMonitorInfoW(monitor, &mi)) {
+                        p->rgrc[0] = mi.rcWork;
+                        leaveRoomForAutoHideBar(monitor, mi, &p->rgrc[0]);
+                    }
                 }
                 return 0;
             }
@@ -356,9 +392,21 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_resizeHeight = (UINT)HIWORD(lParam);
             return 0;
         case WM_GETMINMAXINFO: {
+            // 640 by 420 at 100 %, more on a display of a larger scale, where the same layout needs more pixels
             MINMAXINFO* mm = (MINMAXINFO*)lParam;
-            mm->ptMinTrackSize.x = 640;
-            mm->ptMinTrackSize.y = 420;
+            float dpi = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
+            if (dpi < 1.0f) dpi = 1.0f;
+            LONG minW = (LONG)(640.0f * dpi), minH = (LONG)(420.0f * dpi);
+            MONITORINFO mi;
+            ZeroMemory(&mi, sizeof mi);
+            mi.cbSize = sizeof mi;
+            if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+                // never more than the screen has: a small screen at a large scale must still take the window
+                if (minW > mi.rcWork.right - mi.rcWork.left) minW = mi.rcWork.right - mi.rcWork.left;
+                if (minH > mi.rcWork.bottom - mi.rcWork.top) minH = mi.rcWork.bottom - mi.rcWork.top;
+            }
+            mm->ptMinTrackSize.x = minW;
+            mm->ptMinTrackSize.y = minH;
             return 0;
         }
         case 0x02E0: {  // WM_DPICHANGED: the window moved to a display with another scale
@@ -440,6 +488,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 
     const DWORD style = WS_OVERLAPPEDWINDOW;
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = CW_USEDEFAULT, h = CW_USEDEFAULT;
+    bool restorePlacement = false;
     if (options.width > 0 && options.height > 0) {
         w = options.width;   // the window has no frame: its size is the client size
         h = options.height;
@@ -448,16 +497,25 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     } else if (settings.windowWidth >= 640 && settings.windowHeight >= 420) {
         // where it was last time, if that place is still on a screen
         RECT r = {settings.windowX, settings.windowY, settings.windowX + settings.windowWidth, settings.windowY + settings.windowHeight};
-        if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr) {
-            x = r.left;
-            y = r.top;
-            w = settings.windowWidth;
-            h = settings.windowHeight;
-        }
+        restorePlacement = MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr;
     }
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Edifon", style, x, y, w, h, nullptr, nullptr, instance, nullptr);
     if (hwnd == nullptr) return 1;
     g_hwnd = hwnd;
+    if (restorePlacement) {
+        // The saved rectangle came from GetWindowPlacement, in workspace coordinates: they differ from screen
+        // coordinates by a taskbar at the top or the left, and given to CreateWindow they moved the window by the
+        // taskbar's size at every start. SetWindowPlacement reads them as they were written.
+        WINDOWPLACEMENT wp;
+        ZeroMemory(&wp, sizeof wp);
+        wp.length = sizeof wp;
+        wp.showCmd = SW_HIDE;  // shown below, maximised or not
+        wp.rcNormalPosition.left = settings.windowX;
+        wp.rcNormalPosition.top = settings.windowY;
+        wp.rcNormalPosition.right = settings.windowX + settings.windowWidth;
+        wp.rcNormalPosition.bottom = settings.windowY + settings.windowHeight;
+        SetWindowPlacement(hwnd, &wp);
+    }
     keepShadow(hwnd);
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
@@ -508,6 +566,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     int frame = 0;
     bool done = false;
     g_wakeFrames = 3;
+    std::int64_t lastPresent = edifon::platform::monotonicMicros();
     while (!done) {
         // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
         if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
@@ -571,6 +630,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         }
         const HRESULT result = g_device->Present(nullptr, nullptr, nullptr, nullptr);
         if (result == D3DERR_DEVICELOST) g_deviceLost = true;
+        // Present waits for the display only where it can. A minimised window, a remote session or a driver that
+        // ignores the interval returns at once, and while something plays the loop would take a whole core. Such
+        // frames are held to about 125 a second, which a display with vertical sync never notices.
+        if (!shot && !script.active) {
+            const std::int64_t left = 8000 - (edifon::platform::monotonicMicros() - lastPresent);
+            if (left > 1000) MsgWaitForMultipleObjects(0, nullptr, FALSE, (DWORD)(left / 1000), QS_ALLINPUT);
+            lastPresent = edifon::platform::monotonicMicros();
+        }
         if (g_wakeFrames > 0) g_wakeFrames--;
     }
 
@@ -580,7 +647,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         ZeroMemory(&wp, sizeof wp);
         wp.length = sizeof wp;
         if (GetWindowPlacement(hwnd, &wp)) {
-            settings.windowMaximized = wp.showCmd == SW_SHOWMAXIMIZED;
+            // closed while minimised from a maximised state, it comes back maximised
+            settings.windowMaximized = wp.showCmd == SW_SHOWMAXIMIZED || (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0);
             settings.windowX = wp.rcNormalPosition.left;
             settings.windowY = wp.rcNormalPosition.top;
             settings.windowWidth = wp.rcNormalPosition.right - wp.rcNormalPosition.left;

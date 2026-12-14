@@ -116,7 +116,10 @@ struct Ctx {
     const core::Song* song = nullptr;
     const std::vector<Clip>* clips = nullptr;
     const Lengths* lengths = nullptr;
-    Tick bar = 1920, beat = 480, snap = 1920;
+    Tick bar = 1920, beat = 480;  // at the start of the song
+    Tick snap = 1920;             // the snap step at the start (a bar's length when snapping to bars): for steps
+    ui::MeterGrid meter;          // where the bars are
+    ui::Snapper snapper;          // what placing and dragging snap to
     Tick songLength = 0;
 };
 
@@ -162,9 +165,14 @@ void fillCtx(Ctx& c, App& app, const core::Song& song, const State& st) {
     c.song = &song;
     c.clips = &song.playlist;
     c.lengths = &st.lengths;
-    c.bar = std::max<Tick>(1, song.time.ticksPerBarAt(0));
-    c.beat = std::max<Tick>(1, song.time.ticksPerBeatAt(0));
-    c.snap = app.view.playlistSnap < 0 ? c.bar : app.view.playlistSnap;
+    c.meter.clear();
+    for (const core::MeterChange& m : song.time.meters()) ui::addMeter(c.meter, m.tick, m.numerator, m.denominator);
+    c.bar = std::max<Tick>(1, ui::barLength(c.meter, 0));
+    c.beat = std::max<Tick>(1, ui::beatLength(c.meter, 0));
+    c.snapper.grid = &c.meter;
+    c.snapper.bars = app.view.playlistSnap < 0;
+    c.snapper.step = app.view.playlistSnap < 0 ? 0 : app.view.playlistSnap;
+    c.snap = c.snapper.stepAt(0);
     c.songLength = core::songLength(song);
 }
 
@@ -176,7 +184,9 @@ struct SnapChoice {
     bool bar;
 };
 
-const SnapChoice kSnaps[] = {{"Bar", 1, 1, true}, {"Beat", 1, 1, false}, {"1/2 beat", 1, 2, false}, {"None", 0, 1, false}};
+const SnapChoice kSnaps[] = {{"Bar", 1, 1, true},  {"Beat", 1, 1, false},
+                             {"1/2 beat", 1, 2, false}, {"1/3 beat (triplet)", 1, 3, false},
+                             {"1/4 beat", 1, 4, false}, {"None", 0, 1, false}};
 
 Tick snapValue(const SnapChoice& s, Tick beat) {  // what app.view.playlistSnap holds for the choice
     if (s.bar) return -1;
@@ -298,7 +308,7 @@ void toolRow(State& st, const Ctx& c) {
 
     // what the song is, in words, at the right end when there is room
     char what[96];
-    const int bars = (int)((c.songLength + c.bar - 1) / c.bar);
+    const int bars = c.songLength > 0 ? ui::barNumber(c.meter, (double)(c.songLength - 1)) + 1 : 0;
     const std::int64_t ms = c.song->time.ticksToMicros(c.songLength) / 1000;
     const int seconds = (int)((ms + 500) / 1000);
     if (bars == 1) std::snprintf(what, sizeof what, TR("1 bar, %d:%02d"), seconds / 60, seconds % 60);
@@ -414,7 +424,7 @@ void startPlace(State& st, const Ctx& c, const Pointer& p) {
         st.drag = Drag();
         return;
     }
-    Tick start = p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap);
+    Tick start = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
     if (start < 0) start = 0;
     Clip clip;
     clip.pattern = app.view.pattern;
@@ -494,7 +504,7 @@ void pressRows(State& st, const Ctx& c, int button, const Pointer& p, float edge
         d.kind = DragKind::Paint;
         d.work = arrange::withFlags(*c.clips, st.sel);
         d.paintSlot = std::max<Tick>(1, arrange::wholeOf(*c.lengths, app.view.pattern));
-        d.paintAnchor = std::max<Tick>(0, p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap));
+        d.paintAnchor = std::max<Tick>(0, p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick));
         d.paintRow = std::max(0, std::min(arrange::kMaxRow, p.row));
         app.doc.beginGesture("Paint clips");
         d.gesture = true;
@@ -517,7 +527,7 @@ void dragRows(State& st, const Ctx& c, const Pointer& p, const ui::TimeAxis& ta,
         case DragKind::Move: {
             if (!d.moved && !d.isNew) break;
             const Clip& a = d.base.clips[(std::size_t)d.anchor];
-            Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : ui::snapDelta(a.start, raw, c.snap);
+            Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(a.start, raw);
             int dr = (int)std::floor(p.coord) - d.pressRow;
             arrange::clampMove(d.base, arrange::kMoving, &dt, &dr);
             if (d.applied && dt == d.appliedTicks && dr == d.appliedRows) break;
@@ -531,7 +541,7 @@ void dragRows(State& st, const Ctx& c, const Pointer& p, const ui::TimeAxis& ta,
         case DragKind::Resize: {
             if (!d.moved) break;
             const Clip& a = d.base.clips[(std::size_t)d.anchor];
-            const Tick dl = p.alt ? (Tick)std::floor(raw + 0.5) : arrange::snapResizeDelta(a, raw, c.snap, *c.lengths);
+            const Tick dl = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(arrange::clipEnd(a, *c.lengths), raw);
             if (d.applied && dl == d.appliedTicks) break;
             const Clips r = arrange::resizeClips(d.base, arrange::kMoving, dl, *c.lengths, minClipLength(c));
             gestureClips(st, c, r);
@@ -543,7 +553,7 @@ void dragRows(State& st, const Ctx& c, const Pointer& p, const ui::TimeAxis& ta,
         case DragKind::Trim: {
             if (!d.moved) break;
             const Clip& a = d.base.clips[(std::size_t)d.anchor];
-            const Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : ui::snapDelta(a.start, raw, c.snap);
+            const Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(a.start, raw);
             if (d.applied && dt == d.appliedTicks) break;
             const Clips r = arrange::trimClips(d.base, arrange::kMoving, dt, *c.lengths, minClipLength(c));
             gestureClips(st, c, r);
@@ -954,9 +964,9 @@ void editor(State& st, Ctx c) {
             }
         }
         if (ImGui::IsItemActive()) {
-            Tick tick = p.alt ? (Tick)std::floor(p.tick) : ui::snapNearest(p.tick, c.snap);
+            Tick tick = p.alt ? (Tick)std::floor(p.tick) : c.snapper.nearest(p.tick);
             if (tick < 0) tick = 0;
-            if (st.drag.kind == DragKind::Seek) app.player.seek(p.alt ? tick : ui::snapFloor(p.tick, c.snap) < 0 ? 0 : ui::snapFloor(p.tick, c.snap));
+            if (st.drag.kind == DragKind::Seek) app.player.seek(p.alt ? tick : std::max<Tick>(0, c.snapper.floor(p.tick)));
             else if (st.drag.kind == DragKind::StartMarker || st.drag.kind == DragKind::StopMarker) {
                 const bool start = st.drag.kind == DragKind::StartMarker;
                 const Tick len = c.songLength;
@@ -1102,9 +1112,8 @@ void editor(State& st, Ctx c) {
     f.rowNames = &st.rowNames;
     f.lampSpans = &st.lampSpans;
     f.motorSpans = &st.motorSpans;
-    f.bar = c.bar;
-    f.beat = c.beat;
-    f.snap = c.snap;
+    f.meter = &c.meter;
+    f.snap = c.snapper.bars ? 0 : c.snapper.step;
     f.songLength = c.songLength;
     f.showPlay = app.view.songMode;
     f.playPos = app.player.position();
@@ -1118,7 +1127,7 @@ void editor(State& st, Ctx c) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     arrange::paintRows(dl, f);
     arrange::paintHeaders(dl, f);
-    ui::paintRuler(dl, L.ruler.Min, L.ruler.Max, ta, c.bar, c.beat, c.songLength, app.view.songMode, app.player.position());
+    ui::paintRuler(dl, L.ruler.Min, L.ruler.Max, ta, c.meter, c.songLength, app.view.songMode, app.player.position());
     arrange::paintMarkers(dl, f);
     arrange::paintLanes(dl, f);
     drawShaded(dl, L.corner.Min, L.corner.Max, lighten(t.c.panel, 0.04f), darken(t.c.panel, 0.05f), 0.0f);

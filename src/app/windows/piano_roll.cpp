@@ -115,7 +115,10 @@ struct Ctx {
     Tick longest = 0;
     Tick notesEnd = 0;
     int patternIndex = 0, channel = 0;
-    Tick bar = 1920, beat = 480, snap = 0;
+    Tick bar = 1920, beat = 480;  // at the start of the pattern
+    Tick snap = 0;                // the snap step at the start (a bar's length when snapping to bars): for steps
+    ui::MeterGrid meter;          // where the bars are
+    ui::Snapper snapper;          // what placing and dragging snap to
     Tick patternLength = 0;
 };
 
@@ -133,9 +136,15 @@ void fillCtx(Ctx& c, App& app, const core::Song& song) {
     c.longest = roll::longestNote(*c.notes);
     c.notesEnd = 0;
     for (const Note& n : *c.notes) c.notesEnd = std::max(c.notesEnd, n.end());
-    c.bar = std::max<Tick>(1, song.time.ticksPerBarAt(0));
-    c.beat = std::max<Tick>(1, song.time.ticksPerBeatAt(0));
-    c.snap = std::max<Tick>(0, app.view.snap);
+    // a pattern is drawn with the song's meter as if it started at the start of the song
+    c.meter.clear();
+    for (const core::MeterChange& m : song.time.meters()) ui::addMeter(c.meter, m.tick, m.numerator, m.denominator);
+    c.bar = std::max<Tick>(1, ui::barLength(c.meter, 0));
+    c.beat = std::max<Tick>(1, ui::beatLength(c.meter, 0));
+    c.snapper.grid = &c.meter;
+    c.snapper.bars = app.view.snap < 0;
+    c.snapper.step = app.view.snap < 0 ? 0 : app.view.snap;
+    c.snap = c.snapper.stepAt(0);
     c.patternLength = core::patternLength(song, c.patternIndex);
 }
 
@@ -154,15 +163,26 @@ struct SnapChoice {
     const char* name;
     int num, den;  // of a beat; 0 = none
     bool bar;
+    bool lineBefore;  // a separator before it in the list
 };
 
 const SnapChoice kSnaps[] = {
-    {"Bar", 1, 1, true},       {"Beat", 1, 1, false},     {"1/2 beat", 1, 2, false}, {"1/3 beat", 1, 3, false},
-    {"1/4 beat", 1, 4, false}, {"1/6 beat", 1, 6, false}, {"1/8 beat", 1, 8, false}, {"None", 0, 1, false},
+    {"Bar", 1, 1, true, false},
+    {"Beat", 1, 1, false, false},
+    {"1/2 beat", 1, 2, false, false},
+    {"1/4 beat", 1, 4, false, false},
+    {"1/8 beat", 1, 8, false, false},
+    {"1/3 beat (triplet)", 1, 3, false, true},
+    {"1/6 beat (triplet)", 1, 6, false, false},
+    {"1/12 beat (triplet)", 1, 12, false, false},
+    {"3/4 beat (dotted)", 3, 4, false, true},
+    {"3/8 beat (dotted)", 3, 8, false, false},
+    {"None", 0, 1, false, true},
 };
 
-Tick snapTicks(const SnapChoice& s, Tick bar, Tick beat) {
-    if (s.bar) return bar;
+// What app.view.snap holds for a choice: -1 for bars (they follow the meter), else ticks, 0 for none.
+Tick snapTicks(const SnapChoice& s, Tick beat) {
+    if (s.bar) return -1;
     if (s.num == 0) return 0;
     return beat * s.num / s.den;
 }
@@ -273,7 +293,7 @@ void toolRow(State& st, const Ctx& c) {
     const char* snapText = nullptr;
     char other[32];
     for (const SnapChoice& s : kSnaps)
-        if (snapTicks(s, c.bar, c.beat) == c.snap) {
+        if (snapTicks(s, c.beat) == c.app->view.snap) {
             snapText = TR(s.name);
             break;
         }
@@ -287,8 +307,9 @@ void toolRow(State& st, const Ctx& c) {
     ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##snapmenu")) {
         for (const SnapChoice& s : kSnaps) {
-            const Tick ticks = snapTicks(s, c.bar, c.beat);
-            if (ImGui::Selectable(TR(s.name), ticks == c.snap, 0, ImVec2(px(110.0f), 0))) app.view.snap = ticks;
+            if (s.lineBefore) ImGui::Separator();
+            const Tick ticks = snapTicks(s, c.beat);
+            if (ImGui::Selectable(TR(s.name), ticks == app.view.snap, 0, ImVec2(px(150.0f), 0))) app.view.snap = ticks;
         }
         ImGui::EndPopup();
     }
@@ -402,7 +423,7 @@ void startNoteDrag(State& st, const Ctx& c, const roll::Hit& hit, const Pointer&
 
 void startDraw(State& st, const Ctx& c, const Pointer& p) {
     Drag& d = st.drag;
-    Tick start = p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap);
+    Tick start = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
     if (start < 0) start = 0;
     Note n;
     n.start = start;
@@ -516,7 +537,7 @@ void pressGrid(State& st, const Ctx& c, int button, const Pointer& p, float edge
         d.kind = DragKind::Paint;
         d.work = roll::withFlags(*c.notes, st.sel);
         d.paintSlot = std::max<Tick>(newLength(st, c), c.snap > 0 ? c.snap : 1);
-        d.paintAnchor = p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap);
+        d.paintAnchor = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
         if (d.paintAnchor < 0) d.paintAnchor = 0;
         c.app->doc.beginGesture("Paint notes");
         d.gesture = true;
@@ -539,7 +560,7 @@ void dragGrid(State& st, const Ctx& c, const Pointer& p, ChannelView& cv, const 
             if (!d.moved && !d.isNew) break;
             const Note& a = d.base.notes[(std::size_t)d.anchor];
             const double raw = p.tick - d.pressTick;
-            Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : roll::snapMoveDelta(a.start, raw, c.snap);
+            Tick dt = p.alt ? (Tick)std::floor(raw + 0.5) : c.snapper.delta(a.start, raw);
             int dk = (int)std::floor(p.coord) - d.pressKey;
             roll::clampMove(d.base, roll::kMoving, &dt, &dk);
             if (d.applied && dt == d.appliedTicks && dk == d.appliedKeys) break;
@@ -555,7 +576,13 @@ void dragGrid(State& st, const Ctx& c, const Pointer& p, ChannelView& cv, const 
             if (!d.moved) break;
             const Note& a = d.base.notes[(std::size_t)d.anchor];
             const double raw = p.tick - d.pressTick;
-            Tick dl = p.alt ? std::max<Tick>(1 - a.length, (Tick)std::floor(raw + 0.5)) : roll::snapResizeDelta(a, raw, c.snap);
+            Tick dl = 0;
+            if (p.alt) dl = std::max<Tick>(1 - a.length, (Tick)std::floor(raw + 0.5));
+            else {
+                // the grabbed note's end lands on the grid, and the note keeps at least one step
+                const Tick minEnd = a.start + std::max<Tick>(1, c.snapper.stepAt((double)a.start));
+                dl = std::max(c.snapper.nearest((double)a.end() + raw), minEnd) - a.end();
+            }
             if (d.applied && dl == d.appliedTicks) break;
             gestureNotes(st, c, roll::resizeNotes(d.base, roll::kMoving, dl));
             d.applied = true;
@@ -797,7 +824,7 @@ void editor(State& st, Ctx c) {
         const roll::NoteBounds b = roll::noteBounds(*c.notes);
         const double mid = b.any ? (double)(b.low + b.high + 1) * 0.5 : 66.0;
         cv.top = ui::clampTop(mid + visibleKeys * 0.5, visibleKeys);
-        cv.origin = b.any ? (double)ui::snapFloor((double)b.first, c.bar) : 0.0;
+        cv.origin = b.any ? (double)ui::barFloor(c.meter, (double)b.first) : 0.0;
         axes();
     }
 
@@ -819,7 +846,7 @@ void editor(State& st, Ctx c) {
     ImGui::SetCursorScreenPos(L.ruler.Min);
     ImGui::InvisibleButton("##ruler", L.ruler.GetSize());
     if (ImGui::IsItemActive()) {
-        Tick tick = p.alt ? (Tick)std::floor(p.tick) : ui::snapFloor(p.tick, c.snap);
+        Tick tick = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
         app.player.seek(tick < 0 ? 0 : tick);
     }
     hint(TR("Click or drag to move the play position"));
@@ -1015,9 +1042,8 @@ void editor(State& st, Ctx c) {
     f.longest = c.longest;
     f.channel = c.channel;
     f.color = roll::channelInk(*c.song, c.channel);
-    f.bar = c.bar;
-    f.beat = c.beat;
-    f.snap = c.snap;
+    f.meter = &c.meter;
+    f.snap = c.snapper.bars ? 0 : c.snapper.step;
     f.patternLength = c.patternLength;
     f.ghosts = st.ghosts;
     f.laneDefault = laneDefault(c, st.lane);

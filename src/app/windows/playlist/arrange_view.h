@@ -56,7 +56,8 @@ struct PaintFrame {
     const std::map<int, std::string>* rowNames = nullptr;
     const std::vector<Span>* lampSpans = nullptr;
     const std::vector<Span>* motorSpans = nullptr;
-    Tick bar = 1920, beat = 480, snap = 0;
+    const ui::MeterGrid* meter = nullptr;  // never null when drawing
+    Tick snap = 0;                          // the step of the faint grid lines; 0 = none
     Tick songLength = 0;
     bool showPlay = false;
     Tick playPos = 0;

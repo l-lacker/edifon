@@ -127,7 +127,7 @@ void paintRows(ImDrawList* dl, const PaintFrame& f) {
     const float endX = f.time.xPixel((double)f.songLength);
     // lighter than in the piano roll: here it is most of the view while a tune is being started
     if (endX < r.Max.x) rectFill(dl, std::max(endX, r.Min.x), r.Min.y, r.Max.x, r.Max.y, withAlpha(t.c.outline, 0.07f));
-    paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, f.bar, f.beat, f.snap, 1.0f);
+    paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, *f.meter, f.snap, 1.0f);
 
     const double t0 = f.time.tickAt(r.Min.x), t1 = f.time.tickAt(r.Max.x);
     const core::Song& song = *f.song;
@@ -288,7 +288,7 @@ void paintLanes(ImDrawList* dl, const PaintFrame& f) {
         ImGui::PopFont();
         dl->PushClipRect(r.Min, r.Max, true);
         rectFill(dl, r.Min.x, r.Min.y, r.Max.x, r.Max.y, mix(t.c.inset, t.c.lane, 0.3f));
-        paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, f.bar, 0, 0, 0.6f);
+        paintTimeLines(dl, f.time, r.Min.x, r.Max.x, r.Min.y, r.Max.y, *f.meter, 0, 0.6f, false);
         const double t0 = f.time.tickAt(r.Min.x), t1 = f.time.tickAt(r.Max.x);
         const float ya = r.Min.y + px(2.0f), yb = r.Max.y - px(2.0f);
         for (const Span& s : spans) {

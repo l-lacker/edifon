@@ -122,59 +122,86 @@ GridInks gridInks() {
     return k;
 }
 
-void paintTimeLines(ImDrawList* dl, const TimeAxis& axis, float x0, float x1, float y0, float y1, GridTick bar, GridTick beat, GridTick snap, float barAlpha) {
-    if (bar <= 0) return;
-    const GridInks k = gridInks();
-    const GridLevels g = gridLevels(axis.pxPerTick, bar, beat, snap, (float)px(6.0f));
-    const double t0 = axis.tickAt(x0), t1 = axis.tickAt(x1);
-    auto run = [&](GridTick step, ImU32 col, GridTick skip) {
-        if (step <= 0) return;
-        GridTick t = snapFloor(t0 < 0 ? 0 : t0, step);
-        for (int guard = 0; (double)t <= t1 && guard < 20000; t += step, guard++) {
-            if (skip > 0 && t % skip == 0) continue;
-            const float x = axis.xPixel((double)t);
-            if (x < x0 || x >= x1) continue;
-            rectFill(dl, x, y0, x + 1.0f, y1, col);
-        }
-    };
-    run(g.snapStep, k.snapLine, g.beatStep > 0 ? g.beatStep : bar);
-    run(g.beatStep, k.beatLine, bar);
-    run(g.barStep, withAlpha(k.barLine, barAlpha * 0.95f), 0);
+namespace {
+
+// Every how many bars a line or a number is drawn so that they stay "minPx" apart: 1, 2, 4, 8 ...
+int barEvery(const MeterGrid& meter, double t0, double pxPerTick, float minPx) {
+    const GridTick bar = barLength(meter, t0 < 0 ? 0 : t0);
+    int n = 1;
+    while ((double)bar * n * pxPerTick < (double)minPx && n < (1 << 20)) n *= 2;
+    return n;
 }
 
-void paintRuler(ImDrawList* dl, ImVec2 a, ImVec2 b, const TimeAxis& axis, GridTick bar, GridTick beat, GridTick end, bool showPlay, GridTick playPos) {
+}  // namespace
+
+void paintTimeLines(ImDrawList* dl, const TimeAxis& axis, float x0, float x1, float y0, float y1, const MeterGrid& meter, GridTick snap, float barAlpha, bool beats) {
+    const GridInks k = gridInks();
+    const float minPx = (float)px(6.0f);
+    const double t0 = axis.tickAt(x0), t1 = axis.tickAt(x1);
+    auto line = [&](GridTick t, ImU32 col) {
+        const float x = axis.xPixel((double)t);
+        if (x >= x0 && x < x1) rectFill(dl, x, y0, x + 1.0f, y1, col);
+    };
+    if (beats) {
+        // beats and snap steps segment by segment: each meter has its own beat
+        MeterGrid plain;
+        const MeterGrid& m = meter.empty() ? plain : meter;
+        if (m.empty()) addMeter(plain, 0, 4, 4);
+        for (std::size_t i = 0; i < m.size(); i++) {
+            const MeterSegment& s = m[i];
+            const double end = i + 1 < m.size() ? (double)m[i + 1].start : t1 + 1.0;
+            const double a = std::max(t0 < 0 ? 0.0 : t0, (double)s.start), b = std::min(t1, end);
+            if (a > b) continue;
+            const GridLevels g = gridLevels(axis.pxPerTick, s.bar, s.beat, snap, minPx);
+            if (g.snapStep > 0) {
+                const GridTick finer = g.beatStep > 0 ? g.beatStep : s.bar;
+                for (GridTick t = snapFloor(a, g.snapStep), n = 0; (double)t <= b && n < 20000; t += g.snapStep, n++)
+                    if ((double)t >= a && (t - s.start) % finer != 0) line(t, k.snapLine);
+            }
+            if (g.beatStep > 0)
+                for (GridTick t = s.start + floorDiv((GridTick)std::floor(a) - s.start, g.beatStep) * g.beatStep, n = 0; (double)t <= b && n < 20000; t += g.beatStep, n++)
+                    if ((double)t >= a && (t - s.start) % s.bar != 0) line(t, k.beatLine);
+        }
+    }
+    const ImU32 barCol = withAlpha(k.barLine, barAlpha * 0.95f);
+    forEachBar(meter, t0, t1, barEvery(meter, t0, axis.pxPerTick, minPx), [&](GridTick t, int) { line(t, barCol); });
+}
+
+void paintRuler(ImDrawList* dl, ImVec2 a, ImVec2 b, const TimeAxis& axis, const MeterGrid& meter, GridTick end, bool showPlay, GridTick playPos) {
     const Theme& t = theme();
-    if (b.x <= a.x || b.y <= a.y || bar <= 0) return;
+    if (b.x <= a.x || b.y <= a.y) return;
     dl->PushClipRect(a, b, true);
     drawShaded(dl, a, b, lighten(t.c.panel, 0.04f), darken(t.c.panel, 0.05f), 0.0f);
     rectFill(dl, a.x, b.y - 1.0f, b.x, b.y, t.c.outline);
     const float endX = axis.xPixel((double)end);
     if (endX < b.x) rectFill(dl, std::max(endX, a.x), a.y, b.x, b.y - 1.0f, withAlpha(t.c.outline, 0.18f));
-
-    const GridLevels g = gridLevels(axis.pxPerTick, bar, beat, 0, (float)px(5.0f));
     const double t0 = axis.tickAt(a.x), t1 = axis.tickAt(b.x);
     const float h = b.y - a.y;
-    if (g.beatStep > 0) {
-        GridTick k = snapFloor(t0 < 0 ? 0 : t0, g.beatStep);
-        for (int guard = 0; (double)k <= t1 && guard < 20000; k += g.beatStep, guard++) {
-            if (k % bar == 0) continue;
+    // beat ticks, where they are far enough apart
+    forEachBar(meter, t0, t1, 1, [&](GridTick bar, int) {
+        const MeterSegment& s = segmentAt(meter, (double)bar);
+        if ((double)s.beat * axis.pxPerTick < (double)px(5.0f)) return;
+        const GridTick next = barAfter(meter, (double)bar);
+        for (GridTick k = bar + s.beat; k < next; k += s.beat) {
             const float x = axis.xPixel((double)k);
             rectFill(dl, x, b.y - 1.0f - std::floor(h * 0.25f), x + 1.0f, b.y - 1.0f, withAlpha(t.c.textDim, 0.55f));
         }
-    }
+    });
     ImGui::PushFont(nullptr, t.f.smallSize);
     const float digitW = ImGui::CalcTextSize("0000").x + px(6.0f);
-    const int every = labelEvery((double)bar * axis.pxPerTick, digitW);
-    const GridTick step = bar * every;
-    GridTick k = snapFloor(t0 < 0 ? 0 : t0, step);
-    for (int guard = 0; (double)k <= t1 && guard < 20000; k += step, guard++) {
+    forEachBar(meter, t0, t1, barEvery(meter, t0, axis.pxPerTick, digitW), [&](GridTick k, int number) {
         const float x = axis.xPixel((double)k);
         rectFill(dl, x, a.y + std::floor(h * 0.35f), x + 1.0f, b.y - 1.0f, withAlpha(t.c.textDim, 0.85f));
         char num[16];
-        std::snprintf(num, sizeof num, "%d", (int)(k / bar) + 1);
+        std::snprintf(num, sizeof num, "%d", number + 1);
         dl->AddText(ImVec2(x + px(3.0f), std::floor(a.y + (h - ImGui::GetFontSize()) * 0.5f) - 1.0f), k < end ? t.c.text : t.c.textDisabled, num);
-    }
+    });
     ImGui::PopFont();
+    // where the meter changes: a short line in the accent's dim colour along the bottom
+    for (std::size_t i = 1; i < meter.size(); i++) {
+        const float x = axis.xPixel((double)meter[i].start);
+        if (x >= a.x && x < b.x) rectFill(dl, x, b.y - px(4.0f), x + px(10.0f), b.y - 1.0f, withAlpha(t.c.accentDim, 0.8f));
+    }
     if (showPlay) {
         const float x = axis.xPixel((double)playPos);
         if (x >= a.x - px(6.0f) && x <= b.x + px(6.0f)) {

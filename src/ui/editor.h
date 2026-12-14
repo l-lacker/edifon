@@ -36,12 +36,13 @@ struct GridInks {
 };
 GridInks gridInks();
 
-// Vertical lines inside [x0, x1] from y0 to y1: bars strongest, beats medium, snap steps faint, each level left
-// out where its lines would be closer than a few pixels. barAlpha scales the bar lines (1 = full).
-void paintTimeLines(ImDrawList* dl, const TimeAxis& axis, float x0, float x1, float y0, float y1, GridTick bar, GridTick beat, GridTick snap, float barAlpha);
+// Vertical lines inside [x0, x1] from y0 to y1: bars strongest (where the meter puts them), beats medium, snap
+// steps faint (snap 0: none), each level left out where its lines would be closer than a few pixels. barAlpha
+// scales the bar lines (1 = full); beats false leaves out everything but the bars.
+void paintTimeLines(ImDrawList* dl, const TimeAxis& axis, float x0, float x1, float y0, float y1, const MeterGrid& meter, GridTick snap, float barAlpha, bool beats = true);
 
 // A ruler over [a, b]: shaded strip, beat ticks, bar numbers from 1 (dimmed from "end" on, and the strip shaded
-// there), and the play position as a small amber marker when showPlay.
-void paintRuler(ImDrawList* dl, ImVec2 a, ImVec2 b, const TimeAxis& axis, GridTick bar, GridTick beat, GridTick end, bool showPlay, GridTick playPos);
+// there), a small mark where the meter changes, and the play position as a small amber marker when showPlay.
+void paintRuler(ImDrawList* dl, ImVec2 a, ImVec2 b, const TimeAxis& axis, const MeterGrid& meter, GridTick end, bool showPlay, GridTick playPos);
 
 }  // namespace edifon::ui

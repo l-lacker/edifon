@@ -7,6 +7,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace edifon::ui {
 
@@ -107,6 +108,132 @@ inline double clampTop(double top, double visibleKeys, double keyCount = 128.0) 
     if (visibleKeys >= keyCount) return keyCount;
     return clampD(top, visibleKeys, keyCount);
 }
+
+// --- the meter: where the bars are -------------------------------------------------------------------------------
+// A song's meter can change. Each change starts a new bar where it happens (as core::TimeMap counts bars), so the
+// bars of an editor are a list of segments, each with its own bar and beat length.
+
+struct MeterSegment {
+    GridTick start = 0;    // a bar starts here
+    GridTick bar = 1920;   // ticks per bar
+    GridTick beat = 480;   // ticks per beat
+    int firstBar = 0;      // the number of the bar at start, counted from 0
+};
+
+// Sorted by start; the first starts at 0. An empty grid is 4/4 at 480 ticks a quarter note throughout.
+typedef std::vector<MeterSegment> MeterGrid;
+
+// Adds a meter from a tick on (ticks per quarter note: 480). A meter at the start of the last one replaces it.
+inline void addMeter(MeterGrid& grid, GridTick start, int numerator, int denominator) {
+    if (numerator < 1) numerator = 1;
+    if (denominator < 1) denominator = 1;
+    MeterSegment s;
+    s.start = start < 0 ? 0 : start;
+    s.beat = (GridTick)480 * 4 / denominator;
+    if (s.beat < 1) s.beat = 1;
+    s.bar = s.beat * numerator;
+    if (!grid.empty() && s.start <= grid.back().start) {
+        s.start = grid.back().start;
+        s.firstBar = grid.back().firstBar;
+        grid.back() = s;
+        return;
+    }
+    if (grid.empty()) s.start = 0;
+    else {
+        const MeterSegment& p = grid.back();
+        s.firstBar = p.firstBar + (int)((s.start - p.start + p.bar - 1) / p.bar);
+    }
+    grid.push_back(s);
+}
+
+inline const MeterSegment& segmentAt(const MeterGrid& grid, double tick) {
+    static const MeterSegment plain;
+    if (grid.empty()) return plain;
+    std::size_t lo = 0, hi = grid.size();
+    while (hi - lo > 1) {
+        const std::size_t mid = (lo + hi) / 2;
+        if ((double)grid[mid].start <= tick) lo = mid;
+        else hi = mid;
+    }
+    return grid[lo];
+}
+
+// Where the segment after the one at a tick starts, or -1 when it is the last.
+inline GridTick segmentEnd(const MeterGrid& grid, double tick) {
+    for (const MeterSegment& s : grid)
+        if ((double)s.start > tick) return s.start;
+    return -1;
+}
+
+inline GridTick barLength(const MeterGrid& grid, double tick) {
+    return segmentAt(grid, tick).bar;
+}
+
+inline GridTick beatLength(const MeterGrid& grid, double tick) {
+    return segmentAt(grid, tick).beat;
+}
+
+// The start of the bar a tick is in.
+inline GridTick barFloor(const MeterGrid& grid, double tick) {
+    if (tick < 0) tick = 0;
+    const MeterSegment& s = segmentAt(grid, tick);
+    return s.start + floorDiv((GridTick)std::floor(tick) - s.start, s.bar) * s.bar;
+}
+
+// The start of the bar after the one that starts at (or contains) a tick; a meter change cuts a bar short.
+inline GridTick barAfter(const MeterGrid& grid, double tick) {
+    const GridTick f = barFloor(grid, tick);
+    GridTick next = f + segmentAt(grid, (double)f).bar;
+    const GridTick end = segmentEnd(grid, (double)f);
+    if (end >= 0 && end < next) next = end;
+    return next;
+}
+
+inline GridTick barNearest(const MeterGrid& grid, double tick) {
+    const GridTick a = barFloor(grid, tick), b = barAfter(grid, tick);
+    return tick - (double)a < (double)b - tick ? a : b;
+}
+
+inline GridTick barCeil(const MeterGrid& grid, double tick) {
+    const GridTick a = barFloor(grid, tick);
+    return (double)a >= tick ? a : barAfter(grid, tick);
+}
+
+// The number of the bar a tick is in, from 0.
+inline int barNumber(const MeterGrid& grid, double tick) {
+    if (tick < 0) tick = 0;
+    const MeterSegment& s = segmentAt(grid, tick);
+    return s.firstBar + (int)floorDiv((GridTick)std::floor(tick) - s.start, s.bar);
+}
+
+// Calls fn(tick, number) for every bar line from the bar containing t0 to t1, every "every" bars (by number).
+template <class Fn>
+inline void forEachBar(const MeterGrid& grid, double t0, double t1, int every, Fn fn) {
+    if (every < 1) every = 1;
+    GridTick t = barFloor(grid, t0);
+    for (int guard = 0; (double)t <= t1 && guard < 100000; guard++) {
+        const int n = barNumber(grid, (double)t);
+        if (n % every == 0) fn(t, n);
+        const GridTick next = barAfter(grid, (double)t);
+        if (next <= t) break;
+        t = next;
+    }
+}
+
+// Snapping as an editor does it: to a fixed step, to the bars of the meter, or not at all.
+struct Snapper {
+    const MeterGrid* grid = nullptr;  // used when bars is set
+    GridTick step = 0;                // the fixed step; 0 = no snap
+    bool bars = false;
+
+    GridTick floor(double t) const { return bars && grid ? barFloor(*grid, t) : snapFloor(t, step); }
+    GridTick nearest(double t) const { return bars && grid ? barNearest(*grid, t) : snapNearest(t, step); }
+    GridTick ceil(double t) const { return bars && grid ? barCeil(*grid, t) : snapCeil(t, step); }
+    // How far a drag moves something that starts at anchor, so that it lands on the grid.
+    GridTick delta(GridTick anchor, double raw) const { return nearest((double)anchor + raw) - anchor; }
+    // The step around a tick: the bar's length when snapping to bars; 0 when not snapping.
+    GridTick stepAt(double t) const { return bars && grid ? barLength(*grid, t) : step; }
+};
 
 // --- grid lines ---------------------------------------------------------------------------------------------------
 

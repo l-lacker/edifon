@@ -391,9 +391,28 @@ int Client::midi(const std::uint8_t* bytes, std::size_t size) {
     return impl_->request(q, nullptr, impl_->options.commandTimeoutMs);
 }
 
-void Client::read(std::int16_t* out, std::uint32_t frames) {
+void Client::read(std::int16_t* out, std::uint32_t frames) { read(out, frames, nullptr, 0, nullptr); }
+
+void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsigned maxMarks, unsigned* markCount) {
     Impl& m = *impl_;
+    unsigned count = 0;
+    std::uint32_t done = 0;
+    auto mark = [&](double ms, bool valid) {
+        if (marks == nullptr || count >= maxMarks) return;
+        marks[count].frame = done;
+        marks[count].ms = ms;
+        marks[count].valid = valid;
+        count++;
+    };
+    struct Finish {
+        unsigned* out;
+        const unsigned* count;
+        ~Finish() {
+            if (out != nullptr) *out = *count;
+        }
+    } finish = {markCount, &count};
     if (!m.started || m.view == nullptr) {
+        mark(0.0, false);
         std::memset(out, 0, (std::size_t)frames * 4);
         return;
     }
@@ -405,6 +424,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames) {
         if (!m.haveBlock) {
             std::uint32_t index = 0;
             if (!m.ring.nextBlock(&index)) {
+                mark(0.0, false);
                 std::memset(out, 0, (std::size_t)frames * 4);
                 if ((Mode)m.ring.header()->mode.load(std::memory_order_relaxed) == Mode::Play) m.underruns.fetch_add(1, std::memory_order_relaxed);
                 ipc::setEvent(m.wake);
@@ -418,9 +438,12 @@ void Client::read(std::int16_t* out, std::uint32_t frames) {
         const BlockRecord* b = m.ring.block(m.current);
         std::uint32_t n = kBlockFrames - m.offset;
         if (n > frames) n = frames;
+        // the position the block reports is the one at its end; a block is kBlockFrames frames of 10 ms
+        mark((double)b->positionMs - 10.0 + (double)m.offset * 10.0 / (double)kBlockFrames, true);
         std::memcpy(out, b->pcm + m.offset * 2, (std::size_t)n * 4);
         out += n * 2;
         frames -= n;
+        done += n;
         m.offset += n;
         if (m.offset == kBlockFrames) {
             m.ring.release(m.current);

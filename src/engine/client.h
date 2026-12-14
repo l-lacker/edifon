@@ -91,6 +91,17 @@ public:
     // ---- the audio thread ----
     // Fills frames of interleaved stereo. Silence where the ring is empty.
     void read(std::int16_t* out, std::uint32_t frames);
+    // Where the sound of a read came from: from frame "frame" of the output on, the sequence position is "ms" and
+    // moves on by one 48th of a millisecond a frame, up to the next mark. valid is false for silence (the ring was
+    // empty). A loop shows as a mark whose position is lower than the one before.
+    struct ReadMark {
+        std::uint32_t frame = 0;
+        double ms = 0.0;
+        bool valid = false;
+    };
+    // read() that also writes up to maxMarks marks and their number to *markCount (one per block touched, plus one
+    // for silence). For the mixer, to put sounds of its own (the metronome) on the frames of the tune.
+    void read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsigned maxMarks, unsigned* markCount);
     // takeClips false leaves the clipped-sample count for the next caller (the meters), for a look from elsewhere.
     PlayStatus status(bool takeClips = true);
     // Blocks rendered since the last start, stop or seek that the reader has not taken yet.

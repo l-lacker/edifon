@@ -19,7 +19,7 @@
 //   smf.format0_tracks      Warning  format 0 with more than one track; read as format 1
 //   smf.bad_division        Warning  division of zero or an unknown SMPTE rate; replaced by 480 ticks per quarter
 //   smf.track_count         Warning  the header's track count differs from the tracks present
-//   smf.unknown_chunk       Note     a chunk that is not MTrk was skipped
+//   smf.unknown_chunk       Note     a chunk that is not MTrk, XFIH or XFKM was skipped
 //   smf.trailing_garbage    Note     bytes after the last chunk that do not form a chunk
 //   smf.truncated           Warning  a chunk or an event is cut short by the end of the input
 //   smf.no_end_of_track     Warning  a track had no end-of-track event; one was added
@@ -201,12 +201,25 @@ struct Division {
     static bool fromField(std::uint16_t field, Division* out);
 };
 
+// A chunk of Yamaha's XF format that holds events like a track (XF Format Specifications 2.01, read): "XFIH", the
+// information header, and "XFKM", the karaoke message (lyrics and their cues). They follow the tracks.
+struct XfChunk {
+    std::string id;  // "XFIH" or "XFKM"
+    Track track;
+
+    bool operator==(const XfChunk& o) const { return id == o.id && track == o.track; }
+    bool operator!=(const XfChunk& o) const { return !(*this == o); }
+};
+
 struct File {
     int format = 1;  // 0, 1 or 2
     Division division;
     std::vector<Track> tracks;
+    std::vector<XfChunk> xf;  // written after the tracks, in this order
 
-    bool operator==(const File& o) const { return format == o.format && division == o.division && tracks == o.tracks; }
+    bool operator==(const File& o) const {
+        return format == o.format && division == o.division && tracks == o.tracks && xf == o.xf;
+    }
     bool operator!=(const File& o) const { return !(*this == o); }
     // The tick of the last event in any track.
     std::uint64_t lastTick() const;

@@ -151,7 +151,7 @@ TEST_CASE("smf: system exclusive in several packets") {
 
 TEST_CASE("smf: unknown meta events and unknown chunks are kept or skipped with a note") {
     Bytes b = header(1, 2, 480);
-    append(b, chunk("XFIH", bytes({1, 2, 3})));
+    append(b, chunk("ABCD", bytes({1, 2, 3})));  // XFIH and XFKM are read since the words (core/smf/words.h)
     Bytes body = bytes({0x00, 0xFF, 0x55, 0x02, 0xAA, 0xBB, 0x00, 0xFF, 0x56, 0x00});
     append(body, endOfTrackBytes());
     append(b, track(body));

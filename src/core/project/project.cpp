@@ -286,6 +286,11 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
         o.set("followsKey", Value::boolean(c.followsKey));
         o.set("muted", Value::boolean(c.muted));
         o.set("solo", Value::boolean(c.solo));
+        if (!c.drumLines.empty()) {
+            Value lines = Value::array();
+            for (std::uint8_t key : c.drumLines) lines.push(I(key));
+            o.set("drumLines", std::move(lines));
+        }
         applyExtras(&o, "channels/" + std::to_string(i), extrasIndex);
         channels.push(std::move(o));
     }
@@ -457,7 +462,23 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         c.followsKey = r.boolean(o, "followsKey", path, true);
         c.muted = r.boolean(o, "muted", path, false);
         c.solo = r.boolean(o, "solo", path, false);
-        collectExtras(o, path, {"name", "color", "role", "voice", "volume", "pan", "expression", "bendRange", "lamp", "motor", "followsKey", "muted", "solo"}, extras);
+        // drum lines: Edifon 0.x kept them as an extension key of the same name, so old files read the same way
+        if (const Value* lines = o.find("drumLines")) {
+            if (!lines->isArray()) {
+                r.bad(path + "/drumLines", "a list was expected");
+            } else {
+                for (std::size_t k = 0; k < lines->size() && k < 128; k++) {
+                    const Value& v = lines->at(k);
+                    const std::int64_t key = v.isNumber() ? v.asInt(-1) : -1;
+                    if (key < 0 || key > 127) {
+                        r.bad(path + "/drumLines", "a key from 0 to 127 was expected");
+                        continue;
+                    }
+                    if (std::find(c.drumLines.begin(), c.drumLines.end(), (std::uint8_t)key) == c.drumLines.end()) c.drumLines.push_back((std::uint8_t)key);
+                }
+            }
+        }
+        collectExtras(o, path, {"name", "color", "role", "voice", "volume", "pan", "expression", "bendRange", "lamp", "motor", "followsKey", "muted", "solo", "drumLines"}, extras);
         song.channels.push_back(c);
     }
 

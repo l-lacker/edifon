@@ -238,8 +238,10 @@ TEST_CASE("rack: duplicating a channel copies its settings and notes into a free
     addNote(editPart(s, 0, 1), note(0, 120, 40));
     const int second = addPattern(s, "Pattern 2");
     addNote(editPart(s, second, 1), note(480, 120, 43));
+    s.channels[1].drumLines = {56};
     const int to = duplicateChannel(s, 1, "Bass 2");
     CHECK(to == 2);
+    CHECK(s.channels[2].drumLines == std::vector<std::uint8_t>{56});  // the added lines go with the copy
     CHECK(s.channels[2].volume == 70);
     CHECK(s.channels[2].name == "Bass 2");
     CHECK_FALSE(s.channels[2].solo);

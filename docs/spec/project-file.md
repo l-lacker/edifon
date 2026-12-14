@@ -46,7 +46,9 @@ Keys, all optional on load (a missing key means the default of the model):
   notes in the piano roll; no ringtone has it.
 - masterVolume.
 - channels: a list of objects with name, color (0xAARRGGBB as a number), role (0 melody, 1 drums, 2 audio, 3 speech),
-  voice, volume, pan, expression, bendRange, lamp, motor, followsKey, muted, solo. A voice is an object
+  voice, volume, pan, expression, bendRange, lamp, motor, followsKey, muted, solo, and drumLines when there are any
+  (the keys of the drum lines added in the rack, in the order they were added; Edifon 0.x wrote the same key through
+  the extension point, so its files read the same way). A voice is an object
   {source (0 none, 1 preset, 2 song), bankMsb, bankLsb, program, voice}.
 - patterns: a list of objects with name, color, length and parts (the number of channel slots). The content of the
   parts is not in the JSON, see below.

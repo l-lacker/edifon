@@ -3150,3 +3150,4 @@ Join into one pattern = объединение в один паттерн
 The tune has nothing in it to split. = В мелодии нечего разбивать.
 The tune is too long to split into sections. = Мелодия слишком длинная, чтобы разбить её на части.
 Muted clips (%d) and patterns that no clip plays (%d) do not sound, so they are left out. = Выключенные клипы (%d) и паттерны, которые не стоят ни в одном клипе (%d), не звучат, поэтому они не войдут.
+Add a drum line = добавление строки ударных

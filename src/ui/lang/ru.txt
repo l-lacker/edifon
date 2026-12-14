@@ -1240,6 +1240,7 @@ Channel {0} plays recorded sound and moved to channel {1}: {2} plays recorded so
 Channel {0} uses a drum kit (bank {1}) as its voice, so {2} plays it as drums; it is now a drum channel. = Канал {0} использует ударную установку (банк {1}) как голос, поэтому {2} играет его как ударные; теперь это ударный канал.
 Channel {0} was left out with its {1} notes: {2} has {3} channels for it and none was free. Channels with fewer notes are left out first. = Канал {0} с его нотами ({1}) оставлен за бортом: у {2} каналов {3}, и свободного не нашлось. Сначала отбрасываются каналы с меньшим числом нот.
 Channel {0}: bank {1}, program {2} is not a preset of {3}; it now plays bank {4}, program {5}, the General MIDI program of the same number. = Канал {0}: банк {1}, программа {2} не встроенный голос {3}; теперь он играет банк {4}, программу {5}, то есть программу General MIDI с тем же номером.
+Channel {0}: bank {1}, program {2} is another chip's standard bank; it now plays bank {3}, program {4}, the same program in the standard bank of {5}. = Канал {0}: банк {1}, программа {2} из стандартного банка другого чипа; теперь он играет банк {3}, программу {4}, ту же программу в стандартном банке {5}.
 Chinese (pinyin) = Китайский (пиньинь)
 Chip = Чип
 Choose a folder with the files = Выберите папку с файлами

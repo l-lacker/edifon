@@ -271,6 +271,24 @@ bool drumPresetOk(Chip chip, int msb, int lsb, int program, int channel) {
     }
 }
 
+// A preset of another chip's default bank, as the same program of this chip's default bank: Yamaha's tools number
+// the General MIDI set of each chip in a bank of its own (MA-2 122/0 with 2 operators and 122/1 with 4, MA-3 and
+// MA-5 124/0, MA-7 124/0 and 124/1; drum kits MA-2 123, the others 125, program 0 or 1), and a MIDI file made for one
+// chip names that chip's. The voice itself is "the same" only by its General MIDI program. Returns the voice
+// unchanged when it is no such preset or already this chip's.
+VoiceRef samePresetHere(Chip chip, const VoiceRef& v, bool drums) {
+    if (v.source != VoiceRef::Source::Preset || chip == Chip::MA1) return v;
+    const bool drumBank = v.bankMsb == 123 || v.bankMsb == 125;
+    if (drums || drumBank) {
+        if (!drumBank || v.bankLsb != 0 || v.program > 1) return v;
+        const std::uint8_t here = chip == Chip::MA2 ? 123 : 125;
+        return v.bankMsb == here ? v : VoiceRef::preset(here, 0, v.program);
+    }
+    if (chip == Chip::MA2) return v.bankMsb == 124 && v.bankLsb == 0 ? VoiceRef::preset(122, 0, v.program) : v;
+    if (v.bankMsb == 122 && (v.bankLsb == 0 || v.bankLsb == 1)) return VoiceRef::preset(124, 0, v.program);
+    return v;
+}
+
 VoiceRef drumDefault(Chip chip) {
     return chip == Chip::MA2 ? VoiceRef::preset(123, 0, 0) : VoiceRef::preset(125, 0, 0);
 }
@@ -312,6 +330,12 @@ VoiceRef mapVoice(const Song& song, const VoiceRef& voice, ChannelRole role, int
         if (songVoiceOk(info, limits)) return voice;
         if (reason != nullptr) *reason = VoiceMapReason::SongVoice;
         return drums ? drumDefault(limits.chip) : VoiceRef::preset(0, 0, info.program);
+    }
+    // another chip's default bank: the same program of this chip's (listed by the voices step)
+    const VoiceRef here = samePresetHere(limits.chip, voice, drums);
+    if (!(here == voice)) {
+        if (reason != nullptr) *reason = VoiceMapReason::OtherChipBank;
+        return here;
     }
     if (drums) {
         if (drumPresetOk(limits.chip, voice.bankMsb, voice.bankLsb, voice.program, channel)) return voice;
@@ -630,6 +654,9 @@ void voices(Song& song, FitContext& ctx) {
         } else if (reason == VoiceMapReason::NeedsDrumKit) {
             add(ctx, "fit.voices.drum_kit", "Channel {0} is a drum channel, but bank {1}, program {2} is no drum kit of {3}; it now plays the kit at bank {4}, program {5}.",
                 {num(ch + 1), bankText(c.voice), num(c.voice.program), chipOnly(l), bankText(mapped), num(mapped.program)}, ch, -1, 1, -1);
+        } else if (reason == VoiceMapReason::OtherChipBank) {
+            add(ctx, "fit.voices.bank", "Channel {0}: bank {1}, program {2} is another chip's standard bank; it now plays bank {3}, program {4}, the same program in the standard bank of {5}.",
+                {num(ch + 1), bankText(c.voice), num(c.voice.program), bankText(mapped), num(mapped.program), chipOnly(l)}, ch, -1, 1, -1);
         } else if (reason == VoiceMapReason::NotPreset) {
             add(ctx, "fit.voices.preset", "Channel {0}: bank {1}, program {2} is not a preset of {3}; it now plays bank {4}, program {5}, the General MIDI program of the same number.",
                 {num(ch + 1), bankText(c.voice), num(c.voice.program), chipOnly(l), bankText(mapped), num(mapped.program)}, ch, -1, 1, -1);

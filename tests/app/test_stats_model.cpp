@@ -1,5 +1,6 @@
 // What the "About this tune" window decides without drawing: when the numbers are made again, the sort, the cells with
 // their reasons for being red, the lines about the whole tune, and the text for the clipboard.
+#include <algorithm>
 #include <string>
 #include <vector>
 

@@ -906,10 +906,14 @@ bool isDrumChannel(const core::Song& song, int channel) {
     return song.channels[(std::size_t)channel].role == core::ChannelRole::Drums;
 }
 
-// Open when the user opened it, and otherwise when it is the selected channel.
+// Open when the user opened it, and otherwise when it is the selected channel or has no notes in this pattern yet
+// (a new tune's kit is laid out at once, ready to be clicked).
 bool drumOpen(const App& app, int channel) {
     const auto it = g_drumOpen.find(channel);
-    return it != g_drumOpen.end() ? it->second : app.view.channel == channel;
+    if (it != g_drumOpen.end()) return it->second;
+    if (app.view.channel == channel) return true;
+    const core::Part* part = partOf(app.doc.song(), app.view.pattern, channel);
+    return part == nullptr || part->notes.empty();
 }
 
 // The small arrow at the left of a drum channel's row.

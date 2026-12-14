@@ -1,0 +1,4 @@
+10 move 148 14
+12 click
+16 shot out/toolsmenu.png
+18 quit

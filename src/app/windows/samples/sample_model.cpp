@@ -250,11 +250,11 @@ std::string formatRate(std::uint32_t hz) {
     return buf;
 }
 
-std::string formatSeconds(double seconds) {
+std::string formatSeconds(double seconds, Translate tr) {
     char buf[32];
     if (seconds < 0.0) seconds = 0.0;
-    if (seconds < 10.0) std::snprintf(buf, sizeof buf, "%.2f s", seconds);
-    else if (seconds < 60.0) std::snprintf(buf, sizeof buf, "%.1f s", seconds);
+    if (seconds < 10.0) std::snprintf(buf, sizeof buf, tr("%.2f s"), seconds);
+    else if (seconds < 60.0) std::snprintf(buf, sizeof buf, tr("%.1f s"), seconds);
     else {
         const long long total = (long long)(seconds + 0.5);
         std::snprintf(buf, sizeof buf, "%lld:%02d", total / 60, (int)(total % 60));

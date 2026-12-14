@@ -101,7 +101,7 @@ std::string rulerLabel(double seconds, double stepSeconds);  // "0.25 s", "2 s",
 // --- saying numbers --------------------------------------------------------------------------------------------------
 
 std::string formatRate(std::uint32_t hz);             // "8 kHz", "11.025 kHz", "44.1 kHz"
-std::string formatSeconds(double seconds);            // "0.25 s", "3.2 s", "1:05"
+std::string formatSeconds(double seconds, Translate tr = noTranslation);  // "0.25 s", "3.2 s", "1:05"
 std::string channelsText(int channels, Translate tr = noTranslation);  // "mono", "stereo"
 
 // --- the tools -----------------------------------------------------------------------------------------------------------

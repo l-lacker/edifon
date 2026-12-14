@@ -45,6 +45,7 @@ struct View {
     bool showSamples = false;   // the Samples window: recorded sound in the tune
     // export
     bool showExport = false;    // the Export dialog: MIDI file, sound
+    bool openChipChooser = false;  // asks the toolbar's chip button to open its chooser (the Export dialog's "Change...")
     // help
     bool showHelp = false;      // the Help window
     std::string helpPage;       // a page to show next: set by F1 from the window in front, cleared by the Help window

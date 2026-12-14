@@ -41,6 +41,7 @@ TEST_CASE("settings: everything written reads back") {
     s.windowHeight = 700;
     s.windowMaximized = true;
     s.lastExportFolder = "D:\\Exports";
+    s.newTuneChip = 5;
     s.showPlaylist = true;
     s.showBrowser = false;
     s.browserFolders = {"C:\\Music", " leading space", "D:\\\xD0\xBC\xD0\xB5\xD0\xBB\xD0\xBE\xD0\xB4\xD0\xB8\xD0\xB8"};
@@ -114,4 +115,18 @@ TEST_CASE("settings: a file that is there but cannot be read is not replaced") {
     app::settings().language = "ru";
     CHECK_FALSE(app::saveSettings());
     CHECK(readText(path) == "[look]\r\ntheme = silver\r\n");
+}
+
+TEST_CASE("settings: the chip for new tunes is one a tune can be written for") {
+    TempFolder dir;
+    const std::string path = dir.file("edifon.ini");
+    app::loadSettings(path);
+    CHECK(app::settings().newTuneChip == 3);
+    writeText(path, "[tune]\nchip=9\n");
+    app::loadSettings(path);
+    CHECK(app::settings().newTuneChip == 3);
+    writeText(path, "[tune]\nchip=7\n");
+    app::loadSettings(path);
+    CHECK(app::settings().newTuneChip == 7);
+    app::settings().newTuneChip = 3;
 }

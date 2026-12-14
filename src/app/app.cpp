@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "app/settings.h"
+#include "app/windows/chips/chip_rows.h"
 #include "app/tr.h"
 
 #include <cstdio>
@@ -45,7 +47,8 @@ unsigned int channelInk(const core::Song& song, int channel) {
 
 core::Song makeStarterSong() {
     using namespace core;
-    Song s = makeEmptySong(Target());
+    // The chip the user chose in Settings, New tunes are written for.
+    Song s = makeEmptySong(chips::retarget(Target(), (Chip)settings().newTuneChip));
     s.time.setTempoBpm(0, 120.0);
     // Three channels to begin with, so that the first click already makes a sound: a melody, a bass and drums.
     // "Add a channel" in the rack gives more.

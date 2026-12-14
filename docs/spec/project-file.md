@@ -13,7 +13,7 @@ All numbers are little-endian. The checksum covers every byte before it.
 | --- | --- | --- |
 | 0 | 6 | the ASCII bytes "EDIFON" |
 | 6 | 2 | format major version (now 1) |
-| 8 | 2 | format minor version (now 2; 1.1 added the graphics track, 1.2 target.phrase) |
+| 8 | 2 | format minor version (now 3; 1.1 added the graphics track, 1.2 target.phrase, 1.3 samples and scripts) |
 | 10 | 4 | J: length of the JSON part in bytes |
 | 14 | 4 | N: number of binary pieces |
 | 18 | J | the JSON part: UTF-8, one object, written compact with a stable key order |
@@ -98,7 +98,38 @@ project_ext.cpp):
 - Content comparison for tests and for "has this changed" lives in model/compare.h (contentEqualVoice and the like),
   with the same stub arrangement.
 
-Until the types exist, the three lists are written empty and read empty.
+Voices are not written yet: their list is written with a null for each voice and read empty. Samples and scripts are
+written since 1.3, as below; a 1.2 reader turns each into a null (project.sample_not_loaded, project.script_not_loaded)
+and so loses them, which is why the minor version was raised: such a reader says the file is newer.
+
+### Samples (src/core/project/project_sample.cpp, since 1.3)
+
+A sample is an object:
+
+- name, sourcePath (the WAV or AIFF it was loaded from; left out when empty).
+- use: "none", "stream" (a stream wave, MA-3 and later), "audio" (an audio track wave, MA-1 and MA-2) or "voice" (the
+  sample of a wavetable voice); waveNumber (0 to 255); coding asked for when the song is written: "adpcm4", "pcm8signed"
+  or "pcm8offset"; rate asked for (0: chosen when writing); stereo.
+- sound: rate (1000 to 384000), channels (1 to 8), frames, unityNote (-1 for none, 0 to 127), loops (a list of
+  [start, end] in frames) and piece: the name of the piece "sample/<index>/pcm", which holds the sound's 16-bit samples,
+  interleaved, little-endian, every sample as it is.
+- file, only when the sample came from a ringtone: the description of the wave the file stored (coding, channels, rate)
+  and the names of its pieces: wave ("sample/<index>/wave", the encoded bytes) and header ("sample/<index>/header", the
+  Mwa header or the wave's setup bytes). A writer of SMAF uses them unchanged while the sound is not edited.
+
+Loading checks every number against its range (project.bad_field, the nearest value is used), takes the frames the pcm
+piece holds (a piece that ends inside a frame or disagrees with frames gives project.piece_damaged), and drops loops
+outside the sound. Without the pcm piece the sound is decoded from the file's wave (project.piece_missing); without
+either the sample is a null (project.sample_not_loaded). A wave whose header is missing is not written back as it is.
+
+### Scripts (src/core/project/project_script.cpp, since 1.3)
+
+A script is an object: number (0 to 63, the channel pressure that starts it), dialect ("J", "G", "C", "K", or "" for
+none), and text: the whole script as UTF-8. Text that is not valid UTF-8, which JSON would change, is stored instead
+as the piece "script/<index>/text" named by textPiece. What the file carried is kept as pieces: file
+("script/<index>/file", the script's bytes as stored) and voices ("script/<index>/voices", the HVP voice parameter
+block). A missing file or voices piece gives project.piece_missing and the script without them; a missing text piece
+makes the script a null (project.script_not_loaded).
 
 ## Unknown keys and pieces
 

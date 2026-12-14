@@ -260,3 +260,29 @@ TEST_CASE("tempo: the runners-up add up with the answer to everything") {
     }
     CHECK(sum < 1.0);
 }
+
+TEST_CASE("tempo: a note 2^32 milliseconds out does not write before the table") {
+    // the last onset falls in bin 4294967295 (bins are 1 ms): its index plus one wrapped to 0 on a 32-bit build, and the
+    // bin before the table was written
+    std::vector<TimedNote> notes;
+    for (int i = 0; i < 4; i++) {  // all within the first two seconds, so that the table's end does not stop the loop first
+        TimedNote n;
+        n.startMicros = (std::int64_t)i * 400000;
+        n.lengthMicros = 100000;
+        notes.push_back(n);
+    }
+    TimedNote late;
+    late.startMicros = 4294967295500ll;  // bin 4294967295.5
+    late.lengthMicros = 100000;
+    notes.push_back(late);
+    TempoDetectOptions o;
+    o.gridMicros = 1000;
+    detectTempo(notes, o);  // no crash, no heap damage (the debug heap checks on free)
+    // a grid of nothing or less is taken as the usual one
+    o.gridMicros = -5;
+    detectTempo(notes, o);
+    o.gridMicros = 0;
+    notes.pop_back();
+    const TempoGuess g = detectTempo(notes, o);
+    CHECK(g.found);
+}

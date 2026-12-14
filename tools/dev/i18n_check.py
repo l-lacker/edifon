@@ -18,7 +18,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CALL = re.compile(r'\b(?:TR|T|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"')
+CALL = re.compile(r'\b(?:TR|T|TC|WindowTitle)\(\s*"((?:[^"\\]|\\.)*)"')
 STR = r'"((?:[^"\\]|\\.)*)"'
 # Sentences the core hands to the interface with English keys (core cannot call TR). Each pattern captures the sentence;
 # the interface looks them up with ui::T at run time, so they belong in the language files like every other text.
@@ -33,6 +33,41 @@ CORE_PATTERNS = (
 
 def unescape_c(s):
     return bytes(s, 'utf-8').decode('unicode_escape').encode('latin-1').decode('utf-8')
+
+
+PLURAL = re.compile(r'\{\d*#[^{}|]*(?:\|[^{}|]*)+\}')
+CORE_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def core_plural_keys(keys):
+    """The sentences of src/core that count something: those with plural groups need a translation like the interface's."""
+    for folder, _, files in os.walk(os.path.join(ROOT, 'src', 'core')):
+        for name in files:
+            if not name.endswith('.cpp'):
+                continue
+            path = os.path.join(folder, name)
+            for m in CORE_STRING.finditer(open(path, encoding='utf-8').read()):
+                if PLURAL.search(m.group(1)):
+                    keys.setdefault(unescape_c(m.group(1)), []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
+
+
+def plural_problems(path):
+    """Translations whose plural groups do not fit: another set of placeholders than the key, or too few forms for Russian."""
+    problems = []
+    for line in open(path, encoding='utf-8'):
+        if line.lstrip().startswith(('#', '@')) or '=' not in line:
+            continue
+        key, _, value = line.rstrip('\n').partition(' = ')
+        if not PLURAL.search(key) and not PLURAL.search(value):
+            continue
+        marks = lambda s: sorted(set(re.findall(r'\{(\d*)#', s)))
+        if marks(key) != marks(value):
+            problems.append('plural groups differ from the key: ' + key)
+        if os.path.basename(path) == 'ru.txt':
+            for group in PLURAL.findall(value):
+                if group.count('|') != 2:
+                    problems.append('Russian needs three forms (one|few|many) in ' + group)
+    return problems
 
 
 def source_keys():
@@ -62,6 +97,7 @@ def source_keys():
                     key = unescape_c(m.group(1))
                     if key:
                         keys.setdefault(key, []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
+    core_plural_keys(keys)
     return keys
 
 
@@ -127,7 +163,11 @@ def main():
                 print('  missing: %s   (%s)' % (k, keys[k][0]))
             if len(missing) > 15:
                 print('  ... and %d more' % (len(missing) - 15))
-        bad = bad or bool(missing)
+        wrong = plural_problems(os.path.join(lang_dir, name))
+        if want is None:
+            for w in wrong[:15]:
+                print('  plural problem: %s' % w)
+        bad = bad or bool(missing) or bool(wrong)
     return 1 if bad else 0
 
 

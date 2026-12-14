@@ -7,7 +7,7 @@
 #include <memory>
 
 #include "core/model/edit.h"
-#include "core/convert/transform_internal.h"
+#include "core/model/voice.h"
 
 namespace edifon::core {
 
@@ -59,6 +59,16 @@ bool channelPlays(const Song& song, std::size_t channel) {
     return false;
 }
 
+}  // namespace
+
+bool hasPatternStructure(const Song& song) {
+    if (song.patterns.size() != 1 || song.playlist.size() != 1) return !(song.patterns.empty() && song.playlist.empty());
+    const Clip& c = song.playlist[0];
+    return c.start != 0 || c.offset != 0 || c.row != 0 || c.muted || (c.length > 0 && c.length < patternLength(song, c.pattern));
+}
+
+namespace {
+
 int clamp127(long long v) { return (int)std::max<long long>(0, std::min<long long>(127, v)); }
 
 int valueInForce(const std::vector<ControlPoint>& points, Tick tick, int fallback) {
@@ -96,7 +106,34 @@ Song flattenedSong(const Song& song) {
     return out;
 }
 
+// Merges voices that have the same parameters and place into the first of them. target[i] is where voice i went; the list is
+// replaced only when some were merged. Returns how many were.
 }  // namespace
+
+long long mergeEqualVoices(std::vector<std::shared_ptr<const Voice>>* voices, std::vector<int>* target) {
+    target->assign(voices->size(), 0);
+    std::vector<std::shared_ptr<const Voice>> kept;
+    long long merged = 0;
+    for (std::size_t i = 0; i < voices->size(); i++) {
+        int found = -1;
+        const std::shared_ptr<const Voice>& v = (*voices)[i];
+        if (v != nullptr)
+            for (std::size_t k = 0; k < kept.size(); k++)
+                if (kept[k] != nullptr && sameParameters(*kept[k], *v) && kept[k]->place == v->place) {
+                    found = (int)k;
+                    break;
+                }
+        if (found >= 0) {
+            (*target)[i] = found;
+            merged++;
+        } else {
+            (*target)[i] = (int)kept.size();
+            kept.push_back(v);
+        }
+    }
+    if (merged > 0) *voices = kept;
+    return merged;
+}
 
 // ---- loudness ----
 
@@ -176,7 +213,7 @@ TransformResult changeLoudness(const Song& song, const LoudnessOptions& options)
             }
         }
         if (points > 0) {
-            r.changes.push_back(change("loudness.points", "{0} volume changes of channel {1} were changed", {num(points), num((long long)ch + 1)}, (int)ch, first, points));
+            r.changes.push_back(change("loudness.points", "{0} volume {0#change|changes} of channel {1} {0#was|were} changed", {num(points), num((long long)ch + 1)}, (int)ch, first, points));
             anyChange = true;
         }
     }
@@ -304,13 +341,16 @@ TransformResult trimSong(const Song& song, const TrimOptions& options) {
     if (song.markers.loopEnd >= 0) out.markers.loopEnd = shifted(song.markers.loopEnd);
 
     r.song = out;
+    if (hasPatternStructure(song))
+        r.changes.push_back(change("trim.flattened", "The tune was made into one long pattern with one clip (it had {0} {0#pattern|patterns} and {1} {1#clip|clips})",
+                                   {num((long long)song.patterns.size()), num((long long)song.playlist.size())}, -1, -1, (long long)song.patterns.size()));
     r.changes.push_back(change("trim.range", "Only the part from {0} ms to {1} ms is kept: {2} ms of {3}",
                                {fixed((double)song.time.ticksToMicros(a) / 1000.0), fixed((double)song.time.ticksToMicros(b) / 1000.0),
                                 fixed((double)(song.time.ticksToMicros(b) - song.time.ticksToMicros(a)) / 1000.0), fixed((double)song.time.ticksToMicros(length) / 1000.0)},
                                -1, a, 1));
-    if (cut > 0) r.changes.push_back(change("trim.cut", "{0} notes that cross a cut were shortened", {num(cut)}, -1, a, cut));
-    if (dropped > 0) r.changes.push_back(change("trim.dropped", "{0} notes outside the range were dropped", {num(dropped)}, -1, -1, dropped));
-    if (carried > 0) r.changes.push_back(change("trim.carried", "{0} volume, pan, voice or other values in force at the start of the range were carried to its first tick", {num(carried)}, -1, 0, carried));
+    if (cut > 0) r.changes.push_back(change("trim.cut", "{0} {0#note that crosses|notes that cross} a cut {0#was|were} shortened", {num(cut)}, -1, a, cut));
+    if (dropped > 0) r.changes.push_back(change("trim.dropped", "{0} {0#note|notes} outside the range {0#was|were} dropped", {num(dropped)}, -1, -1, dropped));
+    if (carried > 0) r.changes.push_back(change("trim.carried", "{0} {0#value|values} (volume, pan, voice or other) in force at the start of the range {0#was|were} carried to its first tick", {num(carried)}, -1, 0, carried));
     return r;
 }
 
@@ -336,7 +376,7 @@ TransformResult addSilence(const Song& song, double milliseconds) {
     if (s.markers.stop >= 0) s.markers.stop += n;
     if (s.markers.loopStart >= 0) s.markers.loopStart += n;
     if (s.markers.loopEnd >= 0) s.markers.loopEnd += n;
-    r.changes.push_back(change("silence.added", "{0} ms of silence were added at the start ({1} ticks)", {fixed(milliseconds), num(n)}, -1, 0, n));
+    r.changes.push_back(change("silence.added", "Silence of {0} ms was added at the start ({1} {1#tick|ticks})", {fixed(milliseconds), num(n)}, -1, 0, n));
     return r;
 }
 
@@ -408,7 +448,10 @@ TransformResult fadeOut(const Song& song, const FadeOptions& options) {
     }
     if (channels == 0) return r;
     r.song = out;
-    r.changes.insert(r.changes.begin(), change("fade.range", "The last {0} ms fade out in {1} steps", {fixed((double)(endMicros - startMicros) / 1000.0), num(steps)}, -1, from, channels));
+    if (hasPatternStructure(song))
+        r.changes.push_back(change("fade.flattened", "The tune was made into one long pattern with one clip (it had {0} {0#pattern|patterns} and {1} {1#clip|clips})",
+                                   {num((long long)song.patterns.size()), num((long long)song.playlist.size())}, -1, -1, (long long)song.patterns.size()));
+    r.changes.insert(r.changes.begin(), change("fade.range", "The last {0} ms fade out in {1} {1#step|steps}", {fixed((double)(endMicros - startMicros) / 1000.0), num(steps)}, -1, from, channels));
     return r;
 }
 
@@ -432,8 +475,8 @@ TransformResult changeSpeed(const Song& song, double percent) {
     (void)first;
     for (const MeterChange& m : song.time.meters()) map.setMeter(m.tick, m.numerator, m.denominator);
     r.song.time = map;
-    r.changes.push_back(change("speed.scaled", "The tune plays at {0} percent of its speed: {1} tempo entries changed", {fixed(percent), num((long long)song.time.tempos().size())}, -1, 0, (long long)song.time.tempos().size()));
-    if (limited > 0) r.changes.push_back(change("speed.limit", "{0} tempos reached the limit of what a file can hold", {num(limited)}, -1, -1, limited, 16777215));
+    r.changes.push_back(change("speed.scaled", "The tune plays at {0} percent of its speed: {1} tempo {1#entry|entries} changed", {fixed(percent), num((long long)song.time.tempos().size())}, -1, 0, (long long)song.time.tempos().size()));
+    if (limited > 0) r.changes.push_back(change("speed.limit", "{0} {0#tempo|tempos} reached the limit of what a file can hold", {num(limited)}, -1, -1, limited, 16777215));
     return r;
 }
 
@@ -465,8 +508,8 @@ TransformResult transposeSong(const Song& song, int semitones) {
             }
             normalize(*part);
         }
-        if (moved > 0) r.changes.push_back(change("transpose.channel", "{0} notes of channel {1} moved by {2} semitones", {num(moved), num((long long)ch + 1), num(semitones)}, (int)ch, first, moved));
-        if (folded > 0) r.changes.push_back(change("transpose.folded", "{0} notes of channel {1} would have left the keys 0 to 127 and moved by octaves into them", {num(folded), num((long long)ch + 1)}, (int)ch, first, folded, 127));
+        if (moved > 0) r.changes.push_back(change("transpose.channel", "{0} {0#note|notes} of channel {1} moved by {2} {2#semitone|semitones}", {num(moved), num((long long)ch + 1), num(semitones)}, (int)ch, first, moved));
+        if (folded > 0) r.changes.push_back(change("transpose.folded", "{0} {0#note|notes} of channel {1} would have left the keys 0 to 127 and moved by octaves into them", {num(folded), num((long long)ch + 1)}, (int)ch, first, folded, 127));
     }
     return r;
 }
@@ -489,7 +532,7 @@ TransformResult tidySong(const Song& song, const TidyOptions& options) {
                 part->notes.erase(std::remove_if(part->notes.begin(), part->notes.end(), [](const Note& n) { return n.length <= 0; }), part->notes.end());
                 dropped += (long long)(before - part->notes.size());
             }
-        if (dropped > 0) r.changes.push_back(change("tidy.notes", "{0} notes with no length were dropped", {num(dropped)}, -1, -1, dropped));
+        if (dropped > 0) r.changes.push_back(change("tidy.notes", "{0} {0#note|notes} with no length {0#was|were} dropped", {num(dropped)}, -1, -1, dropped));
     }
 
     if (options.redundantControls) {
@@ -513,7 +556,7 @@ TransformResult tidySong(const Song& song, const TidyOptions& options) {
                 }
                 normalize(*part);
             }
-            if (removed > 0) r.changes.push_back(change("tidy.points", "{0} controller points of channel {1} that change nothing were removed", {num(removed), num((long long)ch + 1)}, (int)ch, first, removed));
+            if (removed > 0) r.changes.push_back(change("tidy.points", "{0} controller {0#point|points} that {0#changes|change} nothing {0#was|were} removed from channel {1}", {num(removed), num((long long)ch + 1)}, (int)ch, first, removed));
         }
     }
 
@@ -533,7 +576,7 @@ TransformResult tidySong(const Song& song, const TidyOptions& options) {
                     for (VoiceChange& v : part->voiceChanges) remap(v.voice);
                 }
             s.voices = kept;
-            r.changes.push_back(change("tidy.voices", "{0} voices that repeat another were merged into it", {num(merged)}, -1, -1, merged));
+            r.changes.push_back(change("tidy.voices", "{0} {0#voice that repeats|voices that repeat} another {0#was|were} merged into it", {num(merged)}, -1, -1, merged));
         }
     }
 

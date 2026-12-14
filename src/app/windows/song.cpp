@@ -236,7 +236,7 @@ void songWindow(App& app, bool* open) {
             const core::TimeMap::BarBeat end = song.time.barBeatAt(length);
             const int bars = length <= 0 ? 0 : end.bar - 1 + ((end.beat > 1 || end.tick > 0) ? 1 : 0);
             char barsText[48];
-            std::snprintf(barsText, sizeof barsText, bars == 1 ? TR("%d bar") : TR("%d bars"), bars);
+            std::snprintf(barsText, sizeof barsText, TC("%d {#bar|bars}", {bars}).c_str(), bars);
             std::snprintf(text, sizeof text, "%d:%02d, %s", seconds / 60, seconds % 60, barsText);
             factRow(TR("Length"), text, factsX, TR("How long the tune plays, in minutes and seconds and in bars."));
 

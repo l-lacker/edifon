@@ -383,3 +383,57 @@ TEST_CASE("batch: names of devices and trailing dots do not become output names"
     r.namePattern = "com10";
     CHECK(outputPathFor("in/a.mid", 0, r) == "in/com10.mid");
 }
+
+TEST_CASE("batch: the fit is the last step, so that a transposition is fitted too") {
+    Song s = makeEmptySong(Target());
+    Note n;
+    n.start = 0;
+    n.length = 400;
+    n.key = 110;  // near the top of what an MA-3 plays
+    addNote(editPart(s, 0, 1), n);
+    Disk disk;
+    disk.files["in/a.mid"] = midiOf(s);
+    Recipe r;
+    r.outputFolder = "out";
+    r.transpose = true;
+    r.semitones = 12;
+    r.fit = true;
+    r.fitTarget.chip = Chip::MA3;
+    const BatchReport rep = runBatch({"in/a.mid"}, r, disk.hooks());
+    REQUIRE(rep.done == 1);
+    const Song out = loadProject(ByteSpan(disk.files["out/a.edifon"]));
+    int highest = 0;
+    for (const FlatChannel& c : flatten(out))
+        for (const Note& note : c.notes) highest = std::max<int>(highest, note.key);
+    CHECK(highest > 0);
+    CHECK(highest <= 114);  // 122 was brought back into the chip's keys
+    bool fitted = false, transposed = false;
+    std::size_t transposeAt = 0, fitAt = 0;
+    for (std::size_t i = 0; i < rep.files[0].changes.size(); i++) {
+        const std::string& code = rep.files[0].changes[i].code;
+        if (code == "transpose.channel") { transposed = true; transposeAt = i; }
+        if (code.compare(0, 8, "fit.keys") == 0) { fitted = true; fitAt = i; }
+    }
+    CHECK(transposed);
+    CHECK(fitted);
+    CHECK(transposeAt < fitAt);
+}
+
+TEST_CASE("batch: the loudness carrier is the one of the chip the file is fitted to") {
+    Disk disk;
+    disk.files["in/a.mid"] = midiOf(tune());
+    Recipe r;
+    r.outputFolder = "out";
+    r.loudness = true;
+    r.loudnessOptions.db = -6.0;
+    r.fit = true;
+    r.fitTarget.chip = Chip::MA2;
+    REQUIRE(runBatch({"in/a.mid"}, r, disk.hooks()).done == 1);
+    const Song out = loadProject(ByteSpan(disk.files["out/a.edifon"]));
+    CHECK(out.target.chip == Chip::MA2);
+    CHECK(out.masterVolume == 100);          // an MA-2 has channel volumes, not a master volume
+    CHECK(out.channels[1].volume < 100);
+    CHECK(recipeFlattensPatterns(r) == false);
+    r.trim = true;
+    CHECK(recipeFlattensPatterns(r));
+}

@@ -6,6 +6,7 @@
 #include "app/formats.h"
 #include "app/tr.h"
 #include "core/convert/transform.h"
+#include "core/message.h"
 #include "platform/file.h"
 #include "platform/path.h"
 
@@ -183,9 +184,7 @@ bool loadLastPlan(Plan* plan) {
 // --- results -----------------------------------------------------------------------------------------------------------
 
 std::string translatedMessage(const std::string& message, const std::vector<std::string>& args) {
-    std::string s = ui::T(message.c_str());
-    for (std::size_t i = 0; i < args.size(); i++) s = replaceAll(s, "{" + std::to_string(i) + "}", args[i]);
-    return s;
+    return core::formatMessage(ui::T(message.c_str()), args, ui::language());
 }
 
 ResultRow resultRow(const core::FileResult& r) {
@@ -212,7 +211,7 @@ void sortFailedFirst(std::vector<ResultRow>* rows) {
 
 std::string summaryLine(std::size_t done, std::size_t skipped, std::size_t failed) {
     char b[160];
-    std::snprintf(b, sizeof b, TR("%u files: %u done, %u skipped, %u failed"), (unsigned)(done + skipped + failed), (unsigned)done, (unsigned)skipped, (unsigned)failed);
+    std::snprintf(b, sizeof b, TC("%u {0#file|files}: %u done, %u skipped, %u failed", {(long long)(done + skipped + failed)}).c_str(), (unsigned)(done + skipped + failed), (unsigned)done, (unsigned)skipped, (unsigned)failed);
     return b;
 }
 

@@ -142,6 +142,11 @@ unknownPieces. saveProject given the same ProjectExtras writes the keys back to 
 (places are counted by position, so an unknown key of a channel that was deleted is dropped) and appends the pieces
 after the known ones. Unknown keys inside the lists of voices, samples and scripts belong to the module that owns them.
 
+What belongs to a pattern ("patterns/N" and the pieces "pattern/N/...") is bound to the pattern as it was read: loadProject records a fingerprint of the pattern
+(name, colour, length and packed content) in ProjectExtras::patternFingerprints, and saveProject writes that data back only while pattern N still has it. A
+pattern that was edited, moved or removed no longer matches, and its unknown data is left out with the warning project.unknown_dropped. Extras made by hand,
+without fingerprints, are written as they are.
+
 ## What load does with damage
 
 A file that does not start with "EDIFON" gives project.not_project and an empty song. Every other problem is a warning

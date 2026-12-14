@@ -499,7 +499,7 @@ void algorithmPanel(VoiceCtx& c, float width) {
     hint(TR("How the parts of the voice are joined: the lit boxes are heard, the others shape their sound"));
     drawAlgorithm(ImGui::GetWindowDrawList(), p + ImVec2(px(4.0f), px(4.0f)), p + ImVec2(inner - px(4.0f), h - px(4.0f)), alg, false);
     char text[160];
-    std::snprintf(text, sizeof text, TR("Algorithm %d: %d operators. The lit ones are heard."), alg, core::algorithmOperators(alg));
+    std::snprintf(text, sizeof text, TC("Algorithm %d: %d {1#operator|operators}. The lit ones are heard.", {0, core::algorithmOperators(alg)}).c_str(), alg, core::algorithmOperators(alg));
     ImGui::PushTextWrapPos(g_panel.right - ImGui::GetWindowPos().x + ImGui::GetScrollX());
     label(text);
     ImGui::PopTextWrapPos();
@@ -527,7 +527,7 @@ void algorithmPanel(VoiceCtx& c, float width) {
                 c.voice = *c.app->doc.song().voices[(std::size_t)vi];
             }
             char h2[96];
-            std::snprintf(h2, sizeof h2, TR("Algorithm %d, %d operators"), a, core::algorithmOperators(a));
+            std::snprintf(h2, sizeof h2, TC("Algorithm %d, %d {1#operator|operators}", {0, core::algorithmOperators(a)}).c_str(), a, core::algorithmOperators(a));
             hint(h2);
             ImDrawList* dl = ImGui::GetWindowDrawList();
             drawSurface(dl, q, q + ImVec2(bw, bh), sel ? Surface::Pressed : Surface::Inset,

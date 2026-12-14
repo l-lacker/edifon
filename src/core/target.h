@@ -47,7 +47,9 @@ enum class LampControl : std::uint8_t {
     PerTrack      // MA-7: flags on each track (track status), the LED in three colours
 };
 
-enum class VoiceKind : std::uint8_t { Fm2Op, Fm4Op, Pcm, AlFm2Op, AlFm4Op, AlPcm, AlNoise };
+// The shape of a voice's parameters on a chip, which decides how many bytes they take. Not core/model/voice.h's VoiceKind, which
+// says what a stored voice is (FM, wave, AL, raw).
+enum class VoiceLayout : std::uint8_t { Fm2Op, Fm4Op, Pcm, AlFm2Op, AlFm4Op, AlPcm, AlNoise };
 
 enum class EventKind : std::uint8_t { Note, ControlChange, ProgramChange, PitchBend, SysEx };
 
@@ -178,7 +180,7 @@ struct VoiceBytes {
     int min = kUnknown;
     int max = kUnknown;
 };
-VoiceBytes voiceParameterBytes(const TargetLimits& limits, VoiceKind kind);
+VoiceBytes voiceParameterBytes(const TargetLimits& limits, VoiceLayout kind);
 
 // Bytes a sampled wave takes in voice memory (an odd size is rounded up); kUnknown where the chip's rule is not
 // documented. One wave used by several voices is counted once.

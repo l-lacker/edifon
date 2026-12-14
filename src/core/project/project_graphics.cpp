@@ -5,7 +5,7 @@
 namespace edifon::core {
 
 bool graphicsToJson(const gfx::GtrTrack& track, json::Value* out, PieceSet* pieces, Findings* findings) {
-    std::vector<std::uint8_t> bytes = gfx::encodeGtr(track);
+    std::vector<std::uint8_t> bytes = gfx::encodeGtr(track, findings);
     if (!pieces->add("graphics", std::move(bytes))) {
         if (findings != nullptr) findings->warn("project.graphics_not_saved", "a piece named graphics is there already");
         return false;

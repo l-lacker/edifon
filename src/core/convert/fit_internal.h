@@ -1,5 +1,4 @@
-// What the fit needs to know about a voice the song defines. Kept apart from fit.cpp because core/model/voice.h and
-// core/target.h both declare an enum VoiceKind in this namespace, so no file can include both.
+// What the fit needs to know about a voice the song defines, so that fit.cpp does not need the whole voice model.
 #pragma once
 #include "core/model/song.h"
 

@@ -1,0 +1,5 @@
+# Just the window with the mouse over the grid: run with --theme silver and --scale 1.5 to judge the look.
+3 move 900 600
+6 move 700 560
+8 shot pr_look.png
+9 quit

@@ -1,5 +1,5 @@
 // The control gallery: every control of the theme in one window, for judging the look at each scale.
-#include "app/shell.h"
+#include "app/windows.h"
 
 #include "imgui.h"
 #include "ui/draw.h"

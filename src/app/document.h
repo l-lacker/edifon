@@ -1,0 +1,73 @@
+// The document: the song being edited, its history, and the file it belongs to.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/model/song.h"
+
+namespace edifon::app {
+
+class Document {
+public:
+    Document();
+
+    const core::Song& song() const { return *current_; }
+
+    // A number that changes with every change of the song, in either direction of the history. Anything derived
+    // from the song (drawn caches, the compiled file that is playing) is redone when it differs.
+    std::uint64_t revision() const { return revision_; }
+
+    // Replaces the song and forgets the history: a new tune, or a file that was opened.
+    void reset(core::Song song, const std::string& path);
+
+    // Changes the song in one undoable step. "label" names the step for the Undo menu, in English as the key of
+    // its translation ("Draw note").
+    void edit(const char* label, const std::function<void(core::Song&)>& change);
+
+    // A change made by dragging: many small edits that undo as one. Between begin and end, every gestureEdit
+    // starts again from the song as it was at begin.
+    void beginGesture(const char* label);
+    void gestureEdit(const std::function<void(core::Song&)>& change);
+    void endGesture();
+    void cancelGesture();
+    bool inGesture() const { return gesture_; }
+
+    bool canUndo() const { return index_ > 0; }
+    bool canRedo() const { return index_ + 1 < (int)history_.size(); }
+    const char* undoLabel() const;  // what Undo would undo, or ""
+    const char* redoLabel() const;
+    void undo();
+    void redo();
+
+    bool modified() const { return index_ != savedIndex_ || savedLost_; }
+    void markSaved();
+
+    const std::string& path() const { return path_; }
+    void setPath(const std::string& path) { path_ = path; }
+    // The file's name without its folder, or "Untitled".
+    std::string title() const;
+
+private:
+    struct Step {
+        std::shared_ptr<const core::Song> song;
+        std::string label;  // what led to this song
+    };
+    void push(std::shared_ptr<const core::Song> song, const char* label);
+
+    std::vector<Step> history_;
+    int index_ = 0;
+    int savedIndex_ = 0;
+    bool savedLost_ = false;  // the saved state fell off the history
+    std::shared_ptr<const core::Song> current_;
+    std::shared_ptr<const core::Song> gestureBase_;
+    std::string gestureLabel_;
+    bool gesture_ = false;
+    bool gestureChanged_ = false;
+    std::uint64_t revision_ = 1;
+    std::string path_;
+};
+
+}  // namespace edifon::app

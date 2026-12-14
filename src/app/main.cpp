@@ -8,7 +8,10 @@
 //   --mouse <x>,<y>     pretend the mouse is at this client position (to look at hover states)
 //   --hidden            do not show the window
 //   --gallery           open the control gallery
-//   --demo              pretend a tune is open
+//   --demo              start with the demo tune open
+//   --theme <name>      slate, graphite, olive or silver
+//   --font <name>       segoe or tahoma
+//   --uiscale <s>       the user's interface scale (1 = 100 %)
 #include <windows.h>
 
 #include <d3d9.h>
@@ -46,6 +49,8 @@ struct Options {
     bool hidden = false;
     bool gallery = false;
     bool demo = false;
+    std::wstring theme, font;
+    float userScale = 1.0f;
 };
 
 IDirect3D9* g_d3d = nullptr;
@@ -71,6 +76,9 @@ Options parseOptions() {
         else if (a == L"--hidden") o.hidden = true;
         else if (a == L"--gallery") o.gallery = true;
         else if (a == L"--demo") o.demo = true;
+        else if (a == L"--theme" && more) o.theme = argv[++i];
+        else if (a == L"--font" && more) o.font = argv[++i];
+        else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
     }
     if (argv != nullptr) LocalFree(argv);
     return o;
@@ -213,9 +221,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX9_Init(g_device);
 
-    edifon::ui::loadFonts();
+    edifon::ui::Look look;
+    if (options.theme == L"graphite") look.theme = edifon::ui::ThemeId::Graphite;
+    else if (options.theme == L"olive") look.theme = edifon::ui::ThemeId::Olive;
+    else if (options.theme == L"silver") look.theme = edifon::ui::ThemeId::Silver;
+    if (options.font == L"tahoma") look.font = edifon::ui::FontId::Tahoma;
+    look.userScale = options.userScale > 0.0f ? options.userScale : 1.0f;
+    edifon::ui::requestLook(look);
     float scale = options.scale > 0.0f ? options.scale : ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
-    edifon::ui::applyTheme(scale);
+    edifon::ui::applyPendingLook(scale);
 
     edifon::app::ShellOptions shell;
     shell.showGallery = options.gallery;
@@ -249,9 +263,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             resetDevice();
         }
         if (g_pendingDpiScale > 0.0f) {
-            if (options.scale <= 0.0f) { scale = g_pendingDpiScale; edifon::ui::applyTheme(scale); }
+            if (options.scale <= 0.0f) scale = g_pendingDpiScale;
             g_pendingDpiScale = 0.0f;
         }
+        edifon::ui::applyPendingLook(scale);  // a look chosen in the menu, or another display scale
 
         if (options.haveMouse) io.AddMousePosEvent(options.mouseX, options.mouseY);
         ImGui_ImplDX9_NewFrame();
@@ -259,7 +274,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         if (options.haveMouse) io.MousePos = ImVec2(options.mouseX, options.mouseY);
         ImGui::NewFrame();
         edifon::ui::hintsNewFrame();
-        if (!edifon::app::shellFrame(shell)) done = true;
+        if (!edifon::app::shellFrame(shell, (double)io.DeltaTime)) done = true;
+        if (edifon::app::shellWantsFrames()) g_wakeFrames = 2;
         ImGui::EndFrame();
 
         g_device->SetRenderState(D3DRS_ZENABLE, FALSE);

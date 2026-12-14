@@ -19,6 +19,7 @@ ImVec4 v4(ImU32 c) {
 
 Palette slate() {
     Palette p;
+    p.textShade = rgb(0x000000, 0.35f);
     p.outline = rgb(0x15181A);
     p.inset = rgb(0x1F2427);
     p.workspace = rgb(0x282E32);
@@ -45,7 +46,135 @@ Palette slate() {
     return p;
 }
 
+Palette graphite() {
+    Palette p;
+    p.textShade = rgb(0x000000, 0.38f);
+    p.outline = rgb(0x111112);
+    p.inset = rgb(0x1C1C1E);
+    p.workspace = rgb(0x252527);
+    p.lane = rgb(0x2D2D30);
+    p.panel = rgb(0x37373A);
+    p.raised = rgb(0x454548);
+    p.raisedHover = rgb(0x515155);
+    p.edgeLight = rgb(0x5F5F64);
+    p.textDisabled = rgb(0x76767B);
+    p.textDim = rgb(0xA2A2A7);
+    p.text = rgb(0xDADADC);
+    p.textBright = rgb(0xF4F4F5);
+    p.accent = rgb(0xEE8C2B);
+    p.accentDim = rgb(0xAB6620);
+    p.accentText = rgb(0x241405);
+    p.good = rgb(0x8ECB54);
+    p.bad = rgb(0xE25744);
+    p.warn = rgb(0xE5C349);
+    p.info = rgb(0x5CA7E0);
+    p.motor = rgb(0xAE8ADF);
+    p.lcdBack = rgb(0x161A14);
+    p.lcdText = rgb(0xC2E070);
+    p.lcdDim = rgb(0x333F28);
+    return p;
+}
+
+Palette olive() {
+    Palette p;
+    p.textShade = rgb(0x000000, 0.35f);
+    p.outline = rgb(0x151916);
+    p.inset = rgb(0x1F2520);
+    p.workspace = rgb(0x29312B);
+    p.lane = rgb(0x323B34);
+    p.panel = rgb(0x404B43);
+    p.raised = rgb(0x4E5A51);
+    p.raisedHover = rgb(0x59665C);
+    p.edgeLight = rgb(0x647167);
+    p.textDisabled = rgb(0x778278);
+    p.textDim = rgb(0xA3ADA4);
+    p.text = rgb(0xD9DFD8);
+    p.textBright = rgb(0xF4F6F3);
+    p.accent = rgb(0xE6B03C);
+    p.accentDim = rgb(0xA57D2B);
+    p.accentText = rgb(0x221A08);
+    p.good = rgb(0x9AD35A);
+    p.bad = rgb(0xDD5B47);
+    p.warn = rgb(0xE4C750);
+    p.info = rgb(0x67ABD6);
+    p.motor = rgb(0xB08EDB);
+    p.lcdBack = rgb(0x171D16);
+    p.lcdText = rgb(0xC4E37A);
+    p.lcdDim = rgb(0x35442E);
+    return p;
+}
+
+// Light panels with dark displays, as silver hardware and the music programs of the late nineties had them.
+Palette silver() {
+    Palette p;
+    p.textShade = rgb(0xFFFFFF, 0.55f);
+    p.outline = rgb(0x596067);
+    p.inset = rgb(0xF1F3F4);
+    p.workspace = rgb(0xA9B1B8);
+    p.lane = rgb(0xD8DCDF);
+    p.panel = rgb(0xC6CBD0);
+    p.raised = rgb(0xD8DCE0);
+    p.raisedHover = rgb(0xE6E9EC);
+    p.edgeLight = rgb(0xF6F7F8);
+    p.textDisabled = rgb(0x8C949A);
+    p.textDim = rgb(0x4F575E);
+    p.text = rgb(0x1E2327);
+    p.textBright = rgb(0x000000);
+    p.accent = rgb(0xE08F26);
+    p.accentDim = rgb(0xB4701A);
+    p.accentText = rgb(0x271703);
+    p.good = rgb(0x58B030);
+    p.bad = rgb(0xD0412F);
+    p.warn = rgb(0xD0A018);
+    p.info = rgb(0x2F7FC2);
+    p.motor = rgb(0x7E57C2);
+    p.lcdBack = rgb(0x1C221E);
+    p.lcdText = rgb(0xBADB7C);
+    p.lcdDim = rgb(0x34432F);
+    return p;
+}
+
+Palette paletteOf(ThemeId id) {
+    switch (id) {
+        case ThemeId::Graphite: return graphite();
+        case ThemeId::Olive: return olive();
+        case ThemeId::Silver: return silver();
+        default: return slate();
+    }
+}
+
+Look g_look;
+Look g_wanted;
+bool g_lookPending = true;
+bool g_fontsBuilt = false;
+FontId g_fontsOf = FontId::Segoe;
+float g_displayScale = 0.0f;
+
 }  // namespace
+
+const char* themeName(ThemeId id) {
+    switch (id) {
+        case ThemeId::Graphite: return "Graphite";
+        case ThemeId::Olive: return "Olive";
+        case ThemeId::Silver: return "Silver";
+        default: return "Slate";
+    }
+}
+
+const char* fontName(FontId id) {
+    return id == FontId::Tahoma ? "Tahoma" : "Segoe UI";
+}
+
+const Look& look() {
+    return g_look;
+}
+
+void requestLook(const Look& l) {
+    g_wanted = l;
+    if (g_wanted.userScale < 0.5f) g_wanted.userScale = 0.5f;
+    if (g_wanted.userScale > 3.0f) g_wanted.userScale = 3.0f;
+    g_lookPending = true;
+}
 
 Theme& theme() {
     return g_theme;
@@ -85,12 +214,13 @@ ImU32 channelColor(int index) {
     return rgb(colors[((index % 16) + 16) % 16]);
 }
 
-void loadFonts() {
+static void loadFonts(FontId wanted) {
     ImGuiIO& io = ImGui::GetIO();
     Fonts& f = g_theme.f;
+    io.Fonts->Clear();
 
     // Segoe UI where it exists (Vista and later), Tahoma on Windows XP. Both carry Latin, Cyrillic and Greek.
-    const bool segoe = gdiFontInstalled(L"Segoe UI");
+    const bool segoe = wanted == FontId::Segoe && gdiFontInstalled(L"Segoe UI");
     const wchar_t* face = segoe ? L"Segoe UI" : L"Tahoma";
     f.uiSize = segoe ? 16.0f : 13.0f;  // the character cell: 9 pt Segoe UI, 8 pt Tahoma
     f.smallSize = segoe ? 14.0f : 12.0f;
@@ -128,10 +258,10 @@ void loadFonts() {
     io.FontDefault = f.ui;
 }
 
-void applyTheme(float scale) {
+static void applyTheme(float scale) {
     Theme& t = g_theme;
     t.scale = scale;
-    t.c = slate();
+    t.c = paletteOf(g_look.theme);
     const Palette& c = t.c;
 
     ImGuiStyle s;  // start from the defaults every time: ScaleAllSizes is not reversible
@@ -235,6 +365,20 @@ void applyTheme(float scale) {
 
     t.rowHeight = std::floor(t.f.uiSize * scale + 0.5f) + ImGui::GetStyle().FramePadding.y * 2.0f;
     t.rounding = ImGui::GetStyle().FrameRounding;
+}
+
+bool applyPendingLook(float displayScale) {
+    if (!g_lookPending && displayScale == g_displayScale) return false;
+    g_look = g_wanted;
+    g_displayScale = displayScale;
+    g_lookPending = false;
+    if (!g_fontsBuilt || g_fontsOf != g_look.font) {
+        loadFonts(g_look.font);
+        g_fontsBuilt = true;
+        g_fontsOf = g_look.font;
+    }
+    applyTheme(displayScale * g_look.userScale);
+    return true;
 }
 
 }  // namespace edifon::ui

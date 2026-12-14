@@ -22,6 +22,7 @@ struct Palette {
     ImU32 textDim;      // labels, secondary text
     ImU32 text;
     ImU32 textBright;
+    ImU32 textShade;    // drawn one pixel under a label on a raised surface: a shadow on dark themes, a light edge on light ones
     // meaning
     ImU32 accent;       // on, selected, the main action
     ImU32 accentDim;
@@ -57,14 +58,27 @@ struct Theme {
 
 Theme& theme();
 
+// The looks the user can choose between.
+enum class ThemeId { Slate, Graphite, Olive, Silver };
+enum class FontId { Segoe, Tahoma };
+const int kThemeCount = 4;
+const char* themeName(ThemeId id);   // English, for the menu
+const char* fontName(FontId id);
+
+struct Look {
+    ThemeId theme = ThemeId::Slate;
+    FontId font = FontId::Segoe;
+    float userScale = 1.0f;          // the user's interface scale, multiplied with the display's
+};
+const Look& look();
+// Asks for another look. It takes effect before the next frame (fonts cannot change in the middle of one).
+void requestLook(const Look& look);
+// Call between frames with the display's scale. Builds fonts and style when a look was requested or the display
+// scale changed; returns true when it did.
+bool applyPendingLook(float displayScale);
+
 // Pixels at 100 % to pixels now, rounded to whole pixels (never less than 1 for a positive input).
 float px(float at100);
-
-// Creates the fonts once. Call before the first frame.
-void loadFonts();
-
-// Rebuilds the Dear ImGui style for a scale. Call at start and when the display or interface scale changes.
-void applyTheme(float scale);
 
 // Colour helpers.
 ImU32 mix(ImU32 a, ImU32 b, float t);      // a to b

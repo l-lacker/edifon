@@ -5,18 +5,14 @@ namespace edifon::app {
 
 struct ShellOptions {
     bool showGallery = false;   // the control gallery, for looking at the theme
-    bool demoSong = false;      // pretend a tune is open (until files can be opened)
+    bool demoSong = false;      // start with the demo tune open
 };
 
-enum class StartChoice { None, Open, ImportMidi, New, Batch };
+// Draws one frame of the interface. "seconds" is the time since the last frame. Returns false when the user
+// asked to quit.
+bool shellFrame(const ShellOptions& options, double seconds);
 
-// The start page: fills the workspace when nothing is open. Returns what the user chose.
-StartChoice startPage();
-
-// Draws one frame of the interface. Returns false when the user asked to quit.
-bool shellFrame(const ShellOptions& options);
-
-// The control gallery window (app/gallery.cpp).
-void galleryWindow(bool* open);
+// True while something moves by itself (playback): the frame loop must not sleep.
+bool shellWantsFrames();
 
 }  // namespace edifon::app

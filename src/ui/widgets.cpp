@@ -30,7 +30,7 @@ bool place(ImVec2 size, ImGuiID id, ImRect* bb, float baselineY = -1.0f) {
 }
 
 void textShadowed(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 color, const char* text, ImFont* font = nullptr) {
-    drawTextIn(dl, a + ImVec2(0, 1), b + ImVec2(0, 1), withAlpha(IM_COL32_BLACK, 0.35f), text, ImVec2(0.5f, 0.5f), font);
+    drawTextIn(dl, a + ImVec2(0, 1), b + ImVec2(0, 1), theme().c.textShade, text, ImVec2(0.5f, 0.5f), font);
     drawTextIn(dl, a, b, color, text, ImVec2(0.5f, 0.5f), font);
 }
 
@@ -79,7 +79,7 @@ bool buttonEx(const char* label, ImVec2 sizeArg, bool primary, bool latched, Ico
         const ImVec2 a(x, bb.Min.y), b(x + ts.x + 1.0f, bb.Max.y);
         if (primary) drawTextIn(dl, a + nudge, b + nudge, text, label, ImVec2(0.0f, 0.5f), t.f.bold);
         else {
-            drawTextIn(dl, a + nudge + ImVec2(0, 1), b + nudge + ImVec2(0, 1), withAlpha(IM_COL32_BLACK, 0.35f), label, ImVec2(0.0f, 0.5f));
+            drawTextIn(dl, a + nudge + ImVec2(0, 1), b + nudge + ImVec2(0, 1), t.c.textShade, label, ImVec2(0.0f, 0.5f));
             drawTextIn(dl, a + nudge, b + nudge, text, label, ImVec2(0.0f, 0.5f));
         }
     }
@@ -143,7 +143,7 @@ bool iconButton(const char* strId, Icon icon, bool on, ImU32 onColor, float side
     const ImU32 ink = on ? lighten(onColor, 0.35f) : (hovered ? t.c.textBright : t.c.text);
     const ImVec2 c = bb.GetCenter() + (held ? ImVec2(0, 1) : ImVec2(0, 0));
     const float iconSize = px(16.0f);
-    drawIcon(dl, icon, c + ImVec2(0, 1), iconSize, withAlpha(IM_COL32_BLACK, 0.35f));
+    drawIcon(dl, icon, c + ImVec2(0, 1), iconSize, t.c.textShade);
     drawIcon(dl, icon, c, iconSize, ink);
     return pressed;
 }
@@ -179,7 +179,9 @@ bool lampToggle(const char* strId, bool* on, ImU32 color) {
 static void lcdFrame(ImDrawList* dl, const ImRect& bb, const char* text, bool hot) {
     const Theme& t = theme();
     drawSurface(dl, bb.Min, bb.Max, Surface::Inset, hot ? lighten(t.c.lcdBack, 0.04f) : t.c.lcdBack, t.rounding);
-    drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), t.c.lcdText, text, ImVec2(1.0f, 0.5f), t.f.lcd);
+    ImGui::PushFont(t.f.lcd, t.f.lcdSize);
+    drawTextIn(dl, bb.Min + ImVec2(px(6.0f), 0), bb.Max - ImVec2(px(6.0f), 1.0f), t.c.lcdText, text, ImVec2(1.0f, 0.5f));
+    ImGui::PopFont();
 }
 
 static float lcdHeight() {
@@ -190,7 +192,7 @@ static ImVec2 lcdSize(const char* text, float widthAt100) {
     const Theme& t = theme();
     float w = px(widthAt100);
     if (widthAt100 <= 0.0f) {
-        ImGui::PushFont(t.f.lcd, 0.0f);
+        ImGui::PushFont(t.f.lcd, t.f.lcdSize);
         w = ImGui::CalcTextSize(text).x + px(14.0f);
         ImGui::PopFont();
     }
@@ -388,7 +390,7 @@ void meter(const char* strId, float left, float right, bool clipLeft, bool clipR
     ImRect bb;
     if (!place(size, window->GetID(strId), &bb)) return;
     ImDrawList* dl = window->DrawList;
-    drawSurface(dl, bb.Min, bb.Max, Surface::Inset, t.c.inset, px(2.0f));
+    drawSurface(dl, bb.Min, bb.Max, Surface::Inset, t.c.lcdBack, px(2.0f));
     const bool horizontal = size.x > size.y;
     const float pad = px(2.0f);
     const float seg = px(2.0f), gap = 1.0f;
@@ -405,9 +407,9 @@ void meter(const char* strId, float left, float right, bool clipLeft, bool clipR
                 const ImU32 on = k > 0.92f ? t.c.bad : (k > 0.75f ? t.c.warn : t.c.good);
                 const bool lit = k <= levels[ch] + 0.0001f;
                 const float x = x0 + i * (seg + gap);
-                dl->AddRectFilled(ImVec2(x, y0), ImVec2(x + seg, y0 + h), lit ? on : mix(t.c.inset, on, 0.16f));
+                dl->AddRectFilled(ImVec2(x, y0), ImVec2(x + seg, y0 + h), lit ? on : mix(t.c.lcdBack, on, 0.20f));
             }
-            dl->AddRectFilled(ImVec2(x1 + px(1.0f), y0), ImVec2(bb.Max.x - pad, y0 + h), clips[ch] ? t.c.bad : mix(t.c.inset, t.c.bad, 0.2f));
+            dl->AddRectFilled(ImVec2(x1 + px(1.0f), y0), ImVec2(bb.Max.x - pad, y0 + h), clips[ch] ? t.c.bad : mix(t.c.lcdBack, t.c.bad, 0.25f));
         } else {
             const float w = std::floor((size.x - pad * 2.0f - 1.0f) * 0.5f);
             const float x0 = bb.Min.x + pad + ch * (w + 1.0f);
@@ -418,9 +420,9 @@ void meter(const char* strId, float left, float right, bool clipLeft, bool clipR
                 const ImU32 on = k > 0.92f ? t.c.bad : (k > 0.75f ? t.c.warn : t.c.good);
                 const bool lit = k <= levels[ch] + 0.0001f;
                 const float y = y1 - (i + 1) * (seg + gap) + gap;
-                dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + w, y + seg), lit ? on : mix(t.c.inset, on, 0.16f));
+                dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + w, y + seg), lit ? on : mix(t.c.lcdBack, on, 0.20f));
             }
-            dl->AddRectFilled(ImVec2(x0, bb.Min.y + pad), ImVec2(x0 + w, y0 - px(1.0f)), clips[ch] ? t.c.bad : mix(t.c.inset, t.c.bad, 0.2f));
+            dl->AddRectFilled(ImVec2(x0, bb.Min.y + pad), ImVec2(x0 + w, y0 - px(1.0f)), clips[ch] ? t.c.bad : mix(t.c.lcdBack, t.c.bad, 0.25f));
         }
     }
 }

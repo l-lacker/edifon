@@ -1,5 +1,5 @@
 // What the workspace shows when nothing is open: the four things most people come to do, and recent files.
-#include "app/shell.h"
+#include "app/windows.h"
 
 #include "app/tr.h"
 #include "imgui.h"

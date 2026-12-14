@@ -51,6 +51,7 @@ struct Words {
     bool readable = true;               // false: the file names a character set that is not read here
     std::uint64_t offsetTicks = 0;      // $Lyrc: how far ahead of the singing a page is shown
     std::vector<Syllable> syllables;
+    bool cut = false;                   // the reader left words out: an event longer than a syllable can be, or too many
 
     bool present() const { return source != WordsSource::None; }
 };

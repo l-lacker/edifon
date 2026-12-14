@@ -3285,3 +3285,4 @@ The file this tune came from has {0}, which a file for {1} cannot hold; they wou
 Use the built-in voice of the same number = Взять встроенный голос с тем же номером
 {0} asks for {1} Hz, which {2} does not play; it would be saved at the nearest rate it does. = Для «{0}» запрошено {1} Гц, а {2} такую частоту не играет; звук будет сохранён с ближайшей, которую играет.
 {0} holds no sound; it would not be saved. = В «{0}» нет звука; он не будет сохранён.
+An MA-1 tune can only be saved as it was opened; choose another chip first to give it a tempo = Мелодию для MA-1 можно сохранить только такой, какой она была открыта; чтобы задать ей темп, сначала выберите другой чип

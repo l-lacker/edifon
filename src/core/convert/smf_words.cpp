@@ -22,7 +22,7 @@ std::shared_ptr<const gfx::GtrTrack> wordsTrack(const smf::File& file, const smf
     const std::size_t kMaxBytes = 8 * 1024;
     const std::size_t kMaxLines = 400;
     std::size_t bytes = 0;
-    bool cut = false;
+    bool cut = words.cut;  // the reader may have left words out already (one event far longer than a syllable)
     std::vector<gfx::TimedSyllable> timed;
     timed.reserve(std::min<std::size_t>(words.syllables.size(), kMaxBytes));
     for (const smf::Syllable& s : words.syllables) {

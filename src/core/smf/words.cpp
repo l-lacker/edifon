@@ -263,8 +263,12 @@ Words readWords(const File& f, Charset chosen) {
     bool pendingLine = false, pendingPage = false;
     for (const Event& e : p.track->events) {
         if (!e.isMeta(p.type)) continue;
-        if (w.syllables.size() >= 100000) break;
+        if (w.syllables.size() >= 100000) {
+            w.cut = true;
+            break;
+        }
         // a syllable is short: what one event holds past kMaxSyllableBytes is not words
+        if (e.bytes.size() > kMaxSyllableBytes) w.cut = true;
         const std::string text = decodeText(ByteSpan(e.bytes.data(), std::min<std::size_t>(e.bytes.size(), kMaxSyllableBytes)), w.charset);
         const Piece piece = p.source == WordsSource::KarText ? karPiece(text) : lyricPiece(text);
         if (piece.info) continue;

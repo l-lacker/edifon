@@ -137,13 +137,13 @@ TEST_CASE("adpcm: streaming in pieces gives the same as one call") {
 TEST_CASE("adpcm: encoding the decoder's output gives the nibbles back") {
     // Nibbles of small magnitude keep the predictor away from the rails, where clamping would lose information.
     Lcg r(11);
-    Bytes nibbles(20000);
-    for (std::size_t i = 0; i < nibbles.size(); i += 2) {
+    // sized once (it was made twice as long and cut, which trips a false -Wstringop-overflow in GCC 16); same bytes
+    Bytes nibbles(10000);
+    for (std::size_t i = 0; i < nibbles.size(); i++) {
         const unsigned a = (r.next() % 5) | ((r.next() & 1) << 3);
         const unsigned b = (r.next() % 5) | ((r.next() & 1) << 3);
-        nibbles[i / 2] = (std::uint8_t)(a | (b << 4));
+        nibbles[i] = (std::uint8_t)(a | (b << 4));
     }
-    nibbles.resize(10000);
     const std::vector<std::int16_t> decoded = adpcmDecode(ByteSpan(nibbles), 1);
     int lo, hi;
     minMax(decoded, &lo, &hi);

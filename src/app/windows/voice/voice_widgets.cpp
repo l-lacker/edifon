@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "app/tr.h"
 #include "app/windows/voice/voice_edit.h"
@@ -14,6 +15,7 @@
 #include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -376,6 +378,8 @@ bool paramKnob(VoiceCtx& c, core::VoiceParam id, int op, const char* caption) {
     o.diameterAt100 = 26.0f;
     o.bipolar = id == VoiceParam::Panpot || id == VoiceParam::WavePanpot;
     const bool changed = knob("##k", &v, (float)info->minimum, (float)info->maximum, (float)info->defaultValue, o);
+    // a script finds it as "Octave" or, among the operators' knobs of one name, as "Level##2" (ui/script_items.h)
+    if (scriptItemsEnabled()) scriptItemLabel(kid, (std::string(caption) + "##" + std::to_string(op)).c_str());
     dragEdit(c, *info, op, kid, v, changed);
     hint(hintOf(*info).c_str());
     assumedMark(*info, ImVec2(p.x + cellW, p.y));

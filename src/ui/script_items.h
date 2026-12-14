@@ -16,6 +16,9 @@ bool scriptItemsEnabled();
 void scriptItemsNewFrame();
 // For Edifon's widgets: the label of the item just added (Dear ImGui's own widgets give theirs themselves).
 void scriptItemLabel(ImGuiID id, const char* label);
+// For an item that has no id of its own, such as a text a double-click renames: the item just drawn becomes findable
+// under this label.
+void scriptItemHere(const char* label);
 
 // The centre of the item a script names, from the frame drawn last. The name is matched against an item's visible
 // label (what comes before "##"), its id (what comes after "##" or "###") and the whole label; a name that matches

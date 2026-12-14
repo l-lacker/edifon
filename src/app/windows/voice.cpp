@@ -32,6 +32,7 @@
 #include "platform/file.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
+#include "ui/script_items.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
@@ -375,6 +376,7 @@ void header(App& app, int channel) {
     } else {
         const std::string text = describe(song, channel);
         ImGui::TextUnformatted(text.c_str());
+        scriptItemHere("##voicename");  // a script double-clicks it as "voicename" (ui/script_items.h)
         if (own != nullptr) {
             hint(TR("The voice of this channel. Double-click to rename it"));
             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {

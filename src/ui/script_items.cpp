@@ -105,6 +105,18 @@ void scriptItemLabel(ImGuiID id, const char* label) {
     if (it != g_now.byId.end()) g_now.items[it->second].label = label;
 }
 
+void scriptItemHere(const char* label) {
+    if (!g_on || label == nullptr) return;
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* w = g.CurrentWindow;
+    if (w == nullptr) return;
+    Item* item = itemFor(w->GetID(label));
+    item->rect = g.LastItemData.Rect;
+    item->visible = item->rect.Overlaps(w->ClipRect) && !w->Hidden && !w->SkipItems;
+    item->root = w->RootWindow;
+    item->label = label;
+}
+
 bool dumpScriptItems(const std::string& path) {
     std::string text;
     char line[96];

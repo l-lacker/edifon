@@ -1,0 +1,6 @@
+10 press f11
+14 press f7
+20 move 600 613
+22 dblclick
+34 shot out/problems-goto.png
+36 quit

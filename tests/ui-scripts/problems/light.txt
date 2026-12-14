@@ -1,0 +1,2 @@
+10 shot out/problems-light.png
+12 quit

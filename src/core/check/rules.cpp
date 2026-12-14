@@ -166,7 +166,7 @@ void ruleKeys(Context& c) {
             }
         if (bad == 0) continue;
         Issue& is = c.add(strictOrWarn(c), "check.key.range",
-                          "Channel {0} has {1} notes outside the keys {2} can play on a {3} channel ({4}); the first is at {5}.",
+                          "Channel {0} has notes outside the keys {2} can play on a {3} channel ({4}): {1} in all, the first at {5}.",
                           {num(ch + 1), num(bad), chipOnly(c), roleWords(role), rangeText(c.limits, kind), c.when(first->start)});
         is.place = c.placeAt(ch, first->start, first->key);
         is.found = bad;
@@ -203,7 +203,7 @@ void ruleOverlap(Context& c) {
             lastEnd[k] = std::max(lastEnd[k], n.end());
         }
         if (bad == 0) continue;
-        Issue& is = c.add(CheckSeverity::Warning, "check.overlap.same_key", "On channel {0}, {1} notes start while the same key is still sounding (first at {2}); the chip ties them.",
+        Issue& is = c.add(CheckSeverity::Warning, "check.overlap.same_key", "On channel {0}, notes start while the same key is still sounding ({1} times, the first at {2}); the chip ties them.",
                           {num(ch + 1), num(bad), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt, firstKey);
         is.found = bad;
@@ -254,7 +254,7 @@ void ruleTiming(Context& c) {
             worstUs = std::max(worstUs, std::min(db, tbUs - db));
         }
         if (shortNotes > 0) {
-            Issue& is = c.add(CheckSeverity::Warning, "check.timing.short_note", "On channel {0}, {1} notes are shorter than the timebase of {2} ms and will be made that long (first at {3}).",
+            Issue& is = c.add(CheckSeverity::Warning, "check.timing.short_note", "On channel {0}, some notes are shorter than the timebase of {2} ms and will be made that long ({1} in all, the first at {3}).",
                               {num(ch + 1), num(shortNotes), num(tb), c.when(firstShort)});
             is.place = c.placeAt(ch, firstShort);
             is.found = shortNotes;
@@ -275,7 +275,7 @@ void ruleTiming(Context& c) {
             };
         }
         if (longNotes > 0) {
-            Issue& is = c.add(CheckSeverity::Error, "check.timing.long_note", "On channel {0}, {1} notes are longer than {2} seconds, the longest note {3} can hold (first at {4}).",
+            Issue& is = c.add(CheckSeverity::Error, "check.timing.long_note", "On channel {0}, some notes are longer than {2} seconds, the longest note {3} can hold ({1} in all, the first at {4}).",
                               {num(ch + 1), num(longNotes), num((long long)c.limits.gateMaxTicks * tb / 1000), chipOnly(c), c.when(firstLong)});
             is.place = c.placeAt(ch, firstLong);
             is.found = longNotes;
@@ -290,6 +290,91 @@ void ruleTiming(Context& c) {
 }
 
 // --- voices -----------------------------------------------------------------------------------------------------
+
+// What the fix of a polyphony issue does: one pass over time, and whenever a note-on takes a kind over its limit the
+// earliest notes still sounding are cut off at that moment, until it fits. Notes that start together cannot be cut
+// shorter than nothing, so a song that overflows because too many notes begin at one instant cannot be repaired
+// this way: complete is then false and no fix is offered.
+struct ShortenNote { int channel; Tick start; int key; Tick to; };
+struct ShortenPlan {
+    std::vector<ShortenNote> edits;
+    bool complete = true;
+};
+
+int limitOf(const TargetLimits& l, PolyKind kind) {
+    switch (kind) {
+        case kPolyFm: return l.fmVoices;
+        case kPolyPcm: return l.pcmVoices;
+        case kPolyStream: return l.streamVoices;
+        case kPolyHv: return l.hvVoices;
+        case kPolyTotal: return l.totalVoices;
+        case kPolyFourOp: return l.fourOpVoicesMax;
+        default: return l.operatorsMax;
+    }
+}
+
+ShortenPlan planShorten(const std::vector<FlatChannel>& flat, const std::vector<VoiceClass>& classes, PolyKind kind, int limit) {
+    struct Item { int channel; Tick start, end; int key; int weight; bool alive; };
+    struct Edge { Tick tick; bool on; size_t item; };
+    std::vector<Item> items;
+    std::vector<Edge> edges;
+    for (size_t k = 0; k < flat.size() && k < classes.size(); k++) {
+        const VoiceClass cls = classes[k];
+        bool ofKind = true;
+        switch (kind) {
+            case kPolyFm: case kPolyOperators: ofKind = cls == VoiceClass::Fm2Op || cls == VoiceClass::Fm4Op; break;
+            case kPolyPcm: ofKind = cls == VoiceClass::Pcm; break;
+            case kPolyStream: ofKind = cls == VoiceClass::Stream; break;
+            case kPolyHv: ofKind = cls == VoiceClass::Hv; break;
+            case kPolyFourOp: ofKind = cls == VoiceClass::Fm4Op; break;
+            default: break;
+        }
+        if (!ofKind) continue;
+        const int weight = kind == kPolyOperators ? (cls == VoiceClass::Fm4Op ? 4 : 2) : 1;
+        for (const Note& n : flat[k].notes) {
+            items.push_back({(int)k, n.start, n.end(), n.key, weight, true});
+            edges.push_back({n.start, true, items.size() - 1});
+            edges.push_back({n.end(), false, items.size() - 1});
+        }
+    }
+    std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.tick != b.tick ? a.tick < b.tick : (!a.on && b.on); });
+    ShortenPlan plan;
+    std::vector<size_t> active;  // in the order the notes began
+    size_t front = 0;            // active[front..] are alive or already cut
+    int load = 0;
+    for (const Edge& e : edges) {
+        Item& it = items[e.item];
+        if (!e.on) {
+            if (it.alive && it.end == e.tick) { load -= it.weight; it.alive = false; }
+            continue;
+        }
+        active.push_back(e.item);
+        load += it.weight;
+        while (load > limit) {
+            while (front < active.size() && !items[active[front]].alive) front++;
+            // the earliest note still sounding that began before this moment
+            if (front >= active.size() || items[active[front]].start >= e.tick) { plan.complete = false; break; }
+            Item& victim = items[active[front]];
+            plan.edits.push_back({victim.channel, victim.start, victim.key, e.tick});
+            load -= victim.weight;
+            victim.alive = false;
+            front++;
+        }
+    }
+    return plan;
+}
+
+Song applyPlan(const Song& song, const ShortenPlan& plan) {
+    Song s = song;
+    for (const ShortenNote& n : plan.edits) s = withNoteEnd(s, n.channel, n.start, n.key, n.to);
+    return s;
+}
+
+// The fix of a polyphony issue, made on the song it is given.
+Song shortenToFit(const Song& song, PolyKind kind) {
+    const TargetLimits limits = limitsOf(song.target);
+    return applyPlan(song, planShorten(flatten(song), classesOf(song), kind, limitOf(limits, kind)));
+}
 
 // Notes sounding at once, by kind (GL3 p.6, UM5 p.7, UM7 p.8, Gl100_e p.4, um132_e p.56). The chip drops the
 // earliest notes when it runs out (GL5 p.7), except an MA-2 whose tool refuses to assign them.
@@ -327,21 +412,12 @@ void rulePolyphony(Context& c) {
         is.place = c.placeAt(o.firstChannel, o.firstTick);
         is.found = o.firstCount;
         is.allowed = r.limit;
-        // Fix: shorten the earliest note that is still sounding at that moment so that it ends before the new one.
-        const int ch = o.firstChannel;
-        const Tick at = o.firstTick;
-        const Note* best = nullptr;
-        int bestCh = -1;
-        for (int k = 0; k < c.channelCount(); k++)
-            for (const Note& n : c.flat[(size_t)k].notes) {
-                if (n.start >= at) break;
-                if (n.end() > at && (best == nullptr || n.start < best->start)) { best = &n; bestCh = k; }
-            }
-        if (best != nullptr && ch >= 0) {
-            const Tick bs = best->start;
-            const int bk = best->key;
-            is.fix.description = "Shorten the earliest note that is still sounding";
-            is.fix.apply = [bestCh, bs, bk, at](const Song& s) { return withNoteEnd(s, bestCh, bs, bk, at); };
+        // Fix: cut off the earliest notes that are still sounding, when that is enough to make the kind fit.
+        const ShortenPlan plan = planShorten(c.flat, c.classes, r.kind, r.limit);
+        if (plan.complete && !plan.edits.empty()) {
+            const PolyKind kind = r.kind;
+            is.fix.description = plan.edits.size() > 1 ? "Shorten the earliest notes that are still sounding" : "Shorten the earliest note that is still sounding";
+            is.fix.apply = [kind](const Song& song) { return shortenToFit(song, kind); };
         }
     }
 }
@@ -493,6 +569,7 @@ void ruleControlGap(Context& c) {
             if (l.control != kControlVolume && l.control != kControlPan && l.control != kControlExpression) continue;
             if (c.role(ch) == ChannelRole::Audio && l.control != kControlPan) continue;
             for (const ControlPoint& p : l.points) {
+                if (p.tick <= 0) continue;  // the state at the start of the tune: the file's setup, not a change
                 size_t lo = 0, hi = f.notes.size();
                 while (lo < hi) { const size_t mid = (lo + hi) / 2; if (f.notes[mid].start < p.tick) lo = mid + 1; else hi = mid; }
                 if (lo == f.notes.size()) continue;
@@ -505,8 +582,8 @@ void ruleControlGap(Context& c) {
         if (bad == 0) continue;
         const int ahead = gap > 0 ? gap : 22;
         Issue& is = c.add(CheckSeverity::Warning, "check.controls.too_close",
-                          gap > 0 ? "On channel {0}, {1} volume, pan or expression changes come less than {2} ms before a note starts (first at {3}); the note may lose its attack or be noisy."
-                                  : "On channel {0}, {1} volume, pan or expression changes come at the same moment as a note ({2}, first at {3}); the note may lose its attack or be noisy.",
+                          gap > 0 ? "On channel {0}, volume, pan or expression changes come less than {2} ms before a note starts ({1} times, the first at {3}); the note may lose its attack or be noisy."
+                                  : "On channel {0}, volume, pan or expression changes come at the same moment as a note ({1} times, the first at {3}); the note may lose its attack or be noisy.",
                           {num(ch + 1), num(bad), gap > 0 ? num(gap) : std::string("a"), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt);
         is.found = bad;
@@ -518,6 +595,7 @@ void ruleControlGap(Context& c) {
                 for (ControlLane& l : part.lanes) {
                     if (l.control != kControlVolume && l.control != kControlPan && l.control != kControlExpression) continue;
                     for (ControlPoint& p : l.points) {
+                        if (p.tick <= 0) continue;
                         size_t lo = 0, hi = part.notes.size();
                         while (lo < hi) { const size_t mid = (lo + hi) / 2; if (part.notes[mid].start < p.tick) lo = mid + 1; else hi = mid; }
                         if (lo == part.notes.size()) continue;
@@ -600,7 +678,7 @@ void ruleMono(Context& c) {
             }
         }
         if (bad > 0) {
-            Issue& is = c.add(CheckSeverity::Warning, "check.mono.simultaneous", "In mono mode, channel {0} has {1} notes that start within 1.5 ms of another; only the last one sounds (first at {2}).", {num(ch + 1), num(bad), c.when(firstAt)});
+            Issue& is = c.add(CheckSeverity::Warning, "check.mono.simultaneous", "In mono mode, channel {0} has notes that start within 1.5 ms of another; only the last one sounds ({1} times, the first at {2}).", {num(ch + 1), num(bad), c.when(firstAt)});
             is.place = c.placeAt(ch, firstAt);
             is.found = bad;
         }
@@ -790,7 +868,7 @@ void ruleSpeech(Context& c) {
             if (c.song.time.ticksToMicros(f.notes[i].start) - c.song.time.ticksToMicros(f.notes[i - 1].start) < (std::int64_t)c.limits.hvNoteSpacingMs * 1000)
                 if (bad++ == 0) firstAt = f.notes[i].start;
         if (bad == 0) continue;
-        Issue& is = c.add(CheckSeverity::Error, "check.hv.spacing", "On speech channel {0}, {1} notes start less than {2} ms after the one before (first at {3}).", {num(ch + 1), num(bad), num(c.limits.hvNoteSpacingMs), c.when(firstAt)});
+        Issue& is = c.add(CheckSeverity::Error, "check.hv.spacing", "On speech channel {0}, notes start less than {2} ms after the one before ({1} times, the first at {3}).", {num(ch + 1), num(bad), num(c.limits.hvNoteSpacingMs), c.when(firstAt)});
         is.place = c.placeAt(ch, firstAt);
         is.found = bad;
         is.allowed = c.limits.hvNoteSpacingMs;
@@ -818,12 +896,12 @@ void ruleAdpcm(Context& c) {
             else if (gap < tbUs * c.limits.adpcmNoteOffToOnTicks) { if (tight++ == 0) tightAt = f.notes[i].start; }
         }
         if (overlap > 0) {
-            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.overlap", "On channel {0}, {1} recorded sounds start while another is playing (first at {2}); the MA-2 plays one at a time.", {num(ch + 1), num(overlap), c.when(overlapAt)});
+            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.overlap", "On channel {0}, recorded sounds start while another is playing ({1} times, the first at {2}); the MA-2 plays one at a time.", {num(ch + 1), num(overlap), c.when(overlapAt)});
             is.place = c.placeAt(ch, overlapAt);
             is.found = overlap;
         }
         if (tight > 0) {
-            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.gap", "On channel {0}, {1} recorded sounds start less than {2} ms after the one before ended (first at {3}).", {num(ch + 1), num(tight), num((long long)c.song.target.timebaseMs * c.limits.adpcmNoteOffToOnTicks), c.when(tightAt)});
+            Issue& is = c.add(CheckSeverity::Error, "check.adpcm.gap", "On channel {0}, recorded sounds start less than {2} ms after the one before ended ({1} times, the first at {3}).", {num(ch + 1), num(tight), num((long long)c.song.target.timebaseMs * c.limits.adpcmNoteOffToOnTicks), c.when(tightAt)});
             is.place = c.placeAt(ch, tightAt);
             is.found = tight;
         }

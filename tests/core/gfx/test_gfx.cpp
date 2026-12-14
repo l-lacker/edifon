@@ -336,3 +336,27 @@ TEST_CASE("gfx: a refused scene with a huge size is not drawn") {
     s.valid = true;   // and a size beyond the emulator's screen even when valid
     CHECK(renderRgba(s, 0).empty());
 }
+
+TEST_CASE("gfx: the size a BMP header declares, also when the rows are stored top-down") {
+    auto bmp = [](std::int32_t width, std::int32_t height) {
+        std::vector<std::uint8_t> b(54, 0);
+        b[0] = 'B';
+        b[1] = 'M';
+        for (int i = 0; i < 4; i++) {
+            b[18 + (std::size_t)i] = (std::uint8_t)((std::uint32_t)width >> (8 * i));
+            b[22 + (std::size_t)i] = (std::uint8_t)((std::uint32_t)height >> (8 * i));
+        }
+        return b;
+    };
+    using edifon::core::ByteSpan;
+    using edifon::core::gfx::gtrDeclaredPixels;
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(8, 6))) == 48);
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(8, -6))) == 48);   // top-down
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(120, -160))) == 19200);
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(0, 6))) == INT64_MAX);
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(-8, 6))) == INT64_MAX);
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(8, 70000))) == INT64_MAX);
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(8, -70000))) == INT64_MAX);
+    CHECK(gtrDeclaredPixels(ByteSpan(bmp(8, INT32_MIN))) == INT64_MAX);
+    CHECK(gtrDeclaredPixels(ByteSpan(std::vector<std::uint8_t>(10, 0))) == 0);
+}

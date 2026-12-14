@@ -98,8 +98,11 @@ std::int64_t declaredPixels(ByteSpan f) {
     }
     if (size >= 10 && std::memcmp(d, "GIF8", 4) == 0) return le16(6) * le16(8);
     if (size >= 26 && d[0] == 'B' && d[1] == 'M') {
-        const std::int64_t w = le16(18) | le16(20) << 16, h = le16(22) | le16(24) << 16;
-        return w > 0xFFFF || h > 0xFFFF ? INT64_MAX : w * h;
+        // the height is signed: a negative one says that the rows are stored top-down
+        const std::int64_t w = (std::int32_t)(le16(18) | le16(20) << 16);
+        std::int64_t h = (std::int32_t)(le16(22) | le16(24) << 16);
+        if (h < 0) h = -h;
+        return w <= 0 || w > 0xFFFF || h > 0xFFFF ? INT64_MAX : w * h;
     }
     return 0;
 }
@@ -685,6 +688,8 @@ std::uint32_t gtrColour(std::int32_t c) {
     const std::uint32_t r = (std::uint32_t)(c >> 5) & 7, g = (std::uint32_t)(c >> 2) & 7, b = (std::uint32_t)c & 3;
     return 0xFF000000u | ((r << 5) | (r << 2) | (r >> 1)) << 16 | ((g << 5) | (g << 2) | (g >> 1)) << 8 | (b * 0x55);
 }
+
+std::int64_t gtrDeclaredPixels(ByteSpan picture) { return declaredPixels(picture); }
 
 GtrScene buildScene(const GtrTrack& track, const GtrImageDecoder& decoder, Findings* findings) {
     // the builder holds 256 bitmaps and tables: on the heap, not the stack

@@ -351,3 +351,15 @@ TEST_CASE("rack model: a drag that Ctrl+Z ended stays ended when a recording pas
     CHECK(strokeState(true, 0, 0) == Stroke::Undone);
 }
 
+TEST_CASE("rack model: a knob drag that Ctrl+Z took back is over, so its next moves are not undo steps of their own") {
+    // review 6: the knob went on with doc.edit for every frame of the rest of the drag
+    edifon::app::Document doc;
+    doc.reset(makeEmptySong(Target()), std::string());
+    const std::uint64_t knob = doc.beginGesture("Change pan");
+    doc.gestureEdit([](Song& s) { s.channels[0].pan = 20; });
+    doc.undo();
+    CHECK(doc.gestureId() == 0);
+    CHECK(strokeState(true, knob, doc.gestureId()) == Stroke::Undone);  // channelKnob stops listening to the drag
+    CHECK(doc.song().channels[0].pan == 64);
+    CHECK_FALSE(doc.canUndo());
+}

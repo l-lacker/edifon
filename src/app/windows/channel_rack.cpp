@@ -41,6 +41,8 @@ struct KnobDrag {
     ImGuiID id = 0;
     float value = 0.0f;
     int start = 0;  // the value in the song when the drag began
+    std::uint64_t gesture = 0;  // the document's gesture it began
+    ImGuiID undone = 0;  // a knob whose drag Ctrl+Z took back: it changes nothing more until it is let go
 };
 
 // Steps being set or cleared by dragging across them: one gesture of the document.
@@ -414,7 +416,18 @@ void channelKnob(App& app, const char* strId, int channel, std::uint8_t core::Ch
     if (ImGui::IsItemActivated()) {
         g_knob.id = id;
         g_knob.start = stored;
-        app.doc.beginGesture(undoLabel);
+        g_knob.undone = 0;
+        g_knob.gesture = app.doc.beginGesture(undoLabel);
+    }
+    // Ctrl+Z during the drag cancelled its gesture: the rest of the drag is ignored, instead of each frame of it
+    // becoming an undo step of its own
+    if (g_knob.id == id && ImGui::IsItemActive() && rack::strokeState(true, g_knob.gesture, app.doc.gestureId()) == rack::Stroke::Undone) {
+        g_knob.id = 0;
+        g_knob.undone = id;
+    }
+    if (g_knob.undone == id) {
+        if (!ImGui::IsItemActive()) g_knob.undone = 0;
+        return;
     }
     const bool active = ImGui::IsItemActive() && g_knob.id == id;
     if (active) g_knob.value = v;
@@ -422,12 +435,12 @@ void channelKnob(App& app, const char* strId, int channel, std::uint8_t core::Ch
     target = target < 0 ? 0 : (target > 127 ? 127 : target);
     if (changed && target != stored) {
         auto set = [channel, field, target](core::Song& s) { s.channels[(std::size_t)channel].*field = (std::uint8_t)target; };
-        if (active && app.doc.inGesture()) app.doc.gestureEdit(set);
+        if (active && app.doc.gestureId() == g_knob.gesture) app.doc.gestureEdit(set);
         else app.doc.edit(undoLabel, set);
     }
     if (ImGui::IsItemDeactivated() && g_knob.id == id) {
         g_knob.id = 0;
-        if (app.doc.inGesture()) {
+        if (app.doc.gestureId() == g_knob.gesture) {
             if (app.doc.song().channels[(std::size_t)channel].*field == g_knob.start) app.doc.cancelGesture();
             else app.doc.endGesture();
         }

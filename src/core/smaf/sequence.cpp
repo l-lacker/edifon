@@ -580,16 +580,17 @@ std::vector<ScoreTrack> readScoreTracks(const File& file, Findings* findings) {
                 t.channels[ch].led = on;
             }
         }
-        if (const Chunk* sq = c.child(id::kSequence)) {
+        // an ID that occurs twice: the later one counts (smaf-container.md 3)
+        if (const Chunk* sq = c.lastChild(id::kSequence)) {
             Findings local;
             t.sequence = decodeSequence(ByteSpan(sq->data), t.header.formatType, &local);
             for (const Finding& fi : local.all())
                 if (findings != nullptr) findings->addAt(fi.severity, fi.code, chunkIdText(c.id) + ": " + fi.detail, fi.offset);
             t.hasSequence = true;
         }
-        if (const Chunk* si = c.child(id::kSeekInfo)) {
+        if (const Chunk* si = c.lastChild(id::kSeekInfo)) {
             t.seek = decodeSeekInfo(ByteSpan(si->data));
-            const std::size_t size = t.header.formatType == kFormatCompressed ? t.sequence.decoded.size() : (c.child(id::kSequence) ? c.child(id::kSequence)->data.size() : 0);
+            const std::size_t size = t.header.formatType == kFormatCompressed ? t.sequence.decoded.size() : (c.lastChild(id::kSequence) ? c.lastChild(id::kSequence)->data.size() : 0);
             t.hasStart = t.seek.point("st", &t.startOffset);
             t.hasStop = t.seek.point("sp", &t.stopOffset);
             if (t.hasStart) t.startOnEvent = tickAtOffset(t.sequence, t.startOffset, size, &t.startTick);

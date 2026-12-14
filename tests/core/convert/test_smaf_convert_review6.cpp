@@ -10,6 +10,7 @@
 #include "core/audio/pcm.h"
 #include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
+#include "core/convert/smaf_source.h"
 #include "core/gfx/gtr.h"
 #include "core/gfx/gtr_edit.h"
 #include "core/model/edit.h"
@@ -298,6 +299,78 @@ TEST_CASE("review 6, 12: MA-2 drum notes on keys the kits have no sound for are 
     Findings g;
     exportSmaf(s, o, &g);
     CHECK(hasFinding(g, "convert.smaf.no_voice"));
+}
+
+TEST_CASE("review 6, 13: whether the default set is needed is the exporter's own rule") {
+    // MA-3: the song defines drum kit 7D/00/0 for key 36 only and plays 36 and 38: key 38 needs the default set
+    Target t;
+    t.chip = edifon::core::Chip::MA3;
+    Song s = makeEmptySong(t);
+    s.channels[9].role = ChannelRole::Drums;
+    s.channels[9].voice = VoiceRef::preset(0x7D, 0, 0);
+    Voice kick = makeVoice(edifon::core::Chip::MA3, VoiceKind::Fm, 2);
+    kick.place.bankMsb = 0x7D;
+    kick.place.bankLsb = 0;
+    kick.place.program = 0;
+    kick.place.key = 36;
+    addVoice(s, kick);
+    int at = 0;
+    for (int key : {36, 38}) {
+        Note n;
+        n.start = (Tick)(at++ * 240);
+        n.length = 120;
+        n.key = (std::uint8_t)key;
+        addNote(editPart(s, 0, 9), n);
+    }
+    CHECK(needsDefaultVoices(s));
+    // only key 36: the song's voice is enough
+    Song one = s;
+    removeNotes(editPart(one, 0, 9), std::vector<int>(1, 1));
+    CHECK_FALSE(needsDefaultVoices(one));
+    // MA-2: a file whose only score track is the second (channels 5 to 8); a note added on channel 1 plays a
+    // built-in voice, which the first track, new in the file, has to define
+    std::vector<Voice> defaults;
+    for (int p = 0; p < 128; p++) {
+        Voice v = makeVoice(edifon::core::Chip::MA2, VoiceKind::Fm, 2);
+        v.place.bankMsb = 0;
+        v.place.bankLsb = 0;
+        v.place.program = (std::uint8_t)p;
+        defaults.push_back(v);
+    }
+    Target t2;
+    t2.chip = edifon::core::Chip::MA2;
+    Song m = makeEmptySong(t2);
+    Note n;
+    n.start = 0;
+    n.length = 240;
+    n.key = 60;
+    addNote(editPart(m, 0, 4), n);
+    SmafExportOptions o;
+    o.defaultVoices = &defaults;
+    Findings f;
+    smaf::File written = smaf::read(ByteSpan(exportSmaf(m, o, &f)));
+    std::vector<smaf::Chunk> kept;
+    for (const smaf::Chunk& c : written.chunks)
+        if (c.id != smaf::chunkId3("MTR", 1)) kept.push_back(c);
+    REQUIRE(kept.size() + 1 == written.chunks.size());
+    written.chunks = kept;
+    const Bytes file = smaf::writeFresh(written);
+    const Song opened = importSmaf(ByteSpan(file), SmafImportOptions(), nullptr);
+    REQUIRE(opened.source.get() != nullptr);
+    REQUIRE(opened.source->tracks.size() == 1);
+    CHECK_FALSE(needsDefaultVoices(opened));
+    Song added = opened;
+    addNote(editPart(added, 0, 0), n);
+    const bool needs = needsDefaultVoices(added);
+    Findings without;
+    exportSmaf(added, SmafExportOptions(), &without);
+    // the rule and the exporter agree: it asks exactly when a write without the set misses a voice
+    MESSAGE("MA-2 file with a new first track: needs the default set " << needs);
+    CHECK(needs);
+    CHECK(needs == hasFinding(without, "convert.smaf.no_voice"));
+    Findings with;
+    exportSmaf(added, o, &with);
+    CHECK(!with.hasErrors());
 }
 
 TEST_CASE("review 6, 7: a graphics track of another number than 0 is the one replaced") {

@@ -1516,26 +1516,18 @@ bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
 bool needsDefaultVoices(const Song& song) {
     const Chip chip = song.target.chip;
     if (chip != Chip::MA2 && chip != Chip::MA3 && chip != Chip::MA5) return false;
-    const std::vector<FlatChannel> flat = flatten(song);
-    for (std::size_t g = 0; g < flat.size() && g < song.channels.size(); g++) {
-        if (flat[g].notes.empty() || song.channels[g].role == ChannelRole::Audio) continue;
-        std::vector<VoiceRef> refs(1, song.channels[g].voice);
-        for (const VoiceChange& v : flat[g].voiceChanges) refs.push_back(v.voice);
-        for (const VoiceRef& r : refs) {
-            if (r.source != VoiceRef::Source::Preset) continue;
-            if (chip == Chip::MA2) {
-                if (song.source == nullptr || song.source->generation != smaf::Generation::MA2) return true;  // an MA-2 file brings its own
-                continue;
-            }
-            if (song.source != nullptr && song.source->generation == (chip == Chip::MA3 ? smaf::Generation::MA3 : smaf::Generation::MA5)) continue;  // its file decides
-            if (r.bankLsb != 0 || (r.bankMsb != 0x7C && !(r.bankMsb == 0x7D && r.program <= 1))) continue;
-            bool songHas = false;
-            for (const std::shared_ptr<const Voice>& v : song.voices)
-                if (v && v->place.bankMsb == r.bankMsb && v->place.bankLsb == r.bankLsb && v->place.program == r.program) songHas = true;
-            if (!songHas) return true;
-        }
-    }
-    return false;
+    // The exporter's own rule, not a copy of it: a write whose only source of default voices notes that it was asked.
+    // A copy missed cases (a drum key the song's kit does not define; the first track of an MA-2 file that is new in
+    // it), and the save then failed with a voices folder that held the voice.
+    bool asked = false;
+    SmafExportOptions probe;
+    probe.defaultVoice = [&asked](Chip, int, const VoiceRef&, Voice*) {
+        asked = true;
+        return false;
+    };
+    Findings quiet;
+    exportSmaf(song, probe, &quiet);
+    return asked;
 }
 
 // The largest file the chip's guidelines allow (core/target.h, apart: its names clash with the model's voice.h).

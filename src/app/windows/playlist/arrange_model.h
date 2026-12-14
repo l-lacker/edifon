@@ -9,6 +9,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -443,6 +444,79 @@ inline void setStart(core::Markers& m, Tick tick, Tick songLength) {
 inline void setStop(core::Markers& m, Tick tick, Tick songLength) {
     if (tick < m.start + 1) tick = m.start + 1;
     m.stop = tick >= songLength ? -1 : tick;
+}
+
+// --- tempo and meter ----------------------------------------------------------------------------------------------
+// A ringtone stores times, not tempo: the tempo map is for writing and for MIDI export. The one at tick 0 always
+// exists and stays at tick 0.
+
+const double kMinBpm = 20.0;
+const double kMaxBpm = 400.0;
+
+inline double clampBpm(double bpm) {
+    if (!(bpm == bpm)) return 120.0;  // not a number
+    return bpm < kMinBpm ? kMinBpm : (bpm > kMaxBpm ? kMaxBpm : bpm);
+}
+
+// Where a tempo change at "from" may go when dragged towards "to": not onto or past its neighbours, never to or
+// from tick 0. Returns from when it cannot move.
+inline Tick clampTempoMove(const core::TimeMap& map, Tick from, Tick to) {
+    const std::vector<core::TempoChange>& t = map.tempos();
+    for (std::size_t i = 1; i < t.size(); i++) {
+        if (t[i].tick != from) continue;
+        const Tick lo = t[i - 1].tick + 1;
+        const Tick hi = i + 1 < t.size() ? t[i + 1].tick - 1 : core::kMaxTick;
+        return to < lo ? lo : (to > hi ? hi : to);
+    }
+    return from;
+}
+
+// Moves a tempo change; returns where it landed.
+inline Tick moveTempo(core::TimeMap& map, Tick from, Tick to) {
+    const Tick at = clampTempoMove(map, from, to);
+    if (at == from) return from;
+    const std::uint32_t micros = map.microsPerQuarterAt(from);
+    map.removeTempo(from);
+    map.setTempo(at, micros);
+    return at;
+}
+
+// The same for a meter change. A meter change is kept on whole ticks between its neighbours.
+inline Tick clampMeterMove(const core::TimeMap& map, Tick from, Tick to) {
+    const std::vector<core::MeterChange>& m = map.meters();
+    for (std::size_t i = 1; i < m.size(); i++) {
+        if (m[i].tick != from) continue;
+        const Tick lo = m[i - 1].tick + 1;
+        const Tick hi = i + 1 < m.size() ? m[i + 1].tick - 1 : core::kMaxTick;
+        return to < lo ? lo : (to > hi ? hi : to);
+    }
+    return from;
+}
+
+// A number typed by a person: blanks around it allowed, a comma as the decimal mark too. False for anything else.
+inline bool parseNumber(const char* text, double* out) {
+    if (text == nullptr) return false;
+    std::string s(text);
+    for (char& ch : s)
+        if (ch == ',') ch = '.';
+    std::size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    if (a == std::string::npos) return false;
+    s = s.substr(a, b - a + 1);
+    bool digit = false, dot = false;
+    for (std::size_t i = 0; i < s.size(); i++) {
+        const char ch = s[i];
+        if (ch >= '0' && ch <= '9') digit = true;
+        else if (ch == '.' && !dot) dot = true;
+        else if (!(ch == '-' && i == 0)) return false;
+    }
+    if (!digit) return false;
+    *out = std::strtod(s.c_str(), nullptr);
+    return true;
+}
+
+// True for the denominators a meter can have: 1, 2, 4, 8, 16, 32.
+inline bool meterDenominatorOk(int d) {
+    return d == 1 || d == 2 || d == 4 || d == 8 || d == 16 || d == 32;
 }
 
 }  // namespace edifon::app::arrange

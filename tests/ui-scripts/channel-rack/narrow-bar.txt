@@ -1,8 +1,8 @@
 # A narrow window at 100 percent (run with --size 640x800): drag the bar under the steps.
-5 move 400 319
+5 move 400 338
 8 down 0
-10 move 450 319
-12 move 520 319
+10 move 450 338
+12 move 520 338
 14 shot narrow-bar-1.png
 16 up 0
 18 quit

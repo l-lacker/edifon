@@ -1,29 +1,29 @@
 # Steps: add channel 5, click steps, drag across with the left button, clear with the right, undo.
-5 move 300 301
+5 move 300 320
 8 click
-14 move 330 330
+14 move 330 349
 18 click
-24 move 474 258
+24 move 474 277
 26 click
-30 move 514 258
+30 move 514 277
 32 click
 36 shot steps-1-clicked.png
-40 move 559 258
+40 move 559 277
 42 down 0
-44 move 579 260
-46 move 599 260
-48 move 619 260
-50 move 644 260
-52 move 664 260
-54 move 684 260
-56 move 704 260
+44 move 579 279
+46 move 599 279
+48 move 619 279
+50 move 644 279
+52 move 664 279
+54 move 684 279
+56 move 704 279
 58 up 0
 61 shot steps-2-dragged.png
-64 move 599 258
+64 move 599 277
 66 down 1
-68 move 619 258
-70 move 644 258
-72 move 664 258
+68 move 619 277
+70 move 644 277
+72 move 664 277
 74 up 1
 77 shot steps-3-cleared.png
 80 key ctrl down

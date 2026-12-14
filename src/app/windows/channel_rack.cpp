@@ -220,7 +220,7 @@ bool renameField(const char* strId, float width, bool* commit) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) g_rename.cancel = true;
     ImGui::SetNextItemWidth(width);
     const bool enter = ImGui::InputText(strId, g_rename.text, sizeof g_rename.text, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
-    hint(TR("Type the new name and press Enter. Escape keeps the old one"));
+    hint(TR("Type a name and press Enter. Escape keeps the old one"));
     const bool active = ImGui::IsItemActive();
     g_rename.frames++;
     if (enter) {
@@ -250,6 +250,7 @@ struct Layout {
     float lampW = 0, knobD = 0, nameW = 0;
     float stepsX = 0, stepsW = 0;  // the visible part of the steps column
     float flagsX = 0;
+    float lampCell = 0, motorCell = 0, playsCell = 0;  // the columns of the lamps at the right, as wide as their captions
     int steps = 0;                 // steps of the pattern
     bool grid = false;             // the pattern is short enough for steps (else every row is a picture)
     float stepW = 0, stepGap = 0, groupGap = 0;
@@ -297,8 +298,13 @@ Layout computeLayout(const core::Song& song, int pattern) {
     L.lampW = px(4.5f) * 2.0f + px(8.0f);  // as ui::lampToggle lays itself out
     L.nameW = std::floor(std::min(px(140.0f), std::max(px(64.0f), L.width * 0.2f)));
     L.stepsX = L.x0 + L.lampW + px(2.0f) + L.knobD + px(2.0f) + L.knobD + px(6.0f) + L.nameW + px(8.0f);
-    const float flagsW = L.lampW * 2.0f + px(4.5f) * 2.0f + px(6.0f) + px(2.0f);
-    L.flagsX = std::max(L.stepsX + px(40.0f), L.x0 + L.width - flagsW);
+    ImGui::PushFont(nullptr, t.f.smallSize);
+    L.lampCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Lamp")).x) + px(6.0f));
+    L.motorCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Motor")).x) + px(6.0f));
+    L.playsCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Plays")).x) + px(6.0f));
+    ImGui::PopFont();
+    const float flagsW = L.lampCell + L.motorCell + L.playsCell;
+    L.flagsX = std::max(L.stepsX, L.x0 + L.width - flagsW);
     L.stepsW = std::max(0.0f, L.flagsX - px(8.0f) - L.stepsX);
 
     L.steps = rack::patternSteps(song, pattern);
@@ -399,6 +405,48 @@ void openPianoRoll(App& app, int channel) {
     ImGui::SetWindowFocus("###pianoroll");
 }
 
+bool patternIsSilent(const core::Song& song, int pattern) {
+    const core::Pattern* p = song.pattern(pattern);
+    if (p == nullptr) return true;
+    for (const std::shared_ptr<const core::Part>& part : p->parts)
+        if (part && !part->notes.empty()) return false;
+    return true;
+}
+
+// Small words over the columns of the rows, so that the knobs and lamps say what they are without pointing at
+// them. A caption that would run into the one before it is left out.
+void columnCaptions(const Layout& L) {
+    const Theme& t = theme();
+    ImGui::PushFont(nullptr, t.f.smallSize);
+    const float y = ImGui::GetCursorScreenPos().y;
+    const float h = ImGui::GetTextLineHeight();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float lastRight = -1e9f;
+    // align: 0 = starts at x, 0.5 = centred on x
+    auto caption = [&](const char* text, float x, float align) {
+        const float w = ImGui::CalcTextSize(text).x;
+        // pushed right a little rather than run into the caption before; left out when that is not enough
+        const float left = std::max(std::floor(x - w * align), std::max(L.x0, lastRight + px(4.0f)));
+        if (left > x + px(6.0f)) return;
+        dl->AddText(ImVec2(left, y), t.c.textDim, text);
+        lastRight = left + w;
+    };
+    float x = L.x0;
+    caption(TR("On"), x + L.lampW * 0.5f, 0.5f);
+    x += L.lampW + px(2.0f);
+    caption(TR("Pan"), x + L.knobD * 0.5f, 0.5f);
+    x += L.knobD + px(2.0f);
+    caption(TR("Volume"), x + L.knobD * 0.5f, 0.5f);
+    x += L.knobD + px(6.0f);
+    caption(TR("Channel"), x + px(13.0f), 0.0f);
+    if (L.stepsW > 0.0f) caption(TR("Notes"), L.stepsX, 0.0f);
+    caption(TR("Lamp"), L.flagsX + L.lampCell * 0.5f, 0.5f);
+    caption(TR("Motor"), L.flagsX + L.lampCell + L.motorCell * 0.5f, 0.5f);
+    caption(TR("Plays"), L.flagsX + L.lampCell + L.motorCell + L.playsCell * 0.5f, 0.5f);
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(L.width, h));
+}
+
 // --- the header: which pattern, and how long ------------------------------------------------------------------
 
 void headerRow(App& app, int patternCount) {
@@ -454,11 +502,11 @@ void headerRow(App& app, int patternCount) {
             const std::string shown = fitText(name, bb.Max.x - pad - nx);
             drawTextIn(dl, ImVec2(nx, bb.Min.y), ImVec2(bb.Max.x - pad, bb.Max.y), t.c.text, shown.c_str(), ImVec2(0.0f, 0.5f));
         }
-        hint(TR("The pattern being edited. Double-click to rename it"));
+        hint(TR("The pattern you are editing. Double-click to rename it"));
     }
     ImGui::SameLine(0, gap);
-    if (iconButton("##patlist", Icon::ChevronDown)) ImGui::OpenPopup("##patterns");
-    hint(TR("Choose the pattern to edit"));
+    if (iconTextButton(TR("Patterns"), Icon::ChevronDown, ImVec2(0, h))) ImGui::OpenPopup("##patterns");
+    hint(TR("Choose another pattern to edit"));
     if (ImGui::BeginPopup("##patterns")) {
         for (int i = 0; i < patternCount; i++) {
             char item[160];
@@ -508,7 +556,7 @@ void headerRow(App& app, int patternCount) {
         const float y = ImGui::GetCursorScreenPos().y;
         at(startX, y + std::floor((h - ImGui::GetTextLineHeight()) * 0.5f));
         label(stepsCaption);
-        hint(TR("How many sixteenth-note steps the pattern has"));
+        hint(TR("The length of the pattern in sixteenth notes"));
         at(startX + captionW + px(8.0f), y);
         for (int i = 0; i < 3; i++) {
             const int c = choices[i];
@@ -521,7 +569,7 @@ void headerRow(App& app, int patternCount) {
                 app.doc.edit("Change pattern length", [pattern, length](core::Song& s) { core::editPattern(s, pattern).length = length; });
             ImGui::EndDisabled();
             if (contentEnd > length) dimLastItem();
-            hint(c == 16 ? TR("Make the pattern 16 steps long: one bar") : (c == 32 ? TR("Make the pattern 32 steps long: two bars") : TR("Make the pattern 64 steps long: four bars")));
+            hint(c == 16 ? TR("16 steps: one bar") : (c == 32 ? TR("32 steps: two bars") : TR("64 steps: four bars")));
             if (i < 2) ImGui::SameLine(0, 0);
         }
     }
@@ -598,12 +646,12 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
             const int key = rack::stepKey(song, pattern, channel);
             app.doc.edit("Fill steps", [pattern, channel, steps, n, key](core::Song& s) { rack::fillSteps(core::editPart(s, pattern, channel), steps, n, key); });
         }
-        hint(TR("Replace the channel's steps in this pattern with a regular beat"));
+        hint(TR("Replace the steps with a regular beat"));
     }
     const bool hasNotesHere = part != nullptr && !part->notes.empty();
     if (ImGui::MenuItem(TR("Clear this pattern's notes"), nullptr, false, hasNotesHere))
         app.doc.edit("Clear notes", [pattern, channel](core::Song& s) { rack::clearNotes(core::editPart(s, pattern, channel)); });
-    hint(TR("Remove every note of this channel in this pattern"));
+    hint(TR("Remove this channel's notes from this pattern"));
     ImGui::Separator();
     if (ImGui::MenuItem(TR("Remove channel"), nullptr, false, !rack::hasNotes(song, channel))) {
         app.doc.edit("Remove channel", [channel](core::Song& s) { rack::removeChannel(s, channel); });
@@ -616,7 +664,7 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
             }
         }
     }
-    hint(TR("Take the channel out of the rack. Only a channel without notes can be removed"));
+    hint(TR("Take the channel out of the rack. Only a channel without notes can go"));
 }
 
 // The pattern's notes of one channel as a picture over the steps column. A click opens them in the piano roll.
@@ -629,7 +677,7 @@ void miniature(App& app, const Layout& L, int channel, const core::Part* part, I
     at(x0, y0);
     ImGui::InvisibleButton("##notes", ImVec2(std::max(1.0f, x1 - x0), h));
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) openPianoRoll(app, channel);
-    hint(TR("The notes of this channel in the pattern. Click to edit them in the piano roll"));
+    hint(TR("The channel's notes. Click to edit them in the piano roll"));
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a(x0, y0), b(x1, y0 + h);
@@ -687,7 +735,7 @@ void stepsRow(App& app, const Layout& L, int channel, const core::Part* part, Im
             startPaint(app, channel, pattern, L.steps, ImGuiMouseButton_Left, lit, s);
         else if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             startPaint(app, channel, pattern, L.steps, ImGuiMouseButton_Right, false, s);
-        hint(TR("Click to set or clear a step. Drag to set several, drag with the right button to clear them"));
+        hint(TR("Click to put a note on this step. Drag to set several, right-drag to clear"));
         if (s == playStep) {
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             dl->AddRectFilled(a, b, withAlpha(t.c.textBright, 0.18f), px(2.0f));
@@ -730,7 +778,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         if (ImGui::GetIO().KeyCtrl) app.doc.edit("Solo channel", [channel](core::Song& s) { rack::toggleSolo(s, channel); });
         else app.doc.edit(on ? "Unmute channel" : "Mute channel", [channel](core::Song& s) { rack::toggleMute(s, channel); });
     }
-    hint(TR("Click to mute or unmute the channel. Ctrl+click to hear it alone"));
+    hint(TR("On or muted. Ctrl+click to hear this channel alone"));
     x += L.lampW + px(2.0f);
 
     at(x, mid(L.knobD));
@@ -739,14 +787,14 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
     kp.bipolar = true;
     kp.color = t.c.info;
     channelKnob(app, "##pan", channel, &core::Channel::pan, -64, -64.0f, 63.0f, 0.0f, kp, "Pan");
-    hint(TR("Pan: drag up or down to move the channel left or right. Double-click for the middle"));
+    hint(TR("Pan: drag up or down. Double-click for the middle"));
     x += L.knobD + px(2.0f);
 
     at(x, mid(L.knobD));
     KnobOptions kv;
     kv.diameterAt100 = 24.0f;
     channelKnob(app, "##vol", channel, &core::Channel::volume, 0, 0.0f, 127.0f, 100.0f, kv, "Volume");
-    hint(TR("Volume of the channel: drag up or down. Double-click for the default"));
+    hint(TR("Volume: drag up or down. Double-click for the default"));
     x += L.knobD + px(6.0f);
 
     at(x, mid(t.rowHeight));
@@ -766,7 +814,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
             g_menuChannel = channel;
             ImGui::OpenPopup(menuId);
         }
-        hint(TR("Click to select the channel, double-click to edit its notes in the piano roll. Right-click for more"));
+        hint(TR("Click to select, double-click to open in the piano roll, right-click for more"));
     }
 
     // the pattern's notes for this channel
@@ -780,24 +828,24 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         ImGui::PopClipRect();
     }
 
-    // lamp, motor, and what sounds now
+    // lamp, motor, and what sounds now, each in the middle of its column
     x = L.flagsX;
-    at(x, mid(t.rowHeight));
+    at(std::floor(x + (L.lampCell - L.lampW) * 0.5f), mid(t.rowHeight));
     bool lampOn = ch.lamp;
     if (lampToggle("##lamp", &lampOn, t.c.accent))
         app.doc.edit("Lamp follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].lamp = !s.channels[(std::size_t)channel].lamp; });
-    hint(TR("Click to make this channel's notes light the handset's lamp"));
-    x += L.lampW;
-    at(x, mid(t.rowHeight));
+    hint(TR("Lamp: this channel's notes light the handset's lamp"));
+    x += L.lampCell;
+    at(std::floor(x + (L.motorCell - L.lampW) * 0.5f), mid(t.rowHeight));
     bool motorOn = ch.motor;
     if (lampToggle("##motor", &motorOn, t.c.motor))
         app.doc.edit("Motor follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].motor = !s.channels[(std::size_t)channel].motor; });
-    hint(TR("Click to make this channel's notes run the vibration motor"));
-    x += L.lampW + px(2.0f);
-    at(x, mid(t.rowHeight));
+    hint(TR("Motor: this channel's notes run the vibration motor"));
+    x += L.motorCell;
+    at(std::floor(x + (L.playsCell - (px(4.5f) * 2.0f + px(6.0f))) * 0.5f), mid(t.rowHeight));
     const bool sounding = playing && rack::soundingAt(app.doc.song(), app.view.songMode, pattern, channel, playTick);
     lamp("##activity", t.c.good, sounding ? 1.0f : 0.0f);
-    hint(TR("Lights while this channel plays a note"));
+    hint(TR("Lights while this channel plays"));
 
     at(L.x0, top);
     ImGui::Dummy(ImVec2(L.width, L.rowH));
@@ -812,7 +860,7 @@ void addChannelRow(App& app, bool primary) {
     const bool clicked = primary ? primaryButton(TR("Add a channel"), ImVec2(0, t.rowHeight)) : iconTextButton(TR("Add a channel"), Icon::Plus, ImVec2(0, t.rowHeight));
     ImGui::EndDisabled();
     if (unused.empty()) dimLastItem();
-    hint(TR("Add another channel to the tune: choose one that is not in use"));
+    hint(TR("Add a channel to the tune"));
     if (clicked) ImGui::OpenPopup("##addchannel");
     if (ImGui::BeginPopup("##addchannel")) {
         for (int c : unused) {
@@ -859,6 +907,8 @@ void channelRackWindow(App& app, bool* open) {
     if (beginWindow(WindowTitle("Channels", "channels"), open)) {
         const Theme& t = theme();
         endPaintIfReleased(app);
+        // the rack never scrolls sideways as a whole (only its steps do), even when a row is wider than the window
+        if (ImGui::GetScrollX() != 0.0f) ImGui::SetScrollX(0.0f);
         const int patternCount = (int)app.doc.song().patterns.size();
         if (patternCount > 0) {
             if (app.view.pattern >= patternCount) app.view.pattern = patternCount - 1;
@@ -875,6 +925,7 @@ void channelRackWindow(App& app, bool* open) {
             const core::Tick playTick = app.player.position();
             const ImGuiID menuId = ImGui::GetID("##channelmenu");
 
+            if (!used.empty()) columnCaptions(L);
             const float listTop = ImGui::GetCursorScreenPos().y;
             for (int channel : used) {
                 channelRow(app, L, channel, playing, playTick, menuId);
@@ -896,7 +947,7 @@ void channelRackWindow(App& app, bool* open) {
                 ImGui::InvisibleButton("##stepscroll", ImVec2(L.stepsW, barH));
                 const float thumbW = std::max(px(20.0f), L.stepsW * L.stepsW / L.contentW);
                 if (ImGui::IsItemActive()) g_stepScroll += io.MouseDelta.x * overflow / std::max(1.0f, L.stepsW - thumbW);
-                hint(TR("Drag to scroll the steps sideways. Shift and the wheel do the same"));
+                hint(TR("Drag to scroll the steps. Shift and the wheel work too"));
                 g_stepScroll = std::max(0.0f, std::min(g_stepScroll, overflow));
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -915,10 +966,16 @@ void channelRackWindow(App& app, bool* open) {
 
             ImGui::Dummy(ImVec2(0, px(4.0f)));
             if (used.empty()) {
-                label(TR("No channel plays in this tune yet. Add one to start writing."));
+                label(TR("Add a channel to begin."));
                 ImGui::Dummy(ImVec2(0, px(2.0f)));
             }
             addChannelRow(app, used.empty());
+            // a pattern with channels but no notes says where the notes go
+            if (!used.empty() && L.grid && patternIsSilent(app.doc.song(), app.view.pattern)) {
+                ImGui::SameLine(0, px(12.0f));
+                ImGui::AlignTextToFramePadding();
+                label(TR("Click a step to put a note on it."));
+            }
         }
     }
     ImGui::End();

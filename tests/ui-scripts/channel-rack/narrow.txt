@@ -1,5 +1,5 @@
 # A narrow window at 150 percent (run with --scale 1.5 --size 760x900): the steps scroll, the controls stay.
-5 move 520 260
+5 move 520 288
 8 key shift down
 10 wheel -2
 12 key shift up

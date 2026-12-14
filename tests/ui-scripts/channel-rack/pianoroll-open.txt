@@ -1,13 +1,13 @@
 # Double-click a channel's name, and click a picture of notes: each opens the piano roll (closed first with F7).
-5 move 700 330
+5 move 700 349
 6 click
 8 press f7
 12 shot open-0-closed.png
-14 move 386 186
+14 move 386 205
 16 dblclick
 22 shot open-1-dblclick.png
 24 press f7
-28 move 700 222
+28 move 700 241
 30 click
 34 shot open-2-miniature.png
 36 quit

@@ -8,7 +8,7 @@
 20 shot empty-2-choices.png
 22 move 330 389
 24 click
-28 move 386 150
+28 move 386 169
 30 click 1
 34 shot empty-3-drums.png
 36 quit

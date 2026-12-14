@@ -495,7 +495,7 @@ void patternizeDialog(App& app, bool* open) {
             const bool done = g.split && g.splitRevision == app.doc.revision() && sameOptions(g.splitOptions, g.options);
             const bool can = !done && g.result.ok && (g.result.patterns > 1 || g.result.repeatedSections > 0);
             ImGui::BeginDisabled(!can);
-            const bool go = primaryButton(TR("Split the tune"), ImVec2(bw, bh));
+            const bool go = primaryButton(TR("Split the tune"), ImVec2(bw, bh)) || dialogEnter();
             ImGui::EndDisabled();
             if (!can) veil();
             hint(can ? TR("Makes the patterns and places their clips, as one step that Undo takes back")
@@ -507,7 +507,7 @@ void patternizeDialog(App& app, bool* open) {
         ImGui::SameLine(0, gap);
         if (button(TR("Close"), ImVec2(bw, bh))) closeNow = true;
         hint(TR("Closes this dialog and keeps the tune as it is"));
-        if (!ImGui::IsAnyItemActive() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) closeNow = true;
+        if (dialogEscape()) closeNow = true;
     }
     if (closeNow) {
         g.opened = false;

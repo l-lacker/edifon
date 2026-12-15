@@ -1,52 +1,161 @@
 # Edifon
 
-A workshop for the ringtones of Yamaha's MA sound chips (MA-1, MA-2, MA-3, MA-5 and MA-7), the chips that played
-tunes in mobile phones of the early 2000s. It opens, plays, edits and writes SMAF ringtones (.mmf), and it replaces
-the many small tools that Yamaha made for this work, none of which runs well on a current Windows.
+**A ringtone workshop for Yamaha's MA sound chips. It opens, plays, edits and writes SMAF ringtones (`.mmf`) and
+turns MIDI files into them. For Windows.**
+
+English | [Русский](README.ru.md)
+
+![Edifon with an MA-5 ringtone open: the channel rack above, the piano roll below](docs/screenshots/main-window.png)
+
+In the early 2000s many mobile phones played their ringtones on a small Yamaha synthesizer chip: the MA-1, MA-2,
+MA-3, MA-5 or MA-7. The tunes were files in Yamaha's SMAF format, usually `.mmf`. Yamaha made a whole shelf of
+Windows tools for writing them (the ATS-MA2, MA3, MA5 and MA7 authoring tools, SMAF Sound Decorator, Wave Sound
+Decorator, MidRadio, converters for every chip), and people listened to the results in PSMPlayer. Each tool did one
+part of the job, and most of them barely start on a current Windows.
+
+Edifon is one program for all of that work. It plays through Yamaha's own emulators of the chips, so what you hear is
+what the phone played.
 
 ## What it does
 
-- Opens a ringtone as a tune and saves it again; writes the file for a phone for the chip of the tune, with the size
-  against the chip's limit and the checks shown before the file is written.
-- Writes new tunes: channel rack, piano roll, drum grids, playlist, voice and sample editors, recording from the
-  typing keyboard or a MIDI keyboard, undo and a list of every change.
-- Turns MIDI files and sound recordings into ringtones, and converts many files at once, on the command line too.
-- Checks a tune against what its chip can do and says in plain words what is wrong and how to mend it.
-- Finds the tempo and bars of an opened ringtone and the patterns of a long tune.
-- Speech scripts, pictures and words on the phone's screen, SMAF Phrase (.spf) sound effects.
-- Looks inside any ringtone file and compares two files.
-- Has a built-in help of 51 pages, in English and Russian, and opens on F1.
+### Plays a ringtone and shows what is inside
 
-What is not done yet is listed in [docs/roadmap.md](docs/roadmap.md), for example: speech and pictures made in
-Edifon are not yet written into ringtone files, and nothing has been run on a real Windows XP or Windows 7.
+Open any `.mmf` and it plays. It also opens as a tune you can change: channels, notes, voices, and a tempo found from
+the notes, since many ringtones were stored in milliseconds rather than in bars. Saving an untouched ringtone gives
+back the identical file; this was checked on the 1,221 ringtones of Yamaha's demo collection and tools.
 
-## What it needs
+The Inspector shows a file as it is on disk: its chunks, every field with its bytes, the CRC. It can also compare two
+files.
 
-Windows XP SP3 or any later Windows, 32-bit or 64-bit, a graphics card with Direct3D 9 and a sound card that
-Windows knows. Edifon is one 32-bit program and needs no installation.
+![The Inspector with the chunks of a ringtone, the fields of the selected chunk and its bytes](docs/screenshots/inspector.png)
 
-For sound, Edifon uses Yamaha's own emulators of the chips, the engines. They are Yamaha's files and are not part of
-this repository or of Edifon's package. They come with Yamaha's authoring tools (for example ATS-MA5-SMAF for
-MA-1 to MA-5, MCP-MA7 for MA-7). MA-2 ringtones also need Yamaha's voice lists, which come with the same tools.
+### Turns a MIDI file into a ringtone
 
-Edifon looks for them by itself: beside the program, in its folder under `%APPDATA%\Edifon`, and in the
-folders of Yamaha's tools if they are installed on the computer. The dialog **Tools > Set up the sound engines**
-opens on its own at the first start when nothing plays; it shows what it found and copies it. From the command line:
-`edifon-cli engines --find` and `edifon-cli engines --install <folder>`. Without the engines Edifon still opens,
-edits, checks, converts and saves; it cannot play. [docs/dev/engines.md](docs/dev/engines.md) tells which builds
-count and how each is checked.
+Choose the chip of the phone. Edifon fits the tune to it and lists in plain words what that changes, before anything
+is written. The conversions were compared with Yamaha's own conversions of the same tunes. A sound recording (WAV,
+AIFF, FLAC, MP3) can be made into a ringtone as well, and whole folders of files can be converted at once.
+
+![Turning a MIDI file into a ringtone: the chips on the left, what will change on the right](docs/screenshots/midi-import.png)
+
+### Writes new tunes
+
+A channel rack with step grids, a piano roll, drum grids, and a playlist of patterns; old FL Studio was the model for
+how they work together. You can record from the computer keyboard or a MIDI keyboard. Every change can be undone, and
+the History lists them all.
+
+There are voice editors for the FM voices of the MA-2, MA-3, MA-5 and MA-7, for MA-5 and MA-7 voices built on a
+recorded wave, and for drum kits, with Yamaha's presets and voice libraries to start from.
+
+![The voice editor with an MA-5 voice built on a recorded wave](docs/screenshots/voice-editor.png)
+
+### Writes the file for the phone
+
+Export writes the ringtone for the chip of the tune, shows its size against what the chip takes, and runs the checks
+first. If a tune asks too much of its chip, Edifon says what is wrong and how to fix it, often with a button that
+fixes it. A tune can also be saved as a MIDI file or recorded to WAV.
+
+![The Export window: the ringtone's size against the chip's limit, and the result of the checks](docs/screenshots/export.png)
+
+### And also
+
+- Finds the tempo and bars of an opened ringtone, and the repeating patterns of a long tune.
+- Speech scripts (HV-Script), pictures and karaoke words on the phone's screen, SMAF Phrase (`.spf`) sound effects.
+- Loudness, cutting and fading, speed, key and tidying, for the open tune or for many files with a saved recipe.
+- `edifon-cli`, the same work on the command line.
+- The interface in English and Russian, and a built-in help of 51 pages in both languages on F1.
+- Five themes and any interface size.
+
+![The five themes side by side: Carbon, Slate, Graphite, Olive and Silver](docs/screenshots/themes.png)
+
+## Getting started
+
+Edifon is made for Windows XP SP3 and every later Windows, 32-bit or 64-bit (see the note on XP and 7 under
+[State of the project](#state-of-the-project)). It needs a graphics card with Direct3D 9
+and a sound card that Windows knows. It is one 32-bit program and needs no installation: unpack the zip from the
+[Releases](../../releases) page anywhere and start `edifon.exe`. Settings are kept in `%APPDATA%\Edifon`, or beside
+the program if an `edifon.ini` is already there.
+
+### The sound engines
+
+Edifon makes its sound with Yamaha's emulators of the chips, two pairs of DLLs that shipped inside Yamaha's authoring
+tools. They are Yamaha's files and are **not** included here or in the release.
+
+| Engine | Files | Plays | Found in, for example |
+| --- | --- | --- | --- |
+| MA-5 | `M5_EmuHw.dll`, `M5_EmuSmw5.dll` | MA-1, MA-2, MA-3 and MA-5 ringtones | ATS-MA5-SMAF 1.3.3 or 1.4.0 |
+| MA-7 | `M7_EmuHw.dll`, `M7_EmuSmw7.dll` | MA-7 ringtones | MCP-MA7 1.6.2, SCAS-MA7-SMAF 7.5x |
+
+MA-2 ringtones also need Yamaha's voice lists, which come with the same tools.
+
+You do not have to copy anything by hand. At the first start, when nothing can play, Edifon opens **Set up the sound
+engines** by itself. It looks beside the program, in `%APPDATA%\Edifon`, in the folders of Yamaha's tools if they are
+installed, and in any folder you point it at. It shows what it found and copies it. Each file is recognised by its
+hash, and it asks before it installs a build that sounds different from the reference. From the command line:
+
+    edifon-cli engines --find
+    edifon-cli engines --install <folder>
+
+Without the engines Edifon still opens, edits, checks, converts and saves. It only cannot play.
+[docs/dev/engines.md](docs/dev/engines.md) lists every Yamaha package that carries the engines and how each build
+sounds.
+
+## Command line
+
+`edifon-cli` uses the same code as the program. A few of its commands:
+
+    edifon-cli midi-to-smaf song.mid song.mmf --chip ma5
+    edifon-cli smaf-to-midi ringtone.mmf ringtone.mid
+    edifon-cli render ringtone.mmf ringtone.wav
+    edifon-cli fit-all --chip ma3 D:\midi --out D:\ringtones
+    edifon-cli info ringtone.mmf
+
+`edifon-cli help` lists them all, and `edifon-cli help <command>` shows the arguments of one.
 
 ## Building
 
-`tools\dev\build.cmd msvc-x86-debug` builds with Visual Studio 2022 and `tools\dev\build-mingw.cmd` builds the
-version that runs on Windows XP. The tests are `build\msvc-x86-debug\bin\edifon_tests.exe`. See
-[docs/dev/building.md](docs/dev/building.md). `tools\dev\package.cmd` makes the package without Yamaha's files.
+Edifon is C++17 with Dear ImGui on Direct3D 9, built with CMake and Ninja. All third-party code is in
+[third_party](third_party) with its licence, and nothing is downloaded during the build.
 
-## Where the documents are
+    tools\dev\build.cmd msvc-x86-release
 
-- [docs/architecture.md](docs/architecture.md): how the program is built.
-- [docs/roadmap.md](docs/roadmap.md): what is done and what is open.
-- [docs/spec](docs/spec): the file formats, the checks and the chip limits, as measured or read from Yamaha's documents.
+builds with Visual Studio 2022 (the result runs on Windows 7 and later), and
+
+    tools\dev\build-mingw.cmd
+
+builds the version that runs on Windows XP, with MinGW-w64. The programs land in `build\<preset>\bin`. The tests are
+`edifon_tests.exe` there; the tests that need the engines skip themselves when the engines are missing.
+`tools\dev\package.cmd` makes the zip for users, without Yamaha's files. Everything else, including how to get the
+MinGW toolchain, is in [docs/dev/building.md](docs/dev/building.md). The rules the code and the texts follow are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## State of the project
+
+This is version 0.1.0, the first public one. Everything described above is built and covered by more than a thousand
+tests. What is still open:
+
+- Edifon has not yet been run on a real Windows XP or Windows 7. The XP build is checked only by a static audit of
+  its imports against the system DLLs of XP SP3 and Windows 7 SP1.
+- Keys played by hand on an MA-7 tune sound with MA-5 voices.
+- Starting playback from the middle of a tune drops notes that began earlier.
+- Other ringtone formats (MLD, PMD and the rest) are recognised but not read. This is a decision: Edifon is a
+  workshop for SMAF.
+
+The full list is in [docs/roadmap.md](docs/roadmap.md). If something does not work for you, especially on an old
+Windows, please open an issue and attach the file if you can.
+
+## Documents
+
+- [docs/spec](docs/spec): the SMAF format, the voices, the chips' limits and the checks, each fact marked as measured
+  on the emulators, read from Yamaha's documents, or assumed.
+- [docs/architecture.md](docs/architecture.md): how the program is put together.
 - [docs/dev](docs/dev): building, the engines, the player, voices, the Russian glossary.
-- [docs/research](docs/research): what Yamaha's old tools did.
+- [docs/research](docs/research): what Yamaha's old tools could do.
 - [docs/design/ui.md](docs/design/ui.md): the look and manner of the interface.
+
+## Licence
+
+Edifon's own code is under the [MIT licence](LICENSE). The libraries in [third_party](third_party) keep their own
+licences (Dear ImGui, miniaudio, stb and doctest are MIT or public domain; the Shinonome font is public domain).
+
+Edifon is not made or endorsed by Yamaha. Yamaha, SMAF and the MA chip names are Yamaha Corporation's. Yamaha's
+emulator DLLs, voice lists and tools are not part of this project and are not distributed with it.

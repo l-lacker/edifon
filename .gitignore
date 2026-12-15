@@ -24,6 +24,9 @@ CMakeUserPresets.json
 
 # local scratch
 /.scratch/
+__pycache__/
+*.pyc
 *.tmp
 *.log
 Thumbs.db
+

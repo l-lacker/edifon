@@ -27,6 +27,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 
 # (source relative to the repository or to the toolchain root, name in the package's licences folder)
 THIRD_PARTY_LICENCES = [
+    ('LICENSE', 'Edifon.txt'),
     ('third_party/imgui/LICENSE.txt', 'Dear ImGui.txt'),
     ('third_party/miniaudio/LICENSE', 'miniaudio.txt'),
     ('third_party/stb/LICENSE', 'stb.txt'),
@@ -77,7 +78,9 @@ Voice lists
   copies them, into a folder named voices beside edifon.exe.
 
 Licences
-  The licences folder holds the licence texts of the libraries that are part of these programs.
+  Edifon is free software under the MIT licence (licences\\Edifon.txt). The licences folder also holds the licence
+  texts of the libraries that are part of these programs.
+  Source code: https://github.com/l-lacker/edifon
 """
 
 # Where the reference engine files come from (docs/dev/engines.md).

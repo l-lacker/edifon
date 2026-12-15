@@ -89,7 +89,7 @@ exists). The zip is read back and checked.
 | In the package | From |
 | --- | --- |
 | `edifon.exe`, `edifon-engine.exe`, `edifon-cli.exe` | the build's own list of executables (`programs.txt`), without the test program, stripped |
-| `licences\` | the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
+| `licences\` | Edifon's own licence (MIT, `LICENSE`) and the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
 | `README.txt` | what Edifon is, how to start it, and that Yamaha's engine files are not included: their four names (from `tools\engines.manifest`), their versions and where they go (`engines\ma5`, `engines\ma7` beside `edifon.exe`) |
 
 Yamaha's DLLs are never part of the package or the repository. The version is the one in `src/core/version.h`.

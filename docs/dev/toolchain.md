@@ -139,7 +139,7 @@ Static link, `_WIN32_WINNT=0x0501`, audited against XP SP3, run here (measured):
 | iostream, fstream, sstream, locale, regex, `<filesystem>` | pass | fail: also the condition-variable functions | pass, filesystem does not compile |
 | `std::stoi`/`stod`, `exception_ptr`, floating-point `to_chars`/`from_chars` | pass | fail | pass, no floating-point charconv |
 
-So with the chosen toolchain none of the parts that the project's rules forbid (`<thread>`, `<mutex>`, `<filesystem>`, regex,
+So with the chosen toolchain none of the parts that [CONTRIBUTING.md](../../CONTRIBUTING.md) forbids (`<thread>`, `<mutex>`, `<filesystem>`, regex,
 iostreams) produces a Vista import. The rule still makes sense: whether winpthreads and the libstdc++ filesystem code
 behave correctly on XP at run time is not verified, and the platform layer keeps that under our control.
 

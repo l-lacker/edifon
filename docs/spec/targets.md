@@ -15,7 +15,7 @@ content guidelines, which this file cites by short name and page marker. Nothing
 | unknown | no document states it. The code holds kUnknown (-1). Section 8 says what measurement on the emulator would settle it |
 | none | the chip lacks the thing, or no guideline or tool of that chip offers it. The code holds 0 |
 
-Where two documents disagree, both values are given. The emulator is the judge, so every disagreement
+Where two documents disagree, both values are given. The emulator is the judge ([CONTRIBUTING.md](../../CONTRIBUTING.md)), so every disagreement
 is also listed in section 8 as something to measure. Until then the code takes the value of the document that
 describes the SMAF (.mmf) edition of the tool and says so in a comment.
 

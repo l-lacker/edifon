@@ -188,6 +188,10 @@ bool sampleFromJson(const json::Value& in, std::size_t index, PieceSet* pieces, 
         s.samples.resize(frames * (std::size_t)s.channels);
         const std::uint8_t* p = pcm->data();
         for (std::size_t i = 0; i < s.samples.size(); i++) s.samples[i] = (std::int16_t)(std::uint16_t)(p[i * 2] | p[i * 2 + 1] << 8);
+    } else if (!sample->fileWave.empty() && audio::decodedValues(sample->fileDescription, sample->fileWave.size()) > audio::kMaxDecodedValues) {
+        // longer than a ringtone's sound is decoded (smafwave.h kMaxDecodedValues): only its bytes, as import keeps it
+        if (findings != nullptr) findings->warn("project.piece_missing", where + ": the sound's piece is missing, and the file's wave is too long to decode; it keeps only its bytes");
+        s.samples.clear();
     } else if (!sample->fileWave.empty()) {
         // without its own samples the sound is made again from the file's wave, the way a ringtone is read
         if (findings != nullptr) findings->warn("project.piece_missing", where + ": the sound's piece is missing; it was decoded from the file's wave");

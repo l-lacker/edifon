@@ -233,21 +233,18 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     std::map<int, std::pair<std::size_t, std::size_t>> messageOfWave;  // wave ID: (track, message) that gives it
     std::size_t waveRepeats = 0;
     std::map<std::size_t, Sample> pendingWaves;  // index into song.samples: the wavetable wave to be decoded there
-    // A sound of the file is decoded to be heard and edited here: at most kMaxSoundValues 16-bit values each and
-    // kMaxSongSoundValues in all, so that a file of 64 MB cannot make the import take hundreds of megabytes (4-bit
-    // ADPCM decodes to four times its bytes). A longer sound keeps only its bytes: the file plays it and is saved
-    // with it as it was, but it cannot be edited here.
-    const std::uint64_t kMaxSoundValues = 8u * 1024 * 1024;       // 16 MB: 17 minutes at 8 kHz, 95 s of 44.1 kHz stereo
-    const std::uint64_t kMaxSongSoundValues = 24u * 1024 * 1024;  // 48 MB
-    std::uint64_t decodedValues = 0;
+    // A sound of the file is decoded to be heard and edited here: at most audio::kMaxDecodedValues 16-bit values each
+    // and kMaxSongDecodedValues in all (smafwave.h). A longer sound keeps only its bytes: the file plays it and is
+    // saved with it as it was, but it cannot be edited here.
+    std::uint64_t decodedSoFar = 0;
     std::size_t notDecoded = 0;
     auto mayDecode = [&](const audio::WaveDescription& d, std::size_t bytes) {
-        const std::uint64_t values = (std::uint64_t)audio::waveFramesInBytes(d, bytes) * (std::uint64_t)(d.channels == 2 ? 2 : 1);
-        if (values > kMaxSoundValues || decodedValues + values > kMaxSongSoundValues) {
+        const std::uint64_t values = audio::decodedValues(d, bytes);
+        if (values > audio::kMaxDecodedValues || decodedSoFar + values > audio::kMaxSongDecodedValues) {
             notDecoded++;
             return false;
         }
-        decodedValues += values;
+        decodedSoFar += values;
         return true;
     };
     for (const smaf::ScoreTrack* t : used) {

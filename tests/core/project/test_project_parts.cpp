@@ -119,6 +119,31 @@ TEST_CASE("project parts: samples and scripts survive a save and a load exactly"
     CHECK(text);
 }
 
+TEST_CASE("project parts: a file's wave too long to decode keeps only its bytes when the sound's piece is missing") {
+    Sample big;
+    big.name = "Long";
+    big.use = Sample::Use::StreamWave;
+    big.waveNumber = 1;
+    big.fileDescription.coding = audio::WaveCoding::Adpcm4;
+    big.fileDescription.channels = 1;
+    big.fileDescription.rate = 8000;
+    big.fileHeader = {0x01, 0x10, 0x40};
+    big.fileWave.assign(4600u * 1024, 0);  // 9.4 M values, past audio::kMaxDecodedValues
+    PieceSet pieces;
+    json::Value v;
+    Findings f;
+    REQUIRE(sampleToJson(big, 0, &v, &pieces, &f));
+    PieceSet noPcm;
+    for (const PieceSet::Piece& p : pieces.all())
+        if (p.name != "sample/0/pcm") noPcm.add(p.name, p.data);
+    std::shared_ptr<const Sample> out;
+    Findings g;
+    REQUIRE(sampleFromJson(v, 0, &noPcm, &out, &g));
+    CHECK(g.has("project.piece_missing"));
+    CHECK(out->sound.empty());
+    CHECK(out->fileWave.size() == big.fileWave.size());
+}
+
 TEST_CASE("project parts: a sample whose pieces are damaged is read as far as it goes") {
     PieceSet pieces;
     json::Value v;

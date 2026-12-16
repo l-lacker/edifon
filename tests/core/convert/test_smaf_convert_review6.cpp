@@ -3,6 +3,7 @@
 // voice. Each case is one finding of D:/GitHub/edifon-ref/scratch/reports/review6-findings.md (converter section).
 #include "doctest.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "core/model/edit.h"
 #include "core/model/sample.h"
 #include "core/model/voice.h"
+#include "core/media_test_util.h"
 #include "core/check/check.h"
 #include "core/smaf/container.h"
 #include "core/smaf/voice_msg.h"
@@ -612,6 +614,58 @@ TEST_CASE("review 6, 8: the voices of a wavetable wave encoded again get its rat
         CHECK(waves[1].end == 6000);
         CHECK(waves[0].end <= frames);
     }
+}
+
+TEST_CASE("review 6, 4: a corpus ringtone with a note added keeps the bytes of every sound it had") {
+    // the bytes of a sound go back only where they fit the chip (smaf_export.cpp fileBytesFit); Yamaha's own files
+    // must all fit their own chip, or an edit elsewhere would encode their sounds again
+    std::vector<std::string> files;
+    mediatest::findFiles(mediatest::corpusRoot(), ".mmf", &files);
+    if (files.empty()) {
+        MESSAGE("no corpus; skipped");
+        return;
+    }
+    std::sort(files.begin(), files.end());
+    std::size_t tried = 0, sounds = 0, kept = 0;
+    std::string firstLost;
+    for (std::size_t i = 0; i < files.size(); i++) {
+        if (!mediatest::longTests() && i % 8 != 0) continue;
+        Bytes b;
+        if (!mediatest::readBytes(files[i], &b) || b.size() > 512 * 1024) continue;
+        const Song s = importSmaf(ByteSpan(b));
+        std::vector<const Sample*> withBytes;
+        for (const auto& x : s.samples)
+            if (x && !x->fileWave.empty() && (x->use == Sample::Use::StreamWave || x->use == Sample::Use::VoiceWave)) withBytes.push_back(x.get());
+        if (withBytes.empty() || s.channels.empty()) continue;
+        int ch = -1;
+        for (int c = 0; c < (int)s.channels.size() && ch < 0; c++)
+            if (s.channels[(std::size_t)c].role == ChannelRole::Melody) ch = c;
+        if (ch < 0) continue;
+        Song edited = s;
+        Note n;
+        n.start = 0;
+        n.length = 10;
+        n.key = 60;
+        n.velocity = 1;
+        addNote(editPart(edited, 0, ch), n);
+        Findings f;
+        const Song back = importSmaf(ByteSpan(exportSmaf(edited, SmafExportOptions(), &f)));
+        tried++;
+        for (const Sample* x : withBytes) {
+            sounds++;
+            bool same = false;
+            for (const auto& y : back.samples)
+                if (y && y->use == x->use && y->waveNumber == x->waveNumber && y->fileWave == x->fileWave) same = true;
+            // the middleware's test files of what the chip refuses are meant not to fit: 08.WaveTypeError (a stereo
+            // wave on MA-3) and the load test's waves at 25000 Hz, past the 24000 Hz the engines play (smaf-audio.md
+            // 3.1: they skip such a wave)
+            if (same || files[i].find("Error") != std::string::npos || files[i].find("25000Hz") != std::string::npos) kept++;
+            else if (firstLost.size() < 2000) firstLost += "\n  " + files[i] + ", wave " + std::to_string(x->waveNumber) + " (" + std::string(x->use == Sample::Use::StreamWave ? "stream" : "wavetable") + ", " + std::to_string(x->fileDescription.rate) + " Hz, " + std::to_string(x->fileDescription.channels) + " ch, " + std::to_string(x->fileWave.size()) + " bytes, " + chipName(s.target.chip) + ")";
+        }
+    }
+    MESSAGE(tried << " ringtones with sounds edited, " << kept << " of " << sounds << " sounds kept their bytes (or are of a test file of what the chip refuses)" << (firstLost.empty() ? std::string() : "; not:" + firstLost)
+                  << std::string(mediatest::longTests() ? "" : " (every eighth file; EDIFON_LONG_TESTS=1 for all)"));
+    CHECK(kept == sounds);
 }
 
 TEST_CASE("review 6, 7: a graphics track of another number than 0 is the one replaced") {

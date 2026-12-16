@@ -160,7 +160,9 @@ bool fileBytesFit(const Sample& s, audio::WaveTarget target) {
     const audio::WaveDescription& d = s.fileDescription;
     const audio::TargetLimits& t = audio::targetLimits(target);
     if (d.channels == 2 && !t.stereo) return false;
-    if (!audio::targetAcceptsRate(target, d.coding, d.rate)) return false;
+    // a wavetable wave's rate is its voice's Fs, the pitch it plays at on key 60, not a limit of the chip: Yamaha's
+    // MA-5 ringtones play 34-sample waves at 1500 Hz (SCAS BoyMeetsGirl, GoodMorning; Almarock)
+    if (s.use != Sample::Use::VoiceWave && !audio::targetAcceptsRate(target, d.coding, d.rate)) return false;
     if (t.maxBytes != 0 && s.fileWave.size() > t.maxBytes) return false;
     if (s.coding != d.coding || (s.rate != 0 && s.rate != d.rate) || (d.channels == 2 && !s.stereo)) return false;
     return true;

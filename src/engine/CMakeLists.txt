@@ -20,6 +20,10 @@ target_include_directories(edifon_engine PRIVATE "${_generated}")
 file(GLOB host_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/host/*.h")
 enable_language(RC)
 add_executable(edifon-engine ${host_sources} host/edifon-engine.rc)
+# The resource compiler's own includes and the files a resource script names (manifest, icon) are not tracked as
+# dependencies, so a new version number or manifest would leave the old one in the program: name them here.
+set_source_files_properties(host/edifon-engine.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/core/version.h;${CMAKE_SOURCE_DIR}/src/core/version.rc;${CMAKE_CURRENT_SOURCE_DIR}/host/edifon-engine.exe.manifest;${CMAKE_SOURCE_DIR}/src/app/edifon.ico")
 if(MSVC)
   # the manifest comes from the resource script, the same way for every compiler
   target_link_options(edifon-engine PRIVATE /MANIFEST:NO)

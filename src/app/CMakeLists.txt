@@ -34,6 +34,10 @@ target_compile_options(edifon_app PRIVATE ${EDIFON_WARNINGS})
 target_link_libraries(edifon_app PUBLIC edifon_ui edifon_audio edifon_engine edifon_core edifon_platform stb)
 
 add_executable(edifon WIN32 main.cpp edifon.rc)
+# The resource compiler's own includes and the files a resource script names (manifest, icon) are not tracked as
+# dependencies, so a new version number or manifest would leave the old one in the program: name them here.
+set_source_files_properties(edifon.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/core/version.h;${CMAKE_SOURCE_DIR}/src/core/version.rc;${CMAKE_CURRENT_SOURCE_DIR}/edifon.exe.manifest;${CMAKE_CURRENT_SOURCE_DIR}/edifon.ico")
 target_include_directories(edifon PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon PRIVATE ${EDIFON_WARNINGS})
 target_link_libraries(edifon PRIVATE edifon_app)

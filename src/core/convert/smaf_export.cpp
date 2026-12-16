@@ -943,7 +943,10 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     TrackOut out;
     Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source};
     std::set<std::pair<int, int>> silentDrumKeys;
-    if (spec.format == smaf::kFormatHandyPhone && source == nullptr) silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
+    // the same songs as check.voices.drum_key counts: not from an MA-2 file (one from another chip's file is written
+    // as a new MA-2 file and asks the default set for every drum key it plays)
+    if (spec.format == smaf::kFormatHandyPhone && (source == nullptr || source->generation != smaf::Generation::MA2))
+        silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
     b.silentDrumKeys = silentDrumKeys;
     b.build();
     // the source track's NOPs, where the time base is the same (SourceTrack::nops)

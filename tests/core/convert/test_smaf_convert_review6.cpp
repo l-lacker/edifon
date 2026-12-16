@@ -1,6 +1,6 @@
 // Review six of the converter's second round: what a file can make the importer allocate, file bytes of a sound used
 // only where they fit, the graphics track import read, wavetable voices of an edited wave, MA-2 drum keys without a
-// voice. Each case is one finding of D:/GitHub/edifon-ref/scratch/reports/review6-findings.md (converter section).
+// voice. Each case is one finding of the sixth review, converter section, by its number.
 #include "doctest.h"
 
 #include <algorithm>
@@ -329,6 +329,25 @@ TEST_CASE("review 6, 12: MA-2 drum notes on keys the kits have no sound for are 
             CHECK(flatten(fixed)[9].notes.size() == 3);
         }
     CHECK(issues == 1);
+    // a tune from another chip's file saved for MA-2 is a new MA-2 file too: its drum notes on such keys are left out
+    // as well, not an Error that stops the save (the check counts them for it alike)
+    {
+        Song fromMa5 = s;
+        auto src = std::make_shared<SourceFile>();
+        src->generation = smaf::Generation::MA5;
+        fromMa5.source = src;
+        Findings h;
+        const Bytes converted = exportSmaf(fromMa5, o, &h);
+        for (const Finding& x : h.all())
+            if (x.severity == Severity::Error) MESSAGE(x.code << ": " << x.detail);
+        CHECK(!h.hasErrors());
+        CHECK(!converted.empty());
+        CHECK(hasFinding(h, "convert.smaf.dropped"));
+        int counted = 0;
+        for (const Issue& is : checkSong(fromMa5))
+            if (is.code == "check.voices.drum_key") counted++;
+        CHECK(counted == 1);
+    }
     // no voice of the kit at all (no voices folder): the save still stops, as before
     std::vector<Voice> none;
     o.defaultVoices = &none;

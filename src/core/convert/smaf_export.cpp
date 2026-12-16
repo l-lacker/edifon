@@ -328,6 +328,13 @@ bool defaultVoiceAt(const Song& song, const SmafExportOptions& options, bool han
 // are 24 to 84, kMa2DrumKeyLow). They are left out, with convert.smaf.dropped, instead of stopping the save; a kit of
 // which the default set has no key at all (no voices folder) is left to convert.smaf.no_voice.
 // Every channel of the song is looked at: the first track's setup data holds the voices of all of them.
+// MA-2: a song written as a new MA-2 file, one not opened from an MA-2 file (a file of another chip's is written anew
+// too). Its drum channels select the kit's voice of each key, and these keys are what check.voices.drum_key counts; a
+// file of MA-2 keeps its own program changes.
+bool newMa2File(const SourceFile* source) {
+    return source == nullptr || source->generation != smaf::Generation::MA2;
+}
+
 std::set<std::pair<int, int>> ma2SilentDrumKeys(const Song& song, const std::vector<FlatChannel>& flat, const SmafExportOptions& options) {
     std::set<std::pair<int, int>> out;
     if (options.defaultVoices == nullptr && !options.defaultVoice) return out;
@@ -609,7 +616,7 @@ struct Builder {
                         o.value = s.value;
                         push((std::int64_t)s.tick, 5, o);
                     }
-            const int drumKit = handy() && source == nullptr ? ma2DrumKit(ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
+            const int drumKit = handy() && newMa2File(source) ? ma2DrumKit(ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
             int lastDrumKey = -1;
             for (const Note& n : f.notes) {
                 if (drumKit >= 0 && silentDrumKeys.count(std::make_pair(g, (int)n.key)) != 0) {
@@ -943,10 +950,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     TrackOut out;
     Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source};
     std::set<std::pair<int, int>> silentDrumKeys;
-    // the same songs as check.voices.drum_key counts: not from an MA-2 file (one from another chip's file is written
-    // as a new MA-2 file and asks the default set for every drum key it plays)
-    if (spec.format == smaf::kFormatHandyPhone && (source == nullptr || source->generation != smaf::Generation::MA2))
-        silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
+    if (spec.format == smaf::kFormatHandyPhone && newMa2File(source)) silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
     b.silentDrumKeys = silentDrumKeys;
     b.build();
     // the source track's NOPs, where the time base is the same (SourceTrack::nops)

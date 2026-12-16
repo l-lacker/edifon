@@ -343,6 +343,16 @@ TEST_CASE("review 6, 12: MA-2 drum notes on keys the kits have no sound for are 
         CHECK(!h.hasErrors());
         CHECK(!converted.empty());
         CHECK(hasFinding(h, "convert.smaf.dropped"));
+        // and its drum notes select the kit's voice of each key, as in a tune made here: the drum channel of both
+        // files is read back alike
+        const std::vector<FlatChannel> a = flatten(importSmaf(ByteSpan(converted), SmafImportOptions(), nullptr));
+        const std::vector<FlatChannel> b = flatten(importSmaf(ByteSpan(file), SmafImportOptions(), nullptr));
+        std::size_t notesA = 0, notesB = 0, changesA = 0, changesB = 0;
+        for (const FlatChannel& fc : a) { notesA += fc.notes.size(); changesA += fc.voiceChanges.size(); }
+        for (const FlatChannel& fc : b) { notesB += fc.notes.size(); changesB += fc.voiceChanges.size(); }
+        CHECK(notesA == 3);
+        CHECK(notesA == notesB);
+        CHECK(changesA == changesB);
         int counted = 0;
         for (const Issue& is : checkSong(fromMa5))
             if (is.code == "check.voices.drum_key") counted++;

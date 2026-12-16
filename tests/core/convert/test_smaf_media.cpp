@@ -211,6 +211,27 @@ TEST_CASE("smaf media: two score tracks with speech keep their own scripts (revi
     CHECK(plain.scripts[0]->text == "HV#Cni3hao3.");
 }
 
+TEST_CASE("smaf media: of two copies of a score track the scripts of the one the score import used are shown (review 6, 10)") {
+    smaf::File file;
+    file.valid = true;
+    file.chunks.push_back(trackWithSpeech(6, 2, "HV#Cni3hao3."));   // an earlier copy the import drops
+    file.chunks.push_back(trackWithSpeech(6, 2, "HV#Cxie4xie4."));  // the track the import read
+    SourceFile source;
+    SourceTrack used;
+    used.chunkIndex = 1;
+    used.firstChannel = 0;
+    used.channelCount = 16;
+    source.tracks = {used};
+    Target t;
+    t.chip = Chip::MA5;
+    Song song = makeEmptySong(t);  // no speech channel: nothing tells the track by its channel
+    Findings f;
+    importSmafMedia(file, &song, &f, &source);
+    CHECK(!f.has("convert.media.hv_tracks"));
+    REQUIRE(song.scripts.size() == 1);
+    CHECK(song.scripts[0]->text == "HV#Cxie4xie4.");
+}
+
 TEST_CASE("smaf media: an edited script is written into the source's speech chunk, its voice block and records kept") {
     // the exporter gave hvChunkData the Mthv chunk's own data, which is empty for a chunk read as a container, so an
     // edited script was written into a chunk made afresh (review 6)

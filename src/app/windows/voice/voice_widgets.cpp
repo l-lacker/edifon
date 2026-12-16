@@ -378,7 +378,8 @@ bool paramKnob(VoiceCtx& c, core::VoiceParam id, int op, const char* caption) {
     o.diameterAt100 = 26.0f;
     o.bipolar = id == VoiceParam::Panpot || id == VoiceParam::WavePanpot;
     const bool changed = knob("##k", &v, (float)info->minimum, (float)info->maximum, (float)info->defaultValue, o);
-    // a script finds it as "Octave" or, among the operators' knobs of one name, as "Level##2" (ui/script_items.h)
+    // a script finds it by its caption (Octave) or, among the operators' knobs of one name, by caption##operator
+    // (Level##2; ui/script_items.h)
     if (scriptItemsEnabled()) scriptItemLabel(kid, (std::string(caption) + "##" + std::to_string(op)).c_str());
     dragEdit(c, *info, op, kid, v, changed);
     hint(hintOf(*info).c_str());

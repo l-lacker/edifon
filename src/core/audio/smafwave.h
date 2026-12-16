@@ -50,12 +50,25 @@ struct WaveDescription {
     std::uint32_t rate = 8000;
 };
 
+// The most 16-bit values a reader decodes one stored wave into, and all the stored waves of one song: a file of 64 MB
+// must not make the program take hundreds of megabytes (4-bit ADPCM decodes to four times its bytes). A longer wave
+// keeps only its bytes: it is written back as it was, but cannot be heard alone or edited (smaf_import.h
+// convert.smaf.sound_not_decoded). 16 MB is 17 minutes at 8000 Hz, 95 s of 44.1 kHz stereo.
+constexpr std::uint64_t kMaxDecodedValues = 8u * 1024 * 1024;
+constexpr std::uint64_t kMaxSongDecodedValues = 24u * 1024 * 1024;
+// The values a wave's bytes decode to.
+inline std::uint64_t decodedValues(const WaveDescription& d, std::size_t bytes);
+
 // Bytes for frames of audio in a coding, and the reverse.
 std::size_t waveBytesForFrames(const WaveDescription& d, std::size_t frames);
 std::size_t waveFramesInBytes(const WaveDescription& d, std::size_t bytes);
 Sound decodeWave(ByteSpan data, const WaveDescription& d, Findings* findings);
 // The sound must already have the description's rate and channel count; it is not changed here.
 std::vector<std::uint8_t> encodeWave(const Sound& sound, WaveCoding coding);
+
+inline std::uint64_t decodedValues(const WaveDescription& d, std::size_t bytes) {
+    return (std::uint64_t)waveFramesInBytes(d, bytes) * (std::uint64_t)(d.channels == 2 ? 2 : 1);
+}
 
 // --- stream PCM (Mwa) -----------------------------------------------------------------------------------------------
 

@@ -149,15 +149,41 @@ EventRank eventRank(const SourceFile* source) {
 
 // --- samples ----------------------------------------------------------------------------------------------------
 
+// Whether the file bytes a sample carries may go into a file for this target as they are: they were made for the
+// use the sample has now (import keeps the header that tells: the 3 bytes of a stream wave's Mwa, the audio track's
+// 2 wave type bytes, a wavetable wave's 1 flags byte), the target plays their coding, channels, rate and size, and
+// the sample still asks for what they hold. A sound moved to another use, a file saved for another chip, or a rate
+// that the chip does not play (check.samples.rate) is encoded again.
+bool fileBytesFit(const Sample& s, audio::WaveTarget target) {
+    const std::size_t header = s.use == Sample::Use::StreamWave ? 3 : s.use == Sample::Use::AudioTrackWave ? 2 : s.use == Sample::Use::VoiceWave ? 1 : 0;
+    if (header == 0 || s.fileHeader.size() != header) return false;
+    const audio::WaveDescription& d = s.fileDescription;
+    const audio::TargetLimits& t = audio::targetLimits(target);
+    if (d.channels == 2 && !t.stereo) return false;
+    // a wavetable wave's rate is its voice's Fs, the pitch it plays at on key 60, not a limit of the chip: Yamaha's
+    // MA-5 ringtones play 34-sample waves at 1500 Hz (SCAS BoyMeetsGirl, GoodMorning; Almarock)
+    if (s.use != Sample::Use::VoiceWave && !audio::targetAcceptsRate(target, d.coding, d.rate)) return false;
+    if (t.maxBytes != 0 && s.fileWave.size() > t.maxBytes) return false;
+    if (s.coding != d.coding || (s.rate != 0 && s.rate != d.rate) || (d.channels == 2 && !s.stereo)) return false;
+    return true;
+}
+
+// The wavetable target of a chip (MA-7 takes the MA-5's waves).
+audio::WaveTarget wavetableTarget(Chip chip) { return chip == Chip::MA3 ? audio::WaveTarget::WavetableMa3 : audio::WaveTarget::WavetableMa5; }
+
 // Whether a sample is as the source file had it, so that its bytes go back unchanged: it is the very sample import
 // made (an edit makes a new one), or it holds file bytes that still decode to its sound (a song read back from a
-// project file).
-bool sampleUnedited(const std::shared_ptr<const Sample>& s, const SourceFile* source) {
+// project file); and its bytes fit the target and the sample's use (fileBytesFit).
+bool sampleUnedited(const std::shared_ptr<const Sample>& s, const SourceFile* source, audio::WaveTarget target) {
     if (!s || (s->fileWave.empty() && s->fileHeader.empty())) return false;
+    bool imported = false;
     if (source != nullptr)
         for (const std::shared_ptr<const Sample>& p : source->imported.samples)
-            if (p.get() == s.get()) return true;
-    if (s->fileWave.empty()) return false;
+            if (p.get() == s.get()) imported = true;
+    if (imported && s->fileWave.empty()) return true;  // a stream wave shorter than its header: kept as it was
+    if (!fileBytesFit(*s, target)) return false;
+    if (imported) return true;
+    if (s->sound.empty()) return true;  // never decoded (longer than import decodes): the bytes are the sound
     Findings quiet;
     const audio::Sound back = audio::decodeWave(ByteSpan(s->fileWave), s->fileDescription, &quiet);
     return back.rate == s->sound.rate && back.channels == s->sound.channels && back.samples == s->sound.samples;
@@ -197,7 +223,7 @@ bool streamChunk(const Song& song, audio::WaveTarget target, int tbMs, const Sou
         const Sample& s = *w.second;
         smaf::Chunk c;
         c.id = smaf::chunkId3("Mwa", (std::uint8_t)w.first);
-        if (sampleUnedited(w.second, source)) {
+        if (sampleUnedited(w.second, source, target)) {
             c.data = s.fileHeader;
             c.data.insert(c.data.end(), s.fileWave.begin(), s.fileWave.end());
         } else {
@@ -214,10 +240,18 @@ bool streamChunk(const Song& song, audio::WaveTarget target, int tbMs, const Sou
     return !out->children.empty();
 }
 
-// A wavetable wave message for a sample (message 03; MA-7: 23), or empty.
-Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* dropped) {
-    const audio::WaveTarget t = chip == Chip::MA3 ? audio::WaveTarget::WavetableMa3 : audio::WaveTarget::WavetableMa5;
-    const audio::FittedWave f = fitSample(s, t, tbMs, 0, fin);
+// A wavetable wave message of a sample's file bytes, as they are.
+Bytes fileWaveMessage(const Sample& s, Chip chip) {
+    smaf::WaveMessage m;
+    m.chip = chip;
+    m.id = (std::uint8_t)std::max(0, std::min(127, (int)s.waveNumber));
+    m.flags = s.fileHeader.size() == 1 ? s.fileHeader[0] : 0;
+    m.samples = s.fileWave;
+    return smaf::encodeWaveMessage(m);
+}
+
+// A wavetable wave message for a sample encoded again (message 03; MA-7: 23), or empty when it could not be.
+Bytes waveMessage(const Sample& s, Chip chip, const audio::FittedWave& f, Dropped* dropped) {
     if (!f.ok) {
         dropped->add("sounds that could not be encoded for the chip");
         return Bytes();
@@ -230,6 +264,37 @@ Bytes waveMessage(const Sample& s, Chip chip, int tbMs, Findings* fin, Dropped* 
     return smaf::encodeWaveMessage(m);
 }
 
+// A wavetable voice that plays a wave encoded again takes what the encoding made of it: the rate (Fs, scaled as the
+// wave was resampled, so that a voice tuned apart stays apart), the format (MODE) and the loop and end points (LP,
+// EP), which must lie in the new wave or the chip plays whatever memory follows it. The points come from the sample's
+// loop where the user edited the loop, or where the voice's points were the loop import read (sample.h: the first
+// voice's LP and EP); otherwise the voice's own points follow the rate and stay inside the wave.
+void fitWaveVoice(Voice* v, const Sample& s, const audio::FittedWave& f, const std::vector<audio::Loop>* importedLoops) {
+    if (!f.ok) return;
+    const std::uint32_t was = s.sound.rate, now = f.description.rate;
+    auto scaled = [&](std::uint32_t p) { return was != 0 && now != was ? (std::uint32_t)(((std::uint64_t)p * now + was / 2) / was) : p; };
+    const std::uint32_t fs = scaled(v->wave.fs);
+    v->wave.fs = (std::uint16_t)std::max<std::uint32_t>(1, std::min<std::uint32_t>(65535, fs));
+    v->wave.mode = audio::codingToWavetableMode(f.description.coding);
+    const std::size_t frames = f.result.frames();
+    if (frames == 0) return;
+    const bool loopEdited = importedLoops == nullptr || *importedLoops != s.sound.loops;
+    const bool wasTheLoop = importedLoops != nullptr && !importedLoops->empty() && (*importedLoops)[0].start == v->wave.loop && (*importedLoops)[0].end == v->wave.end;
+    std::uint32_t lp, ep;
+    if (!f.result.loops.empty() && (loopEdited || wasTheLoop)) {
+        lp = f.result.loops[0].start;
+        ep = f.result.loops[0].end;
+    } else {
+        lp = scaled(v->wave.loop);
+        ep = scaled(v->wave.end);
+    }
+    const std::uint32_t top = (std::uint32_t)std::min<std::size_t>(frames, 65535);  // Yamaha's files end a wave at EP = its length
+    ep = std::min(ep, top);
+    lp = std::min(lp, ep);
+    v->wave.loop = (std::uint16_t)lp;
+    v->wave.end = (std::uint16_t)ep;
+}
+
 // MA-2: the drum kit a channel plays from the built-in voices, or -1. An MA-2 drum sound is one voice per key (bank
 // 128 + kit, program = the key, as fm_temp.vma numbers them); a channel of the MIDI tools' drum bank (MSB 123,
 // program = the kit) or with the role Drums plays them by a program change before each note of another key.
@@ -239,6 +304,49 @@ int ma2DrumKit(const Channel& ch, const VoiceRef& r) {
     if (r.bankMsb == 123 || r.bankMsb == 125) return r.program <= 1 ? r.program : 0;
     if ((r.bankMsb & 0x80) != 0) return r.bankMsb & 0x7F;
     return ch.role == ChannelRole::Drums ? 0 : -1;
+}
+
+// A voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's.
+bool defaultVoiceAt(const Song& song, const SmafExportOptions& options, bool handy, int g, const VoiceRef& r, int key, Voice* v) {
+    // MA-2: a MIDI file for the MA-2 tools selects the user banks with MSB 122 (melody) and 123 (drums), LSB the
+    // bank (GL ATS-MA3 L781); the MA-2 file numbers them 0..9 and 128 + kit (smaf-voices.md 3.1)
+    int bank = r.bankMsb;
+    if (handy && (r.bankMsb == 122 || r.bankMsb == 0)) bank = r.bankLsb;
+    if (handy && r.bankMsb == 123) bank = 0x80 + r.bankLsb;
+    if (options.defaultVoices != nullptr)
+        for (const Voice& d : *options.defaultVoices) {
+            const bool drumKit = handy ? (bank & 0x80) != 0 : r.bankMsb == 0x7D;
+            if (d.place.bankMsb != bank || (!handy && d.place.bankLsb != r.bankLsb)) continue;
+            if (handy ? d.place.program != (drumKit ? key : r.program) : (d.place.program != r.program || (drumKit && d.place.key != key))) continue;
+            *v = d;
+            return true;
+        }
+    return options.defaultVoice && options.defaultVoice(song.target.chip, g, r, v);
+}
+
+// MA-2, a new file: the drum notes (channel, key) that have no voice because the kit has none for the key (its keys
+// are 24 to 84, kMa2DrumKeyLow). They are left out, with convert.smaf.dropped, instead of stopping the save; a kit of
+// which the default set has no key at all (no voices folder) is left to convert.smaf.no_voice.
+// Every channel of the song is looked at: the first track's setup data holds the voices of all of them.
+std::set<std::pair<int, int>> ma2SilentDrumKeys(const Song& song, const std::vector<FlatChannel>& flat, const SmafExportOptions& options) {
+    std::set<std::pair<int, int>> out;
+    if (options.defaultVoices == nullptr && !options.defaultVoice) return out;
+    for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
+        const Channel& chan = song.channels[(std::size_t)g];
+        if (chan.role == ChannelRole::Audio) continue;
+        const int kit = ma2DrumKit(chan, chan.voice);
+        if (kit < 0 || flat[(std::size_t)g].notes.empty()) continue;
+        Voice v;
+        bool kitThere = false;
+        for (int key = kMa2DrumKeyLow; key <= kMa2DrumKeyHigh && !kitThere; key++)
+            kitThere = defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, (std::uint8_t)key), key, &v);
+        if (!kitThere) continue;
+        std::set<int> keys;
+        for (const Note& n : flat[(std::size_t)g].notes) keys.insert(n.key);
+        for (int key : keys)
+            if (!defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, (std::uint8_t)key), key, &v)) out.insert(std::make_pair(g, key));
+    }
+    return out;
 }
 
 struct Builder {
@@ -253,6 +361,7 @@ struct Builder {
     std::vector<Item> items;
     std::size_t counter = 0;
     const SourceFile* source = nullptr;  // the song's source file: starting state events, octave shifts, NOPs, order
+    std::set<std::pair<int, int>> silentDrumKeys;  // MA-2: (channel, key) of drum notes without a voice, left out
 
     bool handy() const { return spec.format == smaf::kFormatHandyPhone; }
     bool ma7() const { return spec.format == smaf::kFormatMa7; }
@@ -503,6 +612,10 @@ struct Builder {
             const int drumKit = handy() && source == nullptr ? ma2DrumKit(ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
             int lastDrumKey = -1;
             for (const Note& n : f.notes) {
+                if (drumKit >= 0 && silentDrumKeys.count(std::make_pair(g, (int)n.key)) != 0) {
+                    dropped->add("drum notes on keys the MA-2 drum kits have no sound for (they have 24 to 84)");
+                    continue;
+                }
                 const std::int64_t start = ticks(n.start);
                 if (drumKit >= 0 && n.key != lastDrumKey) {
                     addVoice(start, k, VoiceRef::preset((std::uint8_t)(0x80 + drumKit), 0, n.key));
@@ -611,7 +724,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
     std::uint32_t rate = 0;
     bool allAsFile = true;
     for (const auto& w : waves) {
-        if (!sampleUnedited(w.second, source)) allAsFile = false;
+        if (!sampleUnedited(w.second, source, audio::WaveTarget::AudioTrackMa2)) allAsFile = false;
         else if (rate == 0) rate = w.second->fileDescription.rate;
         else if (rate != w.second->fileDescription.rate) allAsFile = false;
     }
@@ -786,7 +899,7 @@ bool buildAudioTrack(const Song& song, const std::vector<FlatChannel>& flat, std
         smaf::Chunk c;
         c.id = smaf::chunkId3("Awa", (std::uint8_t)w.first);
         const Sample& s = *w.second;
-        if (sampleUnedited(w.second, source) && (s.fileDescription.rate == rate || allAsFile)) {
+        if (sampleUnedited(w.second, source, audio::WaveTarget::AudioTrackMa2) && (s.fileDescription.rate == rate || allAsFile)) {
             c.data = s.fileWave;
         } else {
             const audio::FittedWave f = fitSample(s, audio::WaveTarget::AudioTrackMa2, tbMs, rate, fin);
@@ -829,6 +942,9 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                     std::int64_t* largestMove, std::size_t* clampedGates, const EventRank* rank, const SourceFile* source) {
     TrackOut out;
     Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source};
+    std::set<std::pair<int, int>> silentDrumKeys;
+    if (spec.format == smaf::kFormatHandyPhone && source == nullptr) silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
+    b.silentDrumKeys = silentDrumKeys;
     b.build();
     // the source track's NOPs, where the time base is the same (SourceTrack::nops)
     if (source != nullptr && spec.source != nullptr && spec.source->timebase == timebase && !spec.source->nops.empty()) {
@@ -1135,21 +1251,20 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
     std::set<int> written;
     std::set<int> wavesWritten;  // wave IDs of wavetable samples written
     // a voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's
-    auto defaultAt = [&](int g, const VoiceRef& r, int key, Voice* v) {
-        // MA-2: a MIDI file for the MA-2 tools selects the user banks with MSB 122 (melody) and 123 (drums), LSB the
-        // bank (GL ATS-MA3 L781); the MA-2 file numbers them 0..9 and 128 + kit (smaf-voices.md 3.1)
-        int bank = r.bankMsb;
-        if (handy && (r.bankMsb == 122 || r.bankMsb == 0)) bank = r.bankLsb;
-        if (handy && r.bankMsb == 123) bank = 0x80 + r.bankLsb;
-        if (options.defaultVoices != nullptr)
-            for (const Voice& d : *options.defaultVoices) {
-                const bool drumKit = handy ? (bank & 0x80) != 0 : r.bankMsb == 0x7D;
-                if (d.place.bankMsb != bank || (!handy && d.place.bankLsb != r.bankLsb)) continue;
-                if (handy ? d.place.program != (drumKit ? key : r.program) : (d.place.program != r.program || (drumKit && d.place.key != key))) continue;
-                *v = d;
-                return true;
-            }
-        return options.defaultVoice && options.defaultVoice(song.target.chip, g, r, v);
+    auto defaultAt = [&](int g, const VoiceRef& r, int key, Voice* v) { return defaultVoiceAt(song, options, handy, g, r, key, v); };
+    // the wavetable waves encoded again (edited ones), once each, by wave ID: their messages and the voices that play
+    // them are written from the same encoding
+    const audio::WaveTarget wavetable = wavetableTarget(song.target.chip);
+    std::map<int, audio::FittedWave> refits;
+    auto waveSample = [&](int id) -> std::shared_ptr<const Sample> {
+        for (const std::shared_ptr<const Sample>& s : song.samples)
+            if (s && s->use == Sample::Use::VoiceWave && s->waveNumber == id) return s;
+        return nullptr;
+    };
+    auto refitOf = [&](const Sample& s) -> const audio::FittedWave& {
+        auto it = refits.find(s.waveNumber);
+        if (it == refits.end()) it = refits.emplace(s.waveNumber, fitSample(s, wavetable, tbMs, 0, fin)).first;
+        return it->second;
     };
     auto voiceMessage = [&](int index) -> Bytes {
         if (index < 0 || index >= (int)song.voices.size() || !song.voices[(std::size_t)index]) return Bytes();
@@ -1157,6 +1272,16 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         if (v.chip != song.target.chip && !clampVoice(&v, song.target.chip)) {
             dropped->add("voices that cannot be fitted to the chip");
             return Bytes();
+        }
+        if ((v.kind == VoiceKind::Wave || v.kind == VoiceKind::AlWave) && !v.wave.rom) {
+            const std::shared_ptr<const Sample> s = waveSample(v.wave.waveId);
+            if (s && !sampleUnedited(s, source, wavetable)) {
+                const std::vector<audio::Loop>* importedLoops = nullptr;
+                if (source != nullptr)
+                    for (const std::shared_ptr<const Sample>& p : source->imported.samples)
+                        if (p && p->use == Sample::Use::VoiceWave && p->waveNumber == s->waveNumber) importedLoops = &p->sound.loops;
+                fitWaveVoice(&v, *s, refitOf(*s), importedLoops);
+            }
         }
         return smaf::encodeVoiceMessage(v);
     };
@@ -1179,7 +1304,10 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 for (const std::shared_ptr<const Sample>& s : song.samples) {
                     if (!s || s->use != Sample::Use::VoiceWave || s->waveNumber != id || wavesWritten.count(id)) continue;
                     wavesWritten.insert(id);
-                    const Bytes msg = sampleUnedited(s, source) ? m.bytes : waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+                    // this message's bytes only for the very sample it gave; another sample of the ID (the one it
+                    // gave was removed) is written from its own bytes or encoded again
+                    const bool unedited = sampleUnedited(s, source, wavetable);
+                    const Bytes msg = unedited && s.get() == was ? m.bytes : unedited ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, refitOf(*s), dropped);
                     setup.insert(setup.end(), msg.begin(), msg.end());
                     out.waveBytes += msg.size();
                 }
@@ -1198,7 +1326,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         for (const std::shared_ptr<const Sample>& s : song.samples) {
             if (!s || s->use != Sample::Use::VoiceWave || wavesWritten.count(s->waveNumber)) continue;
             wavesWritten.insert(s->waveNumber);
-            const Bytes msg = waveMessage(*s, song.target.chip, tbMs, fin, dropped);
+            const Bytes msg = sampleUnedited(s, source, wavetable) ? fileWaveMessage(*s, song.target.chip) : waveMessage(*s, song.target.chip, refitOf(*s), dropped);
             if (msg.empty()) continue;
             setup.insert(setup.end(), msg.begin(), msg.end());
             out.waveBytes += msg.size();
@@ -1229,7 +1357,8 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 const Channel& chan = song.channels[(std::size_t)g];
                 const int kit = ma2DrumKit(chan, chan.voice);
                 if (kit >= 0) {
-                    for (const Note& n : flat[(std::size_t)g].notes) refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, n.key));
+                    for (const Note& n : flat[(std::size_t)g].notes)
+                        if (silentDrumKeys.count(std::make_pair(g, (int)n.key)) == 0) refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, n.key));
                 } else {
                     refs.push_back(chan.voice);
                     for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);
@@ -1479,26 +1608,18 @@ bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
 bool needsDefaultVoices(const Song& song) {
     const Chip chip = song.target.chip;
     if (chip != Chip::MA2 && chip != Chip::MA3 && chip != Chip::MA5) return false;
-    const std::vector<FlatChannel> flat = flatten(song);
-    for (std::size_t g = 0; g < flat.size() && g < song.channels.size(); g++) {
-        if (flat[g].notes.empty() || song.channels[g].role == ChannelRole::Audio) continue;
-        std::vector<VoiceRef> refs(1, song.channels[g].voice);
-        for (const VoiceChange& v : flat[g].voiceChanges) refs.push_back(v.voice);
-        for (const VoiceRef& r : refs) {
-            if (r.source != VoiceRef::Source::Preset) continue;
-            if (chip == Chip::MA2) {
-                if (song.source == nullptr || song.source->generation != smaf::Generation::MA2) return true;  // an MA-2 file brings its own
-                continue;
-            }
-            if (song.source != nullptr && song.source->generation == (chip == Chip::MA3 ? smaf::Generation::MA3 : smaf::Generation::MA5)) continue;  // its file decides
-            if (r.bankLsb != 0 || (r.bankMsb != 0x7C && !(r.bankMsb == 0x7D && r.program <= 1))) continue;
-            bool songHas = false;
-            for (const std::shared_ptr<const Voice>& v : song.voices)
-                if (v && v->place.bankMsb == r.bankMsb && v->place.bankLsb == r.bankLsb && v->place.program == r.program) songHas = true;
-            if (!songHas) return true;
-        }
-    }
-    return false;
+    // The exporter's own rule, not a copy of it: a write whose only source of default voices notes that it was asked.
+    // A copy missed cases (a drum key the song's kit does not define; the first track of an MA-2 file that is new in
+    // it), and the save then failed with a voices folder that held the voice.
+    bool asked = false;
+    SmafExportOptions probe;
+    probe.defaultVoice = [&asked](Chip, int, const VoiceRef&, Voice*) {
+        asked = true;
+        return false;
+    };
+    Findings quiet;
+    exportSmaf(song, probe, &quiet);
+    return asked;
 }
 
 // The largest file the chip's guidelines allow (core/target.h, apart: its names clash with the model's voice.h).
@@ -1889,6 +2010,11 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
     const Bytes gfx = graphicsChunkData(song);
     const bool gfxSame = before != nullptr && !options.reencode && gfx == graphicsChunkData(*before);
     bool gfxPlaced = false;
+    // the graphics track import read: the first GTR chunk, whatever its number (smaf_media.cpp); that one is replaced
+    std::size_t gfxSource = (std::size_t)-1;
+    if (src != nullptr)
+        for (std::size_t i = 0; i < src->file.chunks.size() && gfxSource == (std::size_t)-1; i++)
+            if (src->file.chunks[i].hasPrefix(smaf::id::kGraphicsTrack)) gfxSource = i;
     std::vector<bool> placed(specs.size(), false);
     std::size_t lastScore = out.chunks.size();
     if (src != nullptr) {
@@ -1897,13 +2023,14 @@ std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& 
             const smaf::Chunk& c = src->file.chunks[ci2];
             if (c.id == smaf::id::kContents || c.id == smaf::id::kOptional) continue;
             // the graphics track: as it was while the song's pictures write the same, else the song's (none: gone)
-            if (c.hasPrefix(smaf::id::kGraphicsTrack) && c.number() == 0 && !gfxPlaced) {
+            if (ci2 == gfxSource) {
                 gfxPlaced = true;
                 if (gfxSame) {
                     out.chunks.push_back(c);
                     countPart(true);
-                } else if (!gfx.empty()) {
-                    out.chunks.push_back(leaf(smaf::chunkId3("GTR", 0), gfx));
+                } else {
+                    // edited: the song's pictures in the chunk of the same ID; none left: the track goes
+                    if (!gfx.empty()) out.chunks.push_back(leaf(c.id, gfx));
                     countPart(false);
                 }
                 continue;

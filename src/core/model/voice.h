@@ -281,4 +281,10 @@ bool findVoiceParam(Chip chip, VoiceKind kind, VoiceParam id, VoiceParamInfo* ou
 int voiceParam(const Voice& voice, VoiceParam id, int op = 0);
 bool setVoiceParam(Voice* voice, VoiceParam id, int value, int op = 0);
 
+// The keys of the MA-2 drum kits of the default voice set (fm_temp.vma, kits 0 and 1: 61 voices each; the other
+// places of a kit hold a silent placeholder, read with edifon-cli voice-info). A new MA-2 file plays one of these
+// voices per drum key, so a drum note on another key has no sound.
+constexpr int kMa2DrumKeyLow = 24;
+constexpr int kMa2DrumKeyHigh = 84;
+
 }  // namespace edifon::core

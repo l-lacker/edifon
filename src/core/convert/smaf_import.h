@@ -33,6 +33,10 @@
 //   convert.smaf.audio_no_sequence Warning  the audio track has no sequence (the engines refuse the file)
 //   convert.smaf.audio_no_channel  Note     no channel is free for the audio track's notes; its wave events are written
 //                                           back as the file had them, its waves are samples
+//   convert.smaf.wave_repeated     Note     wave messages name a wave ID an earlier one has; the last of each counts
+//   convert.smaf.setup_many        Note     a setup block of more than 4096 messages: the rest is kept as bytes
+//   convert.smaf.sound_not_decoded Warning  sounds longer than a reader decodes (audio::kMaxDecodedValues) keep only
+//                                           their bytes: played and saved as they were, not editable
 #pragma once
 #include <functional>
 

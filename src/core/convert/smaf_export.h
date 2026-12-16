@@ -97,7 +97,9 @@ struct SmafExportReport {
 
 // Whether writing the song may take voices from the default set (SmafExportOptions::defaultVoices): an MA-2 song
 // whose channels play built-in voices, an MA-3 or MA-5 song whose channels play the file's own banks (7C/00, the
-// drum kits 7D/00/0 and 1) without voices of the song there. A caller reads the set only then.
+// drum kits 7D/00/0 and 1, key by key) without voices of the song there. A caller reads the set only then. It is
+// worked out by writing the song once with a default voice callback that only notes the question, so it is the
+// exporter's rule exactly, and costs one write.
 bool needsDefaultVoices(const Song& song);
 
 std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& options = SmafExportOptions(), Findings* findings = nullptr,

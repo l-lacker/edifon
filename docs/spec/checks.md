@@ -52,6 +52,7 @@ chips play on; there a Warning below is an Error.
 | check.samples.missing | Warning | a note of the sound channel whose key starts no sound of the tune: left out | smaf-audio.md 3.2, sample.h keyForWave | remove those notes |
 | check.source.parts | Warning | the SMAF file the tune came from has speech (on a chip that does not speak) or a master track that a file for another chip cannot hold | conversion.md 3 | save for the chip it came from |
 | check.voices.undefined | Warning | MA-3, MA-5, MA-7: a channel plays a voice of the tune's own melody banks (7C) that the tune does not define (MA-3, MA-5: other than 7C/00, which the default set gives); the phone plays another sound | conversion.md 7 (BigBoy) | the built-in voice of the same number |
+| check.voices.drum_key | Warning | MA-2, a new file: a drum channel plays keys outside 24 to 84, for which the kits of the default set (fm_temp.vma) have no voice; the notes are left out of the file | conversion.md 2.4 | remove these notes |
 | check.adpcm.first, .overlap, .gap | Error | MA-2 ADPCM: first sound one timebase unit after the start, one sound at a time, two units from note off to the next note on | Gl100_e p.12, um132_e p.64 | none |
 
 ## 2. How the numbers are counted

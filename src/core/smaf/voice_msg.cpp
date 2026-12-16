@@ -157,6 +157,7 @@ const char* setupKindName(SetupKind kind) {
         case SetupKind::AlChannel: return "AL channel";
         case SetupKind::Unknown: return "unknown";
         case SetupKind::Unframed: return "unframed";
+        case SetupKind::Rest: return "not split";
     }
     return "?";
 }
@@ -167,6 +168,14 @@ std::vector<SetupMessage> splitSetup(ByteSpan block, SetupFormat format, Finding
     while (i < block.size) {
         SetupMessage m;
         m.offset = i;
+        if (out.size() == kMaxSetupMessages) {
+            if (findings != nullptr)
+                findings->addAt(Severity::Note, "setup.many", "the setup data has more than " + std::to_string(kMaxSetupMessages) + " messages; the rest is kept as bytes", i);
+            m.kind = SetupKind::Rest;
+            m.size = block.size - i;
+            out.push_back(m);
+            break;
+        }
         bool shortest = true;   // the length in its shortest form (what the decoders accept)
         std::size_t total = 0;  // whole message
         std::size_t innerStart = 0;

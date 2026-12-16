@@ -226,7 +226,27 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
         song.info.saveAllowed = contents.copyStatus != 3;
     }
 
-    // voices of the setup data
+    // voices of the setup data. A wave ID holds one wave: of several messages for one ID the last counts, as the
+    // chip loads them one after the other, and only that one becomes a sample (the others stay bytes of the setup),
+    // so a file of very many wave messages makes at most 128 samples.
+    std::map<int, std::size_t> sampleOfWave;                         // wave ID: index into song.samples
+    std::map<int, std::pair<std::size_t, std::size_t>> messageOfWave;  // wave ID: (track, message) that gives it
+    std::size_t waveRepeats = 0;
+    std::map<std::size_t, Sample> pendingWaves;  // index into song.samples: the wavetable wave to be decoded there
+    // A sound of the file is decoded to be heard and edited here: at most audio::kMaxDecodedValues 16-bit values each
+    // and kMaxSongDecodedValues in all (smafwave.h). A longer sound keeps only its bytes: the file plays it and is
+    // saved with it as it was, but it cannot be edited here.
+    std::uint64_t decodedSoFar = 0;
+    std::size_t notDecoded = 0;
+    auto mayDecode = [&](const audio::WaveDescription& d, std::size_t bytes) {
+        const std::uint64_t values = audio::decodedValues(d, bytes);
+        if (values > audio::kMaxDecodedValues || decodedSoFar + values > audio::kMaxSongDecodedValues) {
+            notDecoded++;
+            return false;
+        }
+        decodedSoFar += values;
+        return true;
+    };
     for (const smaf::ScoreTrack* t : used) {
         SourceTrack st;
         st.chunkIndex = t->chunkIndex;
@@ -240,6 +260,9 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             st.hasSetup = true;
             const ByteSpan block(su->data);
             const std::vector<smaf::SetupMessage> msgs = smaf::splitSetup(block, handy ? smaf::SetupFormat::HandyPhone : smaf::SetupFormat::MobileStandard);
+            if (!msgs.empty() && msgs.back().kind == smaf::SetupKind::Rest)
+                fin.note("convert.smaf.setup_many", "the setup data of " + smaf::chunkIdText(chunk.id) + " has more than " + std::to_string(smaf::kMaxSetupMessages) +
+                                                        " messages; the rest is kept as bytes, without its voices and waves in the song");
             for (const smaf::SetupMessage& m : msgs) {
                 SourceSetupMessage sm;
                 sm.bytes = block.sub(m.offset, m.size).copy();
@@ -258,10 +281,20 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                         s.name = "Wave " + std::to_string(w.id);
                         s.use = Sample::Use::VoiceWave;
                         s.waveNumber = w.id;
-                        s.fileWave = w.samples;
+                        s.fileWave = std::move(w.samples);
                         s.fileHeader = {w.flags};
-                        sm.sample = (int)song.samples.size();
-                        song.samples.push_back(std::make_shared<const Sample>(s));
+                        // the sample is made when the voices are known (below); its place is kept now
+                        const auto slot = sampleOfWave.find(w.id);
+                        if (slot == sampleOfWave.end()) {
+                            sm.sample = (int)song.samples.size();
+                            sampleOfWave[w.id] = song.samples.size();
+                            song.samples.push_back(nullptr);
+                        } else {
+                            waveRepeats++;
+                            sm.sample = (int)slot->second;
+                        }
+                        pendingWaves[(std::size_t)sm.sample] = std::move(s);
+                        messageOfWave[w.id] = std::make_pair(source->tracks.size(), st.setup.size());
                     }
                 }
                 st.setup.push_back(std::move(sm));
@@ -299,7 +332,7 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                     s.fileHeader.assign(w.data.begin(), w.data.begin() + 3);
                     s.fileWave.assign(w.data.begin() + 3, w.data.end());
                     if (audio::headerToDescription(h, &s.fileDescription)) {
-                        s.sound = audio::decodeWave(ByteSpan(s.fileWave), s.fileDescription, &wf);
+                        if (mayDecode(s.fileDescription, s.fileWave.size())) s.sound = audio::decodeWave(ByteSpan(s.fileWave), s.fileDescription, &wf);
                         s.coding = s.fileDescription.coding;
                         s.rate = s.fileDescription.rate;
                         s.stereo = s.fileDescription.channels == 2;
@@ -307,18 +340,28 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
                 } else {
                     s.fileHeader = w.data;  // shorter than a header: kept as it was
                 }
-                song.samples.insert(song.samples.begin() + (std::ptrdiff_t)firstStream, std::make_shared<const Sample>(s));  // file order
+                song.samples.insert(song.samples.begin() + (std::ptrdiff_t)firstStream, std::make_shared<const Sample>(std::move(s)));  // file order
             }
         }
     }
+    // a wave message that a later one of its ID replaced is kept as bytes
+    for (std::size_t ti = 0; ti < source->tracks.size(); ti++)
+        for (std::size_t mi = 0; mi < source->tracks[ti].setup.size(); mi++) {
+            SourceSetupMessage& sm = source->tracks[ti].setup[mi];
+            if (sm.sample < 0 || pendingWaves.count((std::size_t)sm.sample) == 0) continue;
+            const auto holder = messageOfWave.find(pendingWaves[(std::size_t)sm.sample].waveNumber);
+            if (holder == messageOfWave.end() || holder->second != std::make_pair(ti, mi)) sm.sample = -1;
+        }
+    if (waveRepeats > 0)
+        fin.note("convert.smaf.wave_repeated", std::to_string(waveRepeats) + " wave " + (waveRepeats == 1 ? "message names" : "messages name") +
+                                                   " a wave ID an earlier one has; the last of each ID is the one the chip keeps, the others stay as they are");
     // the waves of wavetable voices: their format and rate are the voice's (MODE, Fs), the first voice that plays the
     // wave, looked up by wave ID (a scan of every voice for every wave made a file of many of both take minutes)
     std::map<int, const Voice*> voiceOfWave;
     for (const std::shared_ptr<const Voice>& v : song.voices)
         if (v && (v->kind == VoiceKind::Wave || v->kind == VoiceKind::AlWave) && !v->wave.rom) voiceOfWave.insert(std::make_pair((int)v->wave.waveId, v.get()));
-    for (std::shared_ptr<const Sample>& slot : song.samples) {
-        if (slot->use != Sample::Use::VoiceWave) continue;
-        Sample s = *slot;
+    for (auto& pending : pendingWaves) {
+        Sample& s = pending.second;
         s.fileDescription.coding = audio::WaveCoding::Adpcm4;
         s.fileDescription.rate = 8000;
         const auto found = voiceOfWave.find(s.waveNumber);
@@ -329,11 +372,20 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             if (v->wave.fs > 0) s.fileDescription.rate = v->wave.fs;
         }
         Findings wf;
-        s.sound = audio::decodeWave(ByteSpan(s.fileWave), s.fileDescription, &wf);
+        if (mayDecode(s.fileDescription, s.fileWave.size())) s.sound = audio::decodeWave(ByteSpan(s.fileWave), s.fileDescription, &wf);
+        // the loop of the first voice that plays it (LP to EP), as the sample's loop: edits move it with the sound,
+        // and the exporter gives it back to the voices (smaf_export.cpp fitWaveVoice). Yamaha's files end a wave at
+        // EP up to its length, one past the last frame, which a loop of the sound cannot hold.
+        if (found != voiceOfWave.end() && s.sound.frames() > 0) {
+            const std::uint32_t last = (std::uint32_t)s.sound.frames() - 1;
+            const audio::Loop l{std::min<std::uint32_t>(found->second->wave.loop, last), std::min<std::uint32_t>(found->second->wave.end, last)};
+            if (l.start <= l.end) s.sound.loops.push_back(l);
+        }
         s.coding = s.fileDescription.coding;
         s.rate = s.fileDescription.rate;
-        slot = std::make_shared<const Sample>(s);
+        song.samples[pending.first] = std::make_shared<const Sample>(std::move(s));
     }
+    pendingWaves.clear();
 
     // the play range: MA-5 and MA-7 by the Pro chunk, the others by the seek information (offsets)
     bool fromProfile = false;
@@ -680,8 +732,8 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
             s.coding = desc.coding;
             s.rate = desc.rate;
             Findings wf;
-            s.sound = audio::decodeAudioTrackWave(ByteSpan(w.data), wt, &wf);
-            song.samples.push_back(std::make_shared<const Sample>(s));
+            if (mayDecode(desc, w.data.size())) s.sound = audio::decodeAudioTrackWave(ByteSpan(w.data), wt, &wf);
+            song.samples.push_back(std::make_shared<const Sample>(std::move(s)));
         }
         // the channel that holds the wave events: channel 10 when the score leaves it free, else the last free one
         auto isFree = [&](int i) { return chans[(std::size_t)i].notes.empty() && chans[(std::size_t)i].lanes.lanes.empty() && chans[(std::size_t)i].raw.empty(); };
@@ -838,6 +890,11 @@ Song importSmaf(ByteSpan data, const SmafImportOptions& options, Findings* findi
     // SourceFile::imported holds them too and the exporter can tell an edited script or picture from an unedited one
     // (smaf_media.h). The speech channel's role (Speech) and its start events (the pressure lane) are made above.
     importSmafMedia(file, &song, &fin, source.get());
+    if (notDecoded > 0)
+        fin.warn("convert.smaf.sound_not_decoded", std::to_string(notDecoded) + (notDecoded == 1 ? " sound is" : " sounds are") +
+                                                       " longer than Edifon decodes (16 MB of sound each, 48 MB in all); the file plays " +
+                                                       (notDecoded == 1 ? "it" : "them") + " and is saved with " + (notDecoded == 1 ? "it" : "them") +
+                                                       " as it was, but " + (notDecoded == 1 ? "it" : "they") + " cannot be heard alone or edited here");
     source->imported = song;
     song.source = source;
     if (options.afterImport) options.afterImport(song);

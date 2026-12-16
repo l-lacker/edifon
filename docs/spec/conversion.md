@@ -77,6 +77,15 @@ through the source file (section 3).
 Every message of the setup data (`Mtsu`) is split (`smaf::splitSetup`). Voice messages become Song::voices
 (`smaf::decodeVoiceMessage`; one it cannot read becomes a Voice of kind Raw holding its bytes). The other messages
 (stream reserve, master volume, FM base waves, unknown) are kept in the source file in their place in the list.
+A block is split into at most 4096 messages (`smaf::kMaxSetupMessages`); the rest is one entry of bytes, kept as it
+is (`convert.smaf.setup_many`, a Note). No file needs more (MA-5: ten user banks of 128 voices and 128 waves); a
+message can be 10 bytes long, so a large block made millions of entries before (review 6).
+
+Recorded sound is decoded to be heard and edited up to `audio::kMaxDecodedValues` (8 M 16-bit values, 16 MB) a
+sound and `kMaxSongDecodedValues` (24 M) for the song; a longer sound keeps only its bytes, is played and saved as
+it was, and cannot be edited (`convert.smaf.sound_not_decoded`, a Warning). Measured: a 64 MB MA-5 ringtone with
+one stream wave of 64 MB (GuitarMan.mmf grown) took 858 MB at its peak in `edifon-cli song-info` before, 492 MB now
+(the file's bytes are held a few times over: as read, as a chunk tree, in the sample, and in a write).
 
 Recorded sound becomes Song::samples, each keeping the bytes the file had (`Sample::fileWave`, `fileHeader`,
 `fileDescription`) and its sound decoded to 16-bit PCM:
@@ -96,7 +105,11 @@ Recorded sound becomes Song::samples, each keeping the bytes the file had (`Samp
   the engines refuse (no sequence, two time bases, a wave type no engine plays) is
   `convert.smaf.audio_no_sequence`, `audio_timebase`, `audio_unplayable` (Warning).
 - **Waves of wavetable voices** (message 03, MA-7 23): use VoiceWave, wave number = the wave ID; the coding and rate
-  are those of the voice that plays it (MODE, Fs), else 4-bit ADPCM at 8000 Hz.
+  are those of the first voice that plays it (MODE, Fs), else 4-bit ADPCM at 8000 Hz, and its loop the voice's LP to
+  EP (EP held to the last frame: Yamaha's files end a wave at EP up to its length, read with edifon-cli voice-info on
+  BusinessBounce, J-Walk, Fields, GuitarMan). A wave ID holds one wave: of several messages for one ID the last
+  counts, as the chip loads them in turn, and only it becomes a sample; the others stay bytes of the setup
+  (`convert.smaf.wave_repeated`, a Note).
 
 ### 1.6 Contents information
 
@@ -162,19 +175,28 @@ song's length, at least the last event and more than 20 ms (smaf-sequence.md sec
 The source file's setup messages in their order (where a track has two `Mtsu`, `Mtsq` or `MspI`, the later one,
 as the libraries use it, smaf-container.md 3; also of two tracks of one number), voice messages re-encoded from the
 song's voices where these changed; new song voices appended; a wave message kept while its sample is unedited,
-encoded again where it was edited, left out where the sample was removed; new wavetable samples appended.
+encoded again where it was edited, left out where the sample was removed; new wavetable samples appended. A message
+is written from its own bytes only for the very sample it gave; another sample given its wave ID is written from
+its own file bytes or encoded again (review 6). The voices that play a wave encoded again take what the encoding made
+of it: Fs scaled as the wave was resampled, MODE from its coding, and LP and EP from the sample's loop where the
+loop was edited or the voice's points were the loop import read, else the voice's own points scaled and kept inside
+the wave (a wave cut shorter must not leave EP past its end, where the chip plays whatever memory follows).
 
 Default voices (section 7): `SmafExportOptions::defaultVoices`, the chip's default set from core/voicelib.h, read by
-the caller from the voices folder (the workstation and edifon-cli do it when `needsDefaultVoices` says so).
+the caller from the voices folder (the workstation and edifon-cli do it when `needsDefaultVoices` says so; it writes
+the song once with a callback that notes the question, so it is the exporter's rule exactly).
 
 - MA-2 has no voices in ROM: every built-in voice a channel plays needs a definition. A MIDI file for Yamaha's MA-2
   tools selects the user banks with MSB 122 (melody, LSB = bank) and 123 (drums, LSB 0, the program the kit: program 0
   the 2 operator kit, 1 the 4 operator kit; read: um132_e 3.4.2.2 and p.65); they map to the MA-2 banks 0..9 and
   128 + kit. A MIDI file that names another chip's standard banks (124/0, kits 125) is moved to these by the fit
   (fit.md section 3). A drum channel (bank 123, bank 128 and above, or the role Drums) selects the kit's voice
-  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. Without a definition:
-  one `convert.smaf.no_voice` Error naming the channels; the workstation replaces it by one sentence that names
-  the missing file and tools\fetch-voices.cmd when the voices folder lacks it.
+  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. The kits of fm_temp.vma
+  have voices for keys 24 to 84 only (`kMa2DrumKeyLow`; the other places hold a silent placeholder): a drum note on
+  another key is left out (`convert.smaf.dropped`), and `check.voices.drum_key` says so before saving, with a fix
+  that removes such notes. Without a definition: one `convert.smaf.no_voice` Error naming the channels; the
+  workstation replaces it by one sentence that names the missing file and tools\fetch-voices.cmd when the voices
+  folder lacks it.
 - MA-3 and MA-5: a channel that plays the file's own banks (melody 7C/00, drum kits 7D/00 programs 0 and 1) without
   a song voice there gets the default set's voice; the chip's built-in banks need nothing. Only for a song that
   does not come from a file of the same chip.
@@ -186,8 +208,12 @@ More than 16 voices on the MA-2: `convert.smaf.too_many_voices`.
 
 - **Stream waves** (MA-3, MA-5, MA-7): the `Mtsp` chunk is made from the StreamWave samples, one `Mwa` per wave
   number 1..32 in number order, as the last sub-chunk of the track. An unedited sample (the very sample import made,
-  or one whose file bytes still decode to its sound) is written with its file bytes; a new or edited one is encoded
-  by `audio::fitSound` with the sample's coding, rate (0: chosen) and stereo flag for the chip's stream limits.
+  or one whose file bytes still decode to its sound) is written with its file bytes, where these fit: made for the
+  use the sample has now (the header import kept: 3 bytes for an `Mwa`, 2 for the audio track, 1 for a wavetable
+  wave), of a coding, channel count, rate and size the target plays, and what the sample still asks for (review 6:
+  an MA-5 stereo wave saved for MA-3, a wave moved from a voice to a stream, a rate the chip does not play). A new,
+  edited or unfitting one is encoded by `audio::fitSound` with the sample's coding, rate (0: chosen) and stereo flag
+  for the chip's stream limits.
 - **The audio track** (MA-2): made from the AudioTrackWave samples and the notes of the first channel with the role
   Audio: wave-on events on audio channel 0 (the only one that sounds) with the note's length as gate, the channel's
   volume (when not 99) and its volume lane, the start and stop points as in the score tracks (the loaders want them

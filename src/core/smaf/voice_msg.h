@@ -54,6 +54,7 @@ enum class SetupKind : std::uint8_t {
     AlChannel,      // message 0D: the channel the AL voice plays on (channel setup)
     Unknown,        // a whole message of another kind or maker, or one without F7 or with a padded length
     Unframed,       // bytes at the end of the block that do not form a message
+    Rest,           // the bytes after the most messages a block is split into (kMaxSetupMessages), as they are
 };
 
 const char* setupKindName(SetupKind kind);
@@ -67,8 +68,14 @@ struct SetupMessage {
     std::uint8_t number = 0; // Mobile Standard: the message number after 43 79 dd 7F; HandyPhone: 0
 };
 
+// The most messages a setup block is split into. A message can be 10 bytes long, so a large block would otherwise
+// make millions of entries (and the importer a voice or a wave for each); no file needs more than a few hundred
+// (MA-5: 10 user banks of 128 voices and 128 waves at most).
+constexpr std::size_t kMaxSetupMessages = 4096;
+
 // Splits a setup data block (the body of an Mtsu chunk) into messages. The entries cover the block from start to
-// end without gaps, so the block can be written back from them.
+// end without gaps, so the block can be written back from them. Past kMaxSetupMessages the rest is one entry of the
+// kind Rest (with the note setup.many).
 std::vector<SetupMessage> splitSetup(ByteSpan block, SetupFormat format, Findings* findings = nullptr);
 
 // --- voices -----------------------------------------------------------------------------------------------------

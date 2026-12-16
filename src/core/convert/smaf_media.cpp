@@ -21,10 +21,16 @@ void importSmafMedia(const smaf::File& file, Song* song, Findings* f, const Sour
     song->scripts.clear();
     song->graphics.reset();
     // the score tracks with speech, and the one whose scripts the song shows
+    // only the score tracks the score import used: not those of another generation, nor the earlier copy of a track
+    // number that a later one replaces (review 6), whose scripts the file does not play
     std::vector<std::size_t> withHv;
     for (std::size_t i = 0; i < file.chunks.size(); i++) {
         const smaf::Chunk& track = file.chunks[i];
-        if (track.hasPrefix(smaf::id::kScoreTrack) && track.container && track.lastChild(smaf::id::kHv) != nullptr) withHv.push_back(i);
+        if (!track.hasPrefix(smaf::id::kScoreTrack) || !track.container || track.lastChild(smaf::id::kHv) == nullptr) continue;
+        bool used = source == nullptr || source->tracks.empty();
+        if (source != nullptr)
+            for (const SourceTrack& t : source->tracks) used = used || t.chunkIndex == i;
+        if (used) withHv.push_back(i);
     }
     std::size_t chosen = withHv.empty() ? file.chunks.size() : withHv.front();
     const int speech = speechChannelOf(*song);

@@ -2,15 +2,24 @@
 // through this header, because the switches below change the layout of miniaudio's structures and all translation
 // units have to agree on them.
 //
-// Only the three Windows backends (WASAPI, DirectSound, WinMM) and the null backend (used by the tests) are built.
+// Built are the backends of the system (WASAPI, DirectSound and WinMM on Windows; PulseAudio, ALSA and JACK on Linux;
+// Core Audio on macOS), whose libraries are loaded at run time, and the null backend (used by the tests).
 // Decoding is on (decode.h reads WAV, FLAC and MP3 files with it); encoding, sound generation, the engine, the node graph
 // and the resource manager are not needed.
 #pragma once
 
 #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
+#if defined(_WIN32)
 #define MA_ENABLE_WASAPI
 #define MA_ENABLE_DSOUND
 #define MA_ENABLE_WINMM
+#elif defined(__APPLE__)
+#define MA_ENABLE_COREAUDIO
+#else
+#define MA_ENABLE_PULSEAUDIO
+#define MA_ENABLE_ALSA
+#define MA_ENABLE_JACK
+#endif
 #define MA_ENABLE_NULL
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION

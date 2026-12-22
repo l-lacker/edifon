@@ -5,14 +5,14 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)
 #include <windows.h>
-
-#include <shellapi.h>
+#endif
 
 #include "cli/command.h"
 #include "core/version.h"
+#include "platform/arguments.h"
 #include "platform/crash.h"
-#include "platform/win32_util.h"
 
 namespace edifon::cli {
 
@@ -37,15 +37,12 @@ static void printHelp() {
     std::printf("  %-12s %s\n\n\"edifon-cli help <command>\" shows a command's arguments.\n", "version", "print the version");
 }
 
-int main() {
+int main(int argc, char** argv) {
     edifon::platform::noErrorDialogs();
-    // arguments as UTF-8, whatever the console's code page
-    int argc = 0;
-    wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    std::vector<std::string> args;
-    for (int i = 1; wargv != nullptr && i < argc; i++) args.push_back(edifon::platform::narrow(wargv[i]));
-    if (wargv != nullptr) LocalFree(wargv);
-    SetConsoleOutputCP(CP_UTF8);
+    const std::vector<std::string> args = edifon::platform::programArguments(argc, argv);
+#if defined(_WIN32)
+    SetConsoleOutputCP(CP_UTF8);  // what is printed is UTF-8, whatever the console's own code page
+#endif
 
     if (args.empty() || args[0] == "--help" || args[0] == "-h") {
         printHelp();

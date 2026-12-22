@@ -1,27 +1,42 @@
 #include "engine/locate.h"
 
-#include <windows.h>
+#include <cctype>
+#include <vector>
 
+#include "engine/setup_places.h"
 #include "platform/file.h"
 #include "platform/path.h"
-#include "platform/win32_util.h"
+#if !defined(_WIN32)
+#include "engine/wine.h"
+#endif
 
 namespace edifon::engine {
 
 const char* chipDllName(Chip chip) { return chip == Chip::Ma7 ? "M7_EmuHw.dll" : "M5_EmuHw.dll"; }
 const char* middlewareDllName(Chip chip) { return chip == Chip::Ma7 ? "M7_EmuSmw7.dll" : "M5_EmuSmw5.dll"; }
 
+std::string fileNamed(const std::string& folder, const std::string& name) {
+    const std::string exact = platform::join(folder, name);
+    if (platform::fileExists(exact)) return exact;
+#if !defined(_WIN32)
+    // an installer or an old disk may have written the name in capitals: Wine finds such a file, and so does this
+    std::vector<platform::DirEntry> entries;
+    platform::ListStop stop;
+    if (!platform::listDirBounded(folder, &entries, 1000, nullptr, &stop)) return std::string();
+    for (const platform::DirEntry& e : entries) {
+        if (e.isDir || e.name.size() != name.size()) continue;
+        bool same = true;
+        for (std::size_t i = 0; same && i < name.size(); i++) same = std::tolower((unsigned char)e.name[i]) == std::tolower((unsigned char)name[i]);
+        if (same) return platform::join(folder, e.name);
+    }
+#endif
+    return std::string();
+}
+
 namespace {
 
 bool hasEngine(const std::string& folder, Chip chip) {
-    return platform::fileExists(platform::join(folder, chipDllName(chip))) && platform::fileExists(platform::join(folder, middlewareDllName(chip)));
-}
-
-std::string environment(const wchar_t* name) {
-    wchar_t buf[2048];
-    const DWORD n = GetEnvironmentVariableW(name, buf, 2048);
-    if (n == 0 || n >= 2048) return std::string();
-    return platform::narrow(std::wstring(buf, n));
+    return !fileNamed(folder, chipDllName(chip)).empty() && !fileNamed(folder, middlewareDllName(chip)).empty();
 }
 
 }  // namespace
@@ -38,7 +53,7 @@ std::string findEngineFolder(Chip chip, std::string* searched) {
         list += "; " + there;
         if (hasEngine(there, chip)) return there;
     }
-    const std::string env = environment(L"EDIFON_ENGINES_DIR");
+    const std::string env = setup::detail::environment("EDIFON_ENGINES_DIR");
     if (!env.empty()) {
         const std::string there = platform::join(env, chipName(chip));
         list += "; " + there;
@@ -50,6 +65,27 @@ std::string findEngineFolder(Chip chip, std::string* searched) {
     return std::string();
 }
 
-std::string hostExecutable() { return platform::join(platform::exeDirectory(), "edifon-engine.exe"); }
+std::string hostExecutable() {
+    const std::string beside = platform::join(platform::exeDirectory(), "edifon-engine.exe");
+#if !defined(_WIN32)
+    // a program of the system's own folders keeps what is not for them apart: /usr/bin and /usr/lib/edifon; in a bundle
+    // of macOS it is Contents/MacOS and Contents/Resources
+    if (!platform::fileExists(beside))
+        for (const char* place : {"../lib/edifon", "../Resources"}) {
+            const std::string there = platform::normalise(platform::join(platform::join(platform::exeDirectory(), place), "edifon-engine.exe"));
+            if (platform::fileExists(there)) return there;
+        }
+#endif
+    return beside;
+}
+
+bool hostCanRun(std::string* searched) {
+#if defined(_WIN32)
+    (void)searched;
+    return true;
+#else
+    return !wineProgram(searched).empty();
+#endif
+}
 
 }  // namespace edifon::engine

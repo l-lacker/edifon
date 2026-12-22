@@ -1,5 +1,10 @@
 // edifon-cli commands for the sound engines: engines, render, play.
+#if defined(_WIN32)
 #include <conio.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +35,19 @@ struct RenderOptions {
     int tempo = 100;
     int key = 0;
 };
+
+// Whether the person pressed a key (Enter, where the terminal hands over whole lines). The key is taken.
+bool keyPressed() {
+#if defined(_WIN32)
+    if (!_kbhit()) return false;
+    _getch();
+    return true;
+#else
+    pollfd p = {0, POLLIN, 0};
+    char c;
+    return isatty(0) && poll(&p, 1, 0) > 0 && read(0, &c, 1) >= 0;
+#endif
+}
 
 bool parseInt(const std::string& text, int lo, int hi, int* out) {
     char* end = nullptr;
@@ -376,10 +394,7 @@ int playRun(const std::vector<std::string>& args) {
         std::printf("\r%7.2f s  lamp %s  motor %s  peaks %5d %5d  clipped %5u  underruns %u ", s.positionMs / 1000.0, s.lamp ? "ON " : "off",
                     s.motor ? "ON " : "off", s.peakLeft, s.peakRight, s.clippedSamples, s.underruns);
         std::fflush(stdout);
-        if (_kbhit()) {
-            _getch();
-            break;
-        }
+        if (keyPressed()) break;
         if (s.valid && !s.playing) {
             if (endedAt == 0) endedAt = platform::monotonicMillis();
             else if (platform::monotonicMillis() - endedAt > 1500) break;  // the release of the last notes

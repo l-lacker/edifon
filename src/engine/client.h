@@ -23,7 +23,11 @@ struct ClientOptions {
     std::string hostExe;              // empty: hostExecutable()
     bool acceptUnknown = false;       // run DLL builds that are not in the manifest
     unsigned leadBlocks = 6;          // how far the host renders ahead while playing: 60 ms
+#if defined(_WIN32)
     unsigned startTimeoutMs = 15000;  // the host checks the DLLs' hashes and initialises them
+#else
+    unsigned startTimeoutMs = 90000;  // the very first start of Wine sets up its folder, which takes up to a minute
+#endif
     unsigned commandTimeoutMs = 3000;
     unsigned loadTimeoutMs = 5000;
 };

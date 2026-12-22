@@ -13,7 +13,7 @@ Scope: static study of C:/Users/llacker/Downloads/PsmPlay5.5 (PsmPlay5.5.exe, Se
 | (web: URL) | found on the web; "snippet" means only the search engine's summary was seen, "fetched" means a page was read in full (a claim, not checked against the program) |
 | (assumed) | my inference, not shown by the binary |
 
-Nothing in this document is "measured": no program was run and no file was converted. The file-name checks, tables and constants are exact reads. The meaning of a constant is marked (assumed) wherever the name or the value is the only evidence.
+Sections 6.7 and 6.8 are measured: the program was run under Wine 9 without registration and its files were read (2026-12-22, exe of 377,856 bytes, SHA-256 a223bf3a...8581, in a second package where it is called Start.exe). Nothing else is "measured". The file-name checks, tables and constants are exact reads. The meaning of a constant is marked (assumed) wherever the name or the value is the only evidence.
 
 ## 1. Identity and platform
 
@@ -301,7 +301,7 @@ Switches on the conversion path, with the menu names (variable to ini key from t
 | vol70per (0) | hidden command 231 | probably scales volume to 70 % (the web help says to use 70 to 80 % to avoid clipping) (assumed) |
 | maxwnocut, cutpriendflg, drambankflg, dramtoneflg, noefficflg | dialog 16 | see the notes translated in section 5.2: bank handling CC0 and PC0, original order without efficiency moves, MLD/PMD start and stop commands from MIDI cue points |
 
-The note-count model: "Max Chords" is the maximum simultaneous notes of the target; when the source has more, notes above the limit are dropped by priority (hinote) or compressed (waoncompress: "Compress with Nth note when chords over the limit"). The exact algorithm was not traced.
+The note-count model: "Max Chords" is the maximum simultaneous notes of the target; when the source has more, notes above the limit are dropped by priority (hinote) or compressed (waoncompress: "Compress with Nth note when chords over the limit"). The algorithm is in 6.7.
 
 ### 6.4 Time base
 
@@ -326,10 +326,50 @@ The SMAF writer clamps the time base by a table of upper limits (exe 0x43dfa4: 1
 
 ### 6.6 What is not known
 
-- The precise rules of chord reduction and compression, bank and program mapping tables beyond the FM voice tables, and the exact rule for tempo, bend and volume deployment.
+- The bank and program mapping tables beyond the FM voice tables, and the exact rule for tempo deployment and chord compression (it needs registration).
 - Whether the reader of SMAF (exe 0x41976a) handles MA-3/MA-5 tracks, the HV chunks or the graphics track. Only the writer was inspected.
 - What ".psm", the markers "PThd" / "PTrk" (exe 0x43e1dc, 0x43e1e1, used at 0x414292, 0x41f787, 0x42334a) and the type-3 branch are.
 - What is in table 0x43dfe6 (58 bytes, values 0x0e to 0x62) and how ini shamezoflg, fmphoneid, vol70per and the extra bit 8 of real are used.
+
+### 6.7 How a tune is brought under the limits
+
+Probe files, one for each rule, were converted with Create SMAF 16chords(J-SKY) (command 120, an MA-2 file), 40chords
+(command 124, an MA-3 file of contents type 0x33, which is the mode of 32 FM notes of 2 operators) and read back.
+
+| Rule | What it does | Evidence |
+| --- | --- | --- |
+| Too many notes, Priority High Note on (default) | the new note takes the place of the lowest sounding note that is not higher than itself; the taken note ends there, or goes if it starts at the same time. Velocity and channel do not count, so the bass goes first | exe 0x4212d6 to 0x42131d; measured: of 24 notes at once the 16 highest stay, of 48 over six channels the 40 highest |
+| the same, switched off | the note of the channel that stands last in the channel order (dialog 15) gives way, when that channel stands after the new note's | exe 0x42131f to 0x421366; measured: the 16 lowest of 24, the first come |
+| no such note | a note that has sounded longer than a whole note divided by wcomplevel (16: a sixteenth) gives way, the one that started last first | exe 0x421368 to 0x4213d2, 0x4213e6; measured: a low note 104 ms after 16 high ones is dropped, one after 1 s is played |
+| nor such a note | the new note is dropped | exe 0x4213ee; measured |
+| Who gets the 16 slots | without chord compression each channel gets as many as its largest chord, in the channel order, until one is left for each channel that follows ("The number of tracks is over 16.") | exe 0x4221cf to 0x4222bb; measured: three channels of 8 notes get 8, 7 and 1 |
+| More than 16 voices | the first 16 used stay. A later voice is not written: its channel goes on with the one before, and a drum is left out ("The number of tones is over 16.") | measured |
+| 4 operators (mmf4op, box 606) | the same rules with 8 notes and 8 voices | measured |
+| File over its size | "Specification size was exceeded.", and after OK the end of the tune is cut off at the event where the size is reached, in the middle of a bar | measured with limits of 1,000 to 5,000 bytes |
+| Rest at the start | cut to the tick of the first note (restcut) | measured |
+| Volume, pan, modulation | every change is written, also one that changes nothing to the ear; Expression is multiplied into Volume | measured: 128 steps of volume in 1.3 s stay 128 |
+| Velocity on MA-2 | an Expression step, written when it differs from the one before; 1 to 7 become step 1, which is silent | measured |
+| Pitch bend on MA-2 | steps of about a twentieth of a semitone; with Saving PitchBend only half semitones | measured: 44 and 4 messages for a sweep of two semitones |
+| Hold pedal | written for MA-3; left out for MA-2, where the notes break off | measured |
+| "Volume is too high so it may distort" | never shown: nothing in this build sets its flag (0x449604) | read |
+
+### 6.8 Compared with Edifon's optimiser
+
+A made-up heavy tune (`tools/dev/heavy_midi.py`): 34 s, 11 channels, 1,648 notes with doubled lead, bass, three pads of six notes, arpeggios, chords
+and drums, 4,606 control points, 36 notes at once. "Blips" are notes of half a second or more that were left with 125 ms
+or less.
+
+| | Notes | Drums (of 416) | Sounding time of the melodic notes kept | Blips | Bytes |
+| --- | --- | --- | --- | --- | --- |
+| MA-2, PsmPlayer | 994 | 235 | 32 % | 26 | 45,132 |
+| MA-2, Edifon | 1,423 | 408 | 39 % | 7 | 17,902 |
+| MA-3, PsmPlayer | 1,648 | 416 | 85 % | 0 | 20,076 |
+| MA-3, Edifon | 1,648 | 416 | 85 % | 0 | 15,972 |
+
+Edifon took from it the mode of 32 notes for MA-3 and MA-5, chosen only when the mode of 16 loses much, and the file
+sizes of 5.3 as suggestions. It keeps its own choice of notes: with PsmPlayer's the doubled lead of this tune lost 104 of
+its 128 notes and the drums nearly half. PsmPlayer's rule for young notes was tried and brought more blips on MA-3
+(34 against 13), so it was left out.
 
 ## 7. ini keys (answer to question 4)
 

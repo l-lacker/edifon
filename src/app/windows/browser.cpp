@@ -97,7 +97,7 @@ std::vector<std::string>& placesList(State& s) {
 }
 
 void saveIfReal(const State& s) {
-    if (!s.dev) saveSettings();
+    if (!s.dev) saveSettingsLater();
 }
 
 std::string trimmed(const std::string& path) {

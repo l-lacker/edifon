@@ -155,16 +155,17 @@ struct Autosaver::Impl {
     struct Job {
         Entry entry;
         core::Song song;
-        std::uint64_t epoch = 0;
     };
+    // Held for a few moments only, never during disk work: the window takes it every frame, and a disk that is busy or
+    // asleep can keep a write waiting for seconds.
     platform::Mutex mutex;
     platform::Event wake;
     platform::Thread thread;
     Job pending;
     bool havePending = false;
-    bool busy = false;
+    std::vector<std::string> removals;  // copies to remove; done before what is pending, which is newer
+    bool busy = false;                  // the worker writes or removes, outside the lock
     bool stop = false;
-    std::uint64_t epoch = 1;
     std::string folder;
     std::vector<std::uint8_t> lastBytes;  // of the copy last written: what writeNow writes again
     Entry lastEntry;
@@ -175,46 +176,59 @@ struct Autosaver::Impl {
     void work() {
         for (;;) {
             Job job;
+            bool write = false;
+            std::vector<std::string> remove;
             {
                 platform::LockGuard lock(mutex);
-                if (stop) return;
-                if (!havePending) {
-                    // nothing to do: wait outside the lock
-                } else {
+                busy = false;
+                remove.swap(removals);
+                if (remove.empty() && stop) return;
+                if (remove.empty() && havePending) {
                     job = std::move(pending);
                     havePending = false;
-                    busy = true;
+                    write = true;
                 }
+                busy = write || !remove.empty();
             }
-            if (!busy) {
+            for (const std::string& id : remove) removeCopy(folder, id);
+            if (write) {
+                writeJob(job);
+            } else if (remove.empty()) {
                 wake.wait();
-                continue;
-            }
-            core::Findings findings;
-            std::vector<std::uint8_t> bytes = core::saveProject(job.song, nullptr, &findings);
-            {
-                platform::LockGuard lock(mutex);
-                if (job.epoch == epoch && !bytes.empty() && !findings.hasErrors()) {
-                    if (writeCopy(folder, job.entry, bytes, nullptr)) {
-                        lastBytes = std::move(bytes);
-                        lastEntry = job.entry;
-                        writes++;
-                    }
-                }
-                busy = false;
             }
         }
     }
 
-    void removeId(const std::string& id) {
+    // A tune saved or closed while its copy is being written has the copy's id among the removals by the time the write
+    // ends: the next turn of the worker removes what was written here.
+    void writeJob(const Job& job) {
+        core::Findings findings;
+        std::vector<std::uint8_t> bytes = core::saveProject(job.song, nullptr, &findings);
+        if (bytes.empty() || findings.hasErrors()) return;
+        if (isRemoved(job.entry.id) || !writeCopy(folder, job.entry, bytes, nullptr)) return;
         platform::LockGuard lock(mutex);
-        epoch++;
-        if (havePending && pending.entry.id == id) havePending = false;
-        removeCopy(folder, id);
-        if (lastEntry.id == id) {
-            lastBytes.clear();
-            lastEntry = Entry();
+        writes++;
+        if (std::find(removals.begin(), removals.end(), job.entry.id) != removals.end()) return;
+        lastBytes = std::move(bytes);
+        lastEntry = job.entry;
+    }
+
+    bool isRemoved(const std::string& id) {
+        platform::LockGuard lock(mutex);
+        return std::find(removals.begin(), removals.end(), id) != removals.end();
+    }
+
+    void removeId(const std::string& id) {
+        {
+            platform::LockGuard lock(mutex);
+            if (havePending && pending.entry.id == id) havePending = false;
+            removals.push_back(id);
+            if (lastEntry.id == id) {
+                lastBytes.clear();
+                lastEntry = Entry();
+            }
         }
+        wake.set();
     }
 };
 
@@ -269,7 +283,7 @@ void Autosaver::frame(const Document& doc, bool busy, bool playing, std::int64_t
     if (lastWriteMillis_ >= 0 && now - lastWriteMillis_ < (std::int64_t)intervalMs_ * (playing ? 2 : 1)) return;
     {
         platform::LockGuard lock(impl_->mutex);
-        if (impl_->busy || impl_->havePending) return;  // the last write is not done: try next frame
+        if (impl_->busy || impl_->havePending || !impl_->removals.empty()) return;  // the last write is not done: try next frame
     }
     if (id_.empty()) id_ = newId(platform::unixMillis());
     Impl::Job job;
@@ -281,7 +295,6 @@ void Autosaver::frame(const Document& doc, bool busy, bool playing, std::int64_t
     job.song = doc.song();  // a copy of the song shares what it holds: cheap
     {
         platform::LockGuard lock(impl_->mutex);
-        job.epoch = impl_->epoch;
         impl_->pending = std::move(job);
         impl_->havePending = true;
     }
@@ -312,7 +325,7 @@ void Autosaver::waitIdle() {
     for (;;) {
         {
             platform::LockGuard lock(impl_->mutex);
-            if (!impl_->busy && !impl_->havePending) return;
+            if (!impl_->busy && !impl_->havePending && impl_->removals.empty()) return;
         }
         platform::sleepMs(2);
     }
@@ -334,7 +347,8 @@ void Autosaver::shutdown(const Document& doc) {
 void Autosaver::writeNow() {
     if (!enabled_ && impl_->folder.empty()) return;
     if (!impl_->mutex.tryLock()) return;  // the lock is held by a thread that may be the one that died: do not wait
-    if (!impl_->lastBytes.empty() && !impl_->lastEntry.id.empty()) writeCopy(impl_->folder, impl_->lastEntry, impl_->lastBytes, nullptr);
+    // while the worker writes, the last copy is on the disk already and a newer one is on its way
+    if (!impl_->busy && !impl_->lastBytes.empty() && !impl_->lastEntry.id.empty()) writeCopy(impl_->folder, impl_->lastEntry, impl_->lastBytes, nullptr);
     impl_->mutex.unlock();
 }
 

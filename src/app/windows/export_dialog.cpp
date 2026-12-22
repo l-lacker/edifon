@@ -351,7 +351,7 @@ bool askPath(const App& app, const std::string& ext, std::string* path) {
 
 void rememberFolder(const std::string& path) {
     settings().lastExportFolder = platform::dirName(path);
-    saveSettings();
+    saveSettingsLater();
 }
 
 void exportMidi(App& app) {

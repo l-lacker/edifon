@@ -85,9 +85,9 @@ public:
     // The tune the document holds is one that came from this copy: from now on the copy is the one that is kept up to date
     // (and removed when the tune is saved).
     void adopt(const std::string& id, const Document& doc);
-    // The tune was saved: its copy is removed now.
+    // The tune was saved: its copy is removed, by the worker, so that a slow disk does not hold the window.
     void saved();
-    // The tune is thrown away on purpose (Don't save): its copy is removed now.
+    // The tune is thrown away on purpose (Don't save): its copy is removed, as after saved.
     void discard();
     // Waits for the worker, removes the copy of a tune that has no unsaved changes, stops the worker.
     void shutdown(const Document& doc);

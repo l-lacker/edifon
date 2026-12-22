@@ -1,5 +1,6 @@
 #include "app/shell.h"
 
+#include "app/later_file.h"
 #include "app/layout_text.h"
 
 #include "app/app.h"
@@ -969,8 +970,9 @@ void shellSaveLayout(bool now) {
     if (!now && !ImGui::GetIO().WantSaveIniSettings) return;
     std::size_t size = 0;
     const char* text = ImGui::SaveIniSettingsToMemory(&size);  // also clears WantSaveIniSettings
-    std::string error;
-    platform::writeFileAtomic(g_layoutPath, text, size, &error);  // a layout that cannot be written is not worth a message
+    // ImGui asks for this five seconds after any window was moved, opened or resized: never on this thread
+    writeFileLater(g_layoutPath, std::string(text, size));
+    if (now) finishLaterFiles();
 }
 
 void shellStoreSettings() {
@@ -1025,7 +1027,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         // the first start without an engine: the setup dialog offers to find them, once
         if (!options.automated && !settings().engineSetupOffered) {
             settings().engineSetupOffered = true;
-            saveSettings();
+            saveSettingsLater();
             bool plays = false;
             for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
             if (!plays) a.view.showEngineSetup = true;

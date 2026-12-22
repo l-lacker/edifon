@@ -305,7 +305,7 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     app.haveDocument = true;
     g_tempoNotice = tempoTold ? std::string() : path;
     addRecentFile(path);
-    saveSettings();
+    saveSettingsLater();
     return true;
 }
 
@@ -373,7 +373,7 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
     }
     app.doc.setPath(path);
     addRecentFile(path);
-    saveSettings();
+    saveSettingsLater();
     // A ringtone or a sound effect cannot keep patterns, channel names and drum lines (exporting::projectOnlyThings).
     // Written in place it was marked saved all the same, so closing asked nothing and they were gone (the status
     // bar's notice, if seen at all, was the only word). The file is written; the tune stays marked as changed.

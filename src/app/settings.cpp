@@ -1,5 +1,7 @@
 #include "app/settings.h"
 
+#include "app/later_file.h"
+
 #include <cstdio>
 
 #include "core/ini.h"
@@ -156,11 +158,19 @@ bool saveSettings() {
     fill(g_ini, g_settings);
     const std::string text = g_ini.serialise();
     if (text == g_lastWritten) return true;
+    finishLaterFiles();  // an older text on its way to the file must not come after this one
     std::string error;
     platform::makeDirs(platform::dirName(g_path), &error);
     if (!platform::writeFileAtomic(g_path, text.data(), text.size(), &error)) return false;
     g_lastWritten = text;
     return true;
+}
+
+void saveSettingsLater() {
+    if (g_path.empty() || g_unreadable) return;
+    fill(g_ini, g_settings);
+    const std::string text = g_ini.serialise();
+    if (text != g_lastWritten) writeFileLater(g_path, text);
 }
 
 std::string settingsFolder() {

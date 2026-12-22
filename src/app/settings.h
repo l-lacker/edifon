@@ -45,6 +45,9 @@ std::string loadSettings(const std::string& path = std::string());
 // Writes the file if anything differs from what was last read or written. False when it could not be written, and
 // when the file was there but could not be read (it is then left as it is rather than replaced by defaults).
 bool saveSettings();
+// The same while a person works: a thread writes the file (app/later_file.h), so that the window never waits for the
+// disk. saveSettings at the end of the program writes whatever did not get there.
+void saveSettingsLater();
 
 // The folder edifon.ini is in (or would be in): where recovery copies and other files of the program's own go.
 std::string settingsFolder();

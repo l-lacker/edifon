@@ -1,8 +1,8 @@
 # The workstation is a library (everything but main) and a small executable around it, so that the tests can link
 # the library and reach any part of the application that needs no window.
-enable_language(RC)
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
-list(FILTER sources EXCLUDE REGEX "/app/main\\.cpp$")
+list(FILTER sources EXCLUDE REGEX "/app/(main\\.cpp|sdl/.*)$")
+edifon_system_sources(sources)
 add_library(edifon_app STATIC ${sources})
 
 # The help pages: every help/<language>/<id>.txt becomes a byte array in a generated source, as the translations of the
@@ -33,6 +33,14 @@ target_include_directories(edifon_app PUBLIC "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon_app PRIVATE ${EDIFON_WARNINGS})
 target_link_libraries(edifon_app PUBLIC edifon_ui edifon_audio edifon_engine edifon_core edifon_platform stb)
 
+if(NOT WIN32)
+  if(EDIFON_BUILD_APP)
+    include(sdl/program.cmake)
+  endif()
+  return()
+endif()
+
+enable_language(RC)
 add_executable(edifon WIN32 main.cpp edifon.rc)
 # The resource compiler's own includes and the files a resource script names (manifest, icon) are not tracked as
 # dependencies, so a new version number or manifest would leave the old one in the program: name them here.

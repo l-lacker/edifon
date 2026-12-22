@@ -24,16 +24,27 @@ private:
     bool held_ = false;
 };
 
+#if !defined(_WIN32)
+// Elsewhere than on Windows the first copy holds a lock on a file and listens on a socket beside it, both in a folder
+// only the user can enter. Its loop calls this: true, with the path, when a later copy has sent one.
+bool takeForwardedPath(std::string* path);
+#endif
+
+#if defined(_WIN32)
 // Marks a top-level window as the one that takes forwarded files.
 void markInstanceWindow(void* hwnd);
+#endif
 
 // Finds the marked top-level window of the class, waiting up to waitMs for it to appear (the first copy may still
 // be starting), brings it to the front when it is visible and sends it the path (UTF-8; empty means "only come to
 // the front"). True when the window took the message.
+// Elsewhere than on Windows the first argument is the name the first copy claimed.
 bool forwardToInstance(const std::string& windowClass, const std::string& path, int waitMs);
 
+#if defined(_WIN32)
 // For the receiving window's WM_COPYDATA: true, with the path, when lParam is a forwarded path. Anything else
 // (another sender's data, a wrong size, a broken text) gives false.
 bool readForwardedPath(const void* copyData, std::string* path);
+#endif
 
 }  // namespace edifon::platform

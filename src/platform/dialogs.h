@@ -57,11 +57,36 @@ bool showMessage(void* owner, MessageKind kind, const std::string& title, const 
 void refuseDialogs(bool refuse);
 bool dialogsRefused();
 
+#if !defined(_WIN32)
+// Elsewhere than on Windows the dialogs are other programs (see posix/dialogs.cpp), and the program itself has to go
+// on answering the desktop while one is open: this function is called about sixty times a second meanwhile.
+void setDialogPump(void (*pump)());
+
+// What to ask where no program for dialogs is installed.
+struct DialogRequest {
+    enum class What { Open, Save, Folder, Message, Question };
+    What what = What::Open;
+    std::string title;
+    std::string text;  // of a message
+    std::vector<FileFilter> filters;
+    int filterIndex = 0;
+    std::string startDir;
+    std::string name;
+    std::string defaultExtension;
+    bool multiple = false;
+};
+// Asks it in the program's own window. True with the paths when the user agreed.
+typedef bool (*DialogFallback)(const DialogRequest& request, std::vector<std::string>* paths);
+void setDialogFallback(DialogFallback fallback);
+#endif
+
+#if defined(_WIN32)
 namespace detail {
 // "name\0pattern\0...\0\0" as GetOpenFileName wants it; "All files (*.*)" when the list is empty.
 std::wstring buildFilterString(const std::vector<FileFilter>& filters);
 // Reads what the open dialog left in its buffer: one full path, or a folder followed by file names. Bounded by length.
 std::vector<std::string> parseOpenResult(const wchar_t* buffer, size_t length);
 }  // namespace detail
+#endif
 
 }  // namespace edifon::platform

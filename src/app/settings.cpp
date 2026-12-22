@@ -72,6 +72,7 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.setInt("sound", "buffer", s.audioBufferMs);
     ini.set("midi", "input", s.midiInput);
     ini.setBool("sound", "metronome", s.metronome);
+    ini.setBool("sound", "position_in_bars", s.positionInBars);
     ini.setBool("midi", "typing", s.typingKeyboard);
     ini.setBool("help", "firststeps", s.firstStepsDone);
     ini.setBool("engines", "offered", s.engineSetupOffered);
@@ -134,6 +135,7 @@ std::string loadSettings(const std::string& path) {
         if (s.audioBufferMs > 500) s.audioBufferMs = 500;
         s.midiInput = g_ini.getString("midi", "input");
         s.metronome = g_ini.getBool("sound", "metronome", false);
+        s.positionInBars = g_ini.getBool("sound", "position_in_bars", false);
         s.typingKeyboard = g_ini.getBool("midi", "typing", false);
         s.firstStepsDone = g_ini.getBool("help", "firststeps", false);
         s.engineSetupOffered = g_ini.getBool("engines", "offered", false);

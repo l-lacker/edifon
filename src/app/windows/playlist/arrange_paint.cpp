@@ -19,10 +19,6 @@ using namespace edifon::ui;
 
 namespace {
 
-void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
-    if (x1 > x0 && y1 > y0) dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), c);
-}
-
 ImU32 channelInkOf(const core::Song& song, int channel) {
     return app::channelInk(song, channel);
 }
@@ -332,32 +328,6 @@ void paintRows(ImDrawList* dl, const PaintFrame& f) {
         dl->AddRect(a, b, t.c.info, 0.0f, 1.0f);
     }
     dl->AddRectFilledMultiColor(r.Min, ImVec2(r.Max.x, r.Min.y + px(3.0f)), withAlpha(IM_COL32_BLACK, 0.18f), withAlpha(IM_COL32_BLACK, 0.18f), 0, 0);
-    dl->PopClipRect();
-}
-
-// --- the start and stop flags -------------------------------------------------------------------------------------
-
-void paintMarkers(ImDrawList* dl, const PaintFrame& f) {
-    const Theme& t = theme();
-    const ImRect& r = f.L.ruler;
-    dl->PushClipRect(ImVec2(r.Min.x - px(1.0f), r.Min.y), r.Max, true);
-    const core::Markers& m = f.song->markers;
-    const Tick stop = stopTick(m, f.songLength);
-    // a pennant on a pole: the start one points into the song, the stop one back into it
-    auto flag = [&](Tick tick, bool start, bool hot) {
-        const float x = f.time.xPixel((double)tick);
-        const ImU32 col = hot ? lighten(start ? t.c.good : t.c.bad, 0.2f) : (start ? t.c.good : t.c.bad);
-        const float w = (float)px(9.0f), h = (float)px(8.0f);
-        const float top = r.Min.y + px(2.0f);
-        rectFill(dl, x, top, x + 1.0f, r.Max.y - 1.0f, darken(col, 0.25f));
-        const float dir = start ? 1.0f : -1.0f;
-        const float x0 = start ? x + 1.0f : x;
-        const ImVec2 p0(x0, top), p1(x0 + dir * w, top + h * 0.5f), p2(x0, top + h);
-        dl->AddTriangleFilled(p0 + ImVec2(0, 1), p1 + ImVec2(0, 1), p2 + ImVec2(0, 1), t.c.textShade);
-        dl->AddTriangleFilled(p0, p1, p2, col);
-    };
-    flag(m.start, true, f.hotMarker == 1);
-    flag(stop, false, f.hotMarker == 2);
     dl->PopClipRect();
 }
 

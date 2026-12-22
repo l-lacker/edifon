@@ -28,6 +28,7 @@ struct Settings {
     std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
+    bool positionInBars = false;           // the toolbar's position as bar, beat and tick instead of a time
     bool metronome = false;                // the player clicks on every beat while the tune plays
     bool typingKeyboard = false;           // the letter keys play notes in the piano roll and the channel rack
     // help

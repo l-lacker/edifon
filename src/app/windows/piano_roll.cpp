@@ -17,6 +17,7 @@
 
 #include "app/live_input.h"
 #include "app/tr.h"
+#include "app/windows/markers/song_ruler.h"
 #include "app/windows/voice/voice_give.h"
 #include "app/windows/piano_roll/roll_chord.h"
 #include "app/windows/piano_roll/roll_model.h"
@@ -101,6 +102,7 @@ struct State {
     Tick lastLength = 0;               // of the note last added or touched; 0 = one snap step
     int lastVelocity = 100;
     bool ghosts = true;
+    markers::RulerState ruler;
     roll::Chord chord = roll::Chord::Single;  // what the pencil draws on the clicked key
     bool stayInKey = false;                   // drawn and moved notes go to the nearest note of the tune's key
     LaneKind lane = LaneKind::Velocity;
@@ -148,6 +150,25 @@ struct Ctx {
     ui::Snapper snapper;          // what placing and dragging snap to
     Tick patternLength = 0;
 };
+
+// The player's position is in the time of what plays: the pattern's own, or in Song mode the song's, where the pattern
+// lies somewhere in the playlist.
+struct PlayPlace {
+    bool songTime = false;
+    markers::Place place;
+    Tick position = 0;   // in the pattern's time
+    bool inside = true;  // the position lies in the pattern
+};
+
+PlayPlace playPlace(const App& app, const core::Song& song, int pattern) {
+    PlayPlace p;
+    p.songTime = app.player.playing() ? app.player.playingSong() : app.view.songMode;
+    const Tick at = app.player.position();
+    p.place = markers::placeOf(song, pattern, p.songTime ? at : -1);
+    p.position = at - (p.songTime ? p.place.shift : 0);
+    p.inside = !p.songTime || p.place.under;
+    return p;
+}
 
 // Fills the context from a song the caller keeps alive for as long as the context is used: an edit replaces the
 // document's song, and a pointer into the old one would dangle.
@@ -1217,6 +1238,10 @@ void shortcuts(State& st, const Ctx& c) {
     if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) return;
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
+    if (st.ruler.gesture) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) markers::abandonRuler(*c.app, st.ruler);
+        return;
+    }
     if (st.drag.kind != DragKind::None) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) abandonDrag(st, *c.app, c.channel);
         return;
@@ -1242,8 +1267,10 @@ void shortcuts(State& st, const Ctx& c) {
             st.clipboard = roll::copyFlagged(notes(), roll::kSelected);
             commit(st, c, "Cut notes", roll::removeFlagged(notes(), roll::kSelected));
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_V, false) && !st.clipboard.empty())
-            commit(st, c, "Paste notes", roll::pasteAt(notes(), st.clipboard, app.player.position()));
+        if (ImGui::IsKeyPressed(ImGuiKey_V, false) && !st.clipboard.empty()) {
+            const PlayPlace play = playPlace(app, *c.song, c.patternIndex);
+            commit(st, c, "Paste notes", roll::pasteAt(notes(), st.clipboard, play.inside ? play.position : 0));
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_D, false) && any) commit(st, c, "Repeat notes", roll::repeatFlagged(notes(), roll::kSelected, c.snap));
         return;
     }
@@ -1394,14 +1421,21 @@ void editor(State& st, Ctx c) {
     int hoverKey = -1;
     bool dividerHot = false;
 
-    // ruler: moves the play position
-    ImGui::SetCursorScreenPos(L.ruler.Min);
-    ImGui::InvisibleButton("##ruler", L.ruler.GetSize());
-    if (ImGui::IsItemActive()) {
-        Tick tick = p.alt ? (Tick)std::floor(p.tick) : c.snapper.floor(p.tick);
-        app.player.seek(tick < 0 ? 0 : tick);
+    // the ruler: the play position, the tune's start and stop and the loop
+    const Tick songLength = core::songLength(*c.song);
+    const PlayPlace play = playPlace(app, *c.song, c.patternIndex);
+    const markers::Place& place = play.place;
+    {
+        markers::RulerInput in;
+        in.rect = L.ruler;
+        in.time = &ta;
+        in.snapper = &c.snapper;
+        in.songLength = songLength;
+        in.shift = place.shift;
+        in.placed = place.placed;
+        in.seekShift = play.songTime ? place.shift : 0;
+        if (markers::ruler(app, st.ruler, in)) st.revision = app.doc.revision();
     }
-    surfaceHint(TR("Click or drag to move the play position"));
 
     // keyboard: sounds the keys
     ImGui::SetCursorScreenPos(L.keys.Min);
@@ -1563,8 +1597,8 @@ void editor(State& st, Ctx c) {
     else cv.origin = std::max(0.0, cv.origin);
     cv.top = ui::clampTop(cv.top, visibleRows);
     // the view follows the play position when it runs off the edge, a page at a time
-    if (app.player.playing() && st.drag.kind == DragKind::None) {
-        const double pos = (double)app.player.position();
+    if (app.player.playing() && play.inside && st.drag.kind == DragKind::None && !st.ruler.gesture) {
+        const double pos = (double)play.position;
         if (pos < cv.origin || pos >= cv.origin + visibleTicks) {
             cv.origin = std::max(0.0, pos - ta.ticksFor(px(8.0f)));
             cv.touched = true;
@@ -1605,8 +1639,9 @@ void editor(State& st, Ctx c) {
     f.liveKeys = liveKeys();
     f.stepCursor = (!app.view.songMode && c.patternIndex == app.view.pattern) ? stepCursor() : -1;
     f.hoverNote = hover.index;
-    f.showPlay = f.stepCursor < 0;  // in step entry the play position stands at the cursor, which is drawn instead
-    f.playPos = app.player.position();
+    f.playPos = play.position;
+    // in step entry the play position stands at the cursor, which is drawn instead; in Song mode it may be elsewhere
+    f.showPlay = f.stepCursor < 0 && play.inside;
     f.rect = st.drag.kind == DragKind::Rect && st.drag.moved;
     f.rectA = st.drag.pressMouse;
     f.rectB = p.mouse;
@@ -1614,6 +1649,10 @@ void editor(State& st, Ctx c) {
     roll::paintGrid(dl, f);
     roll::paintKeyboard(dl, f);
     roll::paintRuler(dl, f);
+    if (place.placed) {
+        markers::paintMarkers(dl, L.ruler, ta, c.song->markers, songLength, place.shift, app.view.loop, st.ruler.hot);
+        markers::paintLoopOnGrid(dl, L.grid, ta, c.song->markers, place.shift, app.view.loop);
+    }
     roll::paintCorner(dl, f);
     roll::paintDivider(dl, f, dividerHot);
     roll::paintLane(dl, f);
@@ -1652,6 +1691,7 @@ void pianoRollWindow(App& app, bool* open) {
     State& st = state();
     if (!visible) {
         if (st.drag.kind != DragKind::None) abandonDrag(st, app, st.channel);
+        markers::abandonRuler(app, st.ruler);
         ImGui::End();
         return;
     }

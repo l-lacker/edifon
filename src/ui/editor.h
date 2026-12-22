@@ -46,6 +46,9 @@ int keyAcrossAt(ImVec2 a, float whiteWidth, float height, int firstKey, int whit
 // unit has (the bar works in whole steps). Returns true when the user moved it.
 bool editorScrollbar(const char* id, ImVec2 a, ImVec2 b, bool vertical, double* value, double visible, double content, double resolution);
 
+// A plain rectangle; nothing when it has no width or height.
+void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c);
+
 // --- the time grid ------------------------------------------------------------------------------------------------
 
 struct GridInks {

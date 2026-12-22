@@ -96,14 +96,15 @@ struct WorkerEvent {
     std::shared_ptr<const core::Song> played;  // Started: what plays, as songAsPlayed made it
     double switchMs = 0.0;      // Started: from the job's start to the new sound being ready
     bool recompile = false;     // Started: after an edit while playing
-    bool loopWholeAfter = false; // Started: a cut file plays once; at its end, start the whole from the beginning
+    bool loopWholeAfter = false; // Started: this pass plays once; at its end the loop starts at loopTick
+    core::Tick loopTick = 0;
     bool sound = false;         // Started: a recorded sound (previewSound) plays
     double countInMs = 0.0;     // Started: the first block comes after a count-in this long
     std::string fallback;       // Started: the tune plays as MIDI because SMAF could not be: why
     int lengthMs = 0;           // Started (a preview): the length of one pass, in the file's own time
     bool canSeek = false;       // Started (a preview): the engine seeks in this file
     bool canChangeSpeed = true; // Started (a preview): speed and key work (not on a phrase)
-    bool fromBeginning = false; // Started: asked to start after the end of the file, it plays from its beginning
+    double startMs = -1.0;      // Started: the sound begins here instead of where it was asked to (after the end, before the range)
     double positionMs = 0.0;    // Moved: where the sound goes on from (a seek, a change of loop)
 };
 
@@ -124,6 +125,7 @@ struct PlayJob {
     core::Tick fromTick = 0;
     bool followCurrent = false;  // start where the sound being heard is now (a recompile)
     int passes = 0;
+    bool loop = false;           // the loop switch: a marked loop is what plays
     double requestedAt = 0.0;
     std::uint64_t serial = 0;    // a job with a newer one queued behind it is skipped
     int countInBars = 0;         // bars of clicks before the tune starts (a fresh start only)
@@ -163,10 +165,16 @@ struct Player::Impl {
     bool soundStarted = false;
     core::Tick stoppedAt = 0;   // the position while stopped
     core::Tick startedAt = 0;   // where play was last started
+    bool placed = false;        // the position was put where it is; else it is the start of what plays (a marker)
+    core::Tick beginning() const;
+    std::atomic<int> listenTempo{100}, listenKey{0};  // how the tune is heard; set on a host after every load
+    void applyListening(engine::Client* c, bool all);
     core::Tick heardTick = 0;   // the position while playing, updated each frame
     bool songMode = false;
     int pattern = 0;
-    bool thenLoopWhole = false; // MA-7 pattern mode started inside the pattern: loop the whole pattern after this pass
+    bool thenLoopWhole = false; // this pass is not the loop: start again at loopTick after it
+    core::Tick loopTick = 0;
+    bool playedLoop = false;    // the loop switch when the sound was made
     int passes = 0;
     std::uint64_t generation = 0;
     std::uint64_t serial = 0;
@@ -766,25 +774,25 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     const core::TimeMap oldTime = lastJob.song.time;
     const engine::PlayStatus os = old->status(false);
     if (!os.valid) return false;
-    const PlaybackProgram whole = compileForPlayback(job.song, job.songMode, job.pattern, 0, !smafRefused);
-    const core::TimeMap& newTime = whole.song.time;
     const core::Tick target = oldTime.msToTicks(os.positionMs + lastJobOffsetMs + marginMs);
-    if (target >= whole.length) return false;  // the end, or the turn of a loop, is near
+    const PlaybackProgram whole = compileForPlayback(job.song, job.songMode, job.pattern, target, !smafRefused, job.loop, true);
+    const core::TimeMap& newTime = whole.song.time;
+    if (whole.startTick != target || target >= whole.length) return false;  // the end, or the turn of a loop, is near
     const double targetMs = newTime.ticksToMs(target);
-    double startMs = targetMs - prerollMs;
-    if (startMs < 0.0) startMs = 0.0;
+    double startMs = std::max(newTime.ticksToMs(whole.fromTick), targetMs - prerollMs);
     const bool cut = chip == kChipMa7;  // the MA-7 cannot seek in a MIDI file: its file begins at the start instead
-    const PlaybackProgram program = cut ? compileForPlayback(job.song, job.songMode, job.pattern, newTime.msToTicks(startMs), !smafRefused) : whole;
-    const double offsetMs = cut ? newTime.ticksToMs(program.fromTick) : 0.0;
+    const PlaybackProgram program = cut ? compileForPlayback(job.song, job.songMode, job.pattern, newTime.msToTicks(startMs), !smafRefused, job.loop) : whole;
+    const double offsetMs = newTime.ticksToMs(program.fromTick);
     // a cut file must not loop its tail: once through, and the main thread starts the whole again at its end
-    const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
+    const bool loopWholeAfter = program.restarts && job.passes == 0;
     const int slot = 1 - activeSlot;
     engine::Client* c = ensureHost(chip, slot);
     if (c == nullptr) return false;
     const engine::LoadResult loaded = c->load(core::ByteSpan(program.bytes));
     // a file can end before the song's last bar does (a stop mark, the end its maker wrote): the target is not in it then
     if (!loaded.ok || (loaded.lengthMs > 0 && targetMs - offsetMs >= loaded.lengthMs)) return false;
-    if (c->render(loopWholeAfter ? 1 : job.passes, cut ? -1 : msArgument(startMs)) != 0) return false;
+    applyListening(c, false);
+    if (c->render(loopWholeAfter ? 1 : job.passes, startMs > offsetMs ? msArgument(startMs - offsetMs) : -1) != 0) return false;
     // ahead as fast as the host renders, up to the target
     engine::BlockRecord b;
     double newPos = startMs;
@@ -828,10 +836,18 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     e.switchMs = nowMs() - t0;
     e.recompile = true;
     e.loopWholeAfter = loopWholeAfter;
+    e.loopTick = program.loopTick;
     e.played = job.played;
     e.fallback = program.fallback;
     post(e);
     return true;
+}
+
+// all: also what is as written, for a host that was told otherwise before.
+void Player::Impl::applyListening(engine::Client* c, bool all) {
+    const int tempo = listenTempo.load(), key = listenKey.load();
+    if (all || tempo != 100) c->setTempo(tempo);
+    if (all || key != 0) c->setKey(key);
 }
 
 void Player::Impl::runPlay(PlayJob job) {
@@ -857,9 +873,9 @@ void Player::Impl::runPlay(PlayJob job) {
     // the MA-5 seeks inside the file; the MA-7's MIDI player cannot (spec 4.6 and section 12), so its file is cut
     const bool cut = chip == kChipMa7;
     if (!job.followCurrent) smafRefused = false;  // a new start tries SMAF again
-    PlaybackProgram program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, !smafRefused);
-    double offsetMs = cut ? program.song.time.ticksToMs(program.fromTick) : 0.0;
-    double seekMs = cut ? 0.0 : program.song.time.ticksToMs(job.fromTick < program.length ? job.fromTick : 0);
+    PlaybackProgram program = compileForPlayback(job.song, job.songMode, job.pattern, job.fromTick, !smafRefused, job.loop, !cut);
+    double offsetMs = program.song.time.ticksToMs(program.fromTick);
+    double seekMs = program.song.time.ticksToMs(program.startTick) - offsetMs;
     int slot = 0;
     const bool seamless = activeChip == chip && playClient.load() != nullptr;
     if (seamless) slot = 1 - activeSlot;
@@ -888,9 +904,10 @@ void Player::Impl::runPlay(PlayJob job) {
         std::snprintf(why, sizeof why, program.kind == engine::FileKind::Phrase ? "the %s engine refused the phrase: code %d (%s)" : "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
                       r.message.c_str());
         smafRefused = true;
-        program = compileForPlayback(job.song, job.songMode, job.pattern, cut ? job.fromTick : 0, false);
+        program = compileForPlayback(job.song, job.songMode, job.pattern, job.fromTick, false, job.loop, !cut);
         program.fallback = why;
-        offsetMs = cut ? program.song.time.ticksToMs(program.fromTick) : 0.0;
+        offsetMs = program.song.time.ticksToMs(program.fromTick);
+        seekMs = program.song.time.ticksToMs(program.startTick) - offsetMs;
         r = c->load(core::ByteSpan(program.bytes));
     }
     if (!r.ok) {
@@ -908,11 +925,12 @@ void Player::Impl::runPlay(PlayJob job) {
         failed(job.generation, false);
         return;
     }
-    // A file can end before the song's last bar does (a stop mark, the end its maker wrote), and the engine refuses to
+    // A file can end before the song's last bar does (the end its maker wrote), and the engine refuses to
     // start after its end: from there, as from after the end of the song, the tune plays from its beginning.
-    const bool afterEnd = !cut && r.lengthMs > 0 && seekMs >= r.lengthMs;
+    const bool afterEnd = r.lengthMs > 0 && seekMs > 0.0 && seekMs >= r.lengthMs;
     if (afterEnd) seekMs = 0.0;
-    const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
+    const bool loopWholeAfter = program.restarts && job.passes == 0;
+    applyListening(c, false);
     int pr = c->play(loopWholeAfter ? 1 : job.passes, seekMs > 0.0 ? msArgument(seekMs) : -1);
     if (pr != 0) {
         const std::string d = "code " + std::to_string(pr) + " at " + std::to_string((long)seekMs) + " ms of " + std::to_string(r.lengthMs) + ": " + c->lastError();
@@ -935,7 +953,7 @@ void Player::Impl::runPlay(PlayJob job) {
         const core::TimeMap& tm = program.song.time;
         const core::Tick from = job.fromTick, beat = tm.ticksPerBeatAt(from) > 0 ? tm.ticksPerBeatAt(from) : core::kTicksPerQuarter;
         const core::Tick bar = tm.ticksPerBarAt(from) > 0 ? tm.ticksPerBarAt(from) : 4 * beat;
-        const double beatMs = tm.ticksToMs(from + beat) - tm.ticksToMs(from);
+        const double beatMs = (tm.ticksToMs(from + beat) - tm.ticksToMs(from)) * 100.0 / listenTempo.load();
         countInBar = (std::uint32_t)(bar / beat > 0 ? bar / beat : 1);
         countInBeat = (std::uint32_t)(beatMs * (double)kMixRate / 1000.0 + 0.5);
         countInTotal = countInBeat * countInBar * (std::uint32_t)job.countInBars;
@@ -963,9 +981,10 @@ void Player::Impl::runPlay(PlayJob job) {
     e.switchMs = nowMs() - (job.followCurrent ? t0 : job.requestedAt);
     e.recompile = job.followCurrent;
     e.loopWholeAfter = loopWholeAfter;
+    e.loopTick = program.loopTick;
     e.played = job.played;
     e.fallback = program.fallback;
-    e.fromBeginning = afterEnd;
+    if (afterEnd || program.startTick != job.fromTick) e.startMs = offsetMs + seekMs;
     e.countInMs = job.countInBars > 0 ? countInMsForEvent : 0.0;
     post(e);
     // the other host of this chip takes the next edit: start it now, while the sound plays, so that an edit does not
@@ -1307,6 +1326,7 @@ void Player::Impl::startPlay(core::Tick fromTick, bool followCurrent) {
     // pattern mode repeats without end; song mode plays once unless the loop switch is on
     passes = (songMode && !a.view.loop) ? 1 : 0;
     job.passes = passes;
+    job.loop = playedLoop = a.view.loop;
     job.requestedAt = nowMs();
     job.played = std::make_shared<const core::Song>(songAsPlayed(job.song, songMode, pattern));
     playedRevision = a.doc.revision();
@@ -1365,8 +1385,9 @@ void Player::Impl::handleEvents() {
                 time = played.time;
                 clock.reset(time.ticksToMs(heardTick));
             }
-            if (e.fromBeginning) clock.reset(0.0);
+            if (e.startMs >= 0.0) clock.reset(e.startMs);
             thenLoopWhole = e.loopWholeAfter;
+            loopTick = e.loopTick;
             if (e.sound) soundStarted = true;
             if (e.preview && !e.sound) {
                 previewLengthMs = e.lengthMs;
@@ -1466,6 +1487,7 @@ void Player::play() {
     m.playing = true;
     m.songMode = a.view.songMode;
     m.pattern = a.view.pattern;
+    if (!m.placed) m.stoppedAt = m.beginning();
     m.startedAt = m.stoppedAt;
     m.playPressedAt = nowMs();
     m.lastStartMs = 0.0;
@@ -1482,6 +1504,7 @@ void Player::pause() {
     Impl& m = *impl_;
     if (!m.playing) return;
     m.stoppedAt = m.heardTick;
+    m.placed = true;
     m.playing = false;
     m.bump();
     m.expect = Impl::Expect();
@@ -1503,6 +1526,7 @@ void Player::stop() {
     } else {
         m.stoppedAt = 0;
         m.startedAt = 0;
+        m.placed = false;
     }
 }
 
@@ -1514,6 +1538,7 @@ void Player::reset() {
     if (m.playing) stop();
     m.stoppedAt = 0;
     m.startedAt = 0;
+    m.placed = false;
     m.heardTick = 0;
     m.statusLine.clear();
     // another tune: its channels' voices are sent again with their next key
@@ -1522,12 +1547,23 @@ void Player::reset() {
     });
 }
 
-core::Tick Player::position() const { return impl_->playing ? impl_->heardTick : impl_->stoppedAt; }
+// What plays from its beginning begins at its start marker (or at the marked loop), not at 0.
+core::Tick Player::Impl::beginning() const {
+    const App& a = app();
+    if (!a.haveDocument) return 0;
+    return playRange(a.doc.song(), a.view.songMode, a.view.pattern, a.view.loop).start;
+}
+
+core::Tick Player::position() const {
+    const Impl& m = *impl_;
+    return m.playing ? m.heardTick : m.placed ? m.stoppedAt : m.beginning();
+}
 
 void Player::seek(core::Tick tick) {
     Impl& m = *impl_;
     if (tick < 0) tick = 0;
     if (m.previewing) stopPreview();
+    m.placed = true;
     if (!m.playing) {
         m.stoppedAt = tick;
         m.startedAt = tick;
@@ -1536,6 +1572,22 @@ void Player::seek(core::Tick tick) {
     m.startedAt = tick;
     m.startPlay(tick, false);
 }
+
+void Player::setListening(int tempoPercent, int semitones) {
+    Impl& m = *impl_;
+    const int tempo = std::max(70, std::min(130, tempoPercent)), key = std::max(-12, std::min(12, semitones));
+    if (tempo == m.listenTempo.load() && key == m.listenKey.load()) return;
+    m.listenTempo.store(tempo);
+    m.listenKey.store(key);
+    if (!m.playing) return;
+    m.playWorker.post([&m] {
+        engine::Client* c = m.playClient.load();
+        if (c != nullptr && !m.soundingPreview) m.applyListening(c, true);
+    });
+}
+
+int Player::listeningTempo() const { return impl_->listenTempo.load(); }
+int Player::listeningKey() const { return impl_->listenKey.load(); }
 
 bool Player::playingSong() const {
     return impl_->songMode;
@@ -1636,7 +1688,7 @@ core::Tick Player::positionNow() const { return positionAt(platform::monotonicMi
 
 core::Tick Player::positionAt(std::int64_t monotonicMicros) const {
     const Impl& m = *impl_;
-    if (!m.playing) return m.stoppedAt;
+    if (!m.playing) return position();
     // the clock's answer for that moment, between frames, without moving the clock on
     const core::Tick t = m.time.msToTicks(m.clock.atMs((double)monotonicMicros / 1000.0));
     return t < 0 ? 0 : t;
@@ -1681,11 +1733,11 @@ void Player::previewSong(const core::Song& song) {
     m.playWorker.post([&m, serial, g, copy, controls] {
         if (serial != m.latestSerial.load()) return;
         // compiled here as the tune is for playing (SMAF, or a phrase, when that can be), the whole song once
-        PlaybackProgram program = compileForPlayback(*copy, true, 0, 0);
+        PlaybackProgram program = compileForPlayback(*copy, true, 0, -1);
         const int chip = program.ma7 ? kChipMa7 : kChipMa5;
         std::shared_ptr<const std::vector<std::uint8_t>> fallback;
         if (program.kind != engine::FileKind::Midi)
-            fallback = std::make_shared<const std::vector<std::uint8_t>>(compileForPlayback(*copy, true, 0, 0, false).bytes);
+            fallback = std::make_shared<const std::vector<std::uint8_t>>(compileForPlayback(*copy, true, 0, -1, false).bytes);
         std::shared_ptr<const std::vector<std::uint8_t>> bytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(program.bytes));
         m.runPreviewBytes(serial, g, bytes, copy->info.title, chip, controls, fallback, program.fallback);
     });
@@ -1976,7 +2028,7 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
                 }
             } else if (m.playing && m.thenLoopWhole) {
                 m.expect = Impl::Expect();
-                m.startPlay(0, false);
+                m.startPlay(m.loopTick, false);
             } else if (m.playing && m.passes == 1) {
                 m.playing = false;
                 m.bump();
@@ -1986,12 +2038,15 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
             }
         }
     }
-    if (m.playing) m.heardTick = m.time.msToTicks(m.clock.positionMs(now));
+    // at the turn of a loop the device's latency would put the listener before the loop's start: nothing before what
+    // the engine plays is ever heard
+    if (m.playing) m.heardTick = m.time.msToTicks(std::max(m.clock.positionMs(now), m.expect.valid ? m.expect.offsetMs : 0.0));
     // a recorded sound ends when all of it has been heard
     if (m.previewKind == Impl::PreviewKind::Sound && m.soundStarted && soundPreviewFrames() >= m.soundFrames) stopPreview();
 
     // edits while playing: compile again when the song has been still for a moment or a drag ended
-    if (m.playing && !m.previewing && m.gate.update(a.doc.revision(), a.doc.inGesture(), now)) {
+    const bool loopSwitched = m.playing && a.view.loop != m.playedLoop;
+    if (m.playing && !m.previewing && (m.gate.update(a.doc.revision(), a.doc.inGesture(), now) || loopSwitched)) {
         m.recompiles++;
         m.songMode = songMode;
         m.pattern = pattern;

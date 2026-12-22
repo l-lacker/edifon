@@ -40,7 +40,17 @@ exporter plays MIDI and says nothing.
 compileForPlayback (player_compile.cpp) turns the document into a standard MIDI file with core::exportSmf:
 
 - Pattern mode: the pattern being edited, as one clip, repeated without end.
-- Song mode: the playlist, once; with the Loop switch on the toolbar (View::loop) it starts again at its end.
+- Song mode: from the start marker to the stop marker, once, as a phone plays the file; with the Loop switch on the
+  toolbar (View::loop) again and again.
+- A marked loop (Markers::loopStart, loopEnd, kept in a project and never written into a ringtone) is what plays while
+  the Loop switch is on, in the song and in the pattern it lies in (playRange). A start before it plays into it, one
+  after it goes to its beginning.
+- The host that seeks gets a SMAF file whose start and stop points are the range: what lies before the range still
+  sets the channels up, and its position 0 is the start point (measured on the MA-5 in the player's tests, which is
+  why offsetMs is not 0 there). A start outside the range is a file of its own, played once; then the loop is started
+  (PlaybackProgram::restarts, loopTick).
+- setListening (the box of the TIME display): the engine's own tempo, 70..130 %, and key, -12..12, set on a host after
+  every load, as the previews do. The position stays in the tune's own time.
 - Mute and solo: a muted channel is left out; when any channel is soloed, only soloed channels play (a muted and
   soloed channel stays silent).
 - The engine follows the target: the MA-7 engine for an MA-7 target, the MA-5 engine for everything else.

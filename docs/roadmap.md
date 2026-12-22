@@ -46,9 +46,12 @@ to write; a ringtone of a few notes cannot have its tempo told.
 
 Done. Channel rack with step and drum grids and a pager for long patterns, piano roll with tools, keys and chords,
 playlist with a tempo lane, event list, undo with a history list, recording from the typing keyboard and a MIDI
-keyboard, step entry. The target chip can be changed with a report of what changes; checks run while you work and
+keyboard, step entry. Start and stop markers and a loop on the rulers of the piano roll and the playlist. The target chip can be changed with a report of what changes; checks run while you work and
 offer fixes. The patterns of a tune that has none can be found, with the sound proven unchanged. Recovery copies of
 unsaved work.
+
+Open: the named parts of a tune (ATS's rehearsal marks: intro, melody A, refrain and so on) and the scoring sections
+for karaoke are kept in a file that is saved unchanged, and cannot be written or edited.
 
 ## 5. Voices and waves
 

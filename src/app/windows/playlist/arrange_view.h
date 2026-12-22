@@ -67,7 +67,6 @@ struct PaintFrame {
     bool hoverMenu = false;     // the mouse is on the hovered clip's menu arrow
     bool rect = false;
     ImVec2 rectA, rectB;
-    int hotMarker = 0;          // 1 start, 2 stop: hovered or dragged
     int hotTempo = -1;          // the tempo change under the mouse or in the hand
     int hotMeter = -1;          // the meter change under the mouse
 };
@@ -93,7 +92,6 @@ void tempoText(double bpm, char* out, std::size_t size);  // "120" or "97.5"
 void paintTempo(ImDrawList* dl, const PaintFrame& f);
 void paintHeaders(ImDrawList* dl, const PaintFrame& f);
 void paintRows(ImDrawList* dl, const PaintFrame& f);
-void paintMarkers(ImDrawList* dl, const PaintFrame& f);
 void paintLanes(ImDrawList* dl, const PaintFrame& f);
 
 }  // namespace edifon::app::arrange

@@ -215,22 +215,6 @@ TEST_CASE("the lamp and the motor follow the notes of their channels") {
     CHECK(motor[0].end == 1440);
 }
 
-TEST_CASE("the start and stop markers stay in order") {
-    core::Markers m;
-    setStop(m, 1920, 7680);
-    CHECK(m.stop == 1920);
-    setStart(m, 5000, 7680);
-    CHECK(m.start == 1919);
-    setStart(m, -10, 7680);
-    CHECK(m.start == 0);
-    setStop(m, 9000, 7680);
-    CHECK(m.stop == -1);
-    CHECK(stopTick(m, 7680) == 7680);
-    m.start = 960;
-    setStop(m, 100, 7680);
-    CHECK(m.stop == 961);
-}
-
 TEST_CASE("tempo changes move between their neighbours, the first stays") {
     core::TimeMap m;
     m.setTempoBpm(1920, 140.0);

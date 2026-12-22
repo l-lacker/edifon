@@ -20,10 +20,6 @@ using namespace edifon::ui;
 
 namespace {
 
-void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
-    if (x1 > x0 && y1 > y0) dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), c);
-}
-
 // Colours of the editor, from the theme. Light themes get the same structure with less contrast lost.
 struct Inks {
     ImU32 whiteRow, blackRow, outsideKey, rowLine, octaveLine, barLine, beatLine, snapLine, outside;
@@ -100,7 +96,7 @@ void paintCorner(ImDrawList* dl, const PaintFrame& f) {
 }
 
 void paintRuler(ImDrawList* dl, const PaintFrame& f) {
-    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, *f.meter, f.patternLength, true, f.playPos);
+    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, *f.meter, f.patternLength, f.showPlay, f.playPos);
     if (f.stepCursor >= 0) {
         // the cursor of step entry: a blue flag pointing down at where the next note goes
         const Theme& t = theme();

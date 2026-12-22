@@ -1,5 +1,5 @@
 @title = Piano roll
-@keywords = notes, draw, erase, select, snap, velocity, grid, keyboard, lane, controller, key, scale, chord, major, minor
+@keywords = notes, draw, erase, select, snap, velocity, grid, keyboard, lane, controller, key, scale, chord, major, minor, ruler, start marker, stop marker, loop
 
 The Piano roll is where the notes of one channel in one pattern are written. Keys run up the left side like a piano, time runs across, and a note is a bar. The other channels show faintly behind. Press [F7] to show or hide the window.
 
@@ -46,6 +46,16 @@ Choose a key, for example C major or A minor, and turn on Stay in key: every not
 # Working with notes
 
 Left button draws and moves; right button erases. Shift and a drag makes copies instead of moving. Click on the piano keys to hear a key; with the typing keyboard on, held keys light on the piano. Click on the ruler at the top to move the play position. Right-click the grid for **Paste here**, **Select all** and **Zoom to fit**.
+
+# The ruler: where the tune starts, stops and loops
+
+The green flag on the ruler is the start of the tune and the red one its stop: a phone plays from the first to the second. Drag a flag to move it. Notes outside the flags stay in the file and are not heard.
+
+A **loop** is a part that repeats while you work, for example two bars you are trying out. Hold Shift and drag along the ruler to mark it; the **Loop** button in the toolbar turns it on and off. Drag its ends in the lower half of the ruler, or press Shift and click to remove it. The loop is kept in a project and is not written into a ringtone.
+
+Right-click the ruler for all of this as a menu: **Start the tune here**, **Stop the tune here**, **Loop from here**, **Loop to here**, **Loop this bar**. **Type a place** sets any of them exactly, as bar, beat and tick (3:2:120) or as a time (1500 ms); a double click on a flag does the same. The ruler of the [[playlist]] works the same way.
+
+A pattern that the playlist plays several times shows the flags and the loop where its first clip lies, or the clip that is playing.
 
 In the lane under the grid, a velocity lane has one bar for each note: drag across the bars to set how hard the notes are played, 1 to 127. A controller lane draws a curve with the left button and removes points with the right.
 

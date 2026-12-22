@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "app/tr.h"
+#include "app/windows/markers/song_ruler.h"
 #include "app/windows/playlist/arrange_model.h"
 #include "app/windows/playlist/arrange_view.h"
 #include "core/model/edit.h"
@@ -44,7 +45,7 @@ const double kMaxPxPerTick100 = 0.5;
 const float kMinRow100 = 24.0f;
 const float kMaxRow100 = 96.0f;
 
-enum class DragKind { None, Move, Resize, Trim, Paint, Erase, Rect, Pan, Seek, StartMarker, StopMarker, Headers, Tempo };
+enum class DragKind { None, Move, Resize, Trim, Paint, Erase, Rect, Pan, Headers, Tempo };
 
 struct Drag {
     DragKind kind = DragKind::None;
@@ -126,6 +127,7 @@ struct State {
     char patternText[96] = {0};
     bool openPatternRename = false;
     bool focusPianoRoll = false;
+    markers::RulerState ruler;
     TempoEdit tempoEdit;
     MeterEdit meterEdit;
     TempoMenu tempoMenu;
@@ -737,6 +739,10 @@ void shortcuts(State& st, const Ctx& c) {
     if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) return;
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
+    if (st.ruler.gesture) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) markers::abandonRuler(*c.app, st.ruler);
+        return;
+    }
     if (st.drag.kind != DragKind::None) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) abandonDrag(st, *c.app);
         return;
@@ -1152,63 +1158,15 @@ void editor(State& st, Ctx c) {
     int hoverRow = -1;
     const char* rowsHintText = nullptr;
 
-    // the ruler: the play position and the start and stop flags
-    const Tick stopAt = arrange::stopTick(c.song->markers, c.songLength);
-    int hotMarker = 0;
-    ImGui::SetCursorScreenPos(L.ruler.Min);
-    ImGui::InvisibleButton("##ruler", L.ruler.GetSize());
-    const bool rulerHovered = ImGui::IsItemHovered();
+    // the ruler: the play position, the start and stop flags and the loop
     {
-        const float sx = ta.xPixel((double)c.song->markers.start), ex = ta.xPixel((double)stopAt);
-        const float grab = (float)px(6.0f);
-        int near = 0;
-        if (std::fabs(p.mouse.x - (sx + px(4.0f))) <= grab) near = 1;
-        else if (std::fabs(p.mouse.x - (ex - px(4.0f))) <= grab) near = 2;
-        if (ImGui::IsItemActivated()) {
-            st.drag = Drag();
-            if (near == 1 || near == 2) {
-                st.drag.kind = near == 1 ? DragKind::StartMarker : DragKind::StopMarker;
-                app.doc.beginGesture(near == 1 ? "Move start marker" : "Move stop marker");
-                st.drag.gesture = true;
-            } else {
-                st.drag.kind = DragKind::Seek;
-                app.view.songMode = true;  // the ruler of the playlist is the song's: a click there plays the song
-            }
-        }
-        if (ImGui::IsItemActive()) {
-            Tick tick = p.alt ? (Tick)std::floor(p.tick) : c.snapper.nearest(p.tick);
-            if (tick < 0) tick = 0;
-            if (st.drag.kind == DragKind::Seek) app.player.seek(p.alt ? tick : std::max<Tick>(0, c.snapper.floor(p.tick)));
-            else if (st.drag.kind == DragKind::StartMarker || st.drag.kind == DragKind::StopMarker) {
-                const bool start = st.drag.kind == DragKind::StartMarker;
-                const Tick len = c.songLength;
-                core::Markers m = c.song->markers;
-                if (start) arrange::setStart(m, tick, len);
-                else arrange::setStop(m, tick, len);
-                if (m.start != c.song->markers.start || m.stop != c.song->markers.stop || !st.drag.changed) {
-                    app.doc.gestureEdit([&](core::Song& s) { s.markers.start = m.start; s.markers.stop = m.stop; });
-                    st.revision = app.doc.revision();
-                    st.drag.changed = st.drag.changed || m.start != c.song->markers.start || m.stop != c.song->markers.stop;
-                }
-                hotMarker = start ? 1 : 2;
-            }
-        }
-        if (ImGui::IsItemDeactivated()) {
-            if (st.drag.gesture) {
-                if (st.drag.changed) app.doc.endGesture();
-                else app.doc.cancelGesture();
-                st.revision = app.doc.revision();
-            }
-            st.drag = Drag();
-        }
-        if (rulerHovered && st.drag.kind == DragKind::None) {
-            hotMarker = near;
-            if (near != 0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-        }
-        if (near == 1) hint(TR("The start marker: a phone starts playing here. Drag it to move it"));
-        else if (near == 2) hint(TR("The stop marker: a phone stops here. Drag it to move it"));
-        else if (app.view.songMode) hint(TR("Click or drag to move the play position. A phone plays between the two flags"));
-        else hint(TR("Press Song in the toolbar to play the arrangement. A click here does that too"));
+        markers::RulerInput in;
+        in.rect = L.ruler;
+        in.time = &ta;
+        in.snapper = &c.snapper;
+        in.songLength = c.songLength;
+        in.songRuler = true;
+        if (markers::ruler(app, st.ruler, in)) st.revision = app.doc.revision();
     }
 
     // the tempo lane: tempo changes as flags, meter changes beside them
@@ -1441,14 +1399,14 @@ void editor(State& st, Ctx c) {
     f.rect = st.drag.kind == DragKind::Rect && st.drag.moved;
     f.rectA = st.drag.pressMouse;
     f.rectB = p.mouse;
-    f.hotMarker = hotMarker;
     f.hotTempo = hotTempo;
     f.hotMeter = hotMeter;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     arrange::paintRows(dl, f);
     arrange::paintHeaders(dl, f);
     ui::paintRuler(dl, L.ruler.Min, L.ruler.Max, ta, c.meter, c.songLength, app.view.songMode, app.player.position());
-    arrange::paintMarkers(dl, f);
+    markers::paintMarkers(dl, L.ruler, ta, c.song->markers, c.songLength, 0, app.view.loop, st.ruler.hot);
+    markers::paintLoopOnGrid(dl, L.rows, ta, c.song->markers, 0, app.view.loop);
     arrange::paintTempo(dl, f);
     arrange::paintLanes(dl, f);
     drawShaded(dl, L.corner.Min, L.corner.Max, lighten(t.c.panel, 0.04f), darken(t.c.panel, 0.05f), 0.0f);
@@ -1463,7 +1421,7 @@ void editor(State& st, Ctx c) {
     Icon badge = Icon::None;
     const DragKind k = st.drag.kind;
     if (k == DragKind::Move || k == DragKind::Pan) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-    else if (k == DragKind::Resize || k == DragKind::Trim || k == DragKind::StartMarker || k == DragKind::StopMarker) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    else if (k == DragKind::Resize || k == DragKind::Trim) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     else if (k == DragKind::Erase) badge = Icon::Eraser;
     else if (k == DragKind::Paint) badge = Icon::Brush;
     else if (k == DragKind::None && rowsHovered) {
@@ -1496,6 +1454,7 @@ void playlistWindow(App& app, bool* open) {
     const bool visible = beginWindow(WindowTitle("Playlist", "playlist"), open, flags);
     if (!visible) {
         if (st.drag.kind != DragKind::None) abandonDrag(st, app);
+        markers::abandonRuler(app, st.ruler);
         ImGui::End();
         return;
     }

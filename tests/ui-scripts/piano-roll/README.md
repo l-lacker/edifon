@@ -22,3 +22,4 @@ The coordinates assume 1280x800 at scale 1; look.txt also works with `--theme si
 | zoom_fit.txt | Zoom to fit from the menu and Ctrl+F |
 | tools_scale150.txt | Ctrl+Q and the Quantize box; with --scale 1.5 the tool row wraps |
 | look.txt | the window at rest, for judging themes and scales |
+| markers.txt | run with `--windows pianoroll`: a loop marked on the ruler, the markers' menu, a stop typed as 2:4, the box of the TIME display |

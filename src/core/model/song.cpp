@@ -137,6 +137,15 @@ Tick patternLength(const Song& song, int index) {
     return bars * bar;
 }
 
+bool patternPlace(const Song& song, int pattern, Tick* start) {
+    const Clip* first = nullptr;
+    for (const Clip& c : song.playlist)
+        if (c.pattern == pattern && (first == nullptr || c.start < first->start)) first = &c;
+    if (first == nullptr) return false;
+    *start = first->start - first->offset;
+    return true;
+}
+
 Tick songLength(const Song& song) {
     Tick end = 0;
     for (const Clip& c : song.playlist) {

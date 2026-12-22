@@ -11,9 +11,9 @@ The toolbar runs along the top of the window. Point at any part of it to read wh
 | Record | turns red when armed; plays the pattern and writes what you play on the typing or MIDI keyboard into it. See [[keyboard]] |
 | Typing keyboard | switches the typing keyboard on: the Z and Q rows then play notes; [Page Up] and [Page Down] change the octave |
 | Pattern, Song | two latching buttons: play the pattern you edit, or the whole tune as arranged in the playlist |
-| Loop | in song mode, start again at the end instead of stopping |
+| Loop | repeat the loop marked on a ruler, or the whole tune when none is marked |
 | Metronome | a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune |
-| TIME | the play position in minutes, seconds and thousandths of a second |
+| TIME | the play position in minutes, seconds and thousandths of a second. Click it to type a place, to show bars and beats, or to listen slower, faster, higher or lower; see [[playing]] |
 | TEMPO | beats per minute at the start of the tune. Drag up or down, or turn the mouse wheel over it. For a ringtone you opened, the tempo was found from its notes; see [[tempo]] |
 | The chip button | the chip the tune is written for; click it to choose another. See [[chipchooser]] |
 | The problems light | green, amber or red, with the number of problems in words when there is room; click to open the [[problems|Problems window]] |

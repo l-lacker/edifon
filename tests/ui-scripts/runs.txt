@@ -66,6 +66,7 @@ patterns/ru.txt : --size 1280x800 --lang ru --demo ; EDIFON_PATTERNIZE_DEMO=1
 patterns/* : --size 1280x800 --demo ; EDIFON_PATTERNIZE_DEMO=1
 
 piano-roll/key_chords.txt : --size 1280x800 --demo --windows pianoroll
+piano-roll/markers.txt : --size 1280x800 --demo --windows pianoroll
 piano-roll/tools_scale150.txt : --size 1280x800 --scale 1.5 --theme silver --demo
 piano-roll/look.txt : --size 1280x800 --scale 1.5 --theme silver --demo
 piano-roll/* : --size 1280x800 --demo

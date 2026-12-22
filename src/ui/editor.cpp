@@ -12,13 +12,9 @@
 
 namespace edifon::ui {
 
-namespace {
-
 void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
     if (x1 > x0 && y1 > y0) dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), c);
 }
-
-}  // namespace
 
 // --- keyboards ---------------------------------------------------------------------------------------------------
 

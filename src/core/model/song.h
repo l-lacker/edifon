@@ -260,5 +260,8 @@ std::vector<FlatChannel> flattenPattern(const Song& song, int pattern);
 
 // The length a pattern plays for: its own length, or its contents rounded up to a bar (at least one bar).
 Tick patternLength(const Song& song, int pattern);
+// Where a pattern lies in the song: *start is the time of its tick 0 at its first clip (below 0 when that clip begins
+// inside the pattern). False when the playlist does not play it.
+bool patternPlace(const Song& song, int pattern, Tick* start);
 
 }  // namespace edifon::core

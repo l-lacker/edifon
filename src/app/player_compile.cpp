@@ -85,17 +85,91 @@ int voicesAllowed(const core::Song& song) {
     return l.fmVoices > 0 ? l.fmVoices : 0;
 }
 
-PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick, bool smaf) {
+PlayRange playRange(const core::Song& song, bool songMode, int pattern, bool loop) {
+    PlayRange r;
+    const core::Markers& m = song.markers;
+    core::Tick shift = 0;  // from the song's time to the pattern's
+    const bool placed = songMode || core::patternPlace(song, pattern, &shift);
+    if (loop && placed && m.loopStart >= 0 && m.loopEnd > m.loopStart) {
+        const core::Tick length = songMode ? core::songLength(song) : core::patternLength(song, pattern);
+        const core::Tick a = std::max<core::Tick>(0, m.loopStart - shift), b = std::min(length, m.loopEnd - shift);
+        if (a < b) {
+            r.start = a;
+            r.stop = b;
+            r.region = true;
+            return r;
+        }
+    }
+    if (songMode) {
+        r.start = std::max<core::Tick>(0, m.start);
+        r.stop = m.stop;
+    }
+    return r;
+}
+
+core::Song songEndingAt(const core::Song& song, core::Tick tick) {
+    core::Song s = song;
+    s.playlist.clear();
+    for (core::Clip c : song.playlist) {
+        if (c.start >= tick) continue;
+        const core::Tick whole = core::patternLength(song, c.pattern);
+        const core::Tick len = c.length > 0 ? c.length : (whole > c.offset ? whole - c.offset : 0);
+        c.length = std::min(len, tick - c.start);
+        if (c.length > 0) s.playlist.push_back(c);
+    }
+    if (s.markers.stop > tick) s.markers.stop = -1;
+    return s;
+}
+
+PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick, bool smaf, bool loop, bool seeks) {
     PlaybackProgram p;
     p.song = songAsPlayed(song, songMode, pattern);
-    p.length = core::songLength(p.song);
-    if (fromTick < 0) fromTick = 0;
-    if (fromTick >= p.length) fromTick = 0;
-    p.fromTick = fromTick;
+    const core::Tick total = core::songLength(p.song);
+    PlayRange range = playRange(song, songMode, pattern, loop);
+    const bool phrase = song.target.phrase != 0;
+    if (phrase && !range.region) range = PlayRange();  // the markers of a phrase are the phrase interface's own
+    if (range.stop < 0 || range.stop > total) range.stop = total;
+    if (range.start >= range.stop) {
+        range.start = 0;
+        range.stop = total;
+    }
+    core::Tick start = range.start, stop = range.stop;
+    p.loopTick = range.start;
+    p.startTick = fromTick;
+    if (fromTick < 0 || fromTick >= total || (range.region && fromTick >= stop)) {
+        p.startTick = range.start;
+    } else if (fromTick < start) {
+        start = fromTick;
+        p.restarts = true;
+    } else if (fromTick >= stop) {
+        start = fromTick;
+        stop = total;
+        p.restarts = true;
+    }
+    if (!seeks && p.startTick > start) {
+        start = p.startTick;
+        p.restarts = true;
+    }
+    p.length = stop;
+    p.fromTick = start;
     p.ma7 = song.target.chip == core::Chip::MA7;
-    const core::Song cut = songStartingAt(p.song, fromTick);
+    // a SMAF file names the range by its own markers, which the engine follows: what sounds before it still sets the
+    // channels, and a tune as it was opened stays the very file it was
+    const core::Markers& m = p.song.markers;
+    const bool marked = seeks && smaf && !phrase;
+    core::Song cut = p.song;
+    if (marked) {
+        if (start != m.start || stop != (m.stop < 0 || m.stop > total ? total : m.stop)) {
+            cut.markers.start = start;
+            cut.markers.stop = stop < total ? stop : -1;
+        }
+    } else {
+        if (stop < total) cut = songEndingAt(cut, stop);
+        if (start > 0) cut = songStartingAt(cut, start);
+        else cut.markers.start = 0;
+    }
     for (const core::FlatChannel& c : core::flatten(cut)) p.notes += (int)c.notes.size();
-    if (smaf && song.target.phrase != 0) {
+    if (smaf && phrase) {
         // a phrase plays as a phrase, through the MA-5's phrase interface (the engines refuse it as SMAF)
         if (compilePhrase(cut, &p.bytes, &p.fallback)) {
             p.kind = engine::FileKind::Phrase;
@@ -109,6 +183,11 @@ PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pa
             return p;
         }
         p.bytes.clear();
+    }
+    if (marked) {  // the engine's MIDI player knows no markers
+        if (stop < total) cut = songEndingAt(cut, stop);
+        cut.markers = core::Markers();
+        cut = songStartingAt(cut, start);
     }
     core::SmfExportOptions o;
     o.format = 1;

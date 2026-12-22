@@ -13,6 +13,7 @@
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/first_steps_card.h"
+#include "app/windows/markers/marker_model.h"
 #include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
@@ -499,9 +500,55 @@ void menuBar(App& a, bool* quit) {
 }
 
 void formatPosition(const App& a, char* out, std::size_t size) {
+    if (settings().positionInBars && a.haveDocument) {
+        std::snprintf(out, size, "%s", markers::placeText(a.doc.song().time, a.player.position()).c_str());
+        return;
+    }
     const std::int64_t us = a.haveDocument ? a.doc.song().time.ticksToMicros(a.player.position()) : 0;
     const std::int64_t ms = us / 1000;
     std::snprintf(out, size, "%d:%02d.%03d", (int)(ms / 60000), (int)(ms / 1000 % 60), (int)(ms % 1000));
+}
+
+// The box of the position display: a place typed, and how the tune is heard.
+void listeningBox(App& a) {
+    static char s_place[32] = {0};
+    if (!ImGui::BeginPopup("##listening")) return;
+    const core::TimeMap& time = a.doc.song().time;
+    label(TR("Go to"));
+    if (ImGui::IsWindowAppearing()) {
+        std::snprintf(s_place, sizeof s_place, "%s", markers::placeText(time, a.player.position()).c_str());
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(px(140));
+    const bool enter = ImGui::InputText("##place", s_place, sizeof s_place, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    hint(TR("Bar, beat and tick: 3:2:120, or only 3. A time will do too: 1500 ms or 1.5 s"));
+    core::Tick at = 0;
+    const bool valid = markers::parsePlace(time, s_place, &at);
+    if (!valid) {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme().c.bad);
+        ImGui::TextUnformatted(TR("Write it as 3:2:120, or as 1500 ms."));
+        ImGui::PopStyleColor();
+    }
+    if (enter && valid) {
+        a.player.seek(at);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::Checkbox(TR("Show bars and beats"), &settings().positionInBars);
+    hint(TR("The display shows bar, beat and tick instead of minutes and seconds"));
+    ImGui::Separator();
+    label(TR("While listening"));
+    int tempo = a.player.listeningTempo(), key = a.player.listeningKey();
+    ImGui::SetNextItemWidth(px(140));
+    bool moved = ImGui::SliderInt(TR("Speed"), &tempo, 70, 130, "%d %%");
+    hint(TR("How fast the tune is heard. The tune itself does not change, and neither does its file"));
+    ImGui::SetNextItemWidth(px(140));
+    moved = ImGui::SliderInt(TR("Key"), &key, -12, 12, "%+d") || moved;
+    hint(TR("Semitones up or down while listening; the drums keep their sound. The tune itself does not change"));
+    if (moved) a.player.setListening(tempo, key);
+    ImGui::BeginDisabled(tempo == 100 && key == 0);
+    if (button(TR("As written"))) a.player.setListening(100, 0);
+    ImGui::EndDisabled();
+    ImGui::EndPopup();
 }
 
 // The toolbar in one or two rows. When one row cannot hold everything with its captions and the window buttons with
@@ -666,7 +713,7 @@ void toolbar(App& a) {
         hint(TR("Play the whole tune as arranged in the playlist"));
         ImGui::SameLine(0, px(4));
         toggleButton(TR("Loop"), &a.view.loop, ImVec2(0, t.rowHeight + px(2)));
-        hint(TR("Song mode: start again at the end instead of stopping"));
+        hint(TR("Play the marked loop again and again, or the whole tune when no loop is marked. Shift and drag along a ruler to mark one"));
         ImGui::SameLine(0, px(4));
         if (iconButton("##metronome", Icon::Metronome, settings().metronome)) settings().metronome = !settings().metronome;
         hint(TR("Metronome: a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune."));
@@ -675,8 +722,13 @@ void toolbar(App& a) {
         ImGui::SameLine(0, compact ? px(5) : px(10));
         char pos[32];
         formatPosition(a, pos, sizeof pos);
-        lcd("##time", pos, 86, captions ? TR("TIME") : nullptr);
-        hint(TR("Position in the tune: minutes, seconds, milliseconds"));
+        const bool altered = a.player.listeningTempo() != 100 || a.player.listeningKey() != 0;
+        lcd("##time", pos, 86, captions ? TR("TIME") : nullptr, altered ? t.c.warn : 0);
+        if (scriptItemsEnabled()) scriptItemLabel(ImGui::GetItemID(), "##time");
+        if (have && (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))) ImGui::OpenPopup("##listening");
+        hint(altered ? TR("The tune is heard at another speed or in another key than it is written in. Click to change that")
+                     : TR("Position in the tune. Click to type a place, or to listen at another speed or in another key"));
+        listeningBox(a);
         ImGui::SameLine(0, px(4));
         // While dragging, the display keeps the unrounded value: read back from the rounded song every frame, a slow
         // drag downwards (half a beat per pixel) rounded back up and never moved.

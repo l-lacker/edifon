@@ -2695,6 +2695,7 @@ On channel {0}, {1} volume, pan or expression {1#change that came|changes that c
 {0} {0#value|values} (volume, pan, voice or other) in force at the start of the range {0#was|were} carried to its first tick = {0} {0#значение|значения|значений} (громкость, панорама, голос и другие), действовавших в начале диапазона, {0#перенесено|перенесены|перенесено} на его первый тик
 Silence of {0} ms was added at the start ({1} {1#tick|ticks}) = В начало добавлена тишина в {0} мс ({1} {1#тик|тика|тиков})
 The last {0} ms fade out in {1} {1#step|steps} = Последние {0} мс затухают за {1} {1#шаг|шага|шагов}
+The pictures and words on the phone's screen keep their own times = Картинки и слова на экране телефона остаются на своих временах
 The tune plays at {0} percent of its speed: {1} tempo {1#entry|entries} changed = Мелодия играет со скоростью {0} процентов от прежней: изменено {1} {1#запись|записи|записей} темпа
 {0} {0#tempo|tempos} reached the limit of what a file can hold = {0} {0#темп|темпа|темпов} {0#достиг|достигли|достигли} предела того, что может хранить файл
 {0} {0#note|notes} of channel {1} moved by {2} {2#semitone|semitones} = {0} {0#нота|ноты|нот} канала {1} {0#сдвинута|сдвинуты|сдвинуто} на {2} {2#полутон|полутона|полутонов}

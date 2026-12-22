@@ -46,6 +46,10 @@ int moveEvent(GtrTrack& track, int sequence, int event, std::uint32_t tick);
 bool removeEvent(GtrTrack& track, int sequence, int event);
 // Gives an event another body (its command and time stay); false when the indices are wrong.
 bool setEventBody(GtrTrack& track, int sequence, int event, const std::vector<std::uint8_t>& body);
+// Keeps what the track shows from one time of the tune to another (toMs below 0: to its end) and lets it begin at 0. What
+// is on the screen at the cut stays there for the rest of its lifetime, and the origins and colours set before it hold.
+// A negative fromMs makes room before the track.
+void keepTimes(GtrTrack& track, double fromMs, double toMs);
 // Takes out pictures and bitmaps that no event shows any more.
 int removeUnusedPictures(GtrTrack& track);
 

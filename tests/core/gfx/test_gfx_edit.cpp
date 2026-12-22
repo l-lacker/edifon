@@ -322,3 +322,36 @@ TEST_CASE("gfx edit: removing an event between two far ones keeps the later one'
         if (c.command == 0x40) texts.push_back(c.tick);
     CHECK(texts == std::vector<std::uint32_t>{0, 20000, 30000});
 }
+
+TEST_CASE("gfx edit: a cut keeps what the screen shows in the range, and what is on it at the cut") {
+    GtrTrack t = newTrack(120, 130);
+    const int q = findSequence(t, 0x20);
+    REQUIRE(q >= 0);
+    TextSettings ts;
+    const auto add = [&](const char* words, std::uint32_t tick, std::uint32_t lasts) {
+        ts.utf8 = words;
+        ts.duration = lasts;
+        addEvent(t, q, tick, 0x40, textEventBody(t, ts, nullptr));
+    };
+    add("gone", 0, 10);
+    add("half", 15, 10);  // 1.5 s to 2.5 s
+    add("whole", 30, 10);
+    add("late", 45, 20);  // cut at its end
+    add("after", 70, 10);
+    const auto shown = [&](const GtrTrack& track) {
+        std::string s;
+        for (const GtrCommand& c : track.sequences[(std::size_t)q].events) {
+            DisplayInfo d;
+            if (readDisplay(c, &d)) s += std::string(d.text.begin(), d.text.end()) + " " + std::to_string(c.tick) + "+" + std::to_string(d.duration) + ";";
+        }
+        return s;
+    };
+    GtrTrack cut = t;
+    keepTimes(cut, 2000.0, 5000.0);
+    CHECK(shown(cut) == "half 0+5;whole 10+10;late 25+5;");
+    CHECK(shown(decodeGtr(encodeGtr(cut), nullptr)) == shown(cut));
+    GtrTrack later = t;
+    keepTimes(later, -3.0e6, -1.0);  // 50 minutes: longer than one delta can say
+    CHECK(shown(later) == "gone 30000+10;half 30015+10;whole 30030+10;late 30045+20;after 30070+10;");
+    CHECK(shown(decodeGtr(encodeGtr(later), nullptr)) == shown(later));
+}

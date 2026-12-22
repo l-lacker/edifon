@@ -67,6 +67,7 @@ English | [Русский](CHANGELOG.ru.md)
 
 - Starting without a file no longer tears the Browser from its place. If your layout is already damaged, use View, Reset
   the window layout.
+- Cutting the start or adding silence moves the pictures and words of the phone's screen with the notes.
 - A changed size of the sound buffer takes effect at the next playback, not after a restart.
 - The task bar shows the name of the tune.
 - The voice meter and the list of voices are no longer worked out again in every frame.

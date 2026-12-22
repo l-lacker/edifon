@@ -325,7 +325,9 @@ bool frameButton(const char* id, int kind, float width, float height) {
 // window has no system frame; the part of the bar that holds nothing is where it is grabbed and moved.
 void menuBar(App& a, bool* quit) {
     const Theme& t = theme();
-    if (frameTakeCaptionClick()) ImGui::ClosePopupToLevel(0, true);
+    // A press on the title bar closes an open menu, as one anywhere else does. A dialog that asks something stays, and
+    // most of the time there is nothing open at all.
+    if (frameTakeCaptionClick()) ImGui::ClosePopupsExceptModals();
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(8), px(7)));
     const bool open = ImGui::BeginMainMenuBar();
     ImGui::PopStyleVar();

@@ -14,13 +14,13 @@
 //                         the mouse goes to the control with that label or id, from the frame drawn last
 //                         (ui/script_items.h: "Export...", "play", "Settings...@2"); one not found is named on
 //                         standard error and the line is skipped; dump-items <file.txt> writes every label found;
+//                         titlebar: a press on the window's own title bar; titlebar-dblclick: a double click there
 //                         move-in <fx> <fy> <label> goes to a point inside the item (0 0 its top left, 1 1 its
 //                         bottom right), for a drag in a grid or a wave
 //                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
 //                       down, home, end, ctrl, shift, alt)
-//   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D: only for runs that
-//                       are unattended (--shot, --script or --hidden); they also fall back to it by themselves when
-//                       Direct3D cannot start or the device stays lost
+//   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D; the program also
+//                       falls back to it by itself when Direct3D cannot start
 //   --compare-renderers <folder>  with --shot on a display: save the frame drawn by Direct3D and by the software
 //                       renderer in the folder (direct3d.png, software.png) and print how far they differ
 //   --hidden            do not show the window
@@ -52,6 +52,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -122,6 +123,9 @@ bool g_captionClicked = false;
 bool g_windowActive = true;
 float g_frameScale = 1.0f;  // for the width of the resize border
 std::vector<std::string> g_droppedFiles;
+const UINT_PTR kModalTimer = 1;
+bool g_inFrame = false;               // a frame is being drawn: a window message it causes must not start another
+std::function<void()> g_modalFrame;   // draws one frame from inside Windows' own message loops
 bool g_closeRequested = false;  // the user asked to close the window: the shell decides (unsaved changes)
 
 Options parseOptions() {
@@ -267,7 +271,11 @@ void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
             io.AddKeyEvent(k, true);
             st.releaseKeys.push_back(std::make_pair(frame + 1, k));
         } else if (l.command == "text") io.AddInputCharactersUTF8(l.rest.c_str());
-        else if (l.command == "shot") st.shots.push_back(l.rest);
+        else if (l.command == "titlebar") SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        else if (l.command == "titlebar-dblclick") {
+            SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            SendMessageW(g_hwnd, WM_SYSCOMMAND, IsZoomed(g_hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
+        } else if (l.command == "shot") st.shots.push_back(l.rest);
         else if (l.command == "dump-items") edifon::ui::dumpScriptItems(l.rest);
         else if (l.command == "move-in" && l.args.size() >= 3) {
             // move-in <fx> <fy> <label>: a point inside the item, for a drag in a grid or a wave
@@ -332,14 +340,76 @@ void destroyDevice() {
     if (g_d3d != nullptr) { g_d3d->Release(); g_d3d = nullptr; }
 }
 
+// Gives the device the window's size again. A reset fails while the device is lost (a locked screen, a remote session
+// taking over): recoverDevice tries again.
 void resetDevice() {
     ImGui_ImplDX9_InvalidateDeviceObjects();
-    const HRESULT hr = g_device->Reset(&g_present);
-    if (hr == D3DERR_INVALIDCALL) IM_ASSERT(0);
-    // A reset fails while the device is lost (a locked screen, a remote session taking over): try again once
-    // TestCooperativeLevel says it can be reset.
-    if (FAILED(hr)) g_deviceLost = true;
-    ImGui_ImplDX9_CreateDeviceObjects();
+    g_deviceLost = FAILED(g_device->Reset(&g_present));
+    if (!g_deviceLost) ImGui_ImplDX9_CreateDeviceObjects();
+}
+
+// From here on the frames are drawn in memory, and shown with GDI where there is somebody to see them. The textures
+// of the device are made again.
+void switchToSoftware() {
+    ImGui_ImplDX9_Shutdown();
+    destroyDevice();
+    g_soft.init();
+    g_useSoft = true;
+    g_deviceLost = false;
+}
+
+int g_failedResets = 0;
+
+// A lost device: waits for it, resets it, and makes a new one when it cannot be reset (a driver that was updated or
+// restarted, a graphics card that went away). Without any device the software renderer takes over. True when frames
+// can be drawn.
+bool recoverDevice(HWND hwnd) {
+    const HRESULT hr = g_device->TestCooperativeLevel();
+    if (hr == D3DERR_DEVICELOST) return false;  // still away
+    if (hr == D3DERR_DEVICENOTRESET || hr == D3D_OK) {
+        resetDevice();
+        if (!g_deviceLost) {
+            g_failedResets = 0;
+            return true;
+        }
+        if (++g_failedResets < 20) return false;
+    }
+    g_failedResets = 0;
+    const D3DPRESENT_PARAMETERS size = g_present;
+    ImGui_ImplDX9_Shutdown();
+    destroyDevice();
+    if (createDevice(hwnd)) {
+        ImGui_ImplDX9_Init(g_device);
+        g_deviceLost = false;
+        if (size.BackBufferWidth != 0) g_present = size;
+        return true;
+    }
+    destroyDevice();
+    g_soft.init();
+    g_useSoft = true;
+    g_deviceLost = false;
+    return true;
+}
+
+// Shows the software renderer's picture in the window.
+void presentSoft(HWND hwnd) {
+    const int w = g_soft.width(), h = g_soft.height();
+    if (w <= 0 || h <= 0) return;
+    struct { BITMAPINFOHEADER head; DWORD masks[3]; } info;
+    ZeroMemory(&info, sizeof info);
+    info.head.biSize = sizeof info.head;
+    info.head.biWidth = w;
+    info.head.biHeight = -h;  // from the top down
+    info.head.biPlanes = 1;
+    info.head.biBitCount = 32;
+    info.head.biCompression = BI_BITFIELDS;
+    info.masks[0] = 0x000000FF;  // red first in memory
+    info.masks[1] = 0x0000FF00;
+    info.masks[2] = 0x00FF0000;
+    HDC dc = GetDC(hwnd);
+    if (dc == nullptr) return;
+    SetDIBitsToDevice(dc, 0, 0, (DWORD)w, (DWORD)h, 0, 0, 0, (UINT)h, g_soft.pixels(), (const BITMAPINFO*)&info, DIB_RGB_COLORS);
+    ReleaseDC(hwnd, dc);
 }
 
 // What was just drawn (the back buffer) as 3 bytes a pixel, or nothing.
@@ -556,6 +626,24 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) return true;
     switch (msg) {
+        // While the window is moved or resized (or its title bar is only held) Windows runs its own message loop: the
+        // frames are drawn from a timer then, so that the playhead and the meters go on.
+        case WM_ENTERSIZEMOVE:
+            SetTimer(hwnd, kModalTimer, 15, nullptr);
+            return 0;
+        case WM_EXITSIZEMOVE:
+            KillTimer(hwnd, kModalTimer);
+            g_wakeFrames = 3;
+            return 0;
+        case WM_TIMER:
+            if (wParam == kModalTimer) {
+                if (g_modalFrame && !g_inFrame) g_modalFrame();
+                return 0;
+            }
+            break;
+        case WM_PAINT:
+            g_wakeFrames = g_wakeFrames < 2 ? 2 : g_wakeFrames;  // uncovered: draw it again (DefWindowProc validates it)
+            break;
         case WM_SIZE:
             if (wParam == SIZE_MINIMIZED) return 0;
             g_resizeWidth = (UINT)LOWORD(lParam);
@@ -716,22 +804,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     keepShadow(hwnd);
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
-    if (options.software && !automated) std::fprintf(stderr, "edifon: --software is only for runs with --shot, --script or --hidden; a window is drawn by Direct3D\n");
-    g_useSoft = options.software && automated;
+    g_useSoft = options.software;
     if (!g_useSoft && !createDevice(hwnd)) {
         destroyDevice();
-        if (automated) {
-            // nobody is there to read a box; a locked or disconnected session has no Direct3D device to give: the
-            // pictures are drawn in memory instead
-            std::fprintf(stderr, "edifon: Direct3D 9 could not be started (CreateDevice 0x%08lX; the session may be locked or disconnected); drawing with the software renderer\n", (unsigned long)g_createResult);
-            g_useSoft = true;
-        } else {
-            MessageBoxW(hwnd, L"Direct3D 9 could not be started on this computer.", L"Edifon", MB_OK | MB_ICONERROR);
-            return 1;
-        }
+        // A locked or disconnected session, a virtual machine or a broken display driver has no Direct3D device to
+        // give: the frames are drawn in memory instead, which is slower and looks the same.
+        std::fprintf(stderr, "edifon: Direct3D 9 could not be started (CreateDevice 0x%08lX; the session may be locked or disconnected); drawing with the software renderer\n", (unsigned long)g_createResult);
+        g_useSoft = true;
     }
     DragAcceptFiles(hwnd, TRUE);
-    if (!options.hidden && !g_useSoft) {
+    if (!options.hidden && !(automated && g_useSoft)) {
         ShowWindow(hwnd, shot ? SW_SHOWNOACTIVATE : (settings.windowMaximized ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT));
         UpdateWindow(hwnd);
     }
@@ -784,46 +866,26 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     g_wakeFrames = 3;
     std::int64_t lastPresent = edifon::platform::monotonicMicros();
     int lostWaits = 0;  // how long the display has been gone, in waits of 10 ms
-    while (!done) {
-        // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
-        if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-            if (msg.message == WM_QUIT) done = true;
-            g_wakeFrames = 40;
-        }
-        if (done) break;
-
-        if (g_deviceLost && !g_useSoft) {
-            const HRESULT hr = g_device->TestCooperativeLevel();
-            if (hr == D3DERR_DEVICELOST) {
-                // The screen is locked, the session disconnected or the display asleep. A person's window waits for
-                // them to come back; a run without a person would wait for ever, so it gives up after five seconds.
-                if (automated && ++lostWaits > 500) {
-                    // the pictures are drawn in memory from here on; the textures of the lost device are made again
-                    std::fprintf(stderr, "edifon: the display is not available (the session may be locked or disconnected); drawing with the software renderer\n");
-                    ImGui_ImplDX9_Shutdown();
-                    destroyDevice();
-                    g_soft.init();
-                    g_useSoft = true;
-                    g_deviceLost = false;
-                    continue;
-                }
+    // Draws one frame. -1: nothing was drawn (the device is away); above 0: the program ends with that code.
+    auto drawFrameNow = [&]() -> int {
+        if (g_deviceLost && !g_useSoft && !recoverDevice(hwnd)) {
+            // The screen is locked, the session disconnected or the display asleep. A person's window waits for
+            // them to come back; a run without a person would wait for ever, so it gives up after five seconds.
+            if (automated && ++lostWaits > 500) {
+                std::fprintf(stderr, "edifon: the display is not available (the session may be locked or disconnected); drawing with the software renderer\n");
+                switchToSoftware();
+            } else {
                 Sleep(10);
-                continue;
             }
-            lostWaits = 0;
-            if (hr == D3DERR_DEVICENOTRESET) resetDevice();
-            g_deviceLost = false;
+            return -1;
         }
-        if (g_useSoft) g_resizeWidth = g_resizeHeight = 0;
+        lostWaits = 0;
         if (g_resizeWidth != 0 && g_resizeHeight != 0) {
             g_present.BackBufferWidth = g_resizeWidth;
             g_present.BackBufferHeight = g_resizeHeight;
             g_resizeWidth = g_resizeHeight = 0;
-            resetDevice();
+            if (!g_useSoft) resetDevice();
+            if (g_deviceLost) return -1;
         }
         if (g_pendingDpiScale > 0.0f) {
             if (options.scale <= 0.0f) scale = g_pendingDpiScale;
@@ -851,10 +913,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         const ImVec4 clear = ImGui::ColorConvertU32ToFloat4(edifon::ui::theme().c.workspace);
         const bool lastFrame = shot && frame + 1 >= options.frames;
         if (g_useSoft) {
-            // only the frames that are saved are rasterised; the others still answer the texture requests
+            // an unattended run rasterises only the frames that are saved; the others still answer the texture requests
             ImGui::Render();
             ImDrawData* data = ImGui::GetDrawData();
-            if (!script.shots.empty() || lastFrame) {
+            if (!script.shots.empty() || lastFrame || !automated) {
                 g_soft.resize((int)data->DisplaySize.x, (int)data->DisplaySize.y);
                 g_soft.clear((std::uint8_t)(clear.x * 255.0f), (std::uint8_t)(clear.y * 255.0f), (std::uint8_t)(clear.z * 255.0f));
                 g_soft.render(data);
@@ -892,9 +954,35 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             }
         }
         if (!g_useSoft) {
-            const HRESULT result = g_device->Present(nullptr, nullptr, nullptr, nullptr);
-            if (result == D3DERR_DEVICELOST) g_deviceLost = true;
+            // lost, not reset yet, or an error inside the driver: recoverDevice finds out
+            if (FAILED(g_device->Present(nullptr, nullptr, nullptr, nullptr))) g_deviceLost = true;
+        } else if (!automated) {
+            presentSoft(hwnd);
         }
+        return 0;
+    };
+    auto drawFrame = [&]() -> int {
+        g_inFrame = true;
+        const int state = drawFrameNow();
+        g_inFrame = false;
+        return state;
+    };
+    if (!automated) g_modalFrame = [&]() { drawFrame(); };
+    while (!done) {
+        // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
+        if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            if (msg.message == WM_QUIT) done = true;
+            g_wakeFrames = 40;
+        }
+        if (done) break;
+
+        const int state = drawFrame();
+        if (state < 0) continue;
+        if (state > 0) return state;
         // Present waits for the display only where it can. A minimised window, a remote session or a driver that
         // ignores the interval returns at once, and while something plays the loop would take a whole core. Such
         // frames are held to about 125 a second, which a display with vertical sync never notices.
@@ -914,6 +1002,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         }
     }
 
+    g_modalFrame = nullptr;
     if (!automated) {
         // remember the look, the language and where the window stood
         WINDOWPLACEMENT wp;

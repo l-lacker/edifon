@@ -142,6 +142,7 @@ voice/narrow.txt : --size 720x1000 --demo
 voice/look.txt : --size 1280x1400 --demo --theme silver
 voice/* : --size 1280x1400 --demo
 
+walks/titlebar.txt : --size 1280x800 --demo
 walks/start.txt : --size 1280x800
 walks/open-given.txt : --size 1280x800 {ringtone}
 walks/road1.txt : --size 1280x800 ; EDIFON_EXPORT_FOLDER={tmp}

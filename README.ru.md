@@ -84,7 +84,9 @@ Edifon рассчитан на Windows XP SP3 и все более новые в
 Windows остаётся главной системой, но Edifon собирается и как обычная программа для Linux и macOS. Движки Yamaha
 существуют только для Windows, поэтому для звука нужен [Wine](https://www.winehq.org), который умеет запускать 32-битные
 программы. Без него можно всё, кроме прослушивания. Настройки лежат в `~/.config/edifon`, на macOS в
-`~/Library/Application Support/Edifon`. На настоящем Mac программу ещё никто не проверял. Подробности и сборка:
+`~/Library/Application Support/Edifon`. На странице [Releases](../../releases) лежат `.tar.gz` для Linux
+(распакуйте и запустите `bin/edifon`) и `.zip` для macOS (`Edifon.app`; он не подписан в Apple, поэтому первый раз
+открывайте его правой кнопкой, «Открыть»). На настоящем Mac программу ещё никто не проверял. Подробности и сборка:
 [docs/dev/linux-macos.md](docs/dev/linux-macos.md) (на английском).
 
 ### Звуковые движки

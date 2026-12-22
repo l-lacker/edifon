@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the user package of the XP-capable build: dist/Edifon-<version>/ and dist/Edifon-<version>.zip.
 
-Called by tools/dev/package.cmd after the build and the tests. Standard library only, except that the
+Called by tools/dev/package.cmd after the build and the tests, and on Linux by the workflow in .github. Standard library only, except that the
 compatibility audit it runs needs pefile. Steps:
 
   1. read the version, the toolchain root and the list of programs from the build folder
@@ -25,17 +25,16 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
-# (source relative to the repository or to the toolchain root, name in the package's licences folder)
+# (source relative to the repository, name in the package's licences folder)
 THIRD_PARTY_LICENCES = [
     ('LICENSE', 'Edifon.txt'),
     ('third_party/imgui/LICENSE.txt', 'Dear ImGui.txt'),
     ('third_party/miniaudio/LICENSE', 'miniaudio.txt'),
     ('third_party/stb/LICENSE', 'stb.txt'),
-]
-TOOLCHAIN_LICENCES = [  # code of these is linked statically into every program
-    ('licenses/winpthreads/COPYING', 'winpthreads (MinGW-w64).txt'),
-    ('licenses/mingw-w64/COPYING.MinGW-w64-runtime.txt', 'MinGW-w64 runtime.txt'),
-    ('licenses/gcc/COPYING.RUNTIME', 'GCC Runtime Library Exception.txt'),
+    # code of the toolchain is linked statically into every program
+    ('packaging/licences/winpthreads (MinGW-w64).txt', 'winpthreads (MinGW-w64).txt'),
+    ('packaging/licences/MinGW-w64 runtime.txt', 'MinGW-w64 runtime.txt'),
+    ('packaging/licences/GCC Runtime Library Exception.txt', 'GCC Runtime Library Exception.txt'),
 ]
 
 README = """Edifon {version}
@@ -162,7 +161,7 @@ def make_zip(dist, name, zpath):
             for f in sorted(files):
                 path = os.path.join(dirpath, f)
                 z.write(path, os.path.relpath(path, dist))
-    return "Python's zipfile (this Windows has neither tar.exe nor PowerShell)"
+    return "Python's zipfile (neither the tar.exe of Windows nor PowerShell is here)"
 
 
 def main(argv=None):
@@ -189,6 +188,8 @@ def main(argv=None):
 
     # The programs without their symbols (a quarter of their size; the minidumps of a crash do not use them).
     strip = os.path.join(cache.get('EDIFON_MINGW_ROOT', ''), 'bin', 'strip.exe')
+    if not os.path.exists(strip):
+        strip = cache.get('CMAKE_STRIP', '')
     shipped = []
     for _, f in programs:
         dest = os.path.join(out, os.path.basename(f))
@@ -223,12 +224,6 @@ def main(argv=None):
     os.makedirs(lic)
     for src, dst in THIRD_PARTY_LICENCES:
         shutil.copyfile(os.path.join(ROOT, src), os.path.join(lic, dst))
-    toolchain = cache.get('EDIFON_MINGW_ROOT', '')
-    for src, dst in TOOLCHAIN_LICENCES:
-        p = os.path.join(toolchain, src)
-        if not os.path.exists(p):
-            fail('licence text %s not found in the toolchain (EDIFON_MINGW_ROOT=%s)' % (src, toolchain))
-        shutil.copyfile(p, os.path.join(lic, dst))
 
     with open(os.path.join(out, 'README.txt'), 'w', newline='\r\n', encoding='utf-8') as fh:
         fh.write(README.format(version=version, engines='\n'.join(engine_lines), ma5=ENGINE_SOURCES['ma5'], ma7=ENGINE_SOURCES['ma7']))

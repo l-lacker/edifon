@@ -393,5 +393,5 @@ The owner decided on 2026-12-14:
 The preset `mingw-i686-release` also works on Linux with the distribution's cross compiler (Debian and Ubuntu:
 `g++-mingw-w64-i686-posix`); `.github/workflows/build.yml` builds that way. Its thread library is built for newer
 systems and imports `GetTickCount64`, which XP lacks: `src/platform/xp_compat.cpp` takes the place of that import.
-With it the audit passes for XP SP3 and Windows 7 SP1 (GCC 13, MinGW-w64 11 of Ubuntu 24.04). The licence texts that
-`tools/dev/package.py` puts into the package come from the folder of the mingw-builds toolchain.
+With it the audit passes for XP SP3 and Windows 7 SP1 (GCC 13, MinGW-w64 11 of Ubuntu 24.04). The licence texts
+of what a toolchain links into the programs are in `packaging/licences`; `tools/dev/package.py` works on Linux too.

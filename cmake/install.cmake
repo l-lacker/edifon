@@ -43,6 +43,9 @@ install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/README.md" "${C
 install(FILES "${CMAKE_SOURCE_DIR}/third_party/imgui/LICENSE.txt" DESTINATION "${licences}" RENAME LICENCE-imgui.txt)
 install(FILES "${CMAKE_SOURCE_DIR}/third_party/miniaudio/LICENSE" DESTINATION "${licences}" RENAME LICENCE-miniaudio.txt)
 install(FILES "${CMAKE_SOURCE_DIR}/third_party/stb/LICENSE" DESTINATION "${licences}" RENAME LICENCE-stb.txt)
+if(EDIFON_ENGINE_HOST)  # what the toolchain links into it
+  install(DIRECTORY "${CMAKE_SOURCE_DIR}/packaging/licences/" DESTINATION "${licences}")
+endif()
 if(EDIFON_SDL2_SOURCE)  # linked in
   install(FILES "${EDIFON_SDL2_SOURCE}/LICENSE.txt" DESTINATION "${licences}" RENAME LICENCE-SDL2.txt)
 endif()

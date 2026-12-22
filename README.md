@@ -82,7 +82,9 @@ the program if an `edifon.ini` is already there.
 Windows is the main system, but Edifon also builds as a native program for Linux and macOS. Yamaha's engines exist for
 Windows only, so for sound it needs a [Wine](https://www.winehq.org) that can run 32-bit programs. Without it everything
 works except listening. Settings are kept in `~/.config/edifon`, on macOS in `~/Library/Application Support/Edifon`.
-Nobody has tried it on a real Mac yet. Details and building: [docs/dev/linux-macos.md](docs/dev/linux-macos.md).
+The [Releases](../../releases) page has a `.tar.gz` for Linux (unpack it and start `bin/edifon`) and a `.zip` for macOS
+(`Edifon.app`; it is not signed by Apple, so the first start is a right click and Open). Nobody has tried it on a real
+Mac yet. Details and building: [docs/dev/linux-macos.md](docs/dev/linux-macos.md).
 
 ### The sound engines
 

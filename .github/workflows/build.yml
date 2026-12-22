@@ -25,6 +25,11 @@ jobs:
       - run: cmake --preset mingw-i686-release
       - run: cmake --build --preset mingw-i686-release
       - run: ctest --preset mingw-i686-release -R compat-audit
+      - run: python3 tools/dev/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edifon-windows-package
+          path: dist/*.zip
       - run: i686-w64-mingw32-strip build/mingw-i686-release/bin/*.exe
       - uses: actions/upload-artifact@v4
         with:

@@ -20,6 +20,9 @@ using namespace edifon::app;
 // does not have. The tests open no dialog.
 namespace edifon::app {
 void* frameNativeWindow() { return nullptr; }
+void frameSetTitle(const std::string&) {}
+bool frameIsVisible() { return false; }
+int frameKeyAt(unsigned) { return 0; }
 }
 
 namespace {

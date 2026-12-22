@@ -2,8 +2,6 @@
 // corpus (%EDIFON_CORPUS_DIR%, else the default folder of the reference material); without them the tests say so
 // and pass.
 #pragma once
-#include <windows.h>
-
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -14,30 +12,24 @@
 #include "engine/locate.h"
 #include "platform/file.h"
 #include "platform/path.h"
-#include "platform/win32_util.h"
+#include "system.h"
 
 namespace enginetest {
 
 using namespace edifon;
 using namespace edifon::engine;
 
-inline std::string env(const wchar_t* name) {
-    wchar_t buf[1024];
-    const DWORD n = GetEnvironmentVariableW(name, buf, 1024);
-    return n > 0 && n < 1024 ? platform::narrow(std::wstring(buf, n)) : std::string();
-}
-
-inline bool longTests() { return env(L"EDIFON_LONG_TESTS") == "1"; }
+using edifon::testing::longTests;
 
 inline std::string corpusDir() {
-    std::string d = env(L"EDIFON_CORPUS_DIR");
+    std::string d = edifon::testing::environment("EDIFON_CORPUS_DIR");
     if (d.empty()) d = "D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones";
     return platform::dirExists(d) ? d : std::string();
 }
 
 // The tests' source folder, from this file's own path.
 inline std::string dataFile(const char* name) {
-    return platform::join(platform::join(platform::dirName(platform::dirName(__FILE__)), "data\\engine"), name);
+    return platform::join(platform::join(platform::dirName(platform::dirName(__FILE__)), "data/engine"), name);
 }
 
 // Skips (returns false with a message) when the engine or the host program is missing.

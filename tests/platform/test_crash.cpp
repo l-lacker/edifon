@@ -1,8 +1,6 @@
 // The crash report: written for a made-up exception into a scratch folder, the hook called, no box.
 #include "doctest.h"
 
-#include <windows.h>
-
 #include <cctype>
 #include <string>
 #include <vector>
@@ -12,14 +10,19 @@
 #include "platform/file.h"
 #include "platform/path.h"
 #include "platform/process.h"
-#include "platform/win32_util.h"
+#include "system.h"
 
 using namespace edifon::platform;
 
 namespace {
 
+#if defined(_WIN32)
+const char kTests[] = "edifon_tests.exe";
 int g_hookCalls = 0;
 void countHook() { g_hookCalls++; }
+#else
+const char kTests[] = "edifon_tests";
+#endif
 
 std::string readText(const std::string& path) {
     std::vector<std::uint8_t> bytes;
@@ -29,8 +32,9 @@ std::string readText(const std::string& path) {
 
 }  // namespace
 
+#if defined(_WIN32)
 TEST_CASE("crash: the report names the version, the exception, the module and the place in it") {
-    const std::string folder = join(tempDir(), "edifon-crash-test-" + std::to_string(GetCurrentProcessId()));
+    const std::string folder = join(tempDir(), "edifon-crash-test-" + std::to_string(edifon::testing::processId()));
     g_hookCalls = 0;
     setCrashHook(countHook);
     // an address inside this program: the report must say which module it is in
@@ -58,23 +62,25 @@ TEST_CASE("crash: the report names the version, the exception, the module and th
         MESSAGE("no minidump: dbghelp.dll did not write one");
     }
 
-    DeleteFileW(widen(report).c_str());
-    DeleteFileW(widen(dump).c_str());
-    RemoveDirectoryW(widen(join(folder, "crashes")).c_str());
-    RemoveDirectoryW(widen(folder).c_str());
+    removeFile(report, nullptr);
+    removeFile(dump, nullptr);
+    removeDir(join(folder, "crashes"), nullptr);
+    removeDir(folder, nullptr);
 }
+#endif
 
 // A real crash, in a copy of this test program started with --edifon-crash: the handler must catch it, write the
 // report, run the hook, and end the process.
 TEST_CASE("crash: an access violation and an uncaught C++ exception in a child are reported") {
-    // stack: the stack is gone when the handler runs; two: two threads fault at once (one report, not a cut-off one)
-    const char* kinds[] = {"access", "throw", "stack", "two"};
+    // stack: the stack is gone when the handler runs; two: two threads fault at once (one report, not a cut-off one); thread: the stack
+    // of another thread is gone
+    const char* kinds[] = {"access", "throw", "stack", "two", "thread"};
     for (const char* kind : kinds) {
         INFO(kind);
-        const std::string folder = join(tempDir(), "edifon-crash-child-" + std::to_string(GetCurrentProcessId()) + "-" + kind);
+        const std::string folder = join(tempDir(), "edifon-crash-child-" + std::to_string(edifon::testing::processId()) + "-" + kind);
         std::string output, error;
         unsigned long code = 0;
-        REQUIRE_MESSAGE(runCapture(join(exeDirectory(), "edifon_tests.exe"), {"--edifon-crash", folder, kind}, ProcessOptions(), &output, &code, 30000, &error), error);
+        REQUIRE_MESSAGE(runCapture(join(exeDirectory(), kTests), {"--edifon-crash", folder, kind}, ProcessOptions(), &output, &code, 30000, &error), error);
         CHECK(code != 0);
         std::vector<DirEntry> entries;
         listDir(folder, &entries);
@@ -87,14 +93,18 @@ TEST_CASE("crash: an access violation and an uncaught C++ exception in a child a
                 const std::string text = readText(join(folder, e.name));
                 CHECK(text.find("Edifon crash-test") != std::string::npos);
                 if (std::string(kind) == "access" || std::string(kind) == "two") CHECK(text.find("access violation") != std::string::npos);
-                else if (std::string(kind) == "stack") CHECK(text.find("stack overflow") != std::string::npos);
+                else if (std::string(kind) == "stack" || std::string(kind) == "thread") CHECK(text.find("stack overflow") != std::string::npos);
                 else CHECK((text.find("std::terminate") != std::string::npos || text.find("C++ exception") != std::string::npos));
             } else if (e.name.size() > 4 && e.name.compare(e.name.size() - 4, 4, ".dmp") == 0) dumps++;
-            DeleteFileW(widen(join(folder, e.name)).c_str());
+            removeFile(join(folder, e.name), nullptr);
         }
-        RemoveDirectoryW(widen(folder).c_str());
+        removeDir(folder, nullptr);
         CHECK(reports == 1);
         CHECK(hook);
+#if defined(_WIN32)
         if (dumps != 1) MESSAGE("no minidump beside the report");
+#else
+        CHECK(dumps == 0);
+#endif
     }
 }

@@ -6,19 +6,18 @@
 #include "core/convert/smf_import.h"
 #include "core/smf/smf.h"
 #include "core/smf/smf_test_util.h"
-#include "platform/win32_util.h"
 
 using namespace edifon::core;
 
 TEST_CASE("patternize corpus: real tunes split into patterns and join again without a change of sound") {
-    const std::vector<std::wstring> files = smftest::corpusFiles();
+    const std::vector<std::string> files = smftest::corpusFiles();
     if (files.empty()) {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
     }
     std::size_t checked = 0, gained = 0, gainedApart = 0, patterns = 0, sections = 0, repeated = 0;
-    for (const std::wstring& path : files) {
-        const std::string name = edifon::platform::narrow(path);
+    for (const std::string& path : files) {
+        const std::string name = path;
         smftest::Bytes data;
         if (!smftest::readFileBytes(path, &data)) continue;
         const smf::File file = smf::read(ByteSpan(data));

@@ -1,6 +1,7 @@
 // The software renderer on draw lists made by hand: coverage by the top-left rule, shared edges drawn once, clipping,
 // blending, texture sampling and the texture requests of Dear ImGui.
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 

@@ -1,8 +1,6 @@
 // The player lets go of the engine files when asked (the setup dialog replaces them), and a seek during a count-in.
 #include "doctest.h"
 
-#include <windows.h>
-
 #include <functional>
 #include <memory>
 #include <string>
@@ -12,6 +10,7 @@
 #include "platform/file.h"
 #include "platform/path.h"
 #include "platform/time.h"
+#include "system.h"
 
 using namespace edifon;
 using namespace edifon::app;
@@ -22,10 +21,14 @@ bool haveEngine() { return !engine::findEngineFolder(engine::Chip::Ma5).empty() 
 
 // Whether a file could be renamed now: an open for DELETE fails while a handle that does not share it is held.
 bool canRename(const std::string& path) {
+#if !defined(_WIN32)
+    return platform::fileExists(path);  // nothing holds a file there
+#else
     HANDLE h = CreateFileW(platform::toWidePath(path).c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     CloseHandle(h);
     return true;
+#endif
 }
 
 }  // namespace
@@ -53,7 +56,9 @@ TEST_CASE("player: releaseEngines lets go of the engine files, and the keys soun
     p.noteOn(0, 72, 100);  // starts the live host, which holds the files
     REQUIRE(waitFor([&] { return p.stats().loudFrames > 0; }, 15000));
     p.noteOff(0, 72);
+#if defined(_WIN32)
     CHECK_FALSE(canRename(dll));  // what the setup dialog ran into (review 6)
+#endif
     std::shared_ptr<const std::atomic<bool>> done = p.releaseEngines();
     REQUIRE(waitFor([&] { return done->load(); }, 15000));
     CHECK(waitFor([&] { return canRename(dll); }, 5000));  // the hosts have ended

@@ -2,8 +2,6 @@
 // judged: the numbers are printed, and the checks only catch the gross failures. Runs with EDIFON_LONG_TESTS=1.
 #include "doctest.h"
 
-#include <windows.h>
-
 #include <atomic>
 
 #include "audio/output.h"
@@ -15,6 +13,10 @@ using namespace enginetest;
 namespace {
 
 double cpuSeconds(unsigned long pid) {
+#if !defined(_WIN32)
+    (void)pid;
+    return -1.0;  // Wine's own processes share the work
+#else
     HANDLE h = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid);
     if (h == nullptr) return -1.0;
     FILETIME c, e, k, u;
@@ -25,6 +27,7 @@ double cpuSeconds(unsigned long pid) {
     }
     CloseHandle(h);
     return s;
+#endif
 }
 
 bool loud(const std::int16_t* pcm, std::uint32_t frames) {

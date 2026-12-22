@@ -2,7 +2,6 @@
 // for the test. The real table is checked against tools/engines.manifest.
 #include "doctest.h"
 
-#include <windows.h>
 
 #include <algorithm>
 #include <cstring>
@@ -167,6 +166,7 @@ bool hasCode(const InstallResult& r, const char* code) {
 
 
 // Consent goes to a key of its own for the tests, removed afterwards: never the user's own.
+#if defined(_WIN32)
 struct TestConsentKey {
     std::wstring key;
     TestConsentKey() {
@@ -178,6 +178,13 @@ struct TestConsentKey {
         SetEnvironmentVariableW(L"EDIFON_CONSENT_KEY", nullptr);
     }
 };
+#else
+struct TestConsentKey {
+    edifon::testing::TempFolder folder;
+    TestConsentKey() { edifon::testing::setEnvironment("EDIFON_CONSENT_KEY", folder.file("consent.txt")); }
+    ~TestConsentKey() { edifon::testing::setEnvironment("EDIFON_CONSENT_KEY", ""); }
+};
+#endif
 
 }  // namespace
 
@@ -253,14 +260,14 @@ TEST_CASE("engine setup: a search pairs files folder by folder and puts the best
     testing::TempFolder dir;
     Builds b;
     madeUp(b);
-    pairIn(b, platform::join(dir.path(), "tools\\old"), "ma5", "old");
-    pairIn(b, platform::join(dir.path(), "tools\\deep\\deeper\\ref"), "ma5", "ref");
+    pairIn(b, platform::join(dir.path(), edifon::testing::native("tools\\old")), "ma5", "old");
+    pairIn(b, platform::join(dir.path(), edifon::testing::native("tools\\deep\\deeper\\ref")), "ma5", "ref");
     pairIn(b, platform::join(dir.path(), "unknown"), "ma7", "somebody");
     pairIn(b, platform::join(dir.path(), "bad"), "ma5", "unsteady");
-    writeBytes(platform::join(dir.path(), "alone\\M7_EmuHw.dll"), b.bytes("M7_EmuHw.dll", "refma7"));
+    writeBytes(platform::join(dir.path(), edifon::testing::native("alone\\M7_EmuHw.dll")), b.bytes("M7_EmuHw.dll", "refma7"));
     // the two files of one engine in two folders are not a pair
-    writeBytes(platform::join(dir.path(), "split1\\M5_EmuHw.dll"), b.bytes("M5_EmuHw.dll", "refma5"));
-    writeBytes(platform::join(dir.path(), "split2\\M5_EmuSmw5.dll"), b.bytes("M5_EmuSmw5.dll", "refma5m"));
+    writeBytes(platform::join(dir.path(), edifon::testing::native("split1\\M5_EmuHw.dll")), b.bytes("M5_EmuHw.dll", "refma5"));
+    writeBytes(platform::join(dir.path(), edifon::testing::native("split2\\M5_EmuSmw5.dll")), b.bytes("M5_EmuSmw5.dll", "refma5m"));
 
     const FindResult r = find(userFolder(dir.path(), b));
     REQUIRE(r.pairs.size() == 4);
@@ -298,7 +305,7 @@ TEST_CASE("engine setup: the worker reports progress and gives the result when i
     pairIn(b, platform::join(dir.path(), "a"), "ma7", "ref");
     Finder finder;
     REQUIRE(finder.start(userFolder(dir.path(), b)));
-    for (int i = 0; i < 500 && finder.running(); i++) Sleep(10);
+    for (int i = 0; i < 500 && finder.running(); i++) platform::sleepMs(10);
     REQUIRE_FALSE(finder.running());
     const FindResult r = finder.result();
     REQUIRE(r.pairs.size() == 1);
@@ -413,7 +420,7 @@ TEST_CASE("engine setup: consent is the user's, by folder and hashes, and instal
     CHECK(userAccepted(ma5, "ma5"));
     CHECK_FALSE(platform::fileExists(platform::join(ma5, "accepted.txt")));
     std::string chip, middleware;
-    REQUIRE(engine::consent::lookup(ma5 + "\\", "ma5", &chip, &middleware));  // the same folder with a trailing separator
+    REQUIRE(engine::consent::lookup(ma5 + edifon::testing::kSep, "ma5", &chip, &middleware));  // the same folder with a trailing separator
     CHECK(chip == close.chip.sha256);
     CHECK(middleware == close.middleware.sha256);
     // another file in its place: no longer the one consented to
@@ -453,7 +460,7 @@ TEST_CASE("engine setup: installing from what the user dropped or named") {
     testing::TempFolder dir;
     Builds b;
     madeUp(b);
-    const std::string drop = platform::join(dir.path(), "Загрузки\\MA5 files");
+    const std::string drop = platform::join(dir.path(), edifon::testing::native("Загрузки\\MA5 files"));
     pairIn(b, drop, "ma5", "ref");
     InstallOptions o;
     o.root = platform::join(dir.path(), "engines");

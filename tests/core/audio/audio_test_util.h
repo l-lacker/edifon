@@ -1,7 +1,6 @@
 // Helpers for the tests of core/audio: test signals, measuring a tone in a signal, the reference material on this
 // machine, building small SMAF files and rendering them with Yamaha's emulator when it is there.
 #pragma once
-#include <process.h>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -11,7 +10,9 @@
 
 #include "core/audio/pcm.h"
 #include "platform/file.h"
+#include "platform/path.h"
 #include "platform/process.h"
+#include "system.h"
 
 namespace audiotest {
 
@@ -20,10 +21,7 @@ typedef std::vector<std::uint8_t> Bytes;
 
 const double kPi = 3.14159265358979323846;
 
-inline bool longTests() {
-    const char* v = std::getenv("EDIFON_LONG_TESTS");
-    return v != nullptr && v[0] == '1';
-}
+using edifon::testing::longTests;
 
 // The reference material (edifon-ref) and the SMAF corpus; EDIFON_REF and EDIFON_CORPUS_SMAF override them.
 inline std::string refRoot() {
@@ -192,8 +190,7 @@ inline bool render(const std::string& smafPath, const std::string& wavPath, std:
 // worktrees often run at once on one machine, and with a fixed name one wrote its render over another's while that one
 // read it (the smafwave emulator test failed then, with a correlation near 0).
 inline std::string tempPath(const char* name) {
-    const char* t = std::getenv("TEMP");
-    return std::string(t != nullptr ? t : ".") + "/edifon_test_" + std::to_string(_getpid()) + "_" + name;
+    return edifon::platform::tempDir() + "edifon_test_" + std::to_string(edifon::testing::processId()) + "_" + name;
 }
 
 }  // namespace audiotest

@@ -7,9 +7,10 @@
 #include <string>
 #include <vector>
 
-#include <windows.h>
-
 #include "core/smf/smf.h"
+#include "platform/file.h"
+#include "platform/path.h"
+#include "system.h"
 
 namespace smftest {
 
@@ -69,81 +70,52 @@ inline edifon::core::smf::File readBytes(const Bytes& b, edifon::core::Findings*
     return edifon::core::smf::read(edifon::core::ByteSpan(b), f);
 }
 
-// Full runs of the slow tests (every corpus file, many damaged inputs) only when asked for.
-inline bool longTests() {
-    wchar_t v[8];
-    return GetEnvironmentVariableW(L"EDIFON_LONG_TESTS", v, 8) > 0 && v[0] == L'1';
+using edifon::testing::longTests;
+
+inline void collect(const std::string& path, std::vector<std::string>* out, int depth) {
+    namespace platform = edifon::platform;
+    if (platform::fileExists(path)) {
+        out->push_back(path);
+        return;
+    }
+    std::vector<platform::DirEntry> entries;
+    if (depth > 12 || !platform::listDir(path, &entries)) return;
+    for (const platform::DirEntry& e : entries) {
+        if (e.link) continue;
+        const std::string full = platform::join(path, e.name);
+        if (e.isDir) collect(full, out, depth + 1);
+        else if (platform::extension(e.name) == ".mid") out->push_back(full);
+    }
 }
 
 // Every .mid file of the corpus folders (EDIFON_CORPUS_MIDI, ';' separated, or the two default folders of the
 // reference material). Empty when none of them exists.
-inline bool endsWithMid(const std::wstring& name) {
-    if (name.size() < 4) return false;
-    std::wstring ext = name.substr(name.size() - 4);
-    for (wchar_t& c : ext)
-        if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
-    return ext == L".mid";
-}
-
-inline void collect(const std::wstring& path, std::vector<std::wstring>* out, int depth) {
-    const DWORD attr = GetFileAttributesW(path.c_str());
-    if (attr == INVALID_FILE_ATTRIBUTES) return;
-    if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-        out->push_back(path);
-        return;
-    }
-    if (depth > 12) return;
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((path + L"\\*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        const std::wstring name = fd.cFileName;
-        if (name == L"." || name == L"..") continue;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
-        const std::wstring full = path + L"\\" + name;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) collect(full, out, depth + 1);
-        else if (endsWithMid(name)) out->push_back(full);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-}
-
-inline std::vector<std::wstring> corpusFiles() {
-    std::vector<std::wstring> roots;
-    wchar_t env[4096];
-    const DWORD n = GetEnvironmentVariableW(L"EDIFON_CORPUS_MIDI", env, 4096);
-    if (n > 0 && n < 4096) {
-        std::wstring s(env, n);
+inline std::vector<std::string> corpusFiles() {
+    std::vector<std::string> roots;
+    const std::string s = edifon::testing::environment("EDIFON_CORPUS_MIDI");
+    if (!s.empty()) {
         std::size_t start = 0;
         while (start <= s.size()) {
-            std::size_t end = s.find(L';', start);
-            if (end == std::wstring::npos) end = s.size();
+            std::size_t end = s.find(';', start);
+            if (end == std::string::npos) end = s.size();
             if (end > start) roots.push_back(s.substr(start, end - start));
             start = end + 1;
         }
     } else {
-        roots.push_back(L"D:\\GitHub\\edifon-ref\\yamaha");
-        roots.push_back(L"D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones");
+        roots.push_back("D:\\GitHub\\edifon-ref\\yamaha");
+        roots.push_back("D:\\GitHub\\mmf_web_player\\Yamaha SMAF demo ringtones");
     }
-    std::vector<std::wstring> files;
-    for (const std::wstring& r : roots) collect(r, &files, 0);
+    std::vector<std::string> files;
+    for (const std::string& r : roots) collect(r, &files, 0);
     return files;
 }
 
-inline bool readFileBytes(const std::wstring& path, Bytes* out) {
-    std::FILE* f = _wfopen(path.c_str(), L"rb");
-    if (f == nullptr) return false;
-    std::uint8_t buf[65536];
-    std::size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) out->insert(out->end(), buf, buf + n);
-    std::fclose(f);
-    return true;
-}
-
+inline bool readFileBytes(const std::string& path, Bytes* out) { return edifon::platform::readFile(path, out, nullptr); }
 
 // At most count files spread evenly over the list; all of them in a long run.
-inline std::vector<std::wstring> sampleFiles(const std::vector<std::wstring>& all, std::size_t count) {
+inline std::vector<std::string> sampleFiles(const std::vector<std::string>& all, std::size_t count) {
     if (longTests() || all.size() <= count) return all;
-    std::vector<std::wstring> out;
+    std::vector<std::string> out;
     for (std::size_t i = 0; i < count; i++) out.push_back(all[i * all.size() / count]);
     return out;
 }

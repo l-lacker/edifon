@@ -72,8 +72,8 @@ TEST_CASE("help sources: every window and dialog with an id has a page for F1") 
     }
     CHECK(ids.size() > 10);
     // ids that are not a window of the work: the About box, the small question and message boxes, the fix buttons of the
-    // Problems window, and the control gallery (a tool for looking at the theme)
-    const std::set<std::string> noPage = {"about", "unsaved", "revert", "recovery", "discard", "keep", "fix", "gallery", "problem", "throwrecovery"};
+    // Problems window, the control gallery (a tool for looking at the theme) and the program's own file dialog
+    const std::set<std::string> noPage = {"about", "unsaved", "revert", "recovery", "discard", "keep", "fix", "gallery", "problem", "throwrecovery", "dialog"};
     for (const std::string& id : ids) {
         if (noPage.count(id) != 0) continue;
         INFO("window id " << id);

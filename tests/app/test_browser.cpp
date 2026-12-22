@@ -8,7 +8,6 @@
 #include "doctest.h"
 #include "platform/file.h"
 #include "platform/path.h"
-#include "platform/win32_util.h"
 #include "platform/test_support.h"
 
 using namespace edifon::app::browser;
@@ -243,7 +242,7 @@ TEST_CASE("browser: places keep what was read when the list changes") {
     Tree tree;
     tree.setPlaces({dir.path()});
     const Node* first = tree.places()[0].get();
-    tree.setPlaces({other.path(), dir.path() + "\\"});  // a trailing separator is the same place
+    tree.setPlaces({other.path(), dir.path() + edifon::testing::kSep});  // a trailing separator is the same place
     REQUIRE(tree.places().size() == 2);
     CHECK(tree.places()[1].get() == first);
     tree.setPlaces({});

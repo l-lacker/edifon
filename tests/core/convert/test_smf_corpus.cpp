@@ -7,7 +7,6 @@
 #include "convert_test_util.h"
 #include "core/smf/ops.h"
 #include "core/smf/smf_test_util.h"
-#include "platform/win32_util.h"
 
 using namespace edifon::core;
 using namespace converttest;
@@ -48,16 +47,16 @@ static bool usesPorts(const smf::File& f) {
 }
 
 TEST_CASE("corpus: real MIDI files import without errors and export back to the same notes") {
-    const std::vector<std::wstring> all = smftest::corpusFiles();
+    const std::vector<std::string> all = smftest::corpusFiles();
     if (all.empty()) {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
     }
-    const std::vector<std::wstring> files = smftest::sampleFiles(all, 60);
+    const std::vector<std::string> files = smftest::sampleFiles(all, 60);
     MESSAGE("MIDI corpus: " << all.size() << " files, checking " << files.size() << " (all with EDIFON_LONG_TESTS=1)");
     std::size_t checked = 0, notes = 0;
-    for (const std::wstring& path : files) {
-        const std::string name = edifon::platform::narrow(path);
+    for (const std::string& path : files) {
+        const std::string name = path;
         smftest::Bytes data;
         REQUIRE_MESSAGE(smftest::readFileBytes(path, &data), name);
         const smf::File file = smf::read(ByteSpan(data));

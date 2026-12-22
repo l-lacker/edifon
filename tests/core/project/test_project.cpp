@@ -9,7 +9,6 @@
 #include "core/model/edit.h"
 #include "core/project/project.h"
 #include "core/smf/smf_test_util.h"
-#include "platform/win32_util.h"
 
 using namespace edifon::core;
 
@@ -269,15 +268,15 @@ TEST_CASE("project: a hundred thousand notes stay small and quick") {
 }
 
 TEST_CASE("project: songs imported from the MIDI corpus round-trip") {
-    const std::vector<std::wstring> all = smftest::corpusFiles();
+    const std::vector<std::string> all = smftest::corpusFiles();
     if (all.empty()) {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
     }
-    const std::vector<std::wstring> files = smftest::sampleFiles(all, 12);
+    const std::vector<std::string> files = smftest::sampleFiles(all, 12);
     MESSAGE("MIDI corpus: " << all.size() << " files, checking " << files.size() << " (all with EDIFON_LONG_TESTS=1)");
     std::size_t checked = 0, bytesTotal = 0, midiTotal = 0;
-    for (const std::wstring& path : files) {
+    for (const std::string& path : files) {
         smftest::Bytes data;
         REQUIRE(smftest::readFileBytes(path, &data));
         const smf::File file = smf::read(ByteSpan(data));
@@ -286,7 +285,7 @@ TEST_CASE("project: songs imported from the MIDI corpus round-trip") {
         const Bytes bytes = saveProject(song);
         Findings f;
         const Song back = loadProject(ByteSpan(bytes), &f);
-        INFO(edifon::platform::narrow(path));
+        INFO(path);
         CHECK(f.empty());
         CHECK(describeDifference(song, back) == "");
         CHECK(saveProject(back) == bytes);

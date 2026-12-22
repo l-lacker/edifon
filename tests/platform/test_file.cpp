@@ -2,6 +2,11 @@
 
 #include "platform/test_support.h"
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <cstring>
 
@@ -9,6 +14,12 @@ using namespace edifon::platform;
 using edifon::testing::TempFolder;
 
 namespace {
+
+#if defined(_WIN32)
+const char kHidden[] = "hid.txt";
+#else
+const char kHidden[] = ".hid.txt";
+#endif
 std::vector<std::uint8_t> bytes(const char* s) { return std::vector<std::uint8_t>(s, s + std::strlen(s)); }
 }  // namespace
 
@@ -54,13 +65,25 @@ TEST_CASE("a failed replace keeps the old file and cleans up") {
     TempFolder dir;
     const std::string path = dir.file("keep.txt");
     REQUIRE(writeFileAtomic(path, bytes("old"), nullptr));
+#if defined(_WIN32)
     // Hold the target open without sharing so that the replacement cannot succeed.
     HANDLE h = CreateFileW(toWidePath(path).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     REQUIRE(h != INVALID_HANDLE_VALUE);
+#else
+    if (geteuid() == 0) {
+        MESSAGE("nothing is refused to root; not tested");
+        return;
+    }
+    REQUIRE(chmod(dir.path().c_str(), 0500) == 0);
+#endif
     std::string error;
     CHECK_FALSE(writeFileAtomic(path, bytes("new"), &error));
     CHECK_FALSE(error.empty());
+#if defined(_WIN32)
     CloseHandle(h);
+#else
+    chmod(dir.path().c_str(), 0700);
+#endif
     std::vector<std::uint8_t> back;
     REQUIRE(readFile(path, &back, nullptr));
     CHECK(back == bytes("old"));
@@ -72,7 +95,7 @@ TEST_CASE("a failed replace keeps the old file and cleans up") {
 TEST_CASE("writing into a missing folder fails with a message") {
     TempFolder dir;
     std::string error;
-    CHECK_FALSE(writeFileAtomic(dir.file("nope\\a.txt"), bytes("x"), &error));
+    CHECK_FALSE(writeFileAtomic(join(dir.file("nope"), "a.txt"), bytes("x"), &error));
     CHECK_FALSE(error.empty());
 }
 
@@ -97,7 +120,11 @@ TEST_CASE("readFile reports a missing file, a folder and a device") {
     CHECK_FALSE(readFile(dir.file("missing"), &out, &error));
     CHECK_FALSE(error.empty());
     CHECK_FALSE(readFile(dir.path(), &out, &error));
+#if defined(_WIN32)
     CHECK_FALSE(readFile("\\\\.\\NUL", &out, &error));
+#else
+    CHECK_FALSE(readFile("/dev/null", &out, &error));
+#endif
 }
 
 TEST_CASE("names with Cyrillic and Japanese letters work everywhere") {
@@ -123,14 +150,14 @@ TEST_CASE("names with Cyrillic and Japanese letters work everywhere") {
 
 TEST_CASE("makeDirs creates every level and accepts an existing folder") {
     TempFolder dir;
-    const std::string deep = dir.file("a\\b\\c\\");
+    const std::string deep = join(join(dir.file("a"), "b"), "c") + edifon::testing::kSep;
     CHECK(makeDirs(deep, nullptr));
-    CHECK(dirExists(dir.file("a\\b")));
+    CHECK(dirExists(join(dir.file("a"), "b")));
     CHECK(makeDirs(deep, nullptr));
     // a file in the way
     REQUIRE(writeFileAtomic(dir.file("file"), bytes("x"), nullptr));
     std::string error;
-    CHECK_FALSE(makeDirs(dir.file("file\\sub"), &error));
+    CHECK_FALSE(makeDirs(join(dir.file("file"), "sub"), &error));
     CHECK_FALSE(error.empty());
 }
 
@@ -138,13 +165,15 @@ TEST_CASE("listDir gives names, kinds, sizes, times and the hidden flag") {
     TempFolder dir;
     REQUIRE(writeFileAtomic(dir.file("one.txt"), bytes("12345"), nullptr));
     REQUIRE(makeDirs(dir.file("sub"), nullptr));
-    REQUIRE(writeFileAtomic(dir.file("hid.txt"), bytes("x"), nullptr));
-    SetFileAttributesW(widen(dir.file("hid.txt")).c_str(), FILE_ATTRIBUTE_HIDDEN);
+    REQUIRE(writeFileAtomic(dir.file(kHidden), bytes("x"), nullptr));
+#if defined(_WIN32)
+    SetFileAttributesW(widen(dir.file(kHidden)).c_str(), FILE_ATTRIBUTE_HIDDEN);
+#endif
     std::vector<DirEntry> entries;
     REQUIRE(listDir(dir.path(), &entries));
     REQUIRE(entries.size() == 3);
     std::sort(entries.begin(), entries.end(), [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; });
-    CHECK(entries[0].name == "hid.txt");
+    CHECK(entries[0].name == kHidden);
     CHECK(entries[0].hidden);
     CHECK(entries[1].name == "one.txt");
     CHECK_FALSE(entries[1].isDir);
@@ -167,7 +196,11 @@ TEST_CASE("removeFile and removeDir") {
     TempFolder dir;
     const std::string path = dir.file("r.txt");
     REQUIRE(writeFileAtomic(path, bytes("x"), nullptr));
+#if defined(_WIN32)
     SetFileAttributesW(widen(path).c_str(), FILE_ATTRIBUTE_READONLY);
+#else
+    chmod(path.c_str(), 0400);
+#endif
     CHECK(removeFile(path, nullptr));
     CHECK_FALSE(fileExists(path));
     CHECK(removeFile(path, nullptr));  // already gone
@@ -210,14 +243,14 @@ TEST_CASE("paths beyond 260 characters work") {
 namespace {
 // Puts the current folder back at the end of a scope.
 struct CurrentFolderAgain {
-    std::wstring saved;
-    CurrentFolderAgain() {
-        wchar_t buf[32768];
-        const DWORD n = GetCurrentDirectoryW(32768, buf);
-        saved.assign(buf, n < 32768 ? n : 0);
-    }
-    ~CurrentFolderAgain() {
-        if (!saved.empty()) SetCurrentDirectoryW(saved.c_str());
+    std::string saved = absolutePath(".");
+    ~CurrentFolderAgain() { enter(saved); }
+    static bool enter(const std::string& folder) {
+#if defined(_WIN32)
+        return SetCurrentDirectoryW(widen(folder).c_str()) != 0;
+#else
+        return chdir(folder.c_str()) == 0;
+#endif
     }
 };
 }  // namespace
@@ -228,9 +261,9 @@ TEST_CASE("a relative path that is long only together with the current folder wo
     while (base.size() < 216) base = join(base, std::string(20, 'c'));
     REQUIRE(makeDirs(base, nullptr));
     CurrentFolderAgain restore;
-    REQUIRE(SetCurrentDirectoryW(widen(base).c_str()));
+    REQUIRE(CurrentFolderAgain::enter(base));
     // short enough on its own, too long once the system puts the current folder in front
-    const std::string rel = std::string(60, 'd') + "\\" + std::string(60, 'e');
+    const std::string rel = join(std::string(60, 'd'), std::string(60, 'e'));
     REQUIRE(base.size() + rel.size() > 260);
     std::string error;
     REQUIRE_MESSAGE(makeDirs(rel, &error), error);
@@ -243,7 +276,9 @@ TEST_CASE("a relative path that is long only together with the current folder wo
     std::vector<DirEntry> entries;
     CHECK(listDir(rel, &entries));
     CHECK(entries.size() == 1);
+#if defined(_WIN32)
     // a device name stays a device name, whatever the system makes of it with the long current folder in front
     const std::wstring device = toWidePath(std::string(30, 'x') + "\\..\\NUL");
     CHECK(device.compare(0, 7, L"\\\\?\\UNC") != 0);
+#endif
 }

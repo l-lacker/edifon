@@ -3,6 +3,9 @@
 #include "platform/test_support.h"
 
 #include <sstream>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 using namespace edifon::platform;
 using edifon::testing::fromHex;
@@ -10,10 +13,23 @@ using edifon::testing::TempFolder;
 
 namespace {
 
-std::string selfPath() {
-    wchar_t buf[MAX_PATH * 2];
-    DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof buf / sizeof buf[0]));
-    return narrow(std::wstring_view(buf, n));
+#if defined(_WIN32)
+const char kExe[] = ".exe";
+const char kNoProgram[] = "C:\\no\\such\\program.exe";
+#else
+const char kExe[] = "";
+const char kNoProgram[] = "/no/such/program";
+#endif
+
+std::string selfPath() { return join(exeDirectory(), std::string("edifon_tests") + kExe); }
+
+// Runs a line of the system's shell.
+bool shell(const std::string& line, std::string* out, unsigned long* code, std::string* error, std::size_t most) {
+#if defined(_WIN32)
+    return runCapture("cmd.exe", {"/c", line}, ProcessOptions(), out, code, 60000, error, most);
+#else
+    return runCapture("sh", {"-c", line}, ProcessOptions(), out, code, 60000, error, most);
+#endif
 }
 
 // Runs this program in one of its helper modes and returns the lines it printed, decoded from hex.
@@ -67,10 +83,13 @@ TEST_CASE("a program path with spaces starts, and the working folder is used") {
     TempFolder dir;
     const std::string sub = dir.file("with space and \xD0\xBF\xD0\xB0\xD0\xBF\xD0\xBA\xD0\xB0");
     REQUIRE(makeDirs(sub, nullptr));
-    const std::string copy = join(sub, "copy of tests.exe");
+    const std::string copy = join(sub, std::string("copy of tests") + kExe);
     std::vector<std::uint8_t> exe;
     REQUIRE(readFile(selfPath(), &exe, nullptr));
     REQUIRE(writeFileAtomic(copy, exe, nullptr));
+#if !defined(_WIN32)
+    REQUIRE(chmod(copy.c_str(), 0700) == 0);
+#endif
 
     ProcessOptions options;
     options.workingDir = sub;
@@ -110,13 +129,17 @@ TEST_CASE("a Process can be waited for, polled and killed") {
     slow.kill(9);
     CHECK(slow.wait(10000));
     CHECK(slow.exitCode(&code));
+#if defined(_WIN32)
     CHECK(code == 9);
+#else
+    CHECK(code == 128 + 9);  // ended by a signal, as a shell writes it
+#endif
 }
 
 TEST_CASE("a program that does not exist is an error, and a slow one is cut off") {
     Process p;
     std::string error;
-    CHECK_FALSE(p.start("C:\\no\\such\\program.exe", {}, ProcessOptions(), &error));
+    CHECK_FALSE(p.start(kNoProgram, {}, ProcessOptions(), &error));
     CHECK_FALSE(error.empty());
     CHECK_FALSE(p.started());
 
@@ -156,7 +179,7 @@ TEST_CASE("runCapture works from several threads at once") {
 TEST_CASE("a program on the search path starts by name") {
     std::string out, error;
     unsigned long code = 99;
-    REQUIRE_MESSAGE(runCapture("cmd.exe", {"/c", "echo", "hello"}, ProcessOptions(), &out, &code, 20000, &error), error);
+    REQUIRE_MESSAGE(shell("echo hello", &out, &code, &error, 1000), error);
     CHECK(code == 0);
     CHECK(out.find("hello") != std::string::npos);
 }
@@ -164,6 +187,11 @@ TEST_CASE("a program on the search path starts by name") {
 TEST_CASE("output above the cap is dropped without blocking the child") {
     std::string out, error;
     unsigned long code = 99;
-    REQUIRE_MESSAGE(runCapture("cmd.exe", {"/c", "dir", "/s", "C:\\Windows\\System32\\drivers"}, ProcessOptions(), &out, &code, 60000, &error, 1000), error);
+#if defined(_WIN32)
+    const char line[] = "dir /s C:\\Windows\\System32\\drivers";
+#else
+    const char line[] = "seq 1 100000";
+#endif
+    REQUIRE_MESSAGE(shell(line, &out, &code, &error, 1000), error);
     CHECK(out.size() <= 1000);
 }

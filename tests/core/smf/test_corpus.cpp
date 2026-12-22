@@ -17,7 +17,6 @@
 #include "core/smf/ops.h"
 #include "core/smf/smf.h"
 #include "core/smf/tempo.h"
-#include "platform/win32_util.h"
 #include "smf_test_util.h"
 
 using namespace edifon::core;
@@ -35,7 +34,7 @@ std::size_t totalNotes(const File& f) {
 }  // namespace
 
 TEST_CASE("corpus: real MIDI files read without errors and round-trip") {
-    const std::vector<std::wstring> files = corpusFiles();
+    const std::vector<std::string> files = corpusFiles();
     if (files.empty()) {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
@@ -47,7 +46,7 @@ TEST_CASE("corpus: real MIDI files read without errors and round-trip") {
     MESSAGE("MIDI corpus: " << files.size() << " files, every " << stride << " fully");
     std::size_t formats[3] = {0, 0, 0};
     for (std::size_t index = 0; index < files.size(); index++) {
-        const std::string name = edifon::platform::narrow(files[index]);
+        const std::string name = files[index];
         Bytes data;
         REQUIRE_MESSAGE(readFileBytes(files[index], &data), name);
         Findings f;
@@ -179,7 +178,7 @@ TEST_CASE("damage: flipped, cut and repeated bytes never crash or hang") {
     const bool full = longTests();
     if (full) {
         // up to 8 real files spread over the corpus, none larger than 20000 bytes
-        const std::vector<std::wstring> files = corpusFiles();
+        const std::vector<std::string> files = corpusFiles();
         for (std::size_t i = 0; i < files.size() && bases.size() < 11; i += (files.size() / 8) + 1) {
             Bytes data;
             if (readFileBytes(files[i], &data) && data.size() <= 20000) bases.push_back(data);

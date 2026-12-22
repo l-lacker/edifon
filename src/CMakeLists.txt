@@ -1,6 +1,6 @@
 # What a module needs from the system has two implementations: X.cpp for Windows and posix/X.cpp for Linux and macOS.
 # Where both exist, the list keeps the one for the system at hand. The files named here are for Windows alone.
-set(EDIFON_WINDOWS_ONLY "/platform/win32_util\\.cpp$|/engine/(core|ipc)\\.cpp$|/ui/font_gdi\\.cpp$")
+set(EDIFON_WINDOWS_ONLY "/platform/(win32_util|xp_compat)\\.cpp$|/engine/(core|ipc)\\.cpp$|/ui/font_gdi\\.cpp$")
 function(edifon_system_sources list)
   set(kept "")
   foreach(source IN LISTS ${list})

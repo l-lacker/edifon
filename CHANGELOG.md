@@ -65,6 +65,8 @@ English | [Русский](CHANGELOG.ru.md)
 
 ### Also
 
+- The version for Windows XP can be built on Linux with the MinGW of a distribution. Such a build used to contain a
+  function that XP lacks and would not have started there.
 - Starting without a file no longer tears the Browser from its place. If your layout is already damaged, use View, Reset
   the window layout.
 - Cutting the start or adding silence moves the pictures and words of the phone's screen with the notes.

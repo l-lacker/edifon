@@ -10,7 +10,10 @@
 #include "app/app.h"
 #include "app/files.h"
 #include "app/player_clock.h"
+#include "app/default_voices.h"
+#include "app/files_ringtone.h"
 #include "app/player_compile.h"
+#include "core/convert/smf_import.h"
 #include "core/model/edit.h"
 #include "core/smf/smf.h"
 #include "engine/locate.h"
@@ -88,6 +91,65 @@ TEST_CASE("player compile: a song cut at a tick starts there with the tempo in f
     CHECK(half.notes > 0);
     // a cut beyond the end plays from the start
     CHECK(compileForPlayback(song, false, 0, 100 * q).fromTick == 0);
+}
+
+TEST_CASE("player compile: the part between the markers, a marked loop, and starts outside them") {
+    const core::Tick q = core::kTicksPerQuarter;
+    core::Song song = makeDemoSong();
+    core::Clip clip = song.playlist[0];
+    song.playlist.assign(1, clip);
+    clip.start = core::patternLength(song, 0);
+    song.playlist.push_back(clip);  // the pattern twice
+    const core::Tick whole = core::songLength(song), part = whole / 2;
+    song.markers.start = 2 * q;
+    song.markers.stop = 6 * q;
+    auto at = [&](core::Tick from, bool loop, bool seeks) { return compileForPlayback(song, true, 0, from, true, loop, seeks); };
+    // a host that seeks gets the whole range, and is told where in it to begin
+    PlaybackProgram p = at(-1, false, true);
+    CHECK(p.fromTick == 2 * q);
+    CHECK(p.startTick == 2 * q);
+    CHECK(p.length == 6 * q);
+    CHECK_FALSE(p.restarts);
+    p = at(4 * q, false, true);
+    CHECK(p.fromTick == 2 * q);
+    CHECK(p.startTick == 4 * q);
+    CHECK_FALSE(p.restarts);
+    // one that does not gets a file that begins there
+    p = at(4 * q, false, false);
+    CHECK(p.fromTick == 4 * q);
+    CHECK(p.length == 6 * q);
+    CHECK(p.restarts);
+    CHECK(p.loopTick == 2 * q);
+    // before the range it plays into it, after it to the end
+    p = at(0, false, true);
+    CHECK(p.fromTick == 0);
+    CHECK(p.length == 6 * q);
+    CHECK(p.restarts);
+    p = at(7 * q, false, true);
+    CHECK(p.fromTick == 7 * q);
+    CHECK(p.length == whole);
+    // a marked loop, with the loop switch on only; after its end it is the loop that plays
+    song.markers.loopStart = part + q;
+    song.markers.loopEnd = part + 3 * q;
+    CHECK(at(-1, false, true).startTick == 2 * q);
+    for (const core::Tick from : {(core::Tick)-1, part + 3 * q}) {
+        p = at(from, true, true);
+        CHECK(p.fromTick == part + q);
+        CHECK(p.startTick == part + q);
+        CHECK(p.length == part + 3 * q);
+        CHECK_FALSE(p.restarts);
+    }
+    // in the pattern, whose first clip begins at 0, a loop in the second clip does not lie; one in the first does
+    CHECK(compileForPlayback(song, false, 0, -1, true, true, true).length == part);
+    song.markers.loopStart = q;
+    song.markers.loopEnd = 2 * q;
+    p = compileForPlayback(song, false, 0, -1, true, true, true);
+    CHECK(p.startTick == q);
+    CHECK(p.length == 2 * q);
+    // MIDI has no markers: the file is cut to the range
+    p = compileForPlayback(song, true, 0, -1, false, false, true);
+    CHECK(core::songLength(core::importSmf(core::smf::read(core::ByteSpan(p.bytes)))) <= 4 * q + 4 * q);
+    CHECK(p.fromTick == 2 * q);
 }
 
 TEST_CASE("player position: never ahead of the sound, never backwards, except at a loop") {
@@ -236,19 +298,8 @@ TEST_CASE("player: a recorded sound is heard once, followed, and ends by itself"
     p.shutdown();
 }
 
-TEST_CASE("player compile: SMAF when the exporter is there, MIDI with a reason when it cannot be") {
+TEST_CASE("player compile: SMAF, MIDI with a reason when it cannot be") {
     const core::Song song = makeDemoSong();
-    if (!haveSmafExporter()) {
-        const PlaybackProgram p = compileForPlayback(song, false, 0);
-        CHECK(p.kind == engine::FileKind::Midi);
-        CHECK(p.fallback.empty());  // nothing was wanted that could not be
-        std::size_t bytes = 1;
-        std::string why;
-        CHECK_FALSE(savedSize(song, &bytes, &why));
-        CHECK_FALSE(why.empty());
-        MESSAGE("this build has no SMAF exporter: the player plays MIDI and the size shows a dash");
-        return;
-    }
     const PlaybackProgram p = compileForPlayback(song, false, 0);
     CHECK(p.kind == engine::FileKind::Smaf);
     CHECK(engine::detectFileKind(core::ByteSpan(p.bytes)) == engine::FileKind::Smaf);
@@ -269,6 +320,28 @@ TEST_CASE("player compile: SMAF when the exporter is there, MIDI with a reason w
     const PlaybackProgram m = compileForPlayback(old, false, 0);
     CHECK(m.kind == engine::FileKind::Midi);
     CHECK_FALSE(m.fallback.empty());
+}
+
+TEST_CASE("player compile: an MA-2 tune plays as the file it is saved as") {
+    core::Target t;
+    t.chip = core::Chip::MA2;
+    if (defaultVoiceSet(t)->empty()) {
+        MESSAGE("no MA-2 voice list in the voices folder: the tune plays as MIDI");
+        return;
+    }
+    core::Song s = core::makeEmptySong(t);
+    for (int key : {60, 64, 67}) {
+        core::Note n;
+        n.length = 480;
+        n.key = (std::uint8_t)key;
+        core::addNote(core::editPart(s, 0, 0), n);
+    }
+    const PlaybackProgram p = compileForPlayback(s, true, 0);
+    CHECK(p.kind == engine::FileKind::Smaf);
+    std::vector<std::uint8_t> saved;
+    CHECK(writeRingtone(s, &saved, nullptr, nullptr, -1));
+    CHECK(saved == p.bytes);
+    CHECK_FALSE(liveVoice(s, 0, 0, 60, 0).voice.empty());  // its keys too
 }
 
 TEST_CASE("player: without a sound device, play stops at once and says why") {
@@ -399,14 +472,9 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     frames(1200);
     CHECK(p.stats().clicks == 0);
 
-    // the size of the file: a number only with the SMAF exporter, a dash without
-    if (haveSmafExporter()) {
-        CHECK(waitFor([&] { return p.fileSize().known && p.fileSize().current; }, 10000));
-        CHECK(p.fileSize().bytes > 100);
-    } else {
-        frames(700);
-        CHECK_FALSE(p.fileSize().known);
-    }
+    // the size of the file
+    CHECK(waitFor([&] { return p.fileSize().known && p.fileSize().current; }, 10000));
+    CHECK(p.fileSize().bytes > 100);
 
     // a seek while playing
     p.seek(core::kTicksPerQuarter * 4);
@@ -472,5 +540,117 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
         p.stop();
     }
     p.shutdown();
+    a.haveDocument = false;
+}
+
+TEST_CASE("player: a start after the tune's stop marker plays to the end, and a loop then begins at the start marker") {
+    if (engine::findEngineFolder(engine::Chip::Ma5).empty() || !platform::fileExists(engine::hostExecutable())) {
+        MESSAGE("the MA-5 engine or edifon-engine.exe is not beside the tests; player test skipped");
+        return;
+    }
+    App& a = edifon::app::app();
+    Player& p = a.player;
+    p.setDeviceOverride("null:0");
+    core::Song song = makeDemoSong();
+    song.markers.stop = core::songLength(song) / 2;
+    const core::Tick length = core::songLength(song);
+    a.doc.reset(song, std::string());
+    a.haveDocument = true;
+    a.view.songMode = true;
+    a.view.loop = true;
+    p.stop();
+    p.seek(length * 3 / 4);
+    p.play();
+    const std::int64_t end = platform::monotonicMillis() + 15000;
+    bool atStart = false;
+    while (!atStart && p.playing() && platform::monotonicMillis() < end) {
+        p.advance(a.doc.song(), true, 0, 0.016);
+        atStart = p.stats().lastStartMs > 0.0 && p.position() > 0 && p.position() < length / 2;
+        platform::sleepMs(2);
+    }
+    Problem problem;
+    const bool failed = p.takeProblem(&problem);
+    INFO(problem.title << " " << problem.details << " at tick " << p.position() << " of " << length << ", started " << p.stats().lastStartMs);
+    CHECK_FALSE(failed);
+    CHECK(atStart);
+    p.shutdown();
+    a.view.songMode = false;
+    a.view.loop = false;
+}
+
+TEST_CASE("player: the start marker, and a marked loop that repeats, on both engines") {
+    if (engine::findEngineFolder(engine::Chip::Ma5).empty() || !platform::fileExists(engine::hostExecutable())) {
+        MESSAGE("the MA-5 engine or edifon-engine.exe is not beside the tests; player test skipped");
+        return;
+    }
+    App& a = edifon::app::app();
+    Player& p = a.player;
+    p.setDeviceOverride("null:0");
+    const core::Tick q = core::kTicksPerQuarter;
+    for (const core::Chip chip : {core::Chip::MA3, core::Chip::MA7}) {
+        if (chip == core::Chip::MA7 && engine::findEngineFolder(engine::Chip::Ma7).empty()) continue;
+        CAPTURE((int)chip);
+        core::Song song = makeDemoSong();
+        song.target.chip = chip;
+        song.markers.start = 2 * q;
+        a.doc.reset(song, std::string());
+        a.haveDocument = true;
+        a.view.songMode = true;
+        a.view.loop = false;
+        p.reset();
+        CHECK(p.position() == 2 * q);  // what plays from its beginning begins at the marker
+        core::Tick least = 1 << 30, most = 0;
+        int turns = 0;
+        auto run = [&](int ms, const std::function<bool()>& until) {
+            const std::int64_t end = platform::monotonicMillis() + ms;
+            core::Tick last = p.position();
+            least = 1 << 30, most = 0, turns = 0;
+            while (platform::monotonicMillis() < end && !until()) {
+                p.advance(a.doc.song(), true, 0, 0.016);
+                const core::Tick now = p.position();
+                turns += now < last - q / 4 ? 1 : 0;
+                last = now;
+                least = std::min(least, now), most = std::max(most, now);
+                platform::sleepMs(2);
+            }
+        };
+        p.play();
+        run(8000, [&] { return p.position() > 3 * q; });
+        CHECK(least >= 2 * q);
+        CHECK(p.position() > 3 * q);
+        CHECK(p.position() < 4 * q);
+        p.stop();
+        CHECK(p.position() == 2 * q);
+        // the loop: from its start, round and round, at another speed
+        a.doc.edit("Mark a loop", [&](core::Song& s) { s.markers.loopStart = 4 * q; s.markers.loopEnd = 5 * q; });
+        a.view.loop = true;
+        p.reset();
+        CHECK(p.position() == 4 * q);
+        p.setListening(130, 2);
+        p.play();
+        run(8000, [&] { return turns >= 3; });
+        CHECK(turns >= 3);
+        CHECK(least >= 4 * q);
+        CHECK(most <= 5 * q + q / 8);
+        // started before the loop it plays into it and stays there
+        p.seek(3 * q);
+        run(6000, [&] { return turns >= 2; });
+        CHECK(least >= 3 * q);
+        CHECK(least < 4 * q);
+        CHECK(turns >= 2);
+        run(400, [] { return false; });
+        CHECK(least >= 4 * q);
+        // the switch goes off: the tune goes on past the loop's end, to its own
+        a.view.loop = false;
+        run(6000, [&] { return p.position() > 6 * q; });
+        CHECK(p.position() > 6 * q);
+        p.stop();
+        p.setListening(100, 0);
+        Problem problem;
+        CHECK_FALSE(p.takeProblem(&problem));
+    }
+    p.shutdown();
+    a.view.songMode = false;
+    a.view.loop = false;
     a.haveDocument = false;
 }

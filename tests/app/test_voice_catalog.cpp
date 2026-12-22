@@ -4,6 +4,8 @@
 #include "app/windows/voice/voice_catalog.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
+#include "core/voicefile/voice_list.h"
+#include "core/voicelib.h"
 
 using namespace edifon;
 using namespace edifon::app;
@@ -83,4 +85,53 @@ TEST_CASE("voice catalog: an MA-7 preset of several zones is every zone, and a k
     CHECK(found.name == "Bass Drum H");
     CHECK_FALSE(voiceui::kitSoundDefinition(song, 0, 36, defaults, &found));
     CHECK_FALSE(voiceui::kitSoundDefinition(song, 1, 38, defaults, &found));
+}
+
+TEST_CASE("voice chooser: a drum channel is offered the libraries too, drums first") {
+    core::Song song = core::makeEmptySong(core::Target());
+    std::vector<core::voicefile::ListVoice> list;
+    core::Voice melody = core::makeVoice(core::Chip::MA3, core::VoiceKind::Fm, 2);
+    melody.name = "Bell";
+    core::Voice drum = core::makeDrumVoice(core::Chip::MA3, core::VoiceKind::Fm, 38, 2);
+    drum.name = "Snare";
+    core::voicefile::VoiceList file;
+    file.format = core::voicefile::ListFormat::Vm3;
+    for (const core::Voice& v : {melody, drum}) {
+        core::voicefile::ListVoice lv;
+        lv.voice = v;
+        file.voices.push_back(lv);
+    }
+    core::Findings f;
+    const std::vector<std::uint8_t> bytes = core::voicefile::writeVoiceList(file, &f);
+    REQUIRE_FALSE(bytes.empty());
+    core::LibraryFs fs;
+    fs.list = [&](const std::string& folder, std::vector<core::LibraryEntry>* out) {
+        out->clear();
+        core::LibraryEntry e;
+        e.isDir = folder == "root";
+        e.name = e.isDir ? "Mine" : "mine.vm3";
+        e.size = e.isDir ? 0 : bytes.size();
+        out->push_back(e);
+        return true;
+    };
+    fs.read = [&](const std::string&, std::vector<std::uint8_t>* out, std::uint64_t) {
+        *out = bytes;
+        return true;
+    };
+    core::VoiceCatalogue lib(fs);
+    lib.scan("root");
+    REQUIRE(lib.files().size() == 1);
+    REQUIRE(lib.load(0));
+    for (bool drums : {false, true}) {
+        CAPTURE(drums);
+        const std::vector<voiceui::ChooserGroup> groups = voiceui::chooserGroups(song, drums, &lib);
+        const voiceui::ChooserGroup* g = nullptr;
+        for (const voiceui::ChooserGroup& x : groups)
+            if (x.name == "mine.vm3") g = &x;
+        REQUIRE(g != nullptr);
+        REQUIRE(g->entries.size() == 3);
+        CHECK(g->entries[0].name == (drums ? "Snare" : "Bell"));
+        CHECK(g->entries[1].header);
+        CHECK(g->entries[2].name == (drums ? "Bell" : "Snare"));
+    }
 }

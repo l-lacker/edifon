@@ -89,6 +89,9 @@ struct Event {
     bool operator!=(const Event& o) const { return !(*this == o); }
 };
 
+// The value of a step (0..15) of the short expression form of format 0, 0xFF for the steps that change nothing.
+std::uint8_t shortExpression(int step);
+
 struct Sequence {
     std::uint8_t format = kFormatMobile;
     std::vector<Event> events;

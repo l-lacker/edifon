@@ -82,8 +82,11 @@ TEST_CASE("browser voices: the kind of a voice, whether it can be heard, and the
     CHECK(std::string(kindEnglish(VoiceKindLabel::Fm4)) == "FM 4");
     CHECK(canHear(fm2));
     CHECK(canHear(fm4));
-    CHECK_FALSE(canHear(wave));
-    CHECK_FALSE(canHear(drum));
+    CHECK(canHear(wave));
+    CHECK(canHear(drum));
+    core::CatalogueVoice raw;
+    raw.kind = core::VoiceKind::Raw;
+    CHECK_FALSE(canHear(raw));  // its layout is not known
     CHECK(hearKey(fm2) == 60);
     CHECK(hearKey(drum) == 38);
 }

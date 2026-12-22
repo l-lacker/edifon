@@ -9,6 +9,8 @@
 #include "app/tr.h"
 #include "app/windows/channel_rack/drum_grid.h"
 #include "app/windows/channel_rack/rack_model.h"
+#include "app/windows/voice/voice_drum_menu.h"
+#include "app/windows/voice/voice_edit.h"
 #include "app/windows/voice/voice_give.h"
 #include "core/model/edit.h"
 #include "core/presets.h"
@@ -763,9 +765,8 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
     }
     hint(TR("The colour of the channel's strip and of its notes"));
     if (ImGui::MenuItem(TR("Choose a voice..."))) {
-        app.view.channel = channel;
-        app.view.showVoice = true;
-        ImGui::SetWindowFocus("###voice");
+        openVoice(app, channel);
+        voiceui::askVoiceChooser();
     }
     hint(TR("Open the channel's voice, to choose another one or change it"));
     if (ImGui::MenuItem(TR("Duplicate channel"), nullptr, false, !rack::unusedChannels(song).empty())) {
@@ -1045,7 +1046,22 @@ void soundButton(App& app, const Layout& L, int channel, int key, const std::str
         g_audition.channel = channel;
         g_audition.key = key;
     }
-    hint(TR("A sound of the kit. Click to hear it"));
+    hint(TR("A sound of the kit. Click to hear it, double-click to change it, right-click to give it a sound of the voice libraries"));
+    voiceui::acceptVoiceDropOnItem(app, channel, nullptr, key);  // a voice dragged from the browser
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        app.view.channel = channel;
+        app.view.drumKey = key;
+    }
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) voiceui::openDrum(app, channel, key);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        app.view.channel = channel;
+        app.view.drumKey = key;
+        ImGui::OpenPopup("##drummenu");
+    }
+    if (ImGui::BeginPopup("##drummenu")) {
+        voiceui::drumMenuItems(app, channel, key, false);
+        ImGui::EndPopup();
+    }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     drawSurface(dl, a, b, held ? Surface::Pressed : Surface::Raised, hovered ? t.c.raisedHover : mix(t.c.panel, t.c.raised, 0.6f), t.rounding);
@@ -1058,15 +1074,19 @@ void soundButton(App& app, const Layout& L, int channel, int key, const std::str
 }
 
 // One line of the drum grid: the sound's button, its steps, the marks of hits off the grid.
-void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, int playStep) {
+void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, int playStep, bool withKey) {
     const Theme& t = theme();
     const int pattern = app.view.pattern;
     const float top = ImGui::GetCursorScreenPos().y;
     ImGui::PushID(key);
-    std::string name = rack::drumSoundName(app.doc.song(), channel, key);
+    std::string name = voiceui::drumSoundLabel(app.doc.song(), channel, key);
     if (name.empty()) {
         char text[48];
         std::snprintf(text, sizeof text, TR("Key %d"), key);
+        name = text;
+    } else if (withKey) {
+        char text[160];
+        std::snprintf(text, sizeof text, TR("%s, key %d"), name.c_str(), key);
         name = text;
     }
     soundButton(app, L, channel, key, name, color, top);
@@ -1185,17 +1205,21 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
     if (channel >= 0 && channel < (int)app.doc.song().channels.size())
         for (std::uint8_t key : app.doc.song().channels[(std::size_t)channel].drumLines) extra.push_back(key);
     const std::vector<int> lines = rack::drumLines(app.doc.song(), channel, partOf(app.doc.song(), app.view.pattern, channel), extra);
-    for (int key : lines) drumLineRow(app, L, channel, key, color, playStep);
+    // one drum at several pitches: its name alone would not tell the lines apart
+    const bool oneDrum = voiceui::oneDrumOf(app.doc.song(), channel) >= 0;
+    for (int key : lines) drumLineRow(app, L, channel, key, color, playStep, oneDrum && lines.size() > 1);
     // Add a sound
     const float y = ImGui::GetCursorScreenPos().y;
-    at(L.nameX + px(10.0f), y);
-    if (iconTextButton(TR("Add a sound"), Icon::Plus, ImVec2(0, L.lineH - px(2.0f)))) ImGui::OpenPopup("##addsound");
-    hint(TR("Add a line for another sound of the kit"));
+    if (!oneDrum) {
+        at(L.nameX + px(10.0f), y);
+        if (iconTextButton(TR("Add a sound"), Icon::Plus, ImVec2(0, L.lineH - px(2.0f)))) ImGui::OpenPopup("##addsound");
+        hint(TR("Add a line for another sound of the kit"));
+    }
     if (ImGui::BeginPopup("##addsound")) {
         const std::vector<int> more = rack::moreDrumSounds(app.doc.song(), channel, lines);
         if (more.empty()) label(TR("Every sound of the kit has a line."));
         for (int key : more) {
-            std::string name = rack::drumSoundName(app.doc.song(), channel, key);
+            std::string name = voiceui::drumSoundLabel(app.doc.song(), channel, key);
             char text[96];
             if (name.empty()) std::snprintf(text, sizeof text, TR("Key %d"), key);
             else std::snprintf(text, sizeof text, "%s", name.c_str());

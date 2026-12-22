@@ -17,6 +17,9 @@ TEST_CASE("polyphony summary: highest numbers and where") {
     CHECK(p.fm == 3);
     CHECK(p.pcm == 1);
     CHECK(p.operators == 6);
+    const SoundingNotes sounding(s);
+    for (Tick t = -10; t < 1600; t += 5) CHECK(sounding.at(t) == polyphonyAt(s, t));
+    CHECK(SoundingNotes().at(0) == 0);
     CHECK(polyphonyAt(s, 0) == 0);
     CHECK(polyphonyAt(s, 400) == 1);
     CHECK(polyphonyAt(s, 750) == 4);

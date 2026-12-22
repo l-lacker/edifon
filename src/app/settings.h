@@ -28,6 +28,7 @@ struct Settings {
     std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
+    bool positionInBars = false;           // the toolbar's position as bar, beat and tick instead of a time
     bool metronome = false;                // the player clicks on every beat while the tune plays
     bool typingKeyboard = false;           // the letter keys play notes in the piano roll and the channel rack
     // help
@@ -45,6 +46,9 @@ std::string loadSettings(const std::string& path = std::string());
 // Writes the file if anything differs from what was last read or written. False when it could not be written, and
 // when the file was there but could not be read (it is then left as it is rather than replaced by defaults).
 bool saveSettings();
+// The same while a person works: a thread writes the file (app/later_file.h), so that the window never waits for the
+// disk. saveSettings at the end of the program writes whatever did not get there.
+void saveSettingsLater();
 
 // The folder edifon.ini is in (or would be in): where recovery copies and other files of the program's own go.
 std::string settingsFolder();

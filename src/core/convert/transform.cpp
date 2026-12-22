@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 
+#include "core/gfx/gtr_edit.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
 
@@ -14,6 +15,14 @@ namespace edifon::core {
 namespace {
 
 std::string num(long long v) { return std::to_string(v); }
+
+// The pictures and words of the phone's screen, whose times are in milliseconds, follow a cut or a silence at the start.
+void keepGraphics(Song& s, double fromMs, double toMs) {
+    if (!s.graphics) return;
+    auto track = std::make_shared<gfx::GtrTrack>(*s.graphics);
+    gfx::keepTimes(*track, fromMs, toMs);
+    s.graphics = track;
+}
 
 std::string fixed(double v, int digits = 1) {
     char buf[64];
@@ -339,6 +348,7 @@ TransformResult trimSong(const Song& song, const TrimOptions& options) {
     if (song.markers.stop >= 0) out.markers.stop = song.markers.stop >= b ? -1 : shifted(song.markers.stop);
     if (song.markers.loopStart >= 0) out.markers.loopStart = shifted(song.markers.loopStart);
     if (song.markers.loopEnd >= 0) out.markers.loopEnd = shifted(song.markers.loopEnd);
+    keepGraphics(out, (double)song.time.ticksToMicros(a) / 1000.0, (double)song.time.ticksToMicros(b) / 1000.0);
 
     r.song = out;
     if (hasPatternStructure(song))
@@ -376,6 +386,7 @@ TransformResult addSilence(const Song& song, double milliseconds) {
     if (s.markers.stop >= 0) s.markers.stop += n;
     if (s.markers.loopStart >= 0) s.markers.loopStart += n;
     if (s.markers.loopEnd >= 0) s.markers.loopEnd += n;
+    keepGraphics(s, -(double)s.time.ticksToMicros(n) / 1000.0, -1.0);
     r.changes.push_back(change("silence.added", "Silence of {0} ms was added at the start ({1} {1#tick|ticks})", {fixed(milliseconds), num(n)}, -1, 0, n));
     return r;
 }
@@ -476,6 +487,7 @@ TransformResult changeSpeed(const Song& song, double percent) {
     for (const MeterChange& m : song.time.meters()) map.setMeter(m.tick, m.numerator, m.denominator);
     r.song.time = map;
     r.changes.push_back(change("speed.scaled", "The tune plays at {0} percent of its speed: {1} tempo {1#entry|entries} changed", {fixed(percent), num((long long)song.time.tempos().size())}, -1, 0, (long long)song.time.tempos().size()));
+    if (song.graphics) r.changes.push_back(change("speed.graphics", "The pictures and words on the phone's screen keep their own times", {}));
     if (limited > 0) r.changes.push_back(change("speed.limit", "{0} {0#tempo|tempos} reached the limit of what a file can hold", {num(limited)}, -1, -1, limited, 16777215));
     return r;
 }

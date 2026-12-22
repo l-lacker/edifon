@@ -5,9 +5,11 @@
 
 #include "core/model/edit.h"
 #include "core/model/sample.h"
+#include "core/presets.h"
 #include "core/voicefile/vma.h"
 #include "core/voicefile/voice_list.h"
 #include "core/voicelib.h"
+#include "core/voicewave.h"
 
 namespace edifon::app::voiceui {
 
@@ -41,6 +43,7 @@ core::Voice* targetVoice(core::Song& song, const VoiceTarget& target) {
         const std::vector<core::Voice>& zones = *target.preset;
         const int zone = std::max(0, std::min(target.presetZone, (int)zones.size() - 1));
         if (target.drum) {
+            editableKit(song, target.channel);
             int idx = voiceAtPlace(song, zones[0], 0);
             if (idx < 0) {
                 const core::VoiceRef ref = core::copyVoiceToSong(song, zones[0], nullptr, &zones[0].place);
@@ -65,6 +68,7 @@ core::Voice* targetVoice(core::Song& song, const VoiceTarget& target) {
         return &core::editVoice(song, own);
     }
     if (target.voice < 0 || target.voice >= (int)song.voices.size() || !song.voices[(std::size_t)target.voice]) return nullptr;
+    if (target.drum) editableKit(song, target.channel);  // an older tune may define drums the channel never named the bank of
     return &core::editVoice(song, target.voice);
 }
 
@@ -74,8 +78,17 @@ int channelKitOf(const core::Song& song, int channel) {
     const core::VoiceRef& v = ch.voice;
     const bool ma2 = song.target.chip == core::Chip::MA2;
     if (v.source == core::VoiceRef::Source::Preset && (v.bankMsb == 125 || (ma2 && v.bankMsb == 123))) return v.program;
-    if (ch.role == core::ChannelRole::Drums && v.source != core::VoiceRef::Source::Song) return 0;  // no drum bank: the first kit (assumed, as the rack)
+    if (ch.role == core::ChannelRole::Drums && v.source != core::VoiceRef::Source::Song) return core::kitWithoutBank(song.target.chip);
     return -1;
+}
+
+int oneDrumOf(const core::Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return -1;
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    if (ch.role != core::ChannelRole::Drums || ch.voice.source != core::VoiceRef::Source::Song) return -1;
+    if (ch.voice.voice < 0 || ch.voice.voice >= (int)song.voices.size()) return -1;
+    const std::shared_ptr<const core::Voice>& v = song.voices[(std::size_t)ch.voice.voice];
+    return v && v->isDrum() ? ch.voice.voice : -1;
 }
 
 int drumKitOf(core::Chip chip, const core::Voice& v) {
@@ -131,6 +144,110 @@ bool kitIsDefinable(core::Chip chip, int kit) {
     return kit >= 0 && kit <= 9;
 }
 
+int editableKit(core::Song& song, int channel) {
+    const core::Chip chip = song.target.chip;
+    int kit = channelKitOf(song, channel);
+    if (kit < 0 || chip == core::Chip::MA1) return -1;
+    core::VoiceRef& ref = song.channels[(std::size_t)channel].voice;
+    const std::uint8_t bank = chip == core::Chip::MA2 ? 123 : 125;
+    if (!kitIsDefinable(chip, kit)) {
+        // a kit of the tune that nothing uses yet: 0 and 1 are the presets, 2 to 9 the tune's
+        std::vector<bool> used(10, false);
+        for (const std::shared_ptr<const core::Voice>& v : song.voices)
+            if (v && drumKitOf(chip, *v) >= 0 && drumKitOf(chip, *v) < 10) used[(std::size_t)drumKitOf(chip, *v)] = true;
+        for (int c = 0; c < (int)song.channels.size(); c++) {
+            const int k = c == channel ? -1 : channelKitOf(song, c);
+            if (k >= 0 && k < 10) used[(std::size_t)k] = true;
+        }
+        kit = 2;
+        while (kit < 9 && used[(std::size_t)kit]) kit++;
+    }
+    // the drum bank by its number: a channel that names no bank plays the built-in drums whatever the tune defines
+    if (ref.source != core::VoiceRef::Source::Preset || (ref.bankMsb != 125 && ref.bankMsb != bank) || ref.program != kit) ref = core::VoiceRef::preset(bank, 0, (std::uint8_t)kit);
+    return kit;
+}
+
+core::Voice asDrumSound(const std::vector<core::Voice>& zones, core::Chip chip, int kit, int key) {
+    core::Voice v = zones[0];
+    const bool wasDrum = v.isDrum();
+    if (!wasDrum)
+        for (const core::Voice& z : zones)
+            if ((z.place.key & 0x80) != 0 && 60 >= (z.place.key & 0x7F) && 60 <= z.zoneHigh) v = z;  // tried at middle C
+    // the drum layout of the voice's own chip first: a copy to another chip translates it with the voice
+    const bool ma2 = v.chip == core::Chip::MA2 || v.chip == core::Chip::MA1;
+    if (!wasDrum && !ma2) v.zoneHigh = 0;
+    if (!wasDrum && (v.kind == core::VoiceKind::Fm || v.kind == core::VoiceKind::AlFm)) v.fm.drumKey = 60;
+    v.place = drumPlace(chip, kit, key);
+    return v;
+}
+
+namespace {
+
+// Makes a voice the sound of a drum of the tune's kit. Returns the index of the drum's voice, or -1.
+int placeDrum(core::Song& song, int kit, int key, const std::vector<core::Voice>& zones) {
+    core::Voice d = asDrumSound(zones, song.target.chip, kit, key);
+    const int at = drumSoundOf(song, kit, key);
+    const core::VoiceRef ref = core::copyVoiceToSong(song, d, nullptr, &d.place);
+    if (ref.source != core::VoiceRef::Source::Song) return -1;
+    if (at < 0 || ref.voice != (int)song.voices.size() - 1 || at == ref.voice) return ref.voice;
+    // the tune's sound of this key is replaced where it is, so that a file's own message of it stays in place
+    const core::Voice fitted = *song.voices.back();
+    song.voices.pop_back();
+    core::editVoice(song, at) = fitted;
+    return at;
+}
+
+}  // namespace
+
+int placeDrumSound(core::Song& song, int channel, int key, const std::vector<core::Voice>& zones) {
+    if (zones.empty()) return -1;
+    const int kit = editableKit(song, channel);
+    return kit < 0 ? -1 : placeDrum(song, kit, key, zones);
+}
+
+int replaceOneDrum(core::Song& song, int channel, const std::vector<core::Voice>& zones) {
+    const int one = oneDrumOf(song, channel);
+    if (one < 0 || zones.empty()) return -1;
+    const core::Voice was = *song.voices[(std::size_t)one];
+    const int voice = placeDrum(song, drumKitOf(song.target.chip, was), drumKeyOf(song.target.chip, was), zones);
+    if (voice >= 0) song.channels[(std::size_t)channel].voice = core::VoiceRef::song(voice);
+    return voice;
+}
+
+core::Voice asMelodyVoice(const core::Voice& voice) {
+    core::Voice v = voice;
+    if (!v.isDrum()) return v;
+    if (v.chip == core::Chip::MA2) {
+        v.place.bankMsb = 2;  // the first user bank
+        v.place.bankLsb = 0;
+        return v;
+    }
+    v.place.bankMsb = 0x7C;
+    v.place.bankLsb = 1;
+    v.place.program = (std::uint8_t)(voice.place.key & 0x7F);
+    v.place.key = 0;
+    v.zoneHigh = v.chip == core::Chip::MA7 && v.kind == core::VoiceKind::Wave ? 0x7F : 0;
+    v.fm.drumKey = 0;
+    return v;
+}
+
+std::string drumSoundLabel(const core::Song& song, int channel, int key) {
+    const int kit = channelKitOf(song, channel);
+    if (kit < 0) {
+        const int one = oneDrumOf(song, channel);
+        if (one < 0) return std::string();
+        const core::Voice& v = *song.voices[(std::size_t)one];
+        return v.name.empty() ? std::string(core::drumName(song.target.chip, 0, drumKeyOf(song.target.chip, v))) : v.name;
+    }
+    const int own = drumSoundOf(song, kit, key);
+    if (own >= 0 && !song.voices[(std::size_t)own]->name.empty()) return song.voices[(std::size_t)own]->name;
+    const char* name = core::drumName(song.target.chip, kit, key);
+    if (name[0] != 0) return name;
+    // a kit of the tune plays the built-in drum on a key it does not define
+    if (kitIsDefinable(song.target.chip, kit)) return core::drumName(song.target.chip, 0, key);
+    return std::string();
+}
+
 std::vector<VoiceZone> zonesOf(const core::Song& song, int voice) {
     std::vector<VoiceZone> out;
     if (voice < 0 || voice >= (int)song.voices.size() || !song.voices[(std::size_t)voice]) return out;
@@ -174,8 +291,27 @@ std::vector<std::uint8_t> voiceFileBytes(const core::Voice& voice, core::Finding
     core::Voice v = voice;
     // the files store FM voices with all four operators
     if (v.kind == core::VoiceKind::Fm || v.kind == core::VoiceKind::AlFm) v.fm.storedOperators = 4;
-    const bool ramWave = (v.kind == core::VoiceKind::Wave || v.kind == core::VoiceKind::AlWave) && core::voiceParam(v, core::VoiceParam::WaveRom) == 0;
-    if (ramWave) f->warn("voicefile.no_wave", "the voice plays a wave of the tune, which is not saved with it");
+    // the wave it plays goes into the file with it, as Yamaha's tools keep the waves of a voice list
+    std::vector<core::voicefile::ListChunk> chunks;
+    if (core::playsRamWave(v)) {
+        const std::shared_ptr<const core::Sample> wave = v.carriedWave;
+        if (wave != nullptr && v.chip != core::Chip::MA2) {
+            const bool ma3 = v.chip == core::Chip::MA3;
+            core::voicefile::ListWave w;
+            w.id = v.wave.waveId;
+            w.name = wave->name.substr(0, 16);
+            w.header.assign(ma3 ? 17 : 1, 0);
+            w.header[0] = wave->fileHeader.empty() ? 0 : wave->fileHeader[0];
+            w.samples = wave->fileWave;
+            core::voicefile::ListChunk c;
+            std::copy_n(ma3 ? "WVM3" : "WVM5", 4, c.tag);
+            c.kind = core::voicefile::ListChunk::Kind::Waves;
+            c.waves.push_back(w);
+            chunks.push_back(c);
+        } else {
+            f->warn("voicefile.no_wave", "the voice plays a wave that is not at hand");
+        }
+    }
     if (voice.chip == core::Chip::MA2) {
         core::voicefile::VmaFmBank bank;
         core::voicefile::VmaFmVoice fv;
@@ -188,11 +324,12 @@ std::vector<std::uint8_t> voiceFileBytes(const core::Voice& voice, core::Finding
     core::voicefile::ListVoice lv;
     lv.voice = v;
     list.voices.push_back(lv);
+    list.chunks = chunks;
     return core::voicefile::writeVoiceList(list, f);
 }
 
-std::vector<core::Voice> voicesInFile(const std::string& name, const std::vector<std::uint8_t>& data, core::Findings* findings) {
-    std::vector<core::Voice> out;
+std::vector<std::vector<core::Voice>> voicesInFile(const std::string& name, const std::vector<std::uint8_t>& data, core::Findings* findings) {
+    std::vector<std::vector<core::Voice>> out;
     std::string leaf = name;
     const std::size_t slash = leaf.find_last_of("/\\");
     if (slash != std::string::npos) leaf = leaf.substr(slash + 1);
@@ -219,8 +356,8 @@ std::vector<core::Voice> voicesInFile(const std::string& name, const std::vector
     if (!catalogue.load(0, findings)) return out;
     const core::CatalogueFile& file = *catalogue.file(0);
     for (int i = 0; i < (int)file.voices.size(); i++) {
-        core::Voice v;
-        if (catalogue.voice(0, i, &v, findings)) out.push_back(v);
+        std::vector<core::Voice> zones;
+        if (catalogue.voiceZones(0, i, &zones, findings) && !zones.empty()) out.push_back(zones);
     }
     if (out.empty() && findings != nullptr && !findings->hasErrors()) findings->error("voicelib.no_voices", leaf + " holds no voices");
     return out;

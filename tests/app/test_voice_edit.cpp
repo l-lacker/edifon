@@ -4,6 +4,8 @@
 #include "app/windows/voice/voice_edit.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
+#include "core/project/voice_text.h"
+#include "core/voicewave.h"
 #include "core/smaf/voice_msg.h"
 
 using namespace edifon;
@@ -109,11 +111,11 @@ TEST_CASE("voice edit: a voice saved to a file reads back the same") {
         REQUIRE(!bytes.empty());
         CHECK_FALSE(f.hasErrors());
         core::Findings g;
-        const std::vector<core::Voice> back = voicesInFile(std::string("C:/x/mine.") + kind.extension, bytes, &g);
+        const std::vector<std::vector<core::Voice>> back = voicesInFile(std::string("C:/x/mine.") + kind.extension, bytes, &g);
         REQUIRE(back.size() == 1);
-        CHECK(back[0].name == "Mine");
-        CHECK(back[0].kind == v.kind);
-        CHECK(core::sameParameters(back[0], v));
+        CHECK(back[0][0].name == "Mine");
+        CHECK(back[0][0].kind == v.kind);
+        CHECK(core::sameParameters(back[0][0], v));
     }
     VoiceFileKind kind;
     CHECK_FALSE(voiceFileKind(core::Chip::MA7, &kind));
@@ -127,6 +129,29 @@ TEST_CASE("voice edit: a voice saved to a file reads back the same") {
     core::setVoiceParam(&ram, core::VoiceParam::WaveRom, 0);
     CHECK(!voiceFileBytes(ram, &w).empty());
     CHECK(w.has("voicefile.no_wave"));
+    // the wave a voice carries is saved with it and comes back
+    const std::vector<std::uint8_t> wave(500, 0x71);
+    for (core::Chip chip : {core::Chip::MA3, core::Chip::MA5}) {
+        core::Voice with = core::makeVoice(chip, core::VoiceKind::Wave);
+        with.name = "Flute";
+        core::setVoiceParam(&with, core::VoiceParam::WaveRom, 0);
+        core::setVoiceParam(&with, core::VoiceParam::WaveId, 7);
+        with.carriedWave = core::makeCarriedWave("flute", 7, 0, wave);
+        core::Findings quiet;
+        VoiceFileKind k;
+        REQUIRE(voiceFileKind(chip, &k));
+        const std::vector<std::vector<core::Voice>> back = voicesInFile(std::string("C:/x/w.") + k.extension, voiceFileBytes(with, &quiet), &quiet);
+        CHECK_FALSE(quiet.has("voicefile.no_wave"));
+        REQUIRE(back.size() == 1);
+        REQUIRE((back[0][0].carriedWave != nullptr));
+        CHECK(back[0][0].carriedWave->fileWave == wave);
+        // and by the clipboard's text
+        core::Voice pasted;
+        REQUIRE(core::voiceFromText(core::voiceToText(with), &pasted, &quiet));
+        REQUIRE((pasted.carriedWave != nullptr));
+        CHECK(pasted.carriedWave->fileWave == wave);
+        CHECK(pasted.carriedWave->name == "flute");
+    }
     // not a voice file
     core::Findings n;
     CHECK(voicesInFile("song.mmf", {1, 2, 3}, &n).empty());
@@ -261,4 +286,105 @@ TEST_CASE("voice edit: drum kits are sounds by key, copied to the kit's place") 
         CHECK(keys.front() == 24);
         CHECK(keys.back() == 84);
     }
+}
+
+TEST_CASE("voice edit: one drum of a kit gets its own sound and the others stay") {
+    for (core::Chip chip : {core::Chip::MA2, core::Chip::MA3, core::Chip::MA5, core::Chip::MA7}) {
+        CAPTURE((int)chip);
+        core::Target t;
+        t.chip = chip;
+        core::Song s = core::makeEmptySong(t);
+        s.channels[9].role = core::ChannelRole::Drums;
+        s.channels[9].voice = core::VoiceRef::preset(0, 0, 0);  // names no drum bank: the chip would never play the tune's drums
+        core::Voice bell = core::makeVoice(chip, core::VoiceKind::Fm, 4);
+        bell.name = "Bell";
+        const int at = placeDrumSound(s, 9, 36, {bell});
+        REQUIRE(at >= 0);
+        const int kit = channelKitOf(s, 9);
+        CHECK(s.channels[9].voice.bankMsb == (chip == core::Chip::MA2 ? 123 : 125));
+        CHECK(drumSoundOf(s, kit, 36) == at);
+        CHECK(drumSoundOf(s, kit, 38) == -1);
+        CHECK(drumSoundLabel(s, 9, 36) == "Bell");
+        CHECK_FALSE(drumSoundLabel(s, 9, 38).empty());  // still the chip's own
+        CHECK(s.voices[(std::size_t)at]->isDrum());
+        // another sound for the same drum takes its place
+        bell.name = "Gong";
+        CHECK(placeDrumSound(s, 9, 36, {bell}) == at);
+        CHECK(s.voices.size() == 1);
+        CHECK(drumSoundLabel(s, 9, 36) == "Gong");
+        // the sound as a voice for a melody channel
+        const core::Voice melody = asMelodyVoice(*s.voices[0]);
+        CHECK_FALSE(melody.isDrum());
+        // and back to the chip's own
+        core::removeVoice(s, at);
+        CHECK(drumSoundOf(s, kit, 36) == -1);
+        CHECK(drumSoundLabel(s, 9, 36) != "Gong");
+    }
+}
+
+TEST_CASE("voice edit: a channel of the built-in kit moves to a free kit of the tune") {
+    core::Song s = core::makeEmptySong(core::Target());
+    s.channels[9].role = core::ChannelRole::Drums;
+    core::Voice v = core::makeVoice(core::Chip::MA3, core::VoiceKind::Fm, 2);
+    v.place = drumPlace(core::Chip::MA3, 2, 40);
+    core::addVoice(s, v);
+    int rom = -1;
+    for (int kit = 0; kit < 128 && rom < 0; kit++)
+        if (!kitIsDefinable(core::Chip::MA3, kit)) rom = kit;
+    REQUIRE(rom >= 0);
+    s.channels[9].voice = core::VoiceRef::preset(125, 0, (std::uint8_t)rom);
+    const int kit = editableKit(s, 9);
+    CHECK(kit == 3);  // 2 has a sound already
+    CHECK(channelKitOf(s, 9) == 3);
+    CHECK(editableKit(s, 0) == -1);  // a melody channel
+}
+
+TEST_CASE("voice edit: a voice made to play another wave takes that wave's rate and loop") {
+    core::Song s = core::makeEmptySong(core::Target());
+    core::Sample a;
+    a.use = core::Sample::Use::VoiceWave;
+    a.waveNumber = 4;
+    a.sound.rate = 11025;
+    a.sound.samples.assign(3000, 100);
+    core::addSample(s, a);
+    core::Voice v = core::makeVoice(core::Chip::MA3, core::VoiceKind::Wave);
+    REQUIRE(core::pointVoiceAtWave(s, &v, 4));
+    CHECK_FALSE(v.wave.rom);
+    CHECK(v.wave.waveId == 4);
+    CHECK(v.wave.fs == 11025);
+    CHECK(v.wave.loop == 2999);  // no loop: LP = EP plays once
+    CHECK(v.wave.end == 2999);
+    core::Sample& looped = core::editSample(s, 0);
+    looped.sound.loops.push_back(core::audio::Loop{1000, 2500});
+    REQUIRE(core::pointVoiceAtWave(s, &v, 4));
+    CHECK(v.wave.loop == 1000);
+    CHECK(v.wave.end == 2500);
+    CHECK_FALSE(core::pointVoiceAtWave(s, &v, 5));
+    CHECK(v.wave.waveId == 4);
+}
+
+TEST_CASE("voice edit: a channel that plays one drum of the tune gets another sound for that drum") {
+    core::Song s = songFor(core::Chip::MA2);
+    core::Voice hat = core::makeDrumVoice(core::Chip::MA2, core::VoiceKind::Fm, 42);
+    hat.place = drumPlace(core::Chip::MA2, 3, 42);
+    hat.name = "Hi-Hat Closed";
+    core::addVoice(s, core::makeVoice(core::Chip::MA2, core::VoiceKind::Fm, 2));
+    const int at = core::addVoice(s, hat);
+    s.channels[2].role = core::ChannelRole::Drums;
+    s.channels[2].voice = core::VoiceRef::song(at);
+    CHECK(oneDrumOf(s, 2) == at);
+    CHECK(oneDrumOf(s, 1) == -1);
+    CHECK(channelKitOf(s, 2) == -1);
+    CHECK(drumSoundLabel(s, 2, 71) == "Hi-Hat Closed");  // whatever pitch it is played at
+
+    core::Voice bell = core::makeVoice(core::Chip::MA3, core::VoiceKind::Fm, 4);
+    bell.name = "Bell";
+    CHECK(replaceOneDrum(s, 2, {bell}) == at);
+    CHECK(s.voices.size() == 2);
+    CHECK(s.channels[2].voice == core::VoiceRef::song(at));
+    CHECK(oneDrumOf(s, 2) == at);
+    CHECK(drumKitOf(core::Chip::MA2, *s.voices[(std::size_t)at]) == 3);
+    CHECK(drumKeyOf(core::Chip::MA2, *s.voices[(std::size_t)at]) == 42);
+    CHECK(drumSoundLabel(s, 2, 71) == "Bell");
+    CHECK(replaceOneDrum(s, 1, {bell}) == -1);
 }

@@ -1,6 +1,6 @@
 10 move 148 14
 11 click
-14 move 160 109
+14 move 160 130
 15 click
 30 shot out/tt-transpose.png
 32 quit

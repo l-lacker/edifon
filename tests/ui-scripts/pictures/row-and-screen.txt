@@ -1,14 +1,13 @@
-10 move 120 14
+10 move 108 14
 12 click
-16 move 119 276
-18 click
-24 move 400 588
+16 click-item Pictures
+24 move 338 616
 26 down
-28 move 420 588
-30 move 431 588
+28 move 390 616
+30 move 410 616
 32 up
 36 shot out/scrub.png
-38 move 700 532
+38 move 700 466
 40 click
 46 shot out/rowclick.png
 50 quit

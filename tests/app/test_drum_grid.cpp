@@ -6,6 +6,7 @@
 #include "app/windows/channel_rack/drum_grid.h"
 #include "app/windows/channel_rack/rack_model.h"
 #include "core/model/edit.h"
+#include "core/model/voice.h"
 
 using namespace edifon;
 using namespace edifon::app::rack;
@@ -52,6 +53,9 @@ TEST_CASE("drum grid: the lines are the usual sounds with the kit's names, then 
     CHECK(drumSoundName(s, 9, 36).empty());
     CHECK(drumLines(s, 9, nullptr, {}).size() == usualDrumKeys().size());
     CHECK(moreDrumSounds(s, 9, {}).size() == 61);
+    s.channels[9].voice = core::VoiceRef::preset(0, 0, 0);  // no bank named: the chip's ROM kit
+    CHECK(channelKit(s, 9) == 10);
+    CHECK(drumSoundName(s, 9, 36) == "Bass Drum H");
     s.channels[9].voice = core::VoiceRef::song(0);
     CHECK(channelKit(s, 9) == -1);
 }
@@ -134,4 +138,16 @@ TEST_CASE("drum grid: the hits of a window of steps, without the rest of a long 
     // the whole-pattern forms are the window from step 0
     CHECK(stepVelocities(&p, 36, 140) == stepVelocitiesIn(&p, 36, 0, 140));
     CHECK(stepVelocitiesIn(nullptr, 36, 5, 3).size() == 3);
+}
+
+TEST_CASE("drum grid: a channel that plays one drum has a line for each pitch and no kit to add from") {
+    core::Song s = drumSong();
+    core::Voice hat = core::makeDrumVoice(core::Chip::MA3, core::VoiceKind::Fm, 42);
+    s.channels[9].voice = core::VoiceRef::song(core::addVoice(s, hat));
+    CHECK(drumLines(s, 9, nullptr, {}) == std::vector<int>{60});
+    core::Part p;
+    core::addNote(p, note(0, 74));
+    core::addNote(p, note(480, 71));
+    CHECK(drumLines(s, 9, &p, {}) == std::vector<int>{71, 74});
+    CHECK(moreDrumSounds(s, 9, {}).empty());
 }

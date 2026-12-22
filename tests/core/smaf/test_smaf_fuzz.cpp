@@ -6,9 +6,6 @@
 // corpus the synthetic bases still run.
 #include "doctest.h"
 
-#include <windows.h>
-#include <psapi.h>
-
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -29,6 +26,7 @@
 #include "core/voicefile/voice_list.h"
 #include "core/media_test_util.h"
 #include "platform/time.h"
+#include "system.h"
 
 using namespace edifon::core;
 using namespace edifon::core::smaf;
@@ -49,17 +47,6 @@ struct Rng {
     }
     std::size_t below(std::size_t n) { return n == 0 ? 0 : next() % n; }
 };
-
-// The highest commit charge of the process so far, in bytes; 0 where the system cannot say (before Windows 7).
-std::size_t peakCommit() {
-    typedef BOOL(WINAPI * GetInfo)(HANDLE, PROCESS_MEMORY_COUNTERS*, DWORD);
-    static GetInfo get = (GetInfo)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32GetProcessMemoryInfo");
-    if (get == nullptr) return 0;
-    PROCESS_MEMORY_COUNTERS c;
-    std::memset(&c, 0, sizeof c);
-    c.cb = sizeof c;
-    return get(GetCurrentProcess(), &c, sizeof c) ? c.PeakPagefileUsage : 0;
-}
 
 void be32(Bytes& b, std::size_t at, std::uint32_t v) {
     for (int k = 0; k < 4; k++) b[at + k] = (std::uint8_t)(v >> (24 - 8 * k));
@@ -283,7 +270,7 @@ TEST_CASE("fuzz: damaged SMAF and voice files never crash, hang or take unbounde
     const bool full = mediatest::longTests();
     const std::vector<Bytes> base = bases(full);
     const int iterations = full ? 30000 : 300;
-    const std::size_t startPeak = peakCommit();
+    const std::size_t startPeak = edifon::testing::peakMemory();
     const std::size_t memoryBudget = 400u * 1024 * 1024;
     Rng rng{0x5EED1234u};
     std::int64_t slowest = 0;
@@ -297,8 +284,8 @@ TEST_CASE("fuzz: damaged SMAF and voice files never crash, hang or take unbounde
         slowest = std::max(slowest, us);
         INFO("case " << iter << " of " << data.size() << " bytes");
         REQUIRE(us < 5000000);  // even a debug build on a busy machine reads these small files in well under a second
-        if (startPeak != 0) REQUIRE(peakCommit() - startPeak < memoryBudget);
+        if (startPeak != 0) REQUIRE(edifon::testing::peakMemory() - startPeak < memoryBudget);
     }
     MESSAGE("fuzz: " << iterations << " damaged cases from " << base.size() << " files, the slowest " << slowest / 1000 << " ms, peak memory grew by "
-                     << (startPeak != 0 ? (peakCommit() - startPeak) / 1024 : 0) << " KB");
+                     << (startPeak != 0 ? (edifon::testing::peakMemory() - startPeak) / 1024 : 0) << " KB");
 }

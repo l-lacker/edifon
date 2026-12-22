@@ -3,6 +3,8 @@
 #include <map>
 
 #include "core/batch.h"
+#include "core/target.h"
+#include "core/check/check.h"
 #include "core/convert/smf_export.h"
 #include "core/model/edit.h"
 #include "core/project/project.h"
@@ -102,6 +104,7 @@ TEST_CASE("batch: a recipe goes to text and back") {
     Recipe r;
     r.readTarget.chip = Chip::MA5;
     r.fit = true;
+    r.optimize = true;
     r.fitTarget.chip = Chip::MA2;
     r.fitTarget.fmMode = 1;
     r.fitOptions.polyphonyPolicy = PolyphonyPolicy::ThinChannels;
@@ -139,6 +142,7 @@ TEST_CASE("batch: a recipe goes to text and back") {
     CHECK(f.empty());
     CHECK(recipeToText(back) == text);
     CHECK(back.loudnessOptions.channelValues == r.loudnessOptions.channelValues);
+    CHECK(back.optimize);
     CHECK(back.fitTarget.chip == Chip::MA2);
     CHECK(back.namePattern == "{name} ({kind})");
     CHECK(back.onExists == OnExists::Number);
@@ -417,6 +421,34 @@ TEST_CASE("batch: the fit is the last step, so that a transposition is fitted to
     CHECK(transposed);
     CHECK(fitted);
     CHECK(transposeAt < fitAt);
+}
+
+TEST_CASE("batch: a fit that optimises lists what it left out") {
+    Song s = tune();
+    for (int ch = 1; ch < 8; ch++)
+        for (int k = 0; k < 6; k++) {
+            Note n;
+            n.start = 0;
+            n.length = 1900;
+            n.key = (std::uint8_t)(36 + ch * 6 + k);
+            n.velocity = 90;
+            addNote(editPart(s, 0, ch), n);
+        }
+    for (int i = 0; i < 200; i++) setControl(editPart(s, 0, 1), kControlVolume, i * 8, 100 + (i & 1));
+    Disk disk;
+    disk.files["in/a.mid"] = midiOf(s);
+    Recipe r;
+    r.outputFolder = "out";
+    r.fit = r.optimize = true;
+    r.fitTarget.chip = Chip::MA3;
+    const BatchReport rep = runBatch({"in/a.mid"}, r, disk.hooks());
+    REQUIRE(rep.done == 1);
+    bool thinned = false;
+    for (const Change& c : rep.files[0].changes) thinned = thinned || c.code.compare(0, 18, "optimize.controls.") == 0;
+    CHECK(thinned);
+    const Song out = loadProject(ByteSpan(disk.files["out/a.edifon"]));
+    CHECK(out.target.fmMode == 1);  // the mode of 32 FM notes: the one of 16 would lose too many
+    CHECK(polyphonyOf(out).total <= limitsOf(out.target).fmVoices + limitsOf(out.target).pcmVoices);
 }
 
 TEST_CASE("batch: the loudness carrier is the one of the chip the file is fitted to") {

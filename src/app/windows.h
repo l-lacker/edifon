@@ -39,6 +39,8 @@ bool inspectorAcceptDrop(const std::string& path);
 const char* inspectorDevelopmentPath();
 // The Samples window: the recorded sounds of the tune, edited, fitted to the chip and put to use.
 void samplesWindow(App& app, bool* open);
+// Opens the Samples window at a sound of the tune (an index into Song::samples).
+void showSample(App& app, int index);
 // Offers a dropped file to the Samples window. True when the window is on screen under the mouse and took it (a .wav or .aif).
 bool samplesAcceptDrop(const std::string& path);
 // The Voice window: the voice of the selected channel, chosen from the chip's own or edited.

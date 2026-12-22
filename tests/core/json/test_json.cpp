@@ -231,7 +231,7 @@ TEST_CASE("json: a byte order mark is skipped, binary rubbish is survived") {
     std::string punct;
     for (int i = 0; i < 4000; i++) {
         x = x * 1103515245u + 12345u;
-        punct += "[]{}\",:\\-0123456789.eEtrufalsn "[(x >> 16) % 33];
+        punct += "[]{}\",:\\-0123456789.eEtrufalsn "[(x >> 16) % 31];
     }
     Findings g;
     parseText(punct, &g);

@@ -8,12 +8,14 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
-#include <windows.h>
-#include <shellapi.h>
-
+#include "platform/arguments.h"
 #include "platform/crash.h"
-#include "platform/win32_util.h"
+#include "platform/file.h"
+#include "platform/path.h"
+#include "platform/thread.h"
+#include "platform/time.h"
 
 namespace {
 
@@ -33,14 +35,20 @@ int echoArgv(int argc, char** argv) {
     return 0;
 }
 
-// --edifon-echo-wide a b c: the same through the shell's parser, which reads the Unicode arguments.
-int echoWide() {
-    int n = 0;
-    wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &n);
-    if (!args) return 2;
-    for (int i = 2; i < n; i++) printHex(edifon::platform::narrow(args[i]));
-    LocalFree(args);
+// --edifon-echo-wide a b c: the same as the programs read their arguments.
+int echoWide(int argc, char** argv) {
+    const std::vector<std::string> args = edifon::platform::programArguments(argc, argv);
+    for (std::size_t i = 1; i < args.size(); i++) printHex(args[i]);
     return 0;
+}
+
+// An access violation. The undefined-behaviour sanitizer would end the program before the write.
+#if defined(__GNUC__)
+__attribute__((noinline, no_sanitize("undefined")))
+#endif
+void writeNowhere() {
+    static int* volatile nowhere = nullptr;  // read when the program runs: a compiler that sees the null may drop the write
+    *nowhere = 1;
 }
 
 // Uses a page of stack a call until the stack is gone (the crash handler must still report).
@@ -52,23 +60,16 @@ int overflowStack(int depth) {
     return page[0];
 }
 
-DWORD WINAPI faultAfter(void* go) {
-    WaitForSingleObject((HANDLE)go, INFINITE);
-    volatile int* nowhere = nullptr;
-    *nowhere = 2;
-    return 0;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
     edifon::platform::noErrorDialogs();  // a failed assertion ends the run with a message, not with a box
     if (argc >= 2) {
         if (std::strcmp(argv[1], "--edifon-echo-argv") == 0) return echoArgv(argc, argv);
-        if (std::strcmp(argv[1], "--edifon-echo-wide") == 0) return echoWide();
+        if (std::strcmp(argv[1], "--edifon-echo-wide") == 0) return echoWide(argc, argv);
         if (std::strcmp(argv[1], "--edifon-exit") == 0 && argc >= 3) return std::atoi(argv[2]);
         if (std::strcmp(argv[1], "--edifon-sleep") == 0 && argc >= 3) {
-            Sleep((DWORD)std::atoi(argv[2]));
+            edifon::platform::sleepMs((unsigned)std::atoi(argv[2]));
             return 0;
         }
         if (std::strcmp(argv[1], "--edifon-print") == 0 && argc >= 3) {
@@ -87,30 +88,32 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[1], "--edifon-crash") == 0 && argc >= 4) {
             // installs the crash handler without its box, then crashes: an access violation or a C++ exception
             // nobody catches. The hook leaves a file, so that the test sees it ran.
-            static std::wstring marker;
-            marker = edifon::platform::widen(std::string(argv[2]) + "\\hook-ran");
+            static std::string marker;
+            marker = edifon::platform::join(argv[2], "hook-ran");
             edifon::platform::installCrashHandler(argv[2], "crash-test", false);
-            edifon::platform::setCrashHook([] {
-                HANDLE h = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-                if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-            });
+            edifon::platform::setCrashHook([] { edifon::platform::writeFileAtomic(marker, "", 0, nullptr); });
             if (std::strcmp(argv[3], "throw") == 0) throw std::runtime_error("nobody catches this");
             if (std::strcmp(argv[3], "stack") == 0) return overflowStack(0);
+            if (std::strcmp(argv[3], "thread") == 0) {
+                edifon::platform::Thread other;
+                other.start([] { overflowStack(0); });
+                other.join();
+            }
             if (std::strcmp(argv[3], "two") == 0) {
                 // two threads fault at about the same moment: one report, the hook, and the process ends
-                HANDLE go = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-                HANDLE other = CreateThread(nullptr, 0, faultAfter, go, 0, nullptr);
-                (void)other;
-                SetEvent(go);
+                static edifon::platform::Event go(true, false);
+                static edifon::platform::Thread other;
+                other.start([] {
+                    go.wait(edifon::platform::kInfinite);
+                    writeNowhere();
+                });
+                go.set();
             }
-            volatile int* nowhere = nullptr;
-            *nowhere = 1;
+            writeNowhere();
             return 0;
         }
         if (std::strcmp(argv[1], "--edifon-cwd") == 0) {
-            wchar_t buf[MAX_PATH + 2];
-            DWORD n = GetCurrentDirectoryW((DWORD)(sizeof buf / sizeof buf[0]), buf);
-            printHex(edifon::platform::narrow(std::wstring_view(buf, n)));
+            printHex(edifon::platform::absolutePath("."));
             return 0;
         }
     }

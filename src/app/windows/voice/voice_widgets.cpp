@@ -6,12 +6,20 @@
 #include <cstring>
 #include <string>
 
+#include "app/files.h"
+#include "app/settings.h"
+#include "app/shell.h"
 #include "app/tr.h"
+#include "app/windows.h"
+#include "app/windows/samples/sample_model.h"
 #include "app/windows/voice/voice_edit.h"
 #include "app/windows/voice/voice_model.h"
+#include "core/audio/smafwave.h"
 #include "core/model/edit.h"
 #include "core/model/sample.h"
 #include "core/presets.h"
+#include "core/voicewave.h"
+#include "platform/dialogs.h"
 #include "imgui_internal.h"
 #include "ui/draw.h"
 #include "ui/editor.h"
@@ -846,10 +854,28 @@ void fmEditor(VoiceCtx& c) {
 namespace {
 
 // The tune's sample that a wave voice plays (wave ID of a RAM wave), or null.
-const core::Sample* voiceSample(const core::Song& song, int waveId) {
+const core::Sample* songWave(const core::Song& song, int waveId) {
     for (const std::shared_ptr<const core::Sample>& s : song.samples)
         if (s && s->use == core::Sample::Use::VoiceWave && s->waveNumber == waveId) return s.get();
     return nullptr;
+}
+
+// The wave the voice plays: the tune's, or for a preset shown before it is copied the one it carries, decoded here
+// once (a preset stays the same object while it is shown).
+const core::Sample* voiceSample(const VoiceCtx& c, int waveId) {
+    if (!c.voice.carriedWave) return songWave(c.app->doc.song(), waveId);
+    static std::shared_ptr<const core::Sample> of;
+    static int mode = -1, fs = -1;
+    static core::Sample decoded;
+    if (of != c.voice.carriedWave || mode != c.voice.wave.mode || fs != c.voice.wave.fs) {
+        of = c.voice.carriedWave;
+        mode = c.voice.wave.mode;
+        fs = c.voice.wave.fs;
+        decoded = *of;
+        core::describeVoiceWave(&decoded, &c.voice.wave);
+        decoded.sound = core::audio::decodeWave(core::ByteSpan(decoded.fileWave), decoded.fileDescription, nullptr);
+    }
+    return &decoded;
 }
 
 int romWaves(core::Chip chip) {
@@ -870,7 +896,7 @@ std::string waveText(const VoiceCtx& c) {
     const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
     char text[160];
     if (core::voiceParam(c.voice, VoiceParam::WaveRom) != 0) return romWaveText(c.voice.chip, id);
-    const core::Sample* s = voiceSample(c.app->doc.song(), id);
+    const core::Sample* s = voiceSample(c, id);
     if (s != nullptr && !s->name.empty()) std::snprintf(text, sizeof text, TR("%s (wave %d of the tune)"), s->name.c_str(), id);
     else if (s != nullptr) std::snprintf(text, sizeof text, TR("Wave %d of the tune"), id);
     else std::snprintf(text, sizeof text, TR("Wave %d of the tune (missing)"), id);
@@ -878,10 +904,59 @@ std::string waveText(const VoiceCtx& c) {
 }
 
 void chooseWave(VoiceCtx& c, bool rom, int id) {
-    changeVoice(c, "Choose the wave", [rom, id](core::Voice& v) {
+    const core::Song song = c.app->doc.song();  // the parts are shared, not copied
+    changeVoice(c, "Choose the wave", [&song, rom, id](core::Voice& v) {
+        // a wave of the tune brings its rate, format and loop: the ones of the wave before would cut or detune it
+        if (!rom && core::pointVoiceAtWave(song, &v, id)) return;
         core::setVoiceParam(&v, VoiceParam::WaveRom, rom ? 1 : 0);
         core::setVoiceParam(&v, VoiceParam::WaveId, id);
     }, false);
+}
+
+// A recording from a file as the voice's wave, one undo step.
+void waveFromFile(VoiceCtx& c) {
+    platform::OpenFileOptions o;
+    o.title = TR("Take a wave from a sound file");
+    platform::FileFilter sounds;
+    sounds.name = TR("Sounds (*.wav, *.aif, *.flac, *.mp3)");
+    sounds.pattern = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.mp3";
+    o.filters = {sounds};
+    o.startDir = settings().lastFolder;
+    std::vector<std::string> paths;
+    if (!platform::openFileDialog(frameNativeWindow(), o, &paths) || paths.empty()) return;
+    core::Sample sound;
+    std::string why, details;
+    if (!samples::loadSoundFile(paths[0], &sound, &why, &details)) {
+        Problem p;
+        p.title = TR("A file could not be added.");
+        p.text = TR("Edifon reads WAV, AIFF, FLAC and MP3 recordings. A file may be damaged, cut short, or of another kind.");
+        p.details = details;
+        showProblem(p);
+        return;
+    }
+    sound.use = core::Sample::Use::VoiceWave;
+    const VoiceTarget t = c.target;
+    c.app->doc.edit("Take a wave from a file", [&](core::Song& s) {
+        const int id = core::freeVoiceWaveId(s);
+        if (id < 0) return;
+        sound.waveNumber = id;
+        core::addSample(s, sound);
+        const core::Song with = s;
+        if (core::Voice* v = targetVoice(s, t)) core::pointVoiceAtWave(with, v, id);
+    });
+    refreshVoice(c);
+}
+
+// Opens the wave the voice plays in the Samples window, where it is cut, looped and filtered. The wave of a preset is
+// copied into the tune with its voice first.
+void editWave(VoiceCtx& c) {
+    if (c.voiceIndex < 0) changeVoice(c, "Make the voice the tune's own", [](core::Voice&) {}, false);
+    const std::vector<std::shared_ptr<const core::Sample>>& all = c.app->doc.song().samples;
+    for (int i = 0; i < (int)all.size(); i++)
+        if (all[(std::size_t)i] && all[(std::size_t)i]->use == core::Sample::Use::VoiceWave && all[(std::size_t)i]->waveNumber == c.voice.wave.waveId) {
+            showSample(*c.app, i);
+            return;
+        }
 }
 
 // The wave chooser: the chip's built-in waves by number, the tune's waves by name.
@@ -927,6 +1002,9 @@ void waveChooser(VoiceCtx& c, float width) {
             ImGui::TextUnformatted(TR("The tune has no waves of its own yet."));
             ImGui::PopStyleColor();
         }
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("From a sound file..."))) waveFromFile(c);
+        hint(TR("Add a recording to the tune and play it with this voice"));
         ImGui::EndPopup();
     }
 }
@@ -940,7 +1018,7 @@ void wavePicture(VoiceCtx& c, float width, float height) {
     drawSurface(dl, p, p + ImVec2(width, height), Surface::Inset, t.c.lane, px(2.0f));
     const bool rom = core::voiceParam(c.voice, VoiceParam::WaveRom) != 0;
     const int id = core::voiceParam(c.voice, VoiceParam::WaveId);
-    const core::Sample* s = rom ? nullptr : voiceSample(c.app->doc.song(), id);
+    const core::Sample* s = rom ? nullptr : voiceSample(c, id);
     const char* sentence = nullptr;
     if (rom) sentence = TR("A wave built into the chip. Edifon cannot show its shape.");
     else if (s == nullptr || s->sound.empty()) sentence = TR("The tune has no such wave. Choose another one above.");
@@ -982,7 +1060,10 @@ void wavePicture(VoiceCtx& c, float width, float height) {
         for (float y = p.y + pad; y < p.y + height - pad; y += px(4.0f)) dl->AddLine(ImVec2(le, y), ImVec2(le, y + px(2.0f)), t.c.info, 1.0f);
         dl->AddLine(ImVec2(ee, p.y + pad), ImVec2(ee, p.y + height - pad), t.c.textDim, 1.0f);
         ImGui::PushFont(nullptr, t.f.smallSize);
-        dl->AddText(ImVec2(le + px(3.0f), p.y + px(2.0f)), t.c.info, TR("loop"));
+        if (lp < ep) {  // equal points: played once
+            const float w = ImGui::CalcTextSize(TR("loop")).x;
+            dl->AddText(ImVec2(le + px(3.0f) + w <= x1 ? le + px(3.0f) : le - px(3.0f) - w, p.y + px(2.0f)), t.c.info, TR("loop"));
+        }
         dl->AddText(ImVec2(std::max(x0, ee - ImGui::CalcTextSize(TR("end")).x - px(3.0f)), p.y + height - ImGui::GetFontSize() - px(2.0f)), t.c.textDim, TR("end"));
         ImGui::PopFont();
     }
@@ -1036,6 +1117,12 @@ void waveEditor(VoiceCtx& c) {
     paramDisplay(c, VoiceParam::WaveEnd, 0, TR("END"), 46);
     ImGui::Dummy(ImVec2(0, px(14.0f)));
     wavePicture(c, panelInner(), px(64.0f));
+    if (core::playsRamWave(c.voice) && voiceSample(c, core::voiceParam(c.voice, VoiceParam::WaveId)) != nullptr) {
+        ImGui::BeginDisabled(c.readOnly);
+        if (iconTextButton(TR("Edit the wave..."), Icon::Wave, ImVec2(0, theme().rowHeight))) editWave(c);
+        ImGui::EndDisabled();
+        hint(TR("Open the wave in the Samples window: cut it, loop it, change its loudness, or put another sound in its place"));
+    }
     if (c.has(VoiceParam::WaveFilterOn)) {
         groupCaption(TR("Filter and pitch"));
         filterPitchSwitches(c);

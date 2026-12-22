@@ -1,7 +1,5 @@
 #include "app/live_input.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +10,7 @@
 #include "app/live_input_model.h"
 #include "app/record_pass.h"
 #include "app/settings.h"
+#include "app/shell.h"
 #include "app/tr.h"
 #include "audio/midi_in.h"
 #include "core/model/edit.h"
@@ -23,27 +22,6 @@ namespace edifon::app {
 namespace {
 
 using core::Tick;
-
-// The Dear ImGui key the Win32 backend reports for a virtual key, for the keys the typing keyboard uses.
-ImGuiKey imguiKeyOf(UINT vk) {
-    if (vk >= 'A' && vk <= 'Z') return (ImGuiKey)(ImGuiKey_A + (int)(vk - 'A'));
-    if (vk >= '0' && vk <= '9') return (ImGuiKey)(ImGuiKey_0 + (int)(vk - '0'));
-    switch (vk) {
-        case VK_OEM_COMMA: return ImGuiKey_Comma;
-        case VK_OEM_PERIOD: return ImGuiKey_Period;
-        case VK_OEM_2: return ImGuiKey_Slash;
-        case VK_OEM_1: return ImGuiKey_Semicolon;
-        case VK_OEM_7: return ImGuiKey_Apostrophe;
-        case VK_OEM_4: return ImGuiKey_LeftBracket;
-        case VK_OEM_6: return ImGuiKey_RightBracket;
-        case VK_OEM_MINUS: return ImGuiKey_Minus;
-        case VK_OEM_PLUS: return ImGuiKey_Equal;
-        case VK_OEM_5: return ImGuiKey_Backslash;
-        case VK_OEM_3: return ImGuiKey_GraveAccent;
-        case VK_OEM_102: return ImGuiKey_Oem102;
-        default: return ImGuiKey_None;
-    }
-}
 
 struct State {
     bool loaded = false;
@@ -268,9 +246,8 @@ void typingFrame(App& app) {
         if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) s.base = live::moveTypingOctave(s.base, -1);
     }
     for (int i = 0; i < count && i < 64; i++) {
-        // by position: the layout's virtual key for the scan code, then the key Dear ImGui reports for it
-        const UINT vk = MapVirtualKeyW(keys[i].scanCode, 1 /* MAPVK_VSC_TO_VK */);
-        const ImGuiKey k = imguiKeyOf(vk);
+        // by position, whatever letter the layout has there
+        const ImGuiKey k = (ImGuiKey)frameKeyAt(keys[i].scanCode);
         if (k == ImGuiKey_None) continue;
         if (s.typingNote[i] < 0) {
             if (active && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(k, false)) {

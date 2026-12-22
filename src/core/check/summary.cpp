@@ -1,6 +1,7 @@
 // Polyphony and event density: the sweeps behind the rules and the toolbar's meters.
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "core/check/check_internal.h"
 
@@ -165,6 +166,29 @@ int polyphonyAt(const Song& song, Tick tick) {
         for (const Note& note : f.notes)
             if (note.start <= tick && tick < note.end()) n++;
     return n;
+}
+
+SoundingNotes::SoundingNotes(const Song& song) {
+    for (const FlatChannel& f : flatten(song))
+        for (const Note& note : f.notes) {
+            if (note.end() <= note.start) continue;
+            steps_.push_back({note.start, 1});
+            steps_.push_back({note.end(), -1});
+        }
+    std::sort(steps_.begin(), steps_.end());
+    std::size_t kept = 0;
+    int sounding = 0;
+    for (std::size_t i = 0; i < steps_.size(); i++) {
+        sounding += steps_[i].second;
+        if (kept > 0 && steps_[kept - 1].first == steps_[i].first) kept--;
+        steps_[kept++] = {steps_[i].first, sounding};
+    }
+    steps_.resize(kept);
+}
+
+int SoundingNotes::at(Tick tick) const {
+    const auto after = std::upper_bound(steps_.begin(), steps_.end(), tick, [](Tick t, const std::pair<Tick, int>& s) { return t < s.first; });
+    return after == steps_.begin() ? 0 : std::prev(after)->second;
 }
 
 Density densityOf(const Song& song, int windowMs) {

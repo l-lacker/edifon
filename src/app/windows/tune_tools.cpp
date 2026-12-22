@@ -1,4 +1,4 @@
-// The tune tools (Tools menu): loudness, cut and fade, speed, transpose and tidy up, as one dialog with the tool chosen at
+// The tune tools (Tools menu): optimise for a chip, loudness, cut and fade, speed, transpose and tidy up, as one dialog with the tool chosen at
 // the left. Each tool is a transform of core/convert/transform.h run on a copy of the tune; the dialog lists what it
 // would change, in the words the transform gives, before the button is pressed, and applying is one undo step. What
 // is decided without drawing is in tune_tools/tools_model.h. See docs/design/ui.md.
@@ -15,8 +15,10 @@
 #include "app/tr.h"
 #include "app/windows.h"
 #include "app/windows/browser/browser_system.h"
+#include "app/windows/chips/chip_rows.h"
 #include "app/windows/fit/fit_report.h"
 #include "app/windows/fit/fit_report_ui.h"
+#include "app/windows/fit/optimize_job.h"
 #include "app/windows/tune_tools/tools_model.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -46,8 +48,16 @@ struct State {
     std::string notice;
     double noticeTime = -100.0;
     int grab = 0;  // the strip's handle being dragged: 1 the start of the kept part, 2 its end
+    bool working = false;  // optimise: the answer for these settings is still to come; preview holds the one before
+    fit::Report report;    // optimise: the changes in groups
 };
 State g;
+
+// Made at the first use; its thread ends with the program.
+fit::OptimizeJob& job() {
+    static fit::OptimizeJob j;
+    return j;
+}
 
 void say(const std::string& text) {
     g.notice = text;
@@ -79,6 +89,7 @@ void heading(const char* text) {
 
 Icon iconOf(tt::Tool tool) {
     switch (tool) {
+        case tt::Tool::Optimize: return Icon::Chip;
         case tt::Tool::Loudness: return Icon::Speaker;
         case tt::Tool::CutFade: return Icon::Cut;
         case tt::Tool::Speed: return Icon::Metronome;
@@ -253,6 +264,115 @@ void afterHeading(const tt::Preview& p) {
 }
 
 // --- the pages -------------------------------------------------------------------------------------------------------
+
+std::string kilobytes(long long bytes) {
+    if (bytes < 0) return "-";
+    char text[48];
+    std::snprintf(text, sizeof text, TR("%.1f KB"), (double)bytes / 1024.0);
+    return text;
+}
+
+void numberRow(const char* what, const std::string& before, const std::string& after, const char* explain, bool bad = false) {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::TextUnformatted(what);
+    hint(explain);
+    ImGui::TableSetColumnIndex(1);
+    ImGui::TextUnformatted(before.c_str());
+    ImGui::TableSetColumnIndex(2);
+    if (bad) ImGui::PushStyleColor(ImGuiCol_Text, theme().c.warnInk);
+    ImGui::TextUnformatted(after.c_str());
+    if (bad) ImGui::PopStyleColor();
+}
+
+void optimizePage(const core::Song&) {
+    tt::Settings& s = g.settings;
+    heading(TR("Optimise for the chip"));
+    wrapped(TR("Brings a heavy tune, such as a MIDI file made for a big synthesizer, under the limits of the phone's chip. The melody, the bass and the beat stay; what is hardly heard goes first."), true);
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    ImGui::AlignTextToFramePadding();
+    label(TR("For"));
+    for (core::Chip chip : chips::kChips) {
+        if (!chips::canTarget(chip)) continue;
+        ImGui::SameLine(0, px(6.0f));
+        bool on = s.target.chip == chip;
+        if (toggleButton(core::chipName(chip), &on, ImVec2(px(64.0f), 0)) && on) {
+            s.target = chips::retarget(s.target, chip);
+            s.maxNotes = 0;
+        }
+        hint(TR("Optimise the tune for this chip. The tune is then written for it"));
+    }
+    if (core::modeCount(s.target.chip) > 1) chips::modeChoice(&s.target, ImGui::CalcTextSize(TR("Mode")).x + px(10.0f));
+    if (s.target.chip == core::Chip::MA3 || s.target.chip == core::Chip::MA5) {
+        ImGui::BeginDisabled(s.target.fmMode != 0);
+        ImGui::Checkbox(TR("Simpler voices when too many notes would go"), &s.twoOperators);
+        ImGui::EndDisabled();
+        hint(TR("Takes the chip's mode of 32 notes of 2 operators when the mode of 16 notes would lose much of the tune"));
+    }
+    ImGui::Dummy(ImVec2(0, px(2.0f)));
+    const int most = std::max(1, chips::notesAtOnce(core::limitsOf(s.target)));
+    float notes = (float)(s.maxNotes > 0 ? s.maxNotes : most), size = (float)s.maxKilobytes;
+    ImGui::AlignTextToFramePadding();
+    label(TR("Notes at once"));
+    ImGui::SameLine(0, px(6.0f));
+    if (lcdDrag("##maxnotes", &notes, 1.0f, (float)most, 0.1f, "%.0f", 44.0f)) {
+        const int n = (int)(notes + 0.5f);
+        s.maxNotes = n >= most ? 0 : n;
+    }
+    hint(TR("The most notes that may sound together. Fewer than the chip plays leave room for the game or the phone's other sounds. Drag, or double-click to type"));
+    ImGui::SameLine(0, px(14.0f));
+    label(TR("File up to"));
+    ImGui::SameLine(0, px(6.0f));
+    if (lcdDrag("##maxsize", &size, 0.0f, 4096.0f, 0.25f, s.maxKilobytes > 0 ? "%.0f" : TR("any"), 56.0f, TR("KB"))) s.maxKilobytes = (int)(size + 0.5f);
+    hint(TR("The biggest file the phone takes, in kilobytes; 0 is any size. Drag, or double-click to type"));
+    ImGui::SameLine(0, px(4.0f));
+    if (ImGui::Button(TR("Phones"))) ImGui::OpenPopup("##phones");
+    hint(TR("The biggest ringtones the phones of the time took"));
+    if (ImGui::BeginPopup("##phones")) {
+        // what PsmPlayer 5.5 starts with, rounded down (docs/research/psmplay.md 5.3)
+        if (ImGui::MenuItem(TR("J-SKY, 16 notes"), TR("5 KB"))) s.maxKilobytes = 5;
+        if (ImGui::MenuItem(TR("MA-3, 40 notes"), TR("11 KB"))) s.maxKilobytes = 11;
+        if (ImGui::MenuItem(TR("EZweb, 16 notes"), TR("20 KB"))) s.maxKilobytes = 20;
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("Any size"))) s.maxKilobytes = 0;
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine(0, px(10.0f));
+    ImGui::BeginDisabled(s.maxKilobytes <= 0);
+    ImGui::Checkbox(TR("Cut the tune to fit"), &s.cutToSize);
+    ImGui::EndDisabled();
+    hint(TR("Shortens the tune at a bar line when nothing else makes the file small enough"));
+
+    const tt::Preview& p = g.preview;
+    section(TR("What will change"));
+    if (p.after.notes == 0 && p.before.notes == 0) {  // the first answer is on its way
+        wrapped(TR("Working it out..."), true);
+        return;
+    }
+    ImGui::BeginDisabled(g.working);
+    if (ImGui::BeginTable("##numbers", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn(g.working ? TR("Working it out...") : "", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+        ImGui::TableSetupColumn(TR("Before"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn(TR("After"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableHeadersRow();
+        const core::OptimizeNumbers &a = p.before, &b = p.after;
+        numberRow(TR("Most notes at once"), std::to_string(a.polyphony), std::to_string(b.polyphony), TR("How many notes sound together at the busiest moment"));
+        numberRow(TR("Notes"), std::to_string(a.notes), std::to_string(b.notes), TR("All the notes of the tune"));
+        numberRow(TR("Controller points"), std::to_string(a.controls), std::to_string(b.controls), TR("Volume, pan, bend and other points between the notes"));
+        numberRow(TR("Bytes a second at the busiest"), std::to_string((long long)(a.peakDensity + 0.5)), std::to_string((long long)(b.peakDensity + 0.5)), TR("How much the chip has to read in the busiest second. A phone that gets too much plays late or skips notes"));
+        numberRow(TR("Size of the file"), kilobytes(a.fileBytes), kilobytes(b.fileBytes), TR("The size of the ringtone file"), p.tooBig);
+        numberRow(TR("Length"), lengthText(p.msBefore), lengthText(p.msAfter), TR("The length of the tune before and after, in minutes, seconds and tenths"));
+        ImGui::EndTable();
+    }
+    if (p.tooBig) {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme().c.warnInk);
+        wrapped(s.maxKilobytes > 0 ? TR("The file is still bigger than you asked for. Allow the tune to be cut, or lower the number of notes.") : TR("The file is still bigger than this chip takes. Set a size and allow the tune to be cut, or cut it yourself."), false);
+        ImGui::PopStyleColor();
+    }
+    ImGui::Dummy(ImVec2(0, px(4.0f)));
+    fit::drawReport(g.report, std::max(px(90.0f), ImGui::GetContentRegionAvail().y - px(4.0f)));
+    ImGui::EndDisabled();
+}
 
 void loudnessPage(const core::Song& song) {
     tt::Settings& s = g.settings;
@@ -486,6 +606,34 @@ void hear(App& app) {
 
 void refresh(App& app) {
     const core::Song& song = app.doc.song();
+    if (g.tool == tt::Tool::Optimize) {
+        if (std::shared_ptr<const core::OptimizeResult> r = job().take()) {
+            g.preview = tt::optimizePreview(song, *r);
+            g.report = fit::makeReport(r->song, r->changes, fit::translate);
+            g.working = false;
+        }
+        if (!g.previewValid || g.previewRevision != app.doc.revision() || g.previewTool != g.tool || !tt::sameSettings(g.previewSettings, g.settings)) {
+            if (g.previewTool != g.tool || !g.previewValid) {
+                g.preview = tt::Preview();
+                g.report = fit::Report();
+            }
+            fit::OptimizeRequest q;
+            q.song = song;
+            q.target = g.settings.target;
+            q.options = tt::optimizeOptions(g.settings);
+            job().ask(std::move(q));
+            g.working = true;
+            g.previewRevision = app.doc.revision();
+            g.previewTool = g.tool;
+            g.previewSettings = g.settings;
+            g.previewValid = true;
+        }
+        return;
+    }
+    if (g.working) {
+        job().cancel();
+        g.working = false;
+    }
     if (!g.previewValid || g.previewRevision != app.doc.revision() || g.previewTool != g.tool || !tt::sameSettings(g.previewSettings, g.settings)) {
         g.preview = tt::preview(g.tool, song, g.settings);
         g.previewRevision = app.doc.revision();
@@ -496,7 +644,7 @@ void refresh(App& app) {
 }
 
 void applyTool(App& app) {
-    if (!g.preview.changes) return;
+    if (!g.preview.changes || g.working) return;
     core::Song result = g.preview.result.song;
     app.doc.edit(tt::toolUndoLabel(g.tool), [&](core::Song& s) { s = result; });
     app.view.pattern = 0;
@@ -508,6 +656,8 @@ void applyTool(App& app) {
 
 void closeDialog(App& app, bool* open) {
     stopHearing(app);
+    if (g.working) job().cancel();
+    g.working = false;
     g.opened = false;
     g.previewValid = false;
     *open = false;
@@ -518,7 +668,7 @@ void closeDialog(App& app, bool* open) {
 void tuneToolsDialog(App& app, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Tune tools", "tunetools");
+    const WindowTitle title("Tune tools", "tunetools");
     // For development: EDIFON_TUNETOOLS_DEMO=1 replaces the tune with one that has things to change and to tidy up, at the
     // first time the dialog opens (tests/ui-scripts/tunetools).
     static bool devDone = false;
@@ -589,6 +739,7 @@ void tuneToolsDialog(App& app, bool* open) {
         ImGui::SameLine(0, px(14.0f));
         ImGui::BeginChild("##page", ImVec2(0, bodyH), ImGuiChildFlags_None);
         switch (g.tool) {
+            case tt::Tool::Optimize: optimizePage(song); break;
             case tt::Tool::Loudness: loudnessPage(song); break;
             case tt::Tool::CutFade: cutFadePage(song); break;
             case tt::Tool::Speed: speedPage(song); break;
@@ -608,7 +759,7 @@ void tuneToolsDialog(App& app, bool* open) {
         const float gap = px(6.0f);
         ImGui::AlignTextToFramePadding();
         if (!empty && ImGui::GetTime() - g.noticeTime < 8.0 && !g.notice.empty()) label(g.notice.c_str());
-        else if (!empty && g.preview.changes) label(TR("Nothing is changed until you press Apply."));
+        else if (!empty && g.preview.changes && !g.working) label(TR("Nothing is changed until you press Apply."));
         else ImGui::Dummy(ImVec2(0, ImGui::GetFrameHeight()));
         const float rowY = ImGui::GetCursorPosY() + px(4.0f);
         ImGui::SetCursorPosY(rowY);
@@ -617,6 +768,10 @@ void tuneToolsDialog(App& app, bool* open) {
             if (hearing) {
                 if (iconTextButton(TR("Stop"), Icon::Stop, ImVec2(bw, bh))) stopHearing(app);
                 hint(TR("Stops playing"));
+            } else if (g.working) {
+                ImGui::BeginDisabled();
+                iconTextButton(TR("Hear it"), Icon::Play, ImVec2(bw, bh));
+                ImGui::EndDisabled();
             } else {
                 if (iconTextButton(TR("Hear it"), Icon::Play, ImVec2(bw, bh))) hear(app);
                 hint(TR("Plays the tune with this change made, without keeping the change"));
@@ -625,12 +780,12 @@ void tuneToolsDialog(App& app, bool* open) {
         }
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - bw * 2.0f - gap);
         if (!empty) {
-            const bool can = g.preview.changes;
+            const bool can = g.preview.changes && !g.working;
             ImGui::BeginDisabled(!can);
             const bool apply = primaryButton(TR("Apply"), ImVec2(bw, bh));
             ImGui::EndDisabled();
             if (!can) ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), withAlpha(t.c.panel, 0.55f), t.rounding);
-            hint(can ? TR("Makes the change to the tune, as one step that Undo takes back") : TR("Not yet: nothing would change with these settings"));
+            hint(can ? TR("Makes the change to the tune, as one step that Undo takes back") : g.working ? TR("Not yet: the change is still being worked out") : TR("Not yet: nothing would change with these settings"));
             if (apply && can) applyTool(app);
         } else {
             ImGui::Dummy(ImVec2(bw, bh));

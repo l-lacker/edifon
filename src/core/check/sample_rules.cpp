@@ -16,6 +16,14 @@ namespace edifon::core::check_detail {
 
 namespace {
 
+// MA-2: the preset kits have keys 24 to 84; on any key the tune may have a drum of its own.
+bool ma2DrumKeySounds(const Song& song, int key) {
+    if (key >= kMa2DrumKeyLow && key <= kMa2DrumKeyHigh) return true;
+    for (const std::shared_ptr<const Voice>& v : song.voices)
+        if (v && v->isDrum() && v->chip == Chip::MA2 && v->place.program == key) return true;
+    return false;
+}
+
 bool audioTrackChip(Chip chip) { return chip == Chip::MA1 || chip == Chip::MA2; }
 
 // The use a sample must have to be written for the chip, or None when the chip has no recorded sound of that kind.
@@ -155,7 +163,7 @@ void ruleSamples(Context& c) {
             std::vector<VoiceRef> refs(1, song.channels[(std::size_t)ch].voice);
             for (const VoiceChange& v : c.flat[(std::size_t)ch].voiceChanges) refs.push_back(v.voice);
             for (const VoiceRef& r : refs) {
-                // melody banks only: what an undefined drum kit of the file plays is not measured
+                // melody banks only: on a key the file does not define a drum kit plays the chip's built-in drum
                 if (r.source != VoiceRef::Source::Preset || r.bankMsb != 0x7C) continue;
                 if (chip != Chip::MA7 && r.bankLsb == 0) continue;  // from the default set
                 bool defined = false;
@@ -192,7 +200,7 @@ void ruleSamples(Context& c) {
             Tick first = -1;
             int firstKey = -1;
             for (const Note& n : c.flat[(std::size_t)ch].notes)
-                if (n.key < kMa2DrumKeyLow || n.key > kMa2DrumKeyHigh) {
+                if (!ma2DrumKeySounds(song, n.key)) {
                     if (outside++ == 0) {
                         first = n.start;
                         firstKey = n.key;
@@ -207,10 +215,10 @@ void ruleSamples(Context& c) {
             is.fix.description = "Remove these notes";
             is.fix.apply = [ch](const Song& in) {
                 Song out = in;
-                forEachPart(out, ch, [](Part& part) {
+                forEachPart(out, ch, [&in](Part& part) {
                     std::vector<int> drop;
                     for (std::size_t i = 0; i < part.notes.size(); i++)
-                        if (part.notes[i].key < kMa2DrumKeyLow || part.notes[i].key > kMa2DrumKeyHigh) drop.push_back((int)i);
+                        if (!ma2DrumKeySounds(in, part.notes[i].key)) drop.push_back((int)i);
                     removeNotes(part, drop);
                 });
                 return out;

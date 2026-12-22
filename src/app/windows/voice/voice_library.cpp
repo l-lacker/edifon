@@ -1,5 +1,6 @@
 #include "app/windows/voice/voice_library.h"
 
+#include "app/default_voices.h"
 #include "app/files_ringtone.h"
 
 #include <atomic>
@@ -25,6 +26,7 @@ struct Libraries {
     std::atomic<bool> stop{false};
     std::atomic<bool> done{false};
     bool ready = false;
+    std::uint64_t generation = 0;
     double loadMs = 0.0;
     std::atomic<long long> loadMicros{0};
     std::map<int, std::vector<core::Voice>> defaults;  // by chip * 4 + mode
@@ -75,6 +77,7 @@ void startLibraries() {
 
 void restartLibraries() {
     forgetVoiceNameIndex();  // the folder may hold other voices now
+    forgetDefaultVoices();
     Libraries& s = state();
     s.stop = true;
     s.thread.join();
@@ -83,6 +86,7 @@ void restartLibraries() {
     s.done = false;
     s.ready = false;
     s.started = false;
+    s.generation++;
     s.loadMs = 0.0;
     s.loadMicros = 0;
     s.defaults.clear();
@@ -99,6 +103,10 @@ void pollLibraries() {
     }
     s.loadMs = (double)s.loadMicros.load() / 1000.0;
     s.ready = true;
+}
+
+std::uint64_t librariesGeneration() {
+    return state().generation;
 }
 
 bool librariesReady() {

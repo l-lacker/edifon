@@ -30,7 +30,7 @@ A lane above the rows shows the tempo. The tempo at the start is the display at 
 
 # The ruler and the flags
 
-Click or drag in the ruler to move the play position. The two flags are the start marker and the stop marker: a phone starts playing at the first and stops at the second. Drag them to move them. Double-click the name of a row to give the row a name.
+Click or drag in the ruler to move the play position. The two flags are the start marker and the stop marker: a phone starts playing at the first and stops at the second. Drag them to move them. Shift and a drag marks a loop, and the right button opens a menu with all the markers; see [[pianoroll]]. Double-click the name of a row to give the row a name.
 
 # The lamp and the motor
 

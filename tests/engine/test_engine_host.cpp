@@ -9,6 +9,7 @@
 
 #include "engine_test_support.h"
 #include "platform/process.h"
+#include "platform/time.h"
 
 using namespace enginetest;
 
@@ -229,7 +230,7 @@ TEST_CASE("engine host: the read marks follow on from block to block") {
         // wait (with a deadline) until the ring holds what this read takes: on a busy machine the host may be behind,
         // and an empty ring gives silence by design, which is not what this test is about (review 5)
         const unsigned need = frames / kBlockFrames + 2;
-        for (int i = 0; i < 500 && c.bufferedBlocks() < need; i++) Sleep(10);
+        for (int i = 0; i < 500 && c.bufferedBlocks() < need; i++) platform::sleepMs(10);
         const bool filled = c.bufferedBlocks() >= need;
         unsigned count = 0;
         c.read(pcm.data(), frames, marks, 32, &count);
@@ -295,7 +296,7 @@ TEST_CASE("engine host: a host reused after a load never plays its old blocks ag
     REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
     REQUIRE(c.load(core::ByteSpan(data)).ok);
     REQUIRE(c.play(0) == 0);
-    for (int i = 0; i < 400 && c.bufferedBlocks() < 4; i++) Sleep(5);
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 4; i++) platform::sleepMs(5);
     std::vector<std::int16_t> pcm(4096 * 2);
     c.read(pcm.data(), kBlockFrames / 2);  // the device stops in the middle of a block
     REQUIRE(c.load(core::ByteSpan(data)).ok);
@@ -309,7 +310,7 @@ TEST_CASE("engine host: a host reused after a load never plays its old blocks ag
     REQUIRE(c.switchToPlay() == 0);
     Client::ReadMark marks[16];
     unsigned count = 0;
-    for (int i = 0; i < 400 && c.bufferedBlocks() < 2; i++) Sleep(5);
+    for (int i = 0; i < 400 && c.bufferedBlocks() < 2; i++) platform::sleepMs(5);
     c.read(pcm.data(), 4 * kBlockFrames, marks, 16, &count);
     REQUIRE(count >= 1);
     REQUIRE(marks[0].valid);
@@ -412,11 +413,12 @@ TEST_CASE("engine host: SMAF Phrase files through the MA-5's phrase interface") 
     std::string error;
     REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
     std::string text;
-    int played = 0;
+    int played = 0, found = 0;
     for (const char* name : names) {
         std::vector<std::uint8_t> data;
         std::string why;
         if (!platform::readFile(dir + name, &data, &why)) continue;
+        found++;
         const LoadResult r = c.load(core::ByteSpan(data));
         char line[300];
         if (!r.ok) {
@@ -442,6 +444,10 @@ TEST_CASE("engine host: SMAF Phrase files through the MA-5's phrase interface") 
                       firstPos, lastPos);
         text += line;
         if (loud > 5) played++;
+    }
+    if (found == 0) {
+        MESSAGE("phrase files not found; test skipped");
+        return;
     }
     MESSAGE(text);
     CHECK(played > 0);
@@ -493,9 +499,7 @@ TEST_CASE("engine host: the pass count is that of the first start after a load")
 TEST_CASE("engine host: an engine folder with other DLLs in it is refused") {
     if (!haveEngine(Chip::Ma5)) return;
     const std::string from = findEngineFolder(Chip::Ma5);
-    char temp[MAX_PATH];
-    GetTempPathA(MAX_PATH, temp);
-    const std::string folder = std::string(temp) + "edifon-test-engine-" + std::to_string(GetCurrentProcessId());
+    const std::string folder = platform::tempDir() + "edifon-test-engine-" + std::to_string(edifon::testing::processId());
     REQUIRE(platform::makeDirs(folder, nullptr));
     for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) {
         std::vector<std::uint8_t> bytes;
@@ -516,15 +520,14 @@ TEST_CASE("engine host: an engine folder with other DLLs in it is refused") {
     CHECK_MESSAGE(c2.start(Chip::Ma5, o, &error), error);
     c2.shutdown();
     for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) platform::removeFile(platform::join(folder, name), nullptr);
-    RemoveDirectoryA(folder.c_str());
+    platform::removeDir(folder, nullptr);
 }
 
+#if defined(_WIN32)
 TEST_CASE("engine host: an engine folder reached through a junction is refused") {
     if (!haveEngine(Chip::Ma5)) return;
     const std::string from = findEngineFolder(Chip::Ma5);
-    char temp[MAX_PATH];
-    GetTempPathA(MAX_PATH, temp);
-    const std::string base = std::string(temp) + "edifon-test-link-" + std::to_string(GetCurrentProcessId());
+    const std::string base = platform::tempDir() + "edifon-test-link-" + std::to_string(edifon::testing::processId());
     const std::string real = platform::join(base, "real"), link = platform::join(base, "link");
     REQUIRE(platform::makeDirs(platform::join(real, "ma5"), nullptr));
     for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) {
@@ -551,10 +554,11 @@ TEST_CASE("engine host: an engine folder reached through a junction is refused")
         o.folder = platform::join(real, "ma5");
         CHECK_MESSAGE(c2.start(Chip::Ma5, o, &error), error);
         c2.shutdown();
-        RemoveDirectoryA(link.c_str());
+        platform::removeDir(link, nullptr);
     }
     for (const char* name : {"M5_EmuHw.dll", "M5_EmuSmw5.dll"}) platform::removeFile(platform::join(platform::join(real, "ma5"), name), nullptr);
-    RemoveDirectoryA(platform::join(real, "ma5").c_str());
-    RemoveDirectoryA(real.c_str());
-    RemoveDirectoryA(base.c_str());
+    platform::removeDir(platform::join(real, "ma5"), nullptr);
+    platform::removeDir(real, nullptr);
+    platform::removeDir(base, nullptr);
 }
+#endif

@@ -219,7 +219,7 @@ struct Song {
     std::vector<Channel> channels;                         // as many as the target has
     std::vector<std::shared_ptr<const Pattern>> patterns;  // never null
     std::vector<Clip> playlist;                            // sorted by start, then row
-    std::vector<std::shared_ptr<const Voice>> voices;
+    std::vector<std::shared_ptr<const Voice>> voices;      // null where one was taken out (edit.h removeVoice)
     std::vector<std::shared_ptr<const Sample>> samples;
     std::vector<std::shared_ptr<const Script>> scripts;
     Info info;
@@ -260,5 +260,8 @@ std::vector<FlatChannel> flattenPattern(const Song& song, int pattern);
 
 // The length a pattern plays for: its own length, or its contents rounded up to a bar (at least one bar).
 Tick patternLength(const Song& song, int pattern);
+// Where a pattern lies in the song: *start is the time of its tick 0 at its first clip (below 0 when that clip begins
+// inside the pattern). False when the playlist does not play it.
+bool patternPlace(const Song& song, int pattern, Tick* start);
 
 }  // namespace edifon::core

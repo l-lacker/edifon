@@ -9,6 +9,13 @@ Everything here is vendored as released; local changes, if any, are listed per l
 | doctest | 2.5.x | d44d4f6e66232d716af82f00a063759e9d0e50d6 | MIT (doctest/LICENSE.txt) | unit tests |
 | stb_image, stb_image_write | head of 2026-12-11 | 21866938dc8288aec83f31bb02e655a0d3847cd7 | MIT or public domain (stb/LICENSE) | PNG and other images |
 
+Dear ImGui's folder `backends` holds, besides the ones for Windows, `imgui_impl_sdl2` and `imgui_impl_opengl2` for Linux
+and macOS, unchanged, from the same commit.
+
+Not in the repository, but part of the programs on Linux and macOS: SDL 2 (zlib licence), of the system or built from
+its source with `EDIFON_SDL2_SOURCE` (docs/dev/linux-macos.md). FreeType, Fontconfig, ALSA, PulseAudio and JACK are the
+system's.
+
 Local changes:
 
 | Library | File | Change | Why |

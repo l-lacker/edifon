@@ -122,7 +122,7 @@ TEST_CASE("wav: PCM of every width") {
 TEST_CASE("wav: float, extensible, G.711 and Yamaha ADPCM") {
     Bytes fl;
     const float vals[3] = {-0.5f, 0.25f, 2.0f};
-    for (float v : vals) { std::uint8_t b[4]; std::memcpy(b, &v, 4); fl.insert(fl.end(), b, b + 4); }
+    for (float v : vals) { std::uint8_t b[4]; std::memcpy(b, &v, 4); for (std::uint8_t x : b) fl.push_back(x); }
     const AudioFile f = readW(wavFile(fmtChunk(3, 1, 8000, 32, 4), fl));
     CHECK(f.encoding == "IEEE float");
     CHECK(f.sound.samples == std::vector<std::int16_t>({-16384, 8192, 32767}));

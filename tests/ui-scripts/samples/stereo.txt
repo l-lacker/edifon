@@ -1,7 +1,6 @@
 10 move 109 14
 11 click
-14 move 120 256
-15 click
+14 click-item Samples
 30 move 255 609
 31 click
 40 shot out/samples-stereo.png

@@ -1,6 +1,7 @@
 # The engine library (core, protocol, client) and the engine host program edifon-engine.exe, which lives in host/.
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
 list(FILTER sources EXCLUDE REGEX "/host/")
+edifon_system_sources(sources)
 add_library(edifon_engine STATIC ${sources})
 target_include_directories(edifon_engine PUBLIC "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon_engine PRIVATE ${EDIFON_WARNINGS})
@@ -16,6 +17,16 @@ set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(WRITE "${_generated}/engines_manifest.inc.tmp" "const char kManifestText[] = R\"edifon(${EDIFON_MANIFEST_TEXT})edifon\";\n")
 file(COPY_FILE "${_generated}/engines_manifest.inc.tmp" "${_generated}/engines_manifest.inc" ONLY_IF_DIFFERENT)
 target_include_directories(edifon_engine PRIVATE "${_generated}")
+
+# The host loads Windows DLLs: it is a Windows program everywhere. On Linux and macOS EDIFON_ENGINE_HOST names one that
+# was built with MinGW (the mingw-i686-release preset), and it is put beside the programs.
+if(NOT WIN32)
+  set(EDIFON_ENGINE_HOST "" CACHE FILEPATH "edifon-engine.exe to put beside the programs")
+  if(EDIFON_ENGINE_HOST)
+    configure_file("${EDIFON_ENGINE_HOST}" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/edifon-engine.exe" COPYONLY)
+  endif()
+  return()
+endif()
 
 file(GLOB host_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/host/*.h")
 enable_language(RC)

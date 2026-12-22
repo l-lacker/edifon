@@ -3,11 +3,15 @@
 
 **To play the tune**, press [Space] or the Play button in the toolbar. Press again to pause. The sound is made by Yamaha's emulator of the tune's chip; see [[about-sound]]. If there are no engine files the program says so in a box and nothing is heard; see [[trouble-engines]].
 
-**Pattern or Song.** The Pattern button plays the pattern you edit, again and again. The Song button plays the whole tune as arranged in the [[playlist]], once. Beside it, **Loop** makes song mode start again at the end instead of stopping.
+**Pattern or Song.** The Pattern button plays the pattern you edit, again and again. The Song button plays the whole tune as arranged in the [[playlist]], once. Beside it, **Loop** repeats: the loop you marked on a ruler, in either mode, or the whole tune when no loop is marked. To mark one, hold Shift and drag along the ruler of the [[pianoroll]] or the playlist.
 
-**Stop.** The first press goes back to where the play started; a second press goes to the start. Opening or starting a tune also returns to the start.
+**Start and stop.** Song mode plays from the start marker to the stop marker, as a phone does. A click on the ruler outside them plays what lies there too.
 
-**The position.** TIME shows minutes, seconds and thousandths. Click or drag in the ruler of the piano roll or the playlist to move it.
+**Stop.** The first press goes back to where the play started; a second press goes to the start (the start marker, or the marked loop). Opening or starting a tune also returns to the start.
+
+**The position.** TIME shows minutes, seconds and thousandths. Click or drag in the ruler of the piano roll or the playlist to move it, or click TIME and type a place: 3:2:120 for bar, beat and tick, or 1500 ms. **Show bars and beats** changes what the display shows.
+
+**Slower, faster, higher, lower.** The same box has a **Speed** from 70 to 130 percent and a **Key** from 12 semitones down to 12 up, for listening only: to follow a fast part, or to hear the tune in the key you sing in. The drums keep their sound, and nothing of it goes into the tune or its file. The display turns another colour while they are set; **As written** puts them back.
 
 **While it plays you can edit.** A change is heard about a quarter of a second after your last change, or as soon as you let go of what you drag; the tune keeps playing and switches to the new version without a gap.
 

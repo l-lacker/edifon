@@ -249,7 +249,7 @@ TEST_CASE("songs made in the program are written for every target") {
             CHECK(q.notes[(std::size_t)i].key == 30 + i * 12);
         }
         REQUIRE(q.lane(kControlExpression) != nullptr);
-        CHECK(q.lane(kControlExpression)->points[0].value == 70);
+        CHECK(q.lane(kControlExpression)->points[0].value == (chip == Chip::MA2 ? 55 : 70));  // MA-2: with the velocity in it, 70 * 100 / 127
     }
 }
 

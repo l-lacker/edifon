@@ -361,7 +361,9 @@ TEST_CASE("a voice change while a note sounds") {
 
 TEST_CASE("controllers the chip does not keep, or the channel cannot use") {
     Song s = cleanSong(Chip::MA2);
-    control(s, 0, kControlExpression, 100, 50);
+    control(s, 0, kControlExpression, 100, 50);  // the writer joins it with the velocity
+    CHECK(checkSong(s).empty());
+    control(s, 0, kControlChannelPressure, 100, 50);
     const std::vector<Issue> iIssues = checkSong(s);
     const Issue* i = find(iIssues, "check.controls.unsupported");
     REQUIRE(i != nullptr);

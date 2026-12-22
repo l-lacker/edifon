@@ -153,7 +153,7 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         float x0 = std::floor((avail.x - columnW) * 0.5f);
         // The browser floats over the left of the page; when the centred column would run under it (a large interface in a
         // small window), the column is centred in what is left beside it (walks r1-01-start at 150 percent).
-        if (const ImGuiWindow* browser = ImGui::FindWindowByName("###browser")) {
+        if (const ImGuiWindow* browser = ImGui::FindWindowByName("###startbrowser")) {
             if (browser->WasActive && !browser->Hidden) {
                 const float left = std::max(0.0f, browser->Pos.x + browser->Size.x + px(12.0f) - vp->WorkPos.x);
                 if (x0 < left) {

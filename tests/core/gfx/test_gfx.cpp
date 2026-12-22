@@ -254,6 +254,7 @@ TEST_CASE("gfx: damaged tracks never crash and come back as they were") {
 
 TEST_CASE("gfx: every graphics track of the corpus round-trips and draws") {
     std::vector<std::string> files = sortedFiles(corpusRoot(), ".mmf");
+    const bool wholeCorpus = !files.empty();  // the tools' own files alone hold a few tracks
     const std::vector<std::string> tools = sortedFiles(refRoot() + "/yamaha", ".mmf");
     files.insert(files.end(), tools.begin(), tools.end());
     if (files.empty()) {
@@ -291,6 +292,7 @@ TEST_CASE("gfx: every graphics track of the corpus round-trips and draws") {
     for (const auto& kv : codes) summary += " " + kv.first + "=" + std::to_string(kv.second);
     MESSAGE("GTR: " << tracks << " distinct tracks, " << shown << " shown (EDIFON_LONG_TESTS=1 for all), " << events << " display events, " << texts << " texts, "
             << pictures << " pictures, " << frames << " frames drawn; findings:" << summary);
+    if (!wholeCorpus) return;
     CHECK(tracks >= 48);  // 49 distinct in the material
     CHECK(shown >= (longTests() ? 45u : 14u));
 }

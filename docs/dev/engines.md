@@ -72,6 +72,13 @@ pair and a close ma7 pair through the InstallShield entries, and every pair in `
 quality above. The engine host takes the first of places 1 to 3 that holds both files of an engine
 (`src/engine/locate.cpp`).
 
+## On Linux and macOS
+
+The same places, with the program's own folder for the user (`~/.config/edifon/engines` or
+`~/Library/Application Support/Edifon/engines`) as the second, and the drives of Wine instead of the registry and the
+installer's data (`src/engine/posix/setup_places.cpp`). The consent for another build is a file there. The host runs
+under Wine: [linux-macos.md](linux-macos.md).
+
 ## The setup dialog
 
 `src/app/windows/engine_setup.cpp`, "Set up the sound engines", is how a user gets them: from the player's box when an

@@ -38,5 +38,6 @@ buttons: copy writes the owner's clipboard and save and load open the system's d
 | scale150.txt | at 150 percent | ma7:0, --scale 1.5 |
 | narrow.txt | a narrow window: the panels wrap and the editor scrolls | ma7:3, --size 720x1000 |
 | kits.txt | a drum channel: the kit's list scrolled to Bass Drum H, then Snare M chosen and its first change | ma5:9 (or ma7:9) |
+| drummenu.txt | the menu of one drum and the chooser opened for it alone | ma5:9 (or ma3:9, ma7:9) |
 | preset7.txt | an MA-7 preset of five key zones: zone 3 chosen, its first change copies every zone | ma7:6 |
 | demo-kinds.txt | the wavetable, AL, raw and MA-2 editors, with EDIFON_VOICE_DEMO=wave, al, raw or ma2 instead | --size 1280x1400 |

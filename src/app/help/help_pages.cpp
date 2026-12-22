@@ -101,7 +101,7 @@ std::string helpTopicFor(const char* windowName) {
         const char* page;
     };
     static const Topic topics[] = {
-        {"browser", "browser"},         {"channels", "channels"},     {"pianoroll", "pianoroll"},   {"playlist", "playlist"},
+        {"browser", "browser"}, {"startbrowser", "browser"}, {"startinspector", "inspector"},         {"channels", "channels"},     {"pianoroll", "pianoroll"},   {"playlist", "playlist"},
         {"song", "song"},               {"events", "events"},         {"problems", "problems"},     {"voice", "voice"},
         {"samples", "samples"},         {"removesound", "samples"},   {"speech", "speech"},         {"pictures", "pictures"},
         {"addwords", "pictures"},   {"editwords", "pictures"},       {"addpicture", "pictures"},   {"inspector", "inspector"},   {"batch", "batch"},

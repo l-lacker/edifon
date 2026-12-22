@@ -59,6 +59,10 @@ std::vector<PresetBank> drumKits(Chip chip);
 // The name of a preset melody voice: Yamaha's short name ("GrandPno"), or "" when there is no preset at that place
 // (a user bank, MA-1, MA-2).
 const char* presetName(Chip chip, int bankMsb, int bankLsb, int program);
+// The kit a drum channel plays that names no drum bank: on MA-3, MA-5 and MA-7 the chip's ROM kit, 10, whatever the
+// tune defines in the others (measured on the emulators, docs/spec/smaf-voices.md); on MA-2, whose drums are all
+// written into the file, kit 0.
+int kitWithoutBank(Chip chip);
 // The name of a drum of a preset or ROM kit ("Bass Drum H"), or "" (a user kit, a key without an instrument).
 const char* drumName(Chip chip, int kit, int key);
 // The name of a built-in (ROM) wave of a chip's wavetable voices, or "" when the chip has no such wave. MA-7: the 29

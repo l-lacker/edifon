@@ -148,8 +148,8 @@ song's length, at least the last event and more than 20 ms (smaf-sequence.md sec
   defaults (bank 0 program 0, 100, 64, 127, 2). While a channel's value is the one import found, the events that
   set it in the source file are written instead, each at its time and with its value, also where that is the
   default (`SourceStateEvent`; section 5.2: the times of events count).
-- Lanes become controllers (HandyPhone: volume, pan, expression, modulation only; the rest is
-  `convert.smaf.dropped`), bend range and tunings RPN sequences, voice changes bank select and program change.
+- Lanes become controllers (HandyPhone: volume, pan, expression, modulation, and pitch bend as exclusives, 2.3a; the
+  rest is `convert.smaf.dropped`), bend range and tunings RPN sequences, voice changes bank select and program change.
 - Notes: Mobile Standard `9n` with velocity. A note of the source file keeps its form: `8n` where it had it and
   the velocity is still the channel's last one (starting at 64, MA-7 100, reset by control 121); EMU5 renders the
   two forms differently in places (section 5.2), so new notes never use `8n`. HandyPhone: block and key in block
@@ -169,6 +169,31 @@ song's length, at least the last event and more than 20 ms (smaf-sequence.md sec
   is gone is left out with `convert.smaf.dropped`). An offset names the time before its event's duration; where
   events before it are gone, a NOP in front of the event keeps that time. The end: HandyPhone NOPs and the end
   mark; Mobile Standard `FF 2F 00` at the end of the pass.
+
+### 2.3a Channels of an MA-2 file
+
+A channel of a HandyPhone sequence plays one note at a time, holds one voice and its notes carry no velocity
+(smaf-sequence.md 4.2). Written channel for channel, a chord sounded as its last note only and every note at full
+level (measured EMU5 on a three note chord: 217 / 428 / 20,326 at the three pitches; laid out as below 14,374 /
+14,686 / 14,766). `core/convert/ma2_channels` therefore does what Yamaha's tool does (measured on LMI-MA2 and
+Funky_DEMO with their MIDI files):
+
+- Every note takes a channel of the file: one that already plays this voice for this channel of the song, else an
+  unused one (its own number first, then one no channel of the song plays on), else the one silent for longest. When
+  more than 16 sound at once the one that would end first is cut (`convert.smaf.channels`, a Warning; the polyphony
+  fit leaves nothing to cut).
+- A drum has a voice for each key, at the pitch of the voice's drum key (voice-files.md 3, byte 25), and so a channel.
+- Velocity times expression, through the levels of the chip's volume table, becomes one of the fourteen short
+  expression steps, written before the note where it changes.
+- Volume, pan and modulation are written only while something sounds under them.
+- A pitch bend becomes the two exclusives that set the block and F-number of the channel, in steps of 5 cents or
+  more, after the note of the same tick (measured on file channels 7 and 14: 439.45 to 465.82 Hz for one semitone).
+
+A file that was opened as MA-2 keeps its own channels: they are already one note each, and the check
+`check.polyphony.channel` says where notes added to it start together.
+
+Against Yamaha's files after this (measured): Funky_DEMO 120 of 120 notes with the same keys and gates, expression
+within one step, voices the same bytes; LMI-MA2 242 notes against 236, none missing.
 
 ### 2.4 Setup data and voices
 
@@ -191,7 +216,9 @@ the song once with a callback that notes the question, so it is the exporter's r
   the 2 operator kit, 1 the 4 operator kit; read: um132_e 3.4.2.2 and p.65); they map to the MA-2 banks 0..9 and
   128 + kit. A MIDI file that names another chip's standard banks (124/0, kits 125) is moved to these by the fit
   (fit.md section 3). A drum channel (bank 123, bank 128 and above, or the role Drums) selects the kit's voice
-  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. The kits of fm_temp.vma
+  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. A drum the song defines
+  itself, in kits 0 and 1 or in kits 2..9, is written in place of the preset; a kit 2..9 plays kit 0's preset on the
+  keys the song does not define (kits 2..9 without any drum of the song are kit 0). The kits of fm_temp.vma
   have voices for keys 24 to 84 only (`kMa2DrumKeyLow`; the other places hold a silent placeholder): a drum note on
   another key is left out (`convert.smaf.dropped`), and `check.voices.drum_key` says so before saving, with a fix
   that removes such notes. Without a definition: one `convert.smaf.no_voice` Error naming the channels; the
@@ -295,8 +322,7 @@ a song saved to a project and loaded saves the identical file.
   gate 0. Kept in the source file but not editable: NOPs, octave shifts, the order of events on one tick, the note
   forms, and everything in section 3's "always from the source" list. A song edited so that these no longer match
   (other times, another time base, another generation) is written in the exporter's own order and forms.
-- **Song to HandyPhone (MA-2):** velocity (the chip plays 127), polyphony per channel (one note), pitch bend,
-  pressure, bend range, tunings and controllers other than volume, pan, expression, modulation; voices of other
+- **Song to HandyPhone (MA-2):** velocity (kept in fourteen steps of expression), pressure, tunings and controllers other than volume, pan, expression, modulation; voices of other
   chips unless fitted; more than 16 voices.
 - **Song to Mobile Standard / MA-7:** patterns and the playlist (flattened), mute and solo, channel names and
   colours, the tempo map (only the times survive), copy rules other than "allowed".
@@ -426,8 +452,8 @@ the engine's length and the RMS of the first 15 s. Measured 2026-12-14:
 | Pair (chip) | Yamaha: voices, waves, RMS | Ours: voices (the same as Yamaha's), RMS | Same | Different, and why |
 | --- | --- | --- | --- | --- |
 | Music_sample (MA-3) | 14, 0, 9,586 | 14 (14), 9,578 | voices, length, time base, loudness | the order of the set-up events |
-| LMI-MA2 (MA-2) | 10, 2, 7,101 | 10 (10), 9,978 | melody voices | channel 9 plays the ADPCM keys of Yamaha's 2 waves, which the MIDI file does not carry (no voice: Error); Yamaha turns velocity into expression steps through the MA-2 volume table, we play velocity 127 (louder) |
-| Funky_DEMO (MA-2) | 5, 3, 4,702 | 5 (5), 9,440 | the drum voices (kick 36, snare 40, hat 42 from kit 0) and the melody voices | as LMI; Yamaha also spreads the drum keys over channels of their own |
+| LMI-MA2 (MA-2) | 10, 2, 7,101 | 10 (10), 9,978 | melody voices | channel 9 plays the ADPCM keys of Yamaha's 2 waves, which the MIDI file does not carry (no voice: Error); measured before 2.3a, when we played every note at velocity 127 |
+| Funky_DEMO (MA-2) | 5, 3, 4,702 | 5 (5), 9,440 | the drum voices (kick 36, snare 40, hat 42 from kit 0) and the melody voices | as LMI; since 2.3a the drums lie on channels of their own as Yamaha's do, RMS 3,299 (the rest is Yamaha's 3 waves) |
 | Erhu (MA-3) | 5, 5, 3,604 | 1 (1), 2,219 | the default melody voice | 4 of Yamaha's voices are wave voices of the VLW-MA3 library with their waves, which the MIDI file only names |
 | MusicSample (MA-5) | 18, 6, 13,223 | 2 (2), 9,450 | the two voices of bank 7C/00 | Yamaha's other voices are from bank 7C/01 and wave drum kits of the tool's project, not the default set |
 | Wavetable_sample, StreamPCM_sample, ChineseDrum1 (MA-3); StreamPCMSample (MA-5) | 1 / 0 / 7 voices, 1 / 3 / 16 / 4 waves | 0 voices | length, time base | the waves are in the tool's project, not the MIDI file: ours is silent where only waves play |
@@ -447,8 +473,7 @@ that the tune does not define, with a fix to the built-in voice of the same numb
 
 What we do as Yamaha's tools did: the master volume first (2.4b; it was the whole difference in loudness for
 Music_sample), the default voices of the file banks, the same time base (4 ms) and length. Where theirs is the
-better ringtone and we do not follow yet: MA-2 velocity as expression steps, MA-2 drums on channels of their own, and
-the voices and waves that only the tool's project held.
+better ringtone and we do not follow yet: the voices and waves that only the tool's project held.
 
 ## 8. One truth with the checks
 
@@ -459,7 +484,8 @@ Everything the exporter leaves out or changes with a Warning is also a problem o
 | `convert.smaf.timebase` | `check.timebase.not_allowed` |
 | `convert.smaf.gate_clamped` | `check.timing.long_note` |
 | `convert.smaf.too_many_voices` | `check.voices.count` |
-| `convert.smaf.dropped`: controls the format has no message for, HandyPhone bend and pressure | `check.controls.unsupported` |
+| `convert.smaf.channels`: more than 16 notes at once in an MA-2 file | `check.polyphony.total` |
+| `convert.smaf.dropped`: controls the format has no message for, HandyPhone pressure | `check.controls.unsupported` |
 | `convert.smaf.dropped`: sounds of the other kind, without a wave number or with a taken one, empty sounds, notes of the sound channel that start no sound | `check.samples.kind`, `check.samples.number`, `check.samples.empty`, `check.samples.missing` (new, src/core/check/sample_rules.cpp, each with a fix) |
 | a sample rate the chip does not take (fitSound: `smafwave.fit.rate_clamped`) | `check.samples.rate` (new) |
 | `convert.smaf.part_dropped` | `check.source.parts` (new; fix: save for the chip the file came from) |

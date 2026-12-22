@@ -1,6 +1,12 @@
 #include "core/voicefile/m7p.h"
 
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+
 #include "core/smaf/voice_msg.h"
+#include "core/voicewave.h"
 
 namespace edifon::core::voicefile {
 
@@ -211,6 +217,33 @@ void collectVoices(const M7pNode& node, std::vector<M7pVoice>* out, int depth, b
     for (const M7pNode& c : node.children) collectVoices(c, out, depth + 1, song);
 }
 
+// The waves of a list, by number: the user wave library (records 1068) or the song's (the records under 2C1).
+typedef std::map<int, std::shared_ptr<const Sample>> WaveMap;
+
+void collectWaves(const M7pNode& node, int depth, bool inSong, WaveMap* library, WaveMap* song) {
+    if (depth > kMaxDepth || node.form == M7pNode::Form::Leaf) return;
+    inSong = inSong || node.tag == 0x2C1;
+    const M7pNode* number = nullptr;
+    const M7pNode* name = nullptr;
+    const M7pNode* bytes = nullptr;
+    for (const M7pNode& c : node.children) {
+        if (c.form != M7pNode::Form::Leaf) continue;
+        if (c.tag == 0xFA0) number = &c;
+        else if (c.tag == 0xFA1) name = &c;
+        else if (c.tag == 0xFA2) bytes = &c;
+    }
+    if (number != nullptr && bytes != nullptr && number->data.size() >= 2 && !bytes->data.empty()) {
+        const int id = number->data[0] << 8 | number->data[1];
+        std::size_t next = 0;
+        std::string label = name != nullptr ? text(name->data, 0, &next) : std::string();
+        const std::size_t dot = label.rfind('.');  // the name is the sound file the wave was made of
+        if (dot != std::string::npos && dot > 0) label.resize(dot);
+        if (id > 0 && id < 128) (inSong ? song : library)->insert(std::make_pair(id, makeCarriedWave(label, id, 0, bytes->data)));
+        return;
+    }
+    for (const M7pNode& c : node.children) collectWaves(c, depth + 1, inSong, library, song);
+}
+
 }  // namespace
 
 M7pFile readM7p(ByteSpan data, Findings* findings) {
@@ -249,7 +282,23 @@ std::vector<std::uint8_t> writeM7p(const M7pFile& file) {
 
 std::vector<M7pVoice> m7pVoices(const M7pFile& file) {
     std::vector<M7pVoice> out;
-    if (file.hasRoot) collectVoices(file.root, &out, 0, false);
+    if (!file.hasRoot) return out;
+    collectVoices(file.root, &out, 0, false);
+    WaveMap library, song;
+    collectWaves(file.root, 0, false, &library, &song);
+    for (M7pVoice& v : out) {
+        auto give = [&](Voice* voice) {
+            if (!playsRamWave(*voice)) return;
+            const int id = voice->wave.waveId;
+            // a voice of the song plays the song's wave of that number, else the library's
+            const WaveMap::const_iterator own = v.song ? song.find(id) : song.end();
+            const WaveMap::const_iterator lib = library.find(id);
+            if (own != song.end()) voice->carriedWave = own->second;
+            else if (lib != library.end()) voice->carriedWave = lib->second;
+        };
+        give(&v.voice);
+        for (Voice& z : v.zones) give(&z);
+    }
     return out;
 }
 

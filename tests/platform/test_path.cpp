@@ -118,3 +118,11 @@ TEST_CASE("placeKey: one file by any of its names gives one key") {
     CHECK(placeKey(join(folder, "New.edifon")) == placeKey(join(dir.path(), "some folder\\NEW.EDIFON")));
     CHECK(placeKey(join(folder, "a.mid")) != placeKey(join(folder, "b.mid")));
 }
+
+TEST_CASE("a path without its end separator, and two spellings of one path") {
+    CHECK(withoutEndSeparator("C:\\a\\b\\") == "C:\\a\\b");
+    CHECK(withoutEndSeparator("C:\\") == "C:\\");
+    CHECK(withoutEndSeparator("") == "");
+    CHECK(sameText("C:\\A/b", "c:\\a\\B"));
+    CHECK_FALSE(sameText("C:\\a", "C:\\ab"));
+}

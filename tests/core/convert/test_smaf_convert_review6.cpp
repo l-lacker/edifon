@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/audio/pcm.h"
+#include "core/convert/fit.h"
 #include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
 #include "core/convert/smaf_source.h"
@@ -329,6 +330,33 @@ TEST_CASE("review 6, 12: MA-2 drum notes on keys the kits have no sound for are 
             CHECK(flatten(fixed)[9].notes.size() == 3);
         }
     CHECK(issues == 1);
+    // the tune's own drums: in the preset kit in place of its sound, or in a kit of the tune (the other keys then play
+    // the preset kit's), each written once; one on key 87 makes that key sound
+    for (int kit : {0, 3}) {
+        CAPTURE(kit);
+        Song own = s;
+        own.channels[9].voice = VoiceRef::preset(123, 0, (std::uint8_t)kit);
+        for (int key : {38, 87}) {
+            Voice v = makeVoice(edifon::core::Chip::MA2, VoiceKind::Fm, 4);
+            v.place.bankMsb = (std::uint8_t)(0x80 + kit);
+            v.place.bankLsb = 0;
+            v.place.program = (std::uint8_t)key;
+            v.slot = (std::uint8_t)(key == 38 ? 0 : 1);
+            addVoice(own, v);
+        }
+        Findings g;
+        const Song read = importSmaf(ByteSpan(exportSmaf(own, o, &g)), SmafImportOptions(), nullptr);
+        CHECK_FALSE(hasFinding(g, "convert.smaf.dropped"));
+        std::vector<std::pair<int, int>> places;
+        for (const std::shared_ptr<const Voice>& v : read.voices) places.push_back(std::make_pair(v->place.bankMsb & 0x7F, (int)v->place.program));
+        std::sort(places.begin(), places.end());
+        const std::vector<std::pair<int, int>> want = kit == 0 ? std::vector<std::pair<int, int>>{{0, 36}, {0, 38}, {0, 87}}
+                                                               : std::vector<std::pair<int, int>>{{0, 36}, {3, 38}, {3, 87}};
+        CHECK(places == want);
+        for (const Issue& is : checkSong(own)) CHECK(is.code != "check.voices.drum_key");
+        // and the fitter leaves the tune's kit to the channel
+        CHECK(fitSong(own, own.target).song.channels[9].voice == own.channels[9].voice);
+    }
     // a tune from another chip's file saved for MA-2 is a new MA-2 file too: its drum notes on such keys are left out
     // as well, not an Error that stops the save (the check counts them for it alike)
     {

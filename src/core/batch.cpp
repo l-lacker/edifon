@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 
+#include "core/convert/optimize.h"
 #include "core/convert/smf_export.h"
 #include "core/convert/smf_import.h"
 #include "core/ini.h"
@@ -100,7 +101,7 @@ const char* chipText(Chip c) {
     }
 }
 const char* modeText(int m) { return m == 1 ? "fm32" : (m == 2 ? "all64" : "fm16"); }
-const char* policyText(PolyphonyPolicy p) { return p == PolyphonyPolicy::DropQuietest ? "drop" : (p == PolyphonyPolicy::ThinChannels ? "thin" : "shorten"); }
+const char* policyText(PolyphonyPolicy p) { return p == PolyphonyPolicy::DropQuietest ? "drop" : (p == PolyphonyPolicy::ThinChannels ? "thin" : p == PolyphonyPolicy::KeepMelody ? "melody" : "shorten"); }
 
 struct Reading {
     const Ini& ini;
@@ -144,6 +145,7 @@ std::string recipeToText(const Recipe& r) {
     ini.set("Read", "chip", chipText(r.readTarget.chip));
 
     ini.setBool("Fit", "enabled", r.fit);
+    ini.setBool("Fit", "optimize", r.optimize);
     ini.set("Fit", "chip", chipText(r.fitTarget.chip));
     ini.set("Fit", "mode", modeText(r.fitTarget.fmMode));
     ini.setInt("Fit", "timebase", r.fitTarget.timebaseMs);
@@ -202,13 +204,14 @@ bool recipeFromText(const std::string& text, Recipe* recipe, Findings* findings)
     in.chip("Read", "chip", &r.readTarget.chip);
 
     r.fit = ini.getBool("Fit", "enabled", r.fit);
+    r.optimize = ini.getBool("Fit", "optimize", r.optimize);
     in.chip("Fit", "chip", &r.fitTarget.chip);
     int mode = 0;
     in.choice<int>("Fit", "mode", &mode, {{"fm16", 0}, {"fm32", 1}, {"all64", 2}});
     r.fitTarget.fmMode = (std::uint8_t)mode;
     r.fitTarget.timebaseMs = (std::uint8_t)in.number("Fit", "timebase", r.fitTarget.timebaseMs, 1, 255);
     in.choice<PolyphonyPolicy>("Fit", "policy", &r.fitOptions.polyphonyPolicy,
-                               {{"shorten", PolyphonyPolicy::ShortenOldest}, {"drop", PolyphonyPolicy::DropQuietest}, {"thin", PolyphonyPolicy::ThinChannels}});
+                               {{"shorten", PolyphonyPolicy::ShortenOldest}, {"drop", PolyphonyPolicy::DropQuietest}, {"thin", PolyphonyPolicy::ThinChannels}, {"melody", PolyphonyPolicy::KeepMelody}});
     r.fitOptions.rescaleVelocity = ini.getBool("Fit", "rescale_velocity", r.fitOptions.rescaleVelocity);
 
     r.tidy = ini.getBool("Tidy", "enabled", r.tidy);
@@ -439,7 +442,16 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
         step(changeLoudness(song, loudness));
     }
     if (recipe.fade) step(fadeOut(song, recipe.fadeOptions));
-    if (recipe.fit) {
+    if (recipe.fit && recipe.optimize) {
+        OptimizeOptions o;
+        const PolyphonyPolicy policy = o.fit.polyphonyPolicy;
+        o.fit = recipe.fitOptions;
+        if (o.fit.polyphonyPolicy == PolyphonyPolicy::ShortenOldest) o.fit.polyphonyPolicy = policy;
+        o.rests = !recipe.silence;  // the silence asked for stays
+        OptimizeResult f = optimizeSong(song, recipe.fitTarget, o);
+        song = f.song;
+        append(&r.changes, f.changes);
+    } else if (recipe.fit) {
         FitResult f = fitSong(song, recipe.fitTarget, recipe.fitOptions);
         song = f.song;
         append(&r.changes, f.changes);

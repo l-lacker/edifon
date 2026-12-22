@@ -5,6 +5,7 @@
 #include <set>
 
 #include "core/check/check_internal.h"
+#include "core/convert/smaf_source.h"
 
 namespace edifon::core::check_detail {
 
@@ -895,6 +896,25 @@ void ruleAdpcm(Context& c) {
     }
 }
 
+// MA-2: a channel of a file plays one note at a time (smaf-sequence.md 4.2). A new file gets as many channels as the
+// chords need (convert/ma2_channels.h), but a song opened from an MA-2 file keeps the file's own channels.
+void ruleMa2Chords(Context& c) {
+    if (!c.on("check.polyphony.channel") || c.limits.chip != Chip::MA2) return;
+    if (!c.song.source || c.song.source->generation != smaf::Generation::MA2) return;
+    for (int ch = 0; ch < c.channelCount(); ch++) {
+        if (c.song.channels[(size_t)ch].role == ChannelRole::Audio) continue;
+        const FlatChannel& f = c.flat[(size_t)ch];
+        long long lost = 0;
+        Tick firstAt = 0;
+        for (size_t i = 1; i < f.notes.size(); i++)
+            if (f.notes[i].start == f.notes[i - 1].start && lost++ == 0) firstAt = f.notes[i].start;
+        if (lost == 0) continue;
+        Issue& is = c.add(CheckSeverity::Warning, "check.polyphony.channel", "On channel {0}, {1} {1#note starts|notes start} together with another (first at {2}): a channel of an MA-2 file plays one note at a time. Put the notes of a chord on channels of their own.", {num(ch + 1), num(lost), c.when(firstAt)});
+        is.place = c.placeAt(ch, firstAt);
+        is.found = lost;
+    }
+}
+
 }  // namespace
 
 void runRules(Context& c) {
@@ -910,6 +930,7 @@ void runRules(Context& c) {
     ruleControlGap(c);
     ruleDamper(c);
     ruleMono(c);
+    ruleMa2Chords(c);
     ruleTempo(c);
     ruleLength(c);
     ruleLamp(c);

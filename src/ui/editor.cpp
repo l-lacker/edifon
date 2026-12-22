@@ -12,13 +12,9 @@
 
 namespace edifon::ui {
 
-namespace {
-
 void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
     if (x1 > x0 && y1 > y0) dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), c);
 }
-
-}  // namespace
 
 // --- keyboards ---------------------------------------------------------------------------------------------------
 
@@ -74,7 +70,7 @@ void paintKeysAcross(ImDrawList* dl, ImVec2 a, float ww, float h, int firstKey, 
         dl->AddRectFilledMultiColor(ImVec2(x0 + 1.0f, a.y), ImVec2(x1, a.y + h - 1.0f), darken(face, 0.10f), darken(face, 0.10f), face, face);
         rectFill(dl, x0 + 1.0f, a.y, x0 + 2.0f, a.y + h - 1.0f, withAlpha(IM_COL32_WHITE, 0.45f));
         if (key % 12 == 0 || key == hoverKey) {
-            char name[8];
+            char name[16];
             static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
             std::snprintf(name, sizeof name, "%s%d", names[((key % 12) + 12) % 12], key / 12);
             ImGui::PushFont(key == hoverKey ? t.f.bold : nullptr, t.f.smallSize);

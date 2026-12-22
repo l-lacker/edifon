@@ -1,0 +1,15 @@
+# One drum's menu (EDIFON_VOICE_TUNE=ma5:9): Snare H right-clicked in the kit's list, a sound chosen for it alone.
+5 press f4
+7 press f6
+9 press f8
+20 move 100 402
+22 click 1
+30 shot drummenu-1.png
+32 click-item Choose a sound from the libraries...
+50 shot drummenu-2.png
+52 click-item ##search
+54 text snare
+70 shot drummenu-3.png
+72 press escape
+74 press escape
+78 quit

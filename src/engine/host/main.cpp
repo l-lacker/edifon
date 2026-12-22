@@ -26,6 +26,7 @@ namespace {
 struct Handles {
     ipc::Handle commands = nullptr, replies = nullptr, memory = nullptr, wake = nullptr, data = nullptr, replyReady = nullptr,
                 parent = nullptr;
+    bool quietReader = false;  // the reader of the ring cannot signal that it took a block (see openStdio)
 };
 
 bool parseHandles(const std::string& text, Handles* h) {
@@ -46,6 +47,57 @@ bool parseHandles(const std::string& text, Handles* h) {
         *out[i] = ipc::handleFromText(parts[(std::size_t)i]);
         if (*out[i] == nullptr) return false;
     }
+    return true;
+}
+
+// The memory of a file that a client outside Windows maps as well.
+ipc::Handle mapFile(const std::string& path) {
+    HANDLE f = CreateFileW(edifon::platform::widen(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return nullptr;
+    HANDLE m = CreateFileMappingW(f, nullptr, PAGE_READWRITE, 0, 0, nullptr);
+    CloseHandle(f);
+    return m;
+}
+
+struct Relay {
+    HANDLE from, to, wake;
+};
+
+// Takes the commands from the standard input as they come, wakes the host for them, and ends the process when the
+// client is gone, even while the main thread hangs in a call into a vendor DLL.
+DWORD WINAPI relayCommands(LPVOID p) {
+    const Relay* r = (const Relay*)p;
+    static char buf[64 * 1024];
+    for (;;) {
+        DWORD got = 0;
+        if (!ReadFile(r->from, buf, sizeof buf, &got, nullptr) || got == 0) break;
+        if (!ipc::writeAll(r->to, buf, got)) break;
+        SetEvent(r->wake);
+    }
+    TerminateProcess(GetCurrentProcess(), 9);
+    return 0;
+}
+
+// The way to a client on Linux or macOS, which starts this program in Wine (src/engine/posix/host_link.cpp): commands
+// come on the standard input, replies go to the standard output, and the ring lies in a file both sides map.
+bool openStdio(const std::string& memoryFile, Handles* h) {
+    static Relay relay;
+    HANDLE readEnd = nullptr, writeEnd = nullptr;
+    if (!CreatePipe(&readEnd, &writeEnd, nullptr, 256 * 1024)) return false;
+    h->commands = readEnd;
+    h->replies = GetStdHandle(STD_OUTPUT_HANDLE);
+    h->memory = mapFile(memoryFile);
+    h->wake = ipc::createEvent(false, false);
+    h->parent = ipc::createEvent(false, true);  // never signalled: relayCommands ends the process
+    h->quietReader = true;
+    relay.from = GetStdHandle(STD_INPUT_HANDLE);
+    relay.to = writeEnd;
+    relay.wake = (HANDLE)h->wake;
+    if (h->memory == nullptr || h->wake == nullptr || h->parent == nullptr) return false;
+    HANDLE thread = CreateThread(nullptr, 64 * 1024, relayCommands, &relay, 0, nullptr);
+    if (thread == nullptr) return false;
+    CloseHandle(thread);
     return true;
 }
 
@@ -79,7 +131,7 @@ public:
             }
         }
         const ipc::Handle wait[2] = {h_.wake, h_.parent};
-        const int r = ipc::waitAny(wait, 2, 20);
+        const int r = ipc::waitAny(wait, 2, h_.quietReader && mode != Mode::Idle ? 3 : 20);
         return r != 1 && r != -2;
     }
 
@@ -151,7 +203,7 @@ private:
                 flush();
                 const std::size_t size = (std::size_t)(std::uint32_t)q.a;
                 // the client put a handle to the file's memory into this process; it is ours to close
-                ipc::Handle mapping = ipc::handleFromText(q.text);
+                ipc::Handle mapping = q.text.compare(0, 5, "file:") == 0 ? mapFile(q.text.substr(5)) : ipc::handleFromText(q.text);
                 void* view = mapping != nullptr && size > 0 ? ipc::mapView(mapping, size) : nullptr;
                 if (view == nullptr) {
                     reply.result = kBadArgument;
@@ -272,6 +324,7 @@ int main() {
     for (std::size_t i = 0; i < args.size(); i++) {
         const bool more = i + 1 < args.size();
         if (args[i] == "--ipc" && more) haveHandles = parseHandles(args[++i], &h);
+        else if (args[i] == "--stdio" && more) haveHandles = openStdio(args[++i], &h);
         else if (args[i] == "--engine" && more) haveChip = chipFromName(args[++i], &chip);
         else if (args[i] == "--dir" && more) folder = args[++i];
         else if (args[i] == "--user" && more) options.user = std::atoi(args[++i].c_str());

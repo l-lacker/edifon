@@ -10,6 +10,7 @@
 #include "app/windows/chips/chip_rows.h"
 #include "app/windows/fit/fit_report.h"
 #include "app/windows/fit/fit_report_ui.h"
+#include "app/windows/fit/optimize_job.h"
 #include "core/convert/fit.h"
 #include "core/convert/smf_words.h"
 #include "core/gfx/gtr.h"
@@ -38,6 +39,9 @@ struct ImportState {
     int notes = 0, channels = 0;
     core::Target target;    // the phone's chip, as chosen
     core::FitOptions options;
+    bool optimize = true;   // more than the fit: what a heavy tune needs to play well (core/convert/optimize.h)
+    bool working = false;   // the optimiser's answer is still to come; report and fitted hold the one before
+    core::OptimizeNumbers before, after;
     bool details = false;
     fit::Report report;
     core::Song fitted;
@@ -52,8 +56,41 @@ struct ImportState {
 };
 ImportState g;
 
+fit::OptimizeJob& job() {
+    static fit::OptimizeJob j;
+    return j;
+}
+
 void refit() {
-    g.report = fit::fitReport(g.source, g.target, g.options, fit::translate, &g.fitted);
+    if (!g.optimize) {
+        job().cancel();
+        g.working = false;
+        g.after = core::OptimizeNumbers();
+        g.report = fit::fitReport(g.source, g.target, g.options, fit::translate, &g.fitted);
+        return;
+    }
+    fit::OptimizeRequest q;
+    q.song = g.source;
+    q.target = g.target;
+    const core::PolyphonyPolicy policy = q.options.fit.polyphonyPolicy;
+    q.options.fit = g.options;
+    q.options.fit.polyphonyPolicy = policy;
+    // the words are timed from the start of the file, so nothing may be cut in front of them
+    q.options.rests = g.wordsOut || !g.words.present();
+    q.song.graphics = nullptr;
+    job().ask(std::move(q));
+    g.working = true;
+}
+
+void takeOptimized() {
+    if (!g.working) return;
+    std::shared_ptr<const core::OptimizeResult> r = job().take();
+    if (!r) return;
+    g.report = fit::makeReport(r->song, r->changes, fit::translate);
+    g.fitted = r->song;
+    g.before = r->before;
+    g.after = r->after;
+    g.working = false;
 }
 
 void makeWords() {
@@ -83,7 +120,10 @@ void wordsRow() {
     ImGui::PopFont();
     ImGui::SameLine(0.0f, px(16.0f));
     bool out = g.wordsOut;
-    if (ImGui::Checkbox(TR("Leave the words out"), &out)) g.wordsOut = out;
+    if (ImGui::Checkbox(TR("Leave the words out"), &out)) {
+        g.wordsOut = out;
+        if (g.optimize) refit();
+    }
     hint(TR("Leave the words of the MIDI file off the phone's screen"));
     if (g.wordsOut) return;
     if (!g.words.readable) {
@@ -217,8 +257,10 @@ void midiImportDialog(App& app) {
     ImGui::PopStyleVar();
     if (!visible) {
         g.open = false;
+        job().cancel();
         return;
     }
+    takeOptimized();
     char text[400];
     std::snprintf(text, sizeof text, TC("%s: %d {1#note|notes} on %d {2#channel|channels}.", {0, g.notes, g.channels}).c_str(), platform::baseName(g.path).c_str(), g.notes, g.channels);
     ImGui::PushFont(t.f.bold, 0.0f);
@@ -261,10 +303,26 @@ void midiImportDialog(App& app) {
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##changes", ImVec2(0, bodyH), kDialogChild);
     stepCaption("2", TR("What will change"));
-    std::snprintf(text, sizeof text, g.report.empty() ? TR("The tune plays on %s as it is.") : TR("So that the tune plays on %s:"), fit::targetName(g.target).c_str());
+    if (ImGui::Checkbox(TR("Optimise for the chip"), &g.optimize)) refit();
+    hint(TR("Brings a heavy tune under the chip's limits: keeps the melody, the bass and the beat, and leaves out what is hardly heard. Off: only what the chip cannot play is changed"));
+    const bool first = g.working && g.fitted.patterns.empty();
+    if (g.working) std::snprintf(text, sizeof text, "%s", TR("Working it out..."));
+    else std::snprintf(text, sizeof text, g.report.empty() ? TR("The tune plays on %s as it is.") : TR("So that the tune plays on %s:"), fit::targetName(g.optimize && !g.working ? g.fitted.target : g.target).c_str());
     chips::wrappedDim(text);
+    if (g.optimize && !first && g.after.notes > 0) {
+        std::string size;
+        if (g.after.fileBytes >= 0) {
+            char kb[64];
+            std::snprintf(kb, sizeof kb, TR(", file of %.1f KB"), (double)g.after.fileBytes / 1024.0);
+            size = kb;
+        }
+        std::snprintf(text, sizeof text, TR("Notes: %lld before, %lld after. At once: %d before, %d after%s."), g.before.notes, g.after.notes, g.before.polyphony, g.after.polyphony, size.c_str());
+        chips::wrappedDim(text);
+    }
     const float detailsH = g.details ? (t.rowHeight + px(4.0f)) * (float)((fit::fitSwitches().size() + 1) / 2 + 1) : t.rowHeight + px(4.0f);
-    fit::drawReport(g.report, std::max(px(80.0f), ImGui::GetContentRegionAvail().y - detailsH - px(8.0f)));
+    ImGui::BeginDisabled(g.working);
+    if (!first) fit::drawReport(g.report, std::max(px(80.0f), ImGui::GetContentRegionAvail().y - detailsH - px(4.0f) - ImGui::GetStyle().ItemSpacing.y * 3.0f));
+    ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     if (fit::detailsFold(&g.options, &g.details)) refit();
     ImGui::EndChild();
@@ -289,6 +347,7 @@ void midiImportDialog(App& app) {
         g.fitted.graphics = g.wordsOut ? nullptr : g.wordsTrack;
         return std::move(g.fitted);
     };
+    ImGui::BeginDisabled(g.working);
     if (button(TR("Make the ringtone now..."), ImVec2(nowW, 0))) {
         openImportedSong(app, withWords(), g.path);
         app.view.showExport = true;
@@ -297,15 +356,17 @@ void midiImportDialog(App& app) {
     }
     hint(TR("Open the tune fitted to this chip and go straight to Export, to save the ringtone file"));
     ImGui::SameLine(0, bgap);
-    if (primaryButton(TR("Open the tune"), ImVec2(bw, 0)) || dialogEnter()) {
+    if (primaryButton(TR("Open the tune"), ImVec2(bw, 0)) || (!g.working && dialogEnter())) {
         openImportedSong(app, withWords(), g.path);
         close = true;
     }
     hint(TR("Open the tune fitted to this chip as a new, unsaved tune. The Problems window lists what is still open"));
+    ImGui::EndDisabled();
     ImGui::SameLine(0, bgap);
     if (button(TR("Cancel"), ImVec2(bw, 0)) || dialogEscape()) close = true;
     hint(TR("Leave the MIDI file and go back"));
     if (close) {
+        job().cancel();
         g = ImportState();
         ImGui::CloseCurrentPopup();
     }

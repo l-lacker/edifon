@@ -20,7 +20,7 @@ namespace edifon::core::voicefile {
 struct VmaFmVoice {
     Voice voice;                 // chip MA-2, 4 operators stored; place.bankMsb = record byte 1, program = byte 2
     std::uint8_t lead = 0;       // record byte 0: 00 in normal banks, other values in some drum banks; meaning unknown
-    std::uint8_t tail = 0;       // record byte 25: 00 in normal banks; assumed the drum key
+    std::uint8_t tail = 0;       // record byte 25: the key a drum sounds at (voice.fm.drumKey), 00 in normal banks
     std::uint8_t rawName[16] = {};  // the name field as read, written back when voice.name is unchanged
 };
 

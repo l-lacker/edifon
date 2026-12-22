@@ -1,6 +1,8 @@
 #include "core/gfx/gtr_edit.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include "core/text/sjis.h"
@@ -263,6 +265,44 @@ bool setEventBody(GtrTrack& t, int sequence, int event, const std::vector<std::u
     // a longer lifetime can reach past the sequence's end: the sequence lasts as long as what it shows
     relayout(q, q.lengthTicks);
     return true;
+}
+
+void keepTimes(GtrTrack& t, double fromMs, double toMs) {
+    if (t.tickMs <= 0) return;
+    const auto ticks = [&t](double ms) { return (std::int64_t)std::floor(std::max(-1.0e12, std::min(1.0e12, ms)) / t.tickMs + 0.5); };
+    const std::int64_t from = ticks(fromMs), to = toMs < 0.0 ? INT64_MAX : ticks(toMs);
+    const std::int64_t most = UINT32_MAX / 4;
+    for (GtrSequence& q : t.sequences) {
+        std::vector<GtrCommand> kept;
+        for (GtrCommand& c : q.events) {
+            std::int64_t start = c.tick;
+            if (start >= to || c.command == 0x00) continue;  // NOPs only bridge long gaps: relayout puts them where they are needed
+            DisplayInfo d;
+            if (c.command >= 0x40 && c.command <= 0x7F && readDisplay(c, &d)) {
+                const std::int64_t shownTo = std::min(start + (std::int64_t)d.duration, to);
+                if (start < from && shownTo <= from) continue;
+                const std::int64_t rest = shownTo - std::max(start, from);
+                if (rest != (std::int64_t)d.duration) {
+                    ByteReader r(c.body);
+                    std::uint32_t was = 0;
+                    readGtrLength(r, &was);
+                    ByteWriter w;
+                    writeGtrLength(w, (std::uint32_t)rest);
+                    w.bytes(r.rest());
+                    c.body = w.buffer();
+                    c.raw.clear();
+                }
+            }
+            start = std::min(std::max<std::int64_t>(0, start - from), most);
+            if (start != (std::int64_t)c.tick) c.raw.clear();
+            c.tick = (std::uint32_t)start;
+            kept.push_back(std::move(c));
+        }
+        q.events.swap(kept);
+        const std::int64_t length = std::min((std::int64_t)q.lengthTicks, to) - from;
+        relayout(q, (std::uint32_t)std::min(std::max<std::int64_t>(0, length), most));
+    }
+    removeUnusedPictures(t);
 }
 
 int removeUnusedPictures(GtrTrack& t) {

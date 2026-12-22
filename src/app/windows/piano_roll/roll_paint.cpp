@@ -20,10 +20,6 @@ using namespace edifon::ui;
 
 namespace {
 
-void rectFill(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c) {
-    if (x1 > x0 && y1 > y0) dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), c);
-}
-
 // Colours of the editor, from the theme. Light themes get the same structure with less contrast lost.
 struct Inks {
     ImU32 whiteRow, blackRow, outsideKey, rowLine, octaveLine, barLine, beatLine, snapLine, outside;
@@ -93,14 +89,14 @@ void paintCorner(ImDrawList* dl, const PaintFrame& f) {
     rectFill(dl, r.Max.x - 1.0f, r.Min.y, r.Max.x, r.Max.y, t.c.outline);
     if (f.hoverKey >= 0 && f.hoverKey < kKeyCount) {
         // the key under the mouse, so that nobody has to count keys
-        char name[8];
+        char name[16];
         keyName(f.hoverKey, name, sizeof name);
         drawTextIn(dl, r.Min, ImVec2(r.Max.x - px(2.0f), r.Max.y - 1.0f), t.c.text, name, ImVec2(0.5f, 0.5f), t.f.bold);
     }
 }
 
 void paintRuler(ImDrawList* dl, const PaintFrame& f) {
-    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, *f.meter, f.patternLength, true, f.playPos);
+    ui::paintRuler(dl, f.L.ruler.Min, f.L.ruler.Max, f.time, *f.meter, f.patternLength, f.showPlay, f.playPos);
     if (f.stepCursor >= 0) {
         // the cursor of step entry: a blue flag pointing down at where the next note goes
         const Theme& t = theme();
@@ -149,7 +145,7 @@ void paintKeyboard(ImDrawList* dl, const PaintFrame& f) {
             dl->AddRectFilledMultiColor(a, b, darken(face, 0.10f), face, face, darken(face, 0.10f));
             rectFill(dl, x0, top + 1.0f, x1, top + 2.0f, withAlpha(IM_COL32_WHITE, 0.45f));
             if (whiteOf[w] == 0 && b.y - a.y >= 4.0f) {
-                char name[8];
+                char name[16];
                 keyName(key, name, sizeof name);
                 ImGui::PushFont(nullptr, t.f.smallSize);
                 const float rowTop = f.keys.rowTop(key), rowBottom = f.keys.rowBottom(key);
@@ -260,7 +256,7 @@ void paintGrid(ImDrawList* dl, const PaintFrame& f) {
             if (!visibleKey(n.key) || (double)n.end() <= t0) continue;
             const float xa = f.time.xPixel((double)n.start), xb = std::max(xa + 3.0f, f.time.xPixel((double)n.end()));
             const float ya = f.keys.rowTop(n.key), yb = f.keys.rowBottom(n.key);
-            char name[8];
+            char name[16];
             keyName(n.key, name, sizeof name);
             noteBlock(dl, ImVec2(xa, ya), ImVec2(xb, yb), f.color, n.velocity, sel, i == f.hoverNote, name);
         }

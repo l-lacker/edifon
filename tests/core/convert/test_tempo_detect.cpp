@@ -7,7 +7,6 @@
 #include "core/model/edit.h"
 #include "core/model/song.h"
 #include "core/smf/smf_test_util.h"
-#include "platform/win32_util.h"
 
 using namespace edifon::core;
 

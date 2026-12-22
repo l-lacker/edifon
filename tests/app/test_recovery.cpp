@@ -220,6 +220,7 @@ TEST_CASE("recovery: the keeper writes after the first delay, then at most once 
     // saved: the copy goes, also when the undo history takes the change back
     doc.markSaved();
     keeper.frame(doc, false, false, 500100);
+    keeper.waitIdle();
     CHECK(names(dir.path()).empty());
     CHECK(keeper.currentId().empty());
 }
@@ -237,20 +238,40 @@ TEST_CASE("recovery: a copy goes when the tune is saved, discarded or replaced")
     write(10);
     REQUIRE(names(dir.path()).size() == 2);
     keeper.saved();  // the shell calls this after a save
+    keeper.waitIdle();
     CHECK(names(dir.path()).empty());
     write(5000);
     REQUIRE(names(dir.path()).size() == 2);
     keeper.discard();  // Don't save
+    keeper.waitIdle();
     CHECK(names(dir.path()).empty());
     write(9000);
     REQUIRE(names(dir.path()).size() == 2);
     doc.reset(core::makeEmptySong(core::Target()), "");  // New, Open, Revert
     keeper.frame(doc, false, false, 9100);
+    keeper.waitIdle();
     CHECK(names(dir.path()).empty());
     // a clean shutdown removes the copy of a tune that is saved
     write(20000);
     doc.markSaved();
     keeper.shutdown(doc);
+    CHECK(names(dir.path()).empty());
+}
+
+TEST_CASE("recovery: a tune saved while its copy is being written leaves no copy") {
+    TempFolder dir;
+    app::Document doc;
+    rec::Autosaver keeper;
+    keeper.enable(dir.path(), 0, 0);
+    for (int i = 0; i < 40; i++) {
+        doc.edit("x", [i](core::Song& s) { s.info.title = std::to_string(i); });
+        keeper.frame(doc, false, false, i * 10);
+        if (i % 3 == 1) platform::sleepMs(1);  // now and then the worker is in the middle of the write
+        doc.markSaved();
+        keeper.saved();
+        if (i % 4 == 0) keeper.waitIdle();
+    }
+    keeper.waitIdle();
     CHECK(names(dir.path()).empty());
 }
 

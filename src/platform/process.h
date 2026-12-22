@@ -22,6 +22,11 @@ struct ProcessOptions {
     void* stdOut = nullptr;
     void* stdErr = nullptr;
     bool redirectStd = false;     // true if stdIn, stdOut and stdErr above are to be used, even when null
+#if !defined(_WIN32)
+    // Elsewhere than on Windows the streams above are a file descriptor plus one, so that null still means none.
+    std::vector<std::string> environment;  // NAME=value: added to the child's environment, or replacing what is there
+    bool onlyEnvironment = false;          // the child gets those lines and nothing else
+#endif
 };
 
 // A child process. It has no console window. The destructor lets go of the handle and leaves the child running.

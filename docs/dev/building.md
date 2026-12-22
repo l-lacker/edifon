@@ -9,6 +9,11 @@ Yamaha's DLLs) and `edifon-cli.exe`, plus the test program `edifon_tests.exe`. T
 | `mingw-i686-release` | MinGW-w64 i686 (see [toolchain.md](toolchain.md)) | Windows XP SP3 and newer | the build that ships |
 | `mingw-i686-sse2` | the same with `EDIFON_SSE2=ON` | CPUs with SSE2 | a check build: the tests must pass both ways |
 
+Linux and macOS have presets of their own, `linux-release`, `linux-sanitize` and `macos-release`:
+[linux-macos.md](linux-macos.md). On Linux the preset `mingw-i686-release` works as well, with the distribution's
+MinGW-w64 (`g++-mingw-w64-i686-posix` on Debian and Ubuntu); the pushed branches are built that way by
+`.github/workflows/build.yml`.
+
 ## From any shell
 
     tools\dev\build.cmd                      configure and build msvc-x86-debug
@@ -90,6 +95,7 @@ exists). The zip is read back and checked.
 | --- | --- |
 | `edifon.exe`, `edifon-engine.exe`, `edifon-cli.exe` | the build's own list of executables (`programs.txt`), without the test program, stripped |
 | `licences\` | Edifon's own licence (MIT, `LICENSE`) and the licence texts of Dear ImGui, miniaudio, stb, and of the MinGW-w64 runtime, winpthreads and the GCC runtime exception (their code is linked into the programs) |
+| `CHANGES.txt`, `CHANGES.ru.txt` | `CHANGELOG.md`, `CHANGELOG.ru.md` |
 | `README.txt` | what Edifon is, how to start it, and that Yamaha's engine files are not included: their four names (from `tools\engines.manifest`), their versions and where they go (`engines\ma5`, `engines\ma7` beside `edifon.exe`) |
 
 Yamaha's DLLs are never part of the package or the repository. The version is the one in `src/core/version.h`.

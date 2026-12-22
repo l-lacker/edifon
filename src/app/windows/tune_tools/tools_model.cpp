@@ -16,6 +16,7 @@ using core::Tick;
 
 const char* toolName(Tool tool) {
     switch (tool) {
+        case Tool::Optimize: return "Optimise for the chip";
         case Tool::Loudness: return "Loudness";
         case Tool::CutFade: return "Cut and fade";
         case Tool::Speed: return "Speed";
@@ -27,6 +28,7 @@ const char* toolName(Tool tool) {
 
 const char* toolSentence(Tool tool) {
     switch (tool) {
+        case Tool::Optimize: return "Bring a heavy tune under the chip's limits.";
         case Tool::Loudness: return "Make the whole tune louder or quieter.";
         case Tool::CutFade: return "Keep one part, add silence in front, fade the end out.";
         case Tool::Speed: return "Play the tune faster or slower.";
@@ -38,6 +40,7 @@ const char* toolSentence(Tool tool) {
 
 const char* toolUndoLabel(Tool tool) {
     switch (tool) {
+        case Tool::Optimize: return "Optimise for the chip";
         case Tool::Loudness: return "Change loudness";
         case Tool::CutFade: return "Cut and fade";
         case Tool::Speed: return "Change speed";
@@ -48,7 +51,7 @@ const char* toolUndoLabel(Tool tool) {
 }
 
 bool sameSettings(const Settings& a, const Settings& b) {
-    return a.absolute == b.absolute && a.db == b.db && a.level == b.level && a.cut == b.cut && a.fromBar == b.fromBar && a.toBar == b.toBar && a.silenceMs == b.silenceMs &&
+    return a.target == b.target && a.maxNotes == b.maxNotes && a.maxKilobytes == b.maxKilobytes && a.cutToSize == b.cutToSize && a.twoOperators == b.twoOperators && a.absolute == b.absolute && a.db == b.db && a.level == b.level && a.cut == b.cut && a.fromBar == b.fromBar && a.toBar == b.toBar && a.silenceMs == b.silenceMs &&
            a.fade == b.fade && a.fadeMs == b.fadeMs && a.fadeSteps == b.fadeSteps && a.percent == b.percent && a.semitones == b.semitones &&
            a.tidy.emptyChannels == b.tidy.emptyChannels && a.tidy.redundantControls == b.tidy.redundantControls && a.tidy.duplicateVoices == b.tidy.duplicateVoices &&
            a.tidy.zeroLengthNotes == b.tidy.zeroLengthNotes;
@@ -93,6 +96,7 @@ Settings defaultsFor(const Song& song) {
     s.fromBar = 1;
     s.toBar = std::max(1, barCount(song));
     s.level = song.masterVolume;
+    s.target = song.target;
     return s;
 }
 
@@ -144,11 +148,37 @@ long long countOf(const core::TransformResult& r, const char* code) {
 
 }  // namespace
 
+core::OptimizeOptions optimizeOptions(const Settings& s) {
+    core::OptimizeOptions o;
+    o.fit.maxNotes = s.maxNotes;
+    o.maxBytes = (long long)s.maxKilobytes * 1024;
+    o.cutToSize = s.cutToSize && s.maxKilobytes > 0;
+    o.twoOperators = s.twoOperators;
+    return o;
+}
+
+Preview optimizePreview(const Song& song, const core::OptimizeResult& r) {
+    Preview p;
+    p.msBefore = lengthMs(song);
+    p.bpmBefore = song.time.bpmAt(0);
+    p.result.song = r.song;
+    p.result.changes = r.changes;
+    p.before = r.before;
+    p.after = r.after;
+    p.tooBig = r.tooBig;
+    p.changes = !r.changes.empty() || song.target != r.song.target;
+    p.msAfter = lengthMs(r.song);
+    p.bpmAfter = r.song.time.bpmAt(0);
+    return p;
+}
+
 Preview preview(Tool tool, const Song& song, const Settings& s) {
     Preview p;
     p.msBefore = lengthMs(song);
     p.bpmBefore = song.time.bpmAt(0);
     switch (tool) {
+        case Tool::Optimize:
+            return optimizePreview(song, core::optimizeSong(song, s.target, optimizeOptions(s)));
         case Tool::Loudness: {
             core::LoudnessOptions o;
             if (s.absolute) {

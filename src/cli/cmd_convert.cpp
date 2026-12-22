@@ -1,10 +1,13 @@
 // Conversion commands of edifon-cli: smaf-to-midi, midi-to-smaf and resave.
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
 #include "cli/command.h"
 #include "cli/smaf_text.h"
+#include "core/check/check.h"
+#include "core/convert/optimize.h"
 #include "core/convert/smaf_export.h"
 #include "core/convert/smaf_import.h"
 #include "core/convert/smf_export.h"
@@ -134,6 +137,118 @@ int runMidiToSmaf(const std::vector<std::string>& args) {
     return 0;
 }
 
+void printNumbers(const char* name, const OptimizeNumbers& n) {
+    std::printf("%-7s %6lld notes, %6lld control points, %3d at once, %5.0f bytes a second (%5.0f at most), %6.1f s", name, n.notes, n.controls, n.polyphony, n.averageDensity, n.peakDensity, n.lengthMs / 1000.0);
+    if (n.fileBytes >= 0) std::printf(", file %lld bytes", n.fileBytes);
+    std::printf("\n");
+}
+
+const char* const kOptimizeUsage = "optimize <in.mid> [<out.mmf>|<out.mid>] --chip ma1|ma2|ma3|ma5|ma7 [--mode fm16|fm32|all64] [--notes N] [--max-bytes N [--cut]] [--compress]";
+
+int runOptimize(const std::vector<std::string>& args) {
+    std::string in, out;
+    Target target;
+    bool chip = false, bad = false;
+    OptimizeOptions options;
+    for (std::size_t i = 0; i < args.size(); i++) {
+        const std::string& a = args[i];
+        const bool more = i + 1 < args.size();
+        if (a == "--chip" && more) {
+            const std::string c = args[++i];
+            chip = true;
+            if (c == "ma1") target.chip = Chip::MA1;
+            else if (c == "ma2") target.chip = Chip::MA2;
+            else if (c == "ma3") target.chip = Chip::MA3;
+            else if (c == "ma5") target.chip = Chip::MA5;
+            else if (c == "ma7") target.chip = Chip::MA7;
+            else chip = false;
+        } else if (a == "--mode" && more) {
+            const std::string m = args[++i];
+            options.twoOperators = false;  // the mode is the one asked for
+            if (m == "fm16") target.fmMode = 0;
+            else if (m == "fm32") target.fmMode = 1;
+            else if (m == "all64") target.fmMode = 2;
+            else bad = true;
+        } else if (a == "--notes" && more) {
+            options.fit.maxNotes = std::atoi(args[++i].c_str());
+            if (options.fit.maxNotes < 1) bad = true;
+        } else if (a == "--max-bytes" && more) {
+            options.maxBytes = std::atoll(args[++i].c_str());
+            if (options.maxBytes < 1) bad = true;
+        } else if (a == "--cut") {
+            options.cutToSize = true;
+        } else if (a == "--compress") {
+            target.compress = true;
+        } else if (a.compare(0, 2, "--") == 0) {
+            bad = true;
+        } else if (in.empty()) {
+            in = a;
+        } else if (out.empty()) {
+            out = a;
+        } else {
+            bad = true;
+        }
+    }
+    if (bad || in.empty() || !chip) {
+        std::fprintf(stderr, "usage: edifon-cli %s\n", kOptimizeUsage);
+        return 2;
+    }
+    std::vector<std::uint8_t> data;
+    if (!readInput(in, &data)) return 1;
+    smaf::setCodePageConverter(edifon::cli::windowsCodePages());
+    Findings f;
+    const smf::File file = smf::read(ByteSpan(data), &f);
+    if (f.hasErrors()) {
+        printFindings(f);
+        return 1;
+    }
+    // Imported for the chip with the most channels, so that the import drops nothing the fit would have moved.
+    SmfImportOptions io;
+    io.target.chip = Chip::MA7;
+    const Song song = importSmf(file, io, &f);
+    std::vector<Voice> defaults;
+    bool haveDefaults = false;
+    auto write = [&](const Song& s, Findings* findings, SmafExportReport* report) {
+        if (!haveDefaults && needsDefaultVoices(s)) {
+            defaults = defaultsFor(s);
+            haveDefaults = true;
+        }
+        SmafExportOptions eo;
+        eo.defaultVoices = &defaults;
+        return exportSmaf(s, eo, findings, report);
+    };
+    if (target.chip != Chip::MA1)
+        options.fileBytes = [&](const Song& s) {
+            if (s.target.chip != target.chip) return -1ll;  // the voices at hand are the target's
+            Findings quiet;
+            const std::vector<std::uint8_t> bytes = write(s, &quiet, nullptr);
+            return bytes.empty() ? -1ll : (long long)bytes.size();
+        };
+    const OptimizeResult r = optimizeSong(song, target, options);
+    for (const Change& c : r.changes) std::printf("- %s\n", changeText(c).c_str());
+    printNumbers("before:", r.before);
+    printNumbers("after:", r.after);
+    if (r.tooBig) std::printf("The file is still over %lld bytes; --cut cuts the tune to fit.\n", r.maxBytes);
+    int errors = 0;
+    for (const Issue& issue : checkSong(r.song))
+        if (issue.severity == CheckSeverity::Error) {
+            errors++;
+            std::printf("error: %s\n", issueText(issue).c_str());
+        }
+    if (!out.empty()) {
+        const bool midi = out.size() > 4 && (out.compare(out.size() - 4, 4, ".mid") == 0 || out.compare(out.size() - 4, 4, ".MID") == 0);
+        Findings w;
+        SmafExportReport report;
+        const std::vector<std::uint8_t> bytes = midi ? smf::write(exportSmf(r.song, SmfExportOptions(), &w)) : write(r.song, &w, &report);
+        printFindings(w);
+        if (w.hasErrors() || bytes.empty()) return 1;
+        if (!writeOutput(out, bytes)) return 1;
+        if (midi) std::printf("wrote %u bytes\n", (unsigned)bytes.size());
+        else printReport(report);
+    }
+    return errors > 0 ? 1 : 0;
+}
+
 int runResave(const std::vector<std::string>& args) {
     bool reencode = false, tempo = false, bad = args.size() < 2;
     for (std::size_t i = 2; i < args.size(); i++) {
@@ -181,6 +296,7 @@ int runResave(const std::vector<std::string>& args) {
 edifon::cli::Command smafToMidi("smaf-to-midi", "convert a SMAF file to a Standard MIDI File", "smaf-to-midi <in.mmf> <out.mid>", runSmafToMidi);
 edifon::cli::Command midiToSmaf("midi-to-smaf", "convert a Standard MIDI File to a SMAF file",
                                 "midi-to-smaf <in.mid> <out.mmf> --chip ma2|ma3|ma5|ma7 [--compress]", runMidiToSmaf);
+edifon::cli::Command optimize("optimize", "make a MIDI file play well on a chip: fit it, keep the melody and the beat, thin the data", kOptimizeUsage, runOptimize);
 edifon::cli::Command resave("resave", "open a SMAF file as a song and save it again",
                             "resave <in.mmf> <out.mmf> [--reencode] [--tempo]   (--reencode: encode every part from the song; --tempo: apply the tempo found, as the workstation does)", runResave);
 

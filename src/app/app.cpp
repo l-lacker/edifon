@@ -23,12 +23,8 @@ std::string channelLabel(const core::Song& song, int channel) {
     if (channel >= 0 && channel < (int)song.channels.size()) {
         const core::Channel& ch = song.channels[(std::size_t)channel];
         if (!ch.name.empty()) return ch.name;
-        if (ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 && ch.voice.bankLsb == 0) {
-            // no bank chosen on a drum channel: the chip's preset kit of that number
-            for (const core::PresetBank& k : core::drumKits(song.target.chip))
-                if (k.kit == ch.voice.program) return TR(k.name);
-            return TR("Drums");
-        }
+        // no bank chosen on a drum channel: the chip's own kit (core::kitWithoutBank)
+        if (ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 && ch.voice.bankLsb == 0) return TR("Drums");
         const std::string voice = core::voiceLabel(song, ch.voice);
         if (!voice.empty()) return voice;
         if (ch.role == core::ChannelRole::Drums) return TR("Drums");

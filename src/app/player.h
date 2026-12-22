@@ -51,6 +51,12 @@ public:
     // While playing, the sound goes on from there; while stopped, play starts there.
     void seek(core::Tick tick);
 
+    // How the tune is heard, not what it is: its speed in percent (70..130) and its key moved by semitones (-12..12;
+    // drums keep theirs). Nothing of it goes into a file. A SMAF Phrase plays as it is written.
+    void setListening(int tempoPercent, int semitones);
+    int listeningTempo() const;
+    int listeningKey() const;
+
     // Sounds a key of a channel at once with the channel's voice, volume and pan, until noteOff.
     void noteOn(int channel, int key, int velocity);
     // The same, with the voice, volume and pan of the channel taken from the given song instead of the document: to

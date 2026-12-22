@@ -11,8 +11,8 @@
 | Other ringtones | .mld, .pmd, .dxm and the like | listed in the browser, greyed, with the name of the format; Edifon does not open them |
 | Recipe | .ini | the steps of [[batch]] |
 
-**Opening files.** A file opens with [Ctrl+O], by dragging it onto the window, by double-clicking it in the [[browser]], or from Explorer. Only one Edifon runs at a time: a file opened while it is running goes to the first window, which comes to the front. Start the program again with the option --new-instance to get a second copy.
+**Opening files.** A file opens with [Ctrl+O], by dragging it onto the window, by double-clicking it in the [[browser]], or from the system's file manager. Only one Edifon runs at a time: a file opened while it is running goes to the first window, which comes to the front. Start the program again with the option --new-instance to get a second copy.
 
-**From Explorer.** Edifon opens a file named on its command line, so Open with in Explorer works. To make a double-click open .mmf and .edifon files in Edifon, press **Open ringtones with Edifon** on the Ringtones page of [[settings]]; it acts at once and can be taken back there.
+**From the file manager.** Edifon opens a file named on its command line, so Open with in Explorer, and in the file managers of Linux and macOS, works. To make a double-click open .mmf and .edifon files in Edifon, press **Open ringtones with Edifon** on the Ringtones page of [[settings]]; it acts at once and can be taken back there.
 
 > A MIDI file brought in with **File > Import MIDI...** is not changed on disk. Save asks for a name and a kind: an Edifon project, a ringtone (.mmf) or a MIDI file. Export has more choices; see [[export]].

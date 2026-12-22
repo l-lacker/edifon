@@ -10,6 +10,7 @@
 // The voice editor is built from it, and voiceParam / setVoiceParam read and write a parameter by its id.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -134,7 +135,7 @@ struct FmData {
     std::uint8_t panpot = 16;  // MA-3, MA-5: voice pan 0..31, used when pe is set
     bool pe = false;           // MA-3, MA-5: use the voice's pan instead of the channel's
     bool panLaw = false;       // MA-3, MA-5: bit 4 of the LFO/ALG byte, louder at the centre (measured; name assumed)
-    std::uint8_t drumKey = 0;  // MA-3, MA-5, MA-7: byte 0 of the voice data, the key a drum voice sounds at
+    std::uint8_t drumKey = 0;  // the key a drum voice sounds at: byte 0 of the voice data; on MA-2 in no message (the notes carry it), 0 = its own key
     bool filterOn = false;     // MA-7: bit 3 of the LFO/ALG byte, set in every voice with a filter block
     // How many operators the stored data has: 2 or 4. A 2-operator algorithm may come with all four stored (MA-3
     // files and the library files do this); the extra two are kept and do not sound.
@@ -191,6 +192,9 @@ struct Voice {
     bool rawPacked = false;     // Raw: extra is 7-bit packed, as an MA-3 message stores it (library files do not pack)
     std::uint8_t rawType = 0;   // Raw: the type byte of the message
     std::uint8_t zoneHigh = 0;  // MA-7: byte 4 of the voice header (highest key of a zone)
+    // The wave of a wavetable voice that is on its way from a library file into a song (core/voicewave.h); null for
+    // every voice of a song, whose waves are the song's samples. Not part of the voice: never compared or saved.
+    std::shared_ptr<const Sample> carriedWave;
 
     bool isDrum() const;
     // Same voice: name, place and every stored parameter. Fields the chip and kind do not store are not compared,

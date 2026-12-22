@@ -1,5 +1,6 @@
 #include "app/files_ringtone.h"
 
+#include "app/default_voices.h"
 #include "core/convert/phrase_export.h"
 #include "core/convert/phrase_import.h"
 #include "core/convert/smaf_export.h"
@@ -99,29 +100,13 @@ bool readRingtone(const std::vector<std::uint8_t>& bytes, core::Song* song, core
     return !f.hasErrors();
 }
 
-namespace {
-
-// The voices Yamaha's tool gave a new tune for the song's chip, read from the voices folder (docs/dev/voices.md),
-// when the song needs them (core::needsDefaultVoices). A catalogue of its own for each call: the batch window
-// saves on a thread of its own, and listing the folder and reading one file takes a moment only.
-std::vector<core::Voice> defaultsFor(const core::Song& song, std::string* folder) {
-    if (!core::needsDefaultVoices(song)) return std::vector<core::Voice>();
-    *folder = platform::voicesFolder();
-    if (folder->empty()) return std::vector<core::Voice>();
-    core::VoiceCatalogue catalogue(platform::voiceLibraryFs());
-    core::Findings quiet;
-    catalogue.scan(*folder, &quiet);
-    return core::defaultVoices(song.target, catalogue, &quiet);
-}
-
-}  // namespace
-
 bool writeRingtone(const core::Song& song, std::vector<std::uint8_t>* bytes, core::Findings* findings, RingtoneWritten* written, int codeType) {
     core::Findings local;
     core::Findings& f = findings != nullptr ? *findings : local;
     core::SmafExportReport report;
     std::string folder;
-    const std::vector<core::Voice> defaults = defaultsFor(song, &folder);
+    const DefaultVoices set = defaultVoiceSet(song.target, &folder);
+    const std::vector<core::Voice>& defaults = *set;
     core::SmafExportOptions options;
     options.defaultVoices = &defaults;
     options.codeType = codeType;

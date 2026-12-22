@@ -31,9 +31,11 @@ struct ChooserGroup {
 };
 
 // The groups for a channel: on a drum channel the chip's drum kits, on any other its melody banks (each with
-// captions by General MIDI family); then the tune's own voices; then the libraries (melody channels only: a library
-// voice is one sound, not a kit). The "Default" library (the tools' own voice lists) is left out: its voices are
-// the presets, offered under their names, and Make it my own copies from it.
+// captions by General MIDI family); then the tune's own voices; then the libraries. A library file has its melody
+// voices first and its drums after them under a caption; on a drum channel, where a voice becomes the sound of one
+// drum, the drums come first. The "Default" library (the tools' own voice lists) is left out: its voices are the
+// presets, offered under their names, and Make it my own copies from it. On a drum channel the one that holds the
+// preset kits of the chip is offered, for its drums: a drum can take the sound of another.
 std::vector<ChooserGroup> chooserGroups(const core::Song& song, bool drums, const core::VoiceCatalogue* libraries);
 
 // The index of the group and entry that the channel's voice is, or -1 when none is.

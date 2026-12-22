@@ -1,7 +1,7 @@
 # Edifon
 
 **A ringtone workshop for Yamaha's MA sound chips. It opens, plays, edits and writes SMAF ringtones (`.mmf`) and
-turns MIDI files into them. For Windows.**
+turns MIDI files into them. For Windows, and for Linux and macOS.**
 
 English | [Русский](README.ru.md)
 
@@ -61,6 +61,8 @@ fixes it. A tune can also be saved as a MIDI file or recorded to WAV.
 - Finds the tempo and bars of an opened ringtone, and the repeating patterns of a long tune.
 - Speech scripts (HV-Script), pictures and karaoke words on the phone's screen, SMAF Phrase (`.spf`) sound effects.
 - Loudness, cutting and fading, speed, key and tidying, for the open tune or for many files with a saved recipe.
+- Fits a heavy tune into the limits of its chip in one step: the notes of chords missed least, controller points nobody
+  hears, the size of the file.
 - `edifon-cli`, the same work on the command line.
 - The interface in English and Russian, and a built-in help of 51 pages in both languages on F1.
 - Five themes and any interface size.
@@ -74,6 +76,15 @@ Edifon is made for Windows XP SP3 and every later Windows, 32-bit or 64-bit (see
 and a sound card that Windows knows. It is one 32-bit program and needs no installation: unpack the zip from the
 [Releases](../../releases) page anywhere and start `edifon.exe`. Settings are kept in `%APPDATA%\Edifon`, or beside
 the program if an `edifon.ini` is already there.
+
+### Linux and macOS
+
+Windows is the main system, but Edifon also builds as a native program for Linux and macOS. Yamaha's engines exist for
+Windows only, so for sound it needs a [Wine](https://www.winehq.org) that can run 32-bit programs. Without it everything
+works except listening. Settings are kept in `~/.config/edifon`, on macOS in `~/Library/Application Support/Edifon`.
+The [Releases](../../releases) page has a `.tar.gz` for Linux (unpack it and start `bin/edifon`) and a `.zip` for macOS
+(`Edifon.app`). Apple has not checked the app, so macOS refuses its first start: allow it with a right click and Open, or
+since macOS 15 in System Settings, Privacy & Security. Nobody has tried it on a real Mac yet. Details and building: [docs/dev/linux-macos.md](docs/dev/linux-macos.md).
 
 ### The sound engines
 
@@ -122,7 +133,12 @@ builds with Visual Studio 2022 (the result runs on Windows 7 and later), and
 
     tools\dev\build-mingw.cmd
 
-builds the version that runs on Windows XP, with MinGW-w64. The programs land in `build\<preset>\bin`. The tests are
+builds the version that runs on Windows XP, with MinGW-w64. On Linux and macOS:
+
+    cmake --preset linux-release        (or macos-release)
+    cmake --build --preset linux-release
+
+The programs land in `build\<preset>\bin`. The tests are
 `edifon_tests.exe` there; the tests that need the engines skip themselves when the engines are missing.
 `tools\dev\package.cmd` makes the zip for users, without Yamaha's files. Everything else, including how to get the
 MinGW toolchain, is in [docs/dev/building.md](docs/dev/building.md). The rules the code and the texts follow are in
@@ -130,7 +146,7 @@ MinGW toolchain, is in [docs/dev/building.md](docs/dev/building.md). The rules t
 
 ## State of the project
 
-This is version 0.1.1, the second public one. Everything described above is built and covered by more than a thousand
+This is version 0.2.0, the third public one; [CHANGELOG.md](CHANGELOG.md) says what is new. Everything described above is built and covered by more than a thousand
 tests. What is still open:
 
 - Edifon has not yet been run on a real Windows XP or Windows 7. The XP build is checked only by a static audit of

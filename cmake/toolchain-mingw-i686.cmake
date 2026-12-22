@@ -20,31 +20,53 @@
 #
 # The compatibility audit of the built programs is a ctest test, set up by cmake/compat_audit.cmake.
 
+# On Linux and macOS the distribution's cross compiler does (Debian and Ubuntu: g++-mingw-w64-i686-posix). It is found on
+# PATH unless EDIFON_MINGW_ROOT names a toolchain. The posix thread model is asked for first: see toolchain.md.
 if(DEFINED EDIFON_MINGW_ROOT AND NOT EDIFON_MINGW_ROOT STREQUAL "")
   set(_edifon_root "${EDIFON_MINGW_ROOT}")
 elseif(DEFINED ENV{EDIFON_MINGW_ROOT} AND NOT "$ENV{EDIFON_MINGW_ROOT}" STREQUAL "")
   set(_edifon_root "$ENV{EDIFON_MINGW_ROOT}")
-else()
+elseif(CMAKE_HOST_WIN32)
   set(_edifon_root "D:/GitHub/edifon-ref/toolchains/mingw-builds-16.2.0-posix-msvcrt/mingw32")
+else()
+  set(_edifon_root "")
 endif()
 file(TO_CMAKE_PATH "${_edifon_root}" _edifon_root)
 set(EDIFON_MINGW_ROOT "${_edifon_root}" CACHE PATH "MinGW-w64 i686 toolchain root (holds bin/g++.exe)")
 set(EDIFON_SSE2 OFF CACHE BOOL "Require SSE2 and use it for floating point")
-# try_compile projects get the same values.
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES EDIFON_MINGW_ROOT EDIFON_SSE2)
 
-if(NOT EXISTS "${_edifon_root}/bin/g++.exe")
-  message(FATAL_ERROR "EDIFON_MINGW_ROOT='${_edifon_root}' has no bin/g++.exe. "
-                      "Unpack the toolchain as described in docs/dev/toolchain.md or set EDIFON_MINGW_ROOT.")
+if(_edifon_root STREQUAL "")
+  set(_edifon_prefix i686-w64-mingw32)
+  find_program(EDIFON_MINGW_CC NAMES ${_edifon_prefix}-gcc-posix ${_edifon_prefix}-gcc)
+  find_program(EDIFON_MINGW_CXX NAMES ${_edifon_prefix}-g++-posix ${_edifon_prefix}-g++)
+  find_program(EDIFON_MINGW_RC NAMES ${_edifon_prefix}-windres)
+  if(NOT EDIFON_MINGW_CC OR NOT EDIFON_MINGW_CXX OR NOT EDIFON_MINGW_RC)
+    message(FATAL_ERROR "No ${_edifon_prefix} compiler on PATH. Install it (Debian, Ubuntu: g++-mingw-w64-i686-posix; "
+                        "Homebrew: mingw-w64) or set EDIFON_MINGW_ROOT.")
+  endif()
+  set(CMAKE_C_COMPILER   "${EDIFON_MINGW_CC}")
+  set(CMAKE_CXX_COMPILER "${EDIFON_MINGW_CXX}")
+  set(CMAKE_RC_COMPILER  "${EDIFON_MINGW_RC}")
+  set(CMAKE_FIND_ROOT_PATH "/usr/${_edifon_prefix}")
+  set(CMAKE_SYSTEM_NAME Windows)
+  set(CMAKE_SYSTEM_PROCESSOR x86)
+  # ctest runs the programs through Wine when it is there
+  find_program(EDIFON_WINE NAMES wine)
+  if(EDIFON_WINE)
+    set(CMAKE_CROSSCOMPILING_EMULATOR "${EDIFON_WINE}")
+  endif()
+else()
+  if(NOT EXISTS "${_edifon_root}/bin/g++.exe")
+    message(FATAL_ERROR "EDIFON_MINGW_ROOT='${_edifon_root}' has no bin/g++.exe. "
+                        "Unpack the toolchain as described in docs/dev/toolchain.md or set EDIFON_MINGW_ROOT.")
+  endif()
+  set(CMAKE_C_COMPILER   "${_edifon_root}/bin/gcc.exe")
+  set(CMAKE_CXX_COMPILER "${_edifon_root}/bin/g++.exe")
+  set(CMAKE_RC_COMPILER  "${_edifon_root}/bin/windres.exe")
+  set(CMAKE_FIND_ROOT_PATH "${_edifon_root}" "${_edifon_root}/i686-w64-mingw32")
 endif()
 
-# Host and target are both Windows, so this is not a cross build: test executables run here directly.
-set(CMAKE_C_COMPILER   "${_edifon_root}/bin/gcc.exe")
-set(CMAKE_CXX_COMPILER "${_edifon_root}/bin/g++.exe")
-set(CMAKE_RC_COMPILER  "${_edifon_root}/bin/windres.exe")
-
-# Libraries and headers come only from this toolchain, never from another MinGW on PATH (C:/mingw64 is x86_64 UCRT).
-set(CMAKE_FIND_ROOT_PATH "${_edifon_root}" "${_edifon_root}/i686-w64-mingw32")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

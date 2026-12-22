@@ -97,32 +97,17 @@ std::vector<std::string>& placesList(State& s) {
 }
 
 void saveIfReal(const State& s) {
-    if (!s.dev) saveSettings();
+    if (!s.dev) saveSettingsLater();
 }
 
-std::string trimmed(const std::string& path) {
-    std::string p = platform::normalise(path);
-    while (p.size() > 3 && p.back() == '\\') p.pop_back();
-    return p;
-}
-
-bool samePath(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); i++) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z') x = (char)(x + 32);
-        if (y >= 'A' && y <= 'Z') y = (char)(y + 32);
-        if (x != y) return false;
-    }
-    return true;
-}
+std::string trimmed(const std::string& path) { return platform::withoutEndSeparator(platform::normalise(path)); }
 
 void addPlace(State& s, const std::string& chosen) {
     const std::string path = trimmed(chosen);
     if (path.empty()) return;
     std::vector<std::string>& list = placesList(s);
     for (const std::string& p : list)
-        if (samePath(trimmed(p), path)) return;
+        if (platform::sameText(trimmed(p), path)) return;
     list.push_back(path);
     saveIfReal(s);
 }
@@ -446,8 +431,8 @@ void drawMenu(State& s) {
         if (ImGui::MenuItem(TR("Open"), "Enter")) requestOpen(target.path);
         hint(TR("Open this file as the tune you work on"));
     }
-    if (ImGui::MenuItem(TR("Show in Explorer"))) showInExplorer(target.path, target.isDir);
-    hint(TR("Show this in a Windows Explorer window"));
+    if (ImGui::MenuItem(TR("Show in folder"))) showInExplorer(target.path, target.isDir);
+    hint(TR("Show this in the system's own window of files"));
     if (ImGui::MenuItem(TR("Copy path"))) ImGui::SetClipboardText(target.path.c_str());
     hint(TR("Copy the full path to the clipboard"));
     if (target.isDir) {
@@ -463,7 +448,7 @@ void drawMenu(State& s) {
         if (ImGui::MenuItem(TR("Remove from the list"))) {
             std::vector<std::string>& list = placesList(s);
             for (std::size_t i = 0; i < list.size(); i++)
-                if (samePath(trimmed(list[i]), target.path)) {
+                if (platform::sameText(trimmed(list[i]), target.path)) {
                     list.erase(list.begin() + (long)i);
                     break;
                 }
@@ -564,7 +549,7 @@ void drawToolbar(State& s) {
 // --- the player strip ----------------------------------------------------------------------------------------------
 
 Node* findNode(Node* n, const std::string& path) {
-    if (samePath(n->path, path)) return n;
+    if (platform::sameText(n->path, path)) return n;
     for (const std::unique_ptr<Node>& c : n->children)
         if (Node* f = findNode(c.get(), path)) return f;
     return nullptr;
@@ -803,7 +788,7 @@ void drawSwitch(State& s) {
 }  // namespace
 
 void browserWindow(App& a, bool* open) {
-    if (beginWindow(WindowTitle("Browser", "browser"), open, ImGuiWindowFlags_NoNavInputs)) {
+    if (beginWindow(WindowTitle("Browser", a.haveDocument ? "browser" : "startbrowser"), open, ImGuiWindowFlags_NoNavInputs)) {
         State& s = state();
         if (!s.started) startUp(s);
         if (a.player.takePreviewEnded() && s.playOn && !playNeighbour(a, s, 1)) s.heardPath.clear();

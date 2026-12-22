@@ -4,9 +4,6 @@
 // and must not take unbounded memory.
 #include "doctest.h"
 
-#include <windows.h>
-#include <psapi.h>
-
 #include <algorithm>
 #include <cstring>
 
@@ -24,6 +21,7 @@
 #include "core/model/script.h"
 #include "core/project/project.h"
 #include "platform/time.h"
+#include "system.h"
 
 using namespace edifon::core;
 using mediatest::Bytes;
@@ -40,16 +38,6 @@ struct Rng {
     }
     std::size_t below(std::size_t n) { return n == 0 ? 0 : next() % n; }
 };
-
-std::size_t peakCommit() {
-    typedef BOOL(WINAPI * GetInfo)(HANDLE, PROCESS_MEMORY_COUNTERS*, DWORD);
-    static GetInfo get = (GetInfo)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32GetProcessMemoryInfo");
-    if (get == nullptr) return 0;
-    PROCESS_MEMORY_COUNTERS c;
-    std::memset(&c, 0, sizeof c);
-    c.cb = sizeof c;
-    return get(GetCurrentProcess(), &c, sizeof c) ? c.PeakPagefileUsage : 0;
-}
 
 bool isTag(const Bytes& d, std::size_t i) {
     for (int k = 0; k < 3; k++)
@@ -192,7 +180,7 @@ TEST_CASE("convert fuzz: damaged ringtones and phrases import, export and round-
         return;
     }
     const int iterations = full ? 5000 : 60;
-    const std::size_t startPeak = peakCommit();
+    const std::size_t startPeak = edifon::testing::peakMemory();
     Rng rng{0xC0417E57u};
     std::int64_t slowest = 0;
     for (const Bytes& b : base) everything(b);
@@ -205,7 +193,7 @@ TEST_CASE("convert fuzz: damaged ringtones and phrases import, export and round-
         slowest = std::max(slowest, us);
         INFO("case " << iter << " of " << data.size() << " bytes");
         REQUIRE(us < 10000000);
-        if (startPeak != 0) REQUIRE(peakCommit() - startPeak < 400u * 1024 * 1024);
+        if (startPeak != 0) REQUIRE(edifon::testing::peakMemory() - startPeak < 400u * 1024 * 1024);
     }
     MESSAGE(base.size() << " files, " << iterations << " damaged cases, the slowest " << slowest / 1000 << " ms");
 }

@@ -24,28 +24,28 @@ void put(const std::string& path, const char* text) {
 
 TEST_CASE("voice setup: which files are voices, and of which library") {
     using voicesetup::libraryOf;
-    CHECK(libraryOf("C:\\Program Files\\YAMAHA\\MA2AT\\ATS-MA2\\fm_temp.vma") == "Default");
-    CHECK(libraryOf("C:\\x\\FM_TEMP_N.VMA") == "Default");
-    CHECK(libraryOf("C:\\x\\DefMA3_16U.vm3") == "Default");
-    CHECK(libraryOf("C:\\x\\DefMA5_32.vm5") == "Default");
-    CHECK(libraryOf("C:\\x\\default.m7p") == "Default");
-    CHECK(libraryOf("C:\\tools\\VoiceLibrary\\VLF-MA3-e\\Piano\\GrandPiano.vm3") == "VLF-MA3");
-    CHECK(libraryOf("C:\\tools\\SVL-MA2\\drum.vma") == "SVL-MA2");
-    CHECK(libraryOf("C:\\tools\\VLF-MA3\\readme.txt") == "");
-    CHECK(libraryOf("C:\\tools\\other\\GrandPiano.vm3") == "");
-    CHECK(libraryOf("C:\\x\\deform.vma") == "");  // .vma but neither a default list nor in a library
+    CHECK(libraryOf(testing::native("C:\\Program Files\\YAMAHA\\MA2AT\\ATS-MA2\\fm_temp.vma")) == "Default");
+    CHECK(libraryOf(testing::native("C:\\x\\FM_TEMP_N.VMA")) == "Default");
+    CHECK(libraryOf(testing::native("C:\\x\\DefMA3_16U.vm3")) == "Default");
+    CHECK(libraryOf(testing::native("C:\\x\\DefMA5_32.vm5")) == "Default");
+    CHECK(libraryOf(testing::native("C:\\x\\default.m7p")) == "Default");
+    CHECK(libraryOf(testing::native("C:\\tools\\VoiceLibrary\\VLF-MA3-e\\Piano\\GrandPiano.vm3")) == "VLF-MA3");
+    CHECK(libraryOf(testing::native("C:\\tools\\SVL-MA2\\drum.vma")) == "SVL-MA2");
+    CHECK(libraryOf(testing::native("C:\\tools\\VLF-MA3\\readme.txt")) == "");
+    CHECK(libraryOf(testing::native("C:\\tools\\other\\GrandPiano.vm3")) == "");
+    CHECK(libraryOf(testing::native("C:\\x\\deform.vma")) == "");  // .vma but neither a default list nor in a library
 }
 
 TEST_CASE("voice setup: find, summarize and install as fetch-voices does") {
     testing::TempFolder dir;
     const std::string src = platform::join(dir.path(), "YAMAHA");
-    put(platform::join(src, "MA2AT\\ATS-MA2\\fm_temp.vma"), "fm one");
-    put(platform::join(src, "MA2AT\\ATS-MA2-P\\fm_temp.vma"), "fm two");       // same name, other content
-    put(platform::join(src, "MA2AT\\copy\\fm_temp.vma"), "fm one");            // same content again
-    put(platform::join(src, "MA5_AT\\ATS-MA5-SMAF\\DefMA5_16.vm5"), "ma5");
-    put(platform::join(src, "MA5_AT\\VoiceLibrary\\VLF-MA3\\a.vm3"), "a");
-    put(platform::join(src, "MA5_AT\\VoiceLibrary\\VLP-MA3-j\\b.vm3"), "b");
-    put(platform::join(src, "MA5_AT\\ATS-MA5-SMAF\\M5_EmuHw.dll"), "not a voice");
+    put(platform::join(src, testing::native("MA2AT\\ATS-MA2\\fm_temp.vma")), "fm one");
+    put(platform::join(src, testing::native("MA2AT\\ATS-MA2-P\\fm_temp.vma")), "fm two");       // same name, other content
+    put(platform::join(src, testing::native("MA2AT\\copy\\fm_temp.vma")), "fm one");            // same content again
+    put(platform::join(src, testing::native("MA5_AT\\ATS-MA5-SMAF\\DefMA5_16.vm5")), "ma5");
+    put(platform::join(src, testing::native("MA5_AT\\VoiceLibrary\\VLF-MA3\\a.vm3")), "a");
+    put(platform::join(src, testing::native("MA5_AT\\VoiceLibrary\\VLP-MA3-j\\b.vm3")), "b");
+    put(platform::join(src, testing::native("MA5_AT\\ATS-MA5-SMAF\\M5_EmuHw.dll")), "not a voice");
 
     voicesetup::FindOptions o;
     o.standard = false;
@@ -67,9 +67,9 @@ TEST_CASE("voice setup: find, summarize and install as fetch-voices does") {
     CHECK(in.ok);
     CHECK(in.copied == 5);
     CHECK(in.skipped == 1);
-    CHECK(platform::fileExists(platform::join(root, "Default\\fm_temp.vma")));
-    CHECK(platform::fileExists(platform::join(root, "Default\\fm_temp-2.vma")));
-    CHECK(platform::fileExists(platform::join(root, "VLP-MA3\\b.vm3")));
+    CHECK(platform::fileExists(platform::join(root, testing::native("Default\\fm_temp.vma"))));
+    CHECK(platform::fileExists(platform::join(root, testing::native("Default\\fm_temp-2.vma"))));
+    CHECK(platform::fileExists(platform::join(root, testing::native("VLP-MA3\\b.vm3"))));
     const voicesetup::Summary now = voicesetup::present(root);
     CHECK(now.ma2Set);
     CHECK(now.libraryFiles == 2);
@@ -82,7 +82,7 @@ TEST_CASE("voice setup: find, summarize and install as fetch-voices does") {
 
 TEST_CASE("voice setup: a search can be cancelled and is bounded") {
     testing::TempFolder dir;
-    for (int i = 0; i < 30; i++) put(platform::join(dir.path(), "f" + std::to_string(i) + "\\x.txt"), "x");
+    for (int i = 0; i < 30; i++) put(platform::join(dir.path(), "f" + std::to_string(i) + testing::native("\\x.txt")), "x");
     voicesetup::FindOptions o;
     o.standard = false;
     o.folders.push_back(dir.path());
@@ -100,7 +100,7 @@ TEST_CASE("voice setup: a search can be cancelled and is bounded") {
 
 TEST_CASE("voice setup: one folder of many voice files stops at the limit") {
     testing::TempFolder dir;
-    for (int i = 0; i < 40; i++) put(platform::join(dir.path(), "VLF-MA2\\v" + std::to_string(i) + ".vma"), "v");
+    for (int i = 0; i < 40; i++) put(platform::join(dir.path(), testing::native("VLF-MA2\\v") + std::to_string(i) + ".vma"), "v");
     voicesetup::FindOptions o;
     o.standard = false;
     o.folders.push_back(dir.path());
@@ -112,7 +112,7 @@ TEST_CASE("voice setup: one folder of many voice files stops at the limit") {
 
 TEST_CASE("voice setup: a file is never written over when no free name is left") {
     testing::TempFolder dir;
-    const std::string src = platform::join(dir.path(), "VLF-MA2\\name.vma");
+    const std::string src = platform::join(dir.path(), testing::native("VLF-MA2\\name.vma"));
     put(src, "new content");
     voicesetup::FindOptions o;
     o.standard = false;

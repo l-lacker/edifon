@@ -1,6 +1,11 @@
 // The settings file: what is written reads back, and what is not ours survives.
 #include "doctest.h"
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "app/settings.h"
 #include "platform/test_support.h"
 
@@ -40,13 +45,13 @@ TEST_CASE("settings: everything written reads back") {
     s.windowWidth = 1000;
     s.windowHeight = 700;
     s.windowMaximized = true;
-    s.lastExportFolder = "D:\\Exports";
+    s.lastExportFolder = testing::native("D:\\Exports");
     s.newTuneChip = 5;
     s.showPlaylist = true;
     s.showBrowser = false;
-    s.browserFolders = {"C:\\Music", " leading space", "D:\\\xD0\xBC\xD0\xB5\xD0\xBB\xD0\xBE\xD0\xB4\xD0\xB8\xD0\xB8"};
-    for (int i = 0; i < 12; i++) app::addRecentFile("C:\\t\\" + std::to_string(i) + ".mmf");
-    app::addRecentFile("C:\\t\\5.mmf");  // again: moves to the top, not listed twice
+    s.browserFolders = {testing::native("C:\\Music"), " leading space", testing::native("D:\\\xD0\xBC\xD0\xB5\xD0\xBB\xD0\xBE\xD0\xB4\xD0\xB8\xD0\xB8")};
+    for (int i = 0; i < 12; i++) app::addRecentFile(testing::native("C:\\t\\") + std::to_string(i) + ".mmf");
+    app::addRecentFile(testing::native("C:\\t\\5.mmf"));  // again: moves to the top, not listed twice
     REQUIRE(app::saveSettings());
     const app::Settings saved = s;
 
@@ -65,11 +70,11 @@ TEST_CASE("settings: everything written reads back") {
     CHECK_FALSE(s.showBrowser);
     CHECK(s.browserFolders == saved.browserFolders);
     REQUIRE(s.recentFiles.size() == 10);
-    CHECK(s.recentFiles[0] == "C:\\t\\5.mmf");
-    CHECK(s.recentFiles[1] == "C:\\t\\11.mmf");
+    CHECK(s.recentFiles[0] == testing::native("C:\\t\\5.mmf"));
+    CHECK(s.recentFiles[1] == testing::native("C:\\t\\11.mmf"));
     CHECK(s.recentFiles == saved.recentFiles);
-    CHECK(s.lastFolder == "C:\\t");
-    CHECK(s.lastExportFolder == "D:\\Exports");
+    CHECK(s.lastFolder == testing::native("C:\\t"));
+    CHECK(s.lastExportFolder == testing::native("D:\\Exports"));
 }
 
 TEST_CASE("settings: comments and keys of others survive, damaged values fall back") {
@@ -107,11 +112,21 @@ TEST_CASE("settings: a file that is there but cannot be read is not replaced") {
     TempFolder dir;
     const std::string path = dir.file("edifon.ini");
     writeText(path, "[look]\r\ntheme = silver\r\n");
+#if defined(_WIN32)
     // held open without sharing, as a virus scanner or an editor might
     HANDLE h = CreateFileW(platform::toWidePath(path).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     REQUIRE(h != INVALID_HANDLE_VALUE);
     app::loadSettings(path);
     CloseHandle(h);
+#else
+    if (geteuid() == 0) {
+        MESSAGE("nothing is refused to root; not tested");
+        return;
+    }
+    REQUIRE(chmod(path.c_str(), 0) == 0);
+    app::loadSettings(path);
+    REQUIRE(chmod(path.c_str(), 0600) == 0);
+#endif
     app::settings().language = "ru";
     CHECK_FALSE(app::saveSettings());
     CHECK(readText(path) == "[look]\r\ntheme = silver\r\n");

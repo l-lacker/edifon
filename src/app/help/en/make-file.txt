@@ -10,7 +10,7 @@ A phone plays a ringtone file, one that ends in .mmf. Edifon writes that file fo
 3. **Open the Export dialog** with **File > Export...** or [Ctrl+E]. It opens on its first row, **Ringtone (MMF)**. A tune made for a SMAF Phrase offers **Sound effect (SPF)** there instead.
 4. **Read what the dialog says before you press anything.** It has already made the file in the background, so everything it says is about the file that would be written.
 5. Press **Export**, choose a name and save. The dialog says "The ringtone was saved" with the name and the size of the file.
-6. Press **Hear the file** to play the file you just wrote, through the chip's emulator. It is the proof that the file itself sounds right, not only the tune on the screen. The button turns into **Stop** while it plays. **Open the folder** shows the new file in Explorer.
+6. Press **Hear the file** to play the file you just wrote, through the chip's emulator. It is the proof that the file itself sounds right, not only the tune on the screen. The button turns into **Stop** while it plays. **Open the folder** shows the new file in its folder.
 7. Put the file on the phone in the way your phone takes files: a cable, a memory card, Bluetooth or the maker's own program. Edifon does not send files to a phone.
 
 # What the dialog tells you

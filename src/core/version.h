@@ -4,10 +4,10 @@
 #pragma once
 
 #define EDIFON_VERSION_MAJOR 0
-#define EDIFON_VERSION_MINOR 1
-#define EDIFON_VERSION_PATCH 1
+#define EDIFON_VERSION_MINOR 2
+#define EDIFON_VERSION_PATCH 0
 // the same three numbers as text; the resource compiler cannot build a string from them
-#define EDIFON_VERSION_STRING "0.1.1"
+#define EDIFON_VERSION_STRING "0.2.0"
 
 #ifndef RC_INVOKED
 namespace edifon::core {

@@ -152,7 +152,16 @@ def source_keys():
                     if key:
                         keys.setdefault(key, []).append(os.path.relpath(path, ROOT).replace('\\', '/'))
     core_plural_keys(keys)
+    # what the voice chooser says about a chip's banks and kits, and the kinds of its voices
+    for m in PRESET_TEXT.finditer(open(os.path.join(ROOT, 'src', 'core', 'presets.cpp'), encoding='utf-8').read()):
+        key = unescape_c(''.join(re.findall(STR, m.group(0))))
+        if (key.endswith('.') and ' ' in key) or key in PRESET_KINDS:
+            keys.setdefault(key, []).append('src/core/presets.cpp')
     return keys
+
+
+PRESET_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"(?:\s*"(?:[^"\\]|\\.)*")*')
+PRESET_KINDS = {'FM 2-op', 'FM 4-op', 'wave', 'wave (file)', 'noise'}
 
 
 def escape_key(key):

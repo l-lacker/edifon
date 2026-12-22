@@ -438,28 +438,6 @@ inline std::vector<Span> signalSpans(const std::vector<core::FlatChannel>& flat,
     return mergeSpans(spans);
 }
 
-// --- the start and stop markers -----------------------------------------------------------------------------------
-
-// Where a phone stops: the stop marker, or the end of the song when it has none.
-inline Tick stopTick(const core::Markers& m, Tick songLength) {
-    return m.stop >= 0 ? m.stop : songLength;
-}
-
-// Moves the start marker; it stays before the stop marker.
-inline void setStart(core::Markers& m, Tick tick, Tick songLength) {
-    const Tick stop = stopTick(m, songLength);
-    if (tick > stop - 1) tick = stop - 1;
-    if (tick < 0) tick = 0;
-    m.start = tick;
-}
-
-// Moves the stop marker; it stays after the start marker, and at or past the end of the song it means "at the
-// end" again (-1), so that the song can grow without being cut.
-inline void setStop(core::Markers& m, Tick tick, Tick songLength) {
-    if (tick < m.start + 1) tick = m.start + 1;
-    m.stop = tick >= songLength ? -1 : tick;
-}
-
 // --- tempo and meter ----------------------------------------------------------------------------------------------
 // A ringtone stores times, not tempo: the tempo map is for writing and for MIDI export. The one at tick 0 always
 // exists and stays at tick 0.

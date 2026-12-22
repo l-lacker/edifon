@@ -48,6 +48,7 @@ VmaFmBank readVmaFm(ByteSpan data, Findings* findings) {
         v.voice.place.bankLsb = 0;
         v.voice.place.program = rec[2];
         v.voice.place.key = 0;
+        v.voice.fm.drumKey = rec[25] & 0x7F;
         bank.voices.push_back(v);
     }
     const std::size_t used = 8 + n * (kNameSize + kRecordSize);
@@ -78,7 +79,7 @@ std::vector<std::uint8_t> writeVmaFm(const VmaFmBank& bank, Findings* findings) 
         w.u8(v.voice.place.program);
         const std::vector<std::uint8_t> d = smaf::encodeMa2Data(v.voice, 4);
         w.bytes(d.data(), d.size());
-        w.u8(v.tail);
+        w.u8((std::uint32_t)((v.tail & 0x80) | (v.voice.fm.drumKey & 0x7F)));
     }
     w.bytes(bank.trailing.data(), bank.trailing.size());
     w.patchU32be(4, (std::uint32_t)(w.size() - 8));  // the size field counts everything after it

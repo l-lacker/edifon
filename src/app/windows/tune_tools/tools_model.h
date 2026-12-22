@@ -7,18 +7,25 @@
 #include <string>
 #include <vector>
 
+#include "core/convert/optimize.h"
 #include "core/convert/transform.h"
 #include "core/model/song.h"
 
 namespace edifon::app::tunetools {
 
-enum class Tool { Loudness, CutFade, Speed, Transpose, Tidy };
-const int kToolCount = 5;
+enum class Tool { Optimize, Loudness, CutFade, Speed, Transpose, Tidy };
+const int kToolCount = 6;
 const char* toolName(Tool tool);       // English, for the interface to translate: "Loudness"
 const char* toolSentence(Tool tool);   // one plain sentence of what it is for
 const char* toolUndoLabel(Tool tool);  // the name of the undo step: "Change loudness"
 
 struct Settings {
+    // optimise: the chip, the most notes at once (0: all the chip plays) and the most bytes of the file (0: any)
+    core::Target target;
+    int maxNotes = 0;
+    int maxKilobytes = 0;
+    bool cutToSize = false;
+    bool twoOperators = true;
     // loudness: by decibels, or to a level of the master volume (of the channel volumes on an MA-2)
     bool absolute = false;
     double db = 0.0;
@@ -84,8 +91,14 @@ struct Preview {
     long long droppedNotes = 0;     // cut: notes left outside the kept part
     long long outsideChip = 0;      // transpose: notes that would sound outside the keys the chip plays
     std::vector<TidyCount> tidy;    // tidy: what each kind would remove
+    core::OptimizeNumbers before, after;  // optimise: what a person compares
+    bool tooBig = false;            // optimise: the file is still over the size asked for
 };
+// Optimising takes longer than the other tools: the dialog has it done on a thread (fit/optimize_job.h) and makes the
+// preview of the answer with optimizePreview; preview() runs it at once and leaves the size of the file out.
 Preview preview(Tool tool, const core::Song& song, const Settings& settings);
+core::OptimizeOptions optimizeOptions(const Settings& settings);
+Preview optimizePreview(const core::Song& song, const core::OptimizeResult& result);
 
 // A tune for looking at the dialog: eight bars with a long note that crosses bars, drums, and things to tidy up: a repeated
 // controller point, a note with no length and a channel that has only a controller. Used by EDIFON_TUNETOOLS_DEMO and by the tests.

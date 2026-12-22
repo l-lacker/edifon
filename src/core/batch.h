@@ -59,6 +59,7 @@ struct Recipe {
 
     // fitting to a chip
     bool fit = false;
+    bool optimize = false;  // with fit: do what core/convert/optimize.h does as well, for heavy MIDI files
     Target fitTarget;
     FitOptions fitOptions;
 

@@ -320,6 +320,8 @@ void fitStep(bm::Plan& p) {
     }
     chips::modeChoice(&target, px(48.0f));
     dimWrapped(chips::descriptionText(target.chip).c_str());
+    ImGui::Checkbox(TR("Optimise for the chip"), &p.recipe.optimize);
+    hint(TR("Brings a heavy tune under the chip's limits: keeps the melody, the bass and the beat, and leaves out what is hardly heard. Off: only what the chip cannot play is changed"));
     ImGui::Unindent(px(24.0f));
 }
 
@@ -805,7 +807,7 @@ void drawResults(State& s, float width, float height) {
         ImGui::BeginDisabled(folder.empty());
         if (iconTextButton(TR("Open the output folder"), Icon::Folder)) browser::showInExplorer(folder, true);
         ImGui::EndDisabled();
-        hint(TR("Show the folder with the finished files in Windows Explorer"));
+        hint(TR("Show the folder with the finished files in the system's own window"));
     }
     ImGui::EndChild();
 }

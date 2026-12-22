@@ -102,6 +102,18 @@ struct SmafExportReport {
 // exporter's rule exactly, and costs one write.
 bool needsDefaultVoices(const Song& song);
 
+// Makes a voice of the song that plays one of its waves carry it (Voice::carriedWave), as a file for the chip would
+// hold it: the file's own bytes while they are unedited, else encoded again, with the voice's rate, format and points
+// following. The voice can then leave the song (a voice file, the clipboard, another tune). False when it plays no
+// wave of the song, or one the song has not; true and nothing changed for a voice that needs none.
+bool carryVoiceWave(const Song& song, Voice* voice, Chip chip);
+
+// The messages a file's setup data would carry for one voice of the song on a chip (the song's own, MA-3, MA-5 or
+// MA-7), and for the wave it plays when that is a wave of the song: empty when the voice plays none. waveId is the ID
+// both are given. False when the chip cannot play the voice or the song has not the wave. The player defines the
+// voices of live keys with them.
+bool voiceMessages(const Song& song, const Voice& voice, Chip chip, int waveId, std::vector<std::uint8_t>* wave, std::vector<std::uint8_t>* definition);
+
 std::vector<std::uint8_t> exportSmaf(const Song& song, const SmafExportOptions& options = SmafExportOptions(), Findings* findings = nullptr,
                                      SmafExportReport* report = nullptr);
 

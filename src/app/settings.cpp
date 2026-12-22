@@ -1,5 +1,7 @@
 #include "app/settings.h"
 
+#include "app/later_file.h"
+
 #include <cstdio>
 
 #include "core/ini.h"
@@ -70,6 +72,7 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.setInt("sound", "buffer", s.audioBufferMs);
     ini.set("midi", "input", s.midiInput);
     ini.setBool("sound", "metronome", s.metronome);
+    ini.setBool("sound", "position_in_bars", s.positionInBars);
     ini.setBool("midi", "typing", s.typingKeyboard);
     ini.setBool("help", "firststeps", s.firstStepsDone);
     ini.setBool("engines", "offered", s.engineSetupOffered);
@@ -132,6 +135,7 @@ std::string loadSettings(const std::string& path) {
         if (s.audioBufferMs > 500) s.audioBufferMs = 500;
         s.midiInput = g_ini.getString("midi", "input");
         s.metronome = g_ini.getBool("sound", "metronome", false);
+        s.positionInBars = g_ini.getBool("sound", "position_in_bars", false);
         s.typingKeyboard = g_ini.getBool("midi", "typing", false);
         s.firstStepsDone = g_ini.getBool("help", "firststeps", false);
         s.engineSetupOffered = g_ini.getBool("engines", "offered", false);
@@ -156,11 +160,19 @@ bool saveSettings() {
     fill(g_ini, g_settings);
     const std::string text = g_ini.serialise();
     if (text == g_lastWritten) return true;
+    finishLaterFiles();  // an older text on its way to the file must not come after this one
     std::string error;
     platform::makeDirs(platform::dirName(g_path), &error);
     if (!platform::writeFileAtomic(g_path, text.data(), text.size(), &error)) return false;
     g_lastWritten = text;
     return true;
+}
+
+void saveSettingsLater() {
+    if (g_path.empty() || g_unreadable) return;
+    fill(g_ini, g_settings);
+    const std::string text = g_ini.serialise();
+    if (text != g_lastWritten) writeFileLater(g_path, text);
 }
 
 std::string settingsFolder() {

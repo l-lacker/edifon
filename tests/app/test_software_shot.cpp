@@ -23,7 +23,12 @@ std::uint32_t at(const unsigned char* px, int w, int x, int y) {
 
 TEST_CASE("software shot: edifon.exe --hidden --software --demo draws the window into a picture") {
     namespace plat = edifon::platform;
-    const std::string exe = plat::exeDirectory() + "edifon.exe";
+    const std::string exe = plat::exeDirectory() +
+#if defined(_WIN32)
+                            "edifon.exe";
+#else
+                            "edifon";
+#endif
     if (!plat::fileExists(exe)) {
         MESSAGE("edifon.exe is not beside the tests: skipped");
         return;

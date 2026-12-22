@@ -8,8 +8,12 @@
 //     "kind": "FM",
 //     "values": {"ALG": 1, "LFO": 0, ...},
 //     "operators": [{"MULTI": 1, "AR": 15, ...}, ...],
-//     "message": "F0 43 79 06 7F 01 ... F7"
+//     "message": "F0 43 79 06 7F 01 ... F7",
+//     "wave": {"name": "flute.wav", "flags": 0, "bytes": "F7 C4 ..."}
 //   }
+//
+// "wave" is there for a wavetable voice that carries the wave it plays (Voice::carriedWave, core/voicewave.h): the
+// bytes as a voice file holds them.
 //
 // The values come from the parameter table (core/model/voice.h) under their keys; the message keeps every bit of the
 // voice. Reading decodes the message and applies the values over it, so a value changed by hand in the text counts.

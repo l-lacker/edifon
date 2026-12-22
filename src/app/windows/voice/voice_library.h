@@ -3,6 +3,7 @@
 // seconds (about five in a debug build for Yamaha's 160 files), so a background thread reads them while the main
 // thread can still read a single file on demand. The default voice sets of the chips are cached per target.
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,8 @@ const std::vector<std::string>& librariesTried();
 // The catalogue of the main thread. Files the background has not read yet are read by loadLibraryFile.
 core::VoiceCatalogue& libraries();
 bool loadLibraryFile(int file);
+// A number that changes when the libraries are looked for anew.
+std::uint64_t librariesGeneration();
 // A whole voice of a library file, read on the main thread.
 bool libraryVoice(int file, int index, core::Voice* out, core::Findings* findings);
 // The same with every key zone of an MA-7 voice (core::VoiceCatalogue::voiceZones).

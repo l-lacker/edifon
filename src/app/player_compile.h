@@ -1,6 +1,6 @@
 // What the player hands an engine: the song as it should sound, compiled into a file the engine takes.
 //
-// The tune is compiled to SMAF with core::exportSmaf when this build has the SMAF exporter, so that it sounds with
+// The tune is compiled to SMAF with core::exportSmaf, with the default voices a saved file gets, so that it sounds with
 // its own voices, sample channels and speech, exactly as the saved file will; when the exporter reports an error
 // (or the engine refuses its file) it falls back to a Standard MIDI File (core::exportSmf), which the engine's own
 // SMF player plays with the chip's preset voices, and says why. Everything that depends on the format is behind
@@ -19,18 +19,18 @@ namespace edifon::app {
 struct PlaybackProgram {
     std::vector<std::uint8_t> bytes;
     engine::FileKind kind = engine::FileKind::Midi;
-    core::Song song;            // the song as it is played: one pattern as a song in pattern mode, cut at fromTick
-    core::Tick fromTick = 0;    // where the compiled file begins in the time of what is played (0 when not cut)
-    core::Tick length = 0;      // ticks of what is played, from its start (not from fromTick)
+    core::Song song;            // the song as it is played: one pattern as a song in pattern mode, not cut
+    // All in the time of what is played (the song's, or the pattern's):
+    core::Tick fromTick = 0;    // the engine's position 0: where the file begins, or its start marker
+    core::Tick startTick = 0;   // where the sound should begin: the tick asked for, or the start of the range
+    core::Tick length = 0;      // where the sound ends: the end, the stop marker or the end of the loop
+    core::Tick loopTick = 0;    // where a loop begins again
+    bool restarts = false;      // a pass of this file is not the loop: play it once, then start again at loopTick
     bool ma7 = false;           // the MA-7 engine plays it (an MA-7 target); the MA-5 engine otherwise
     int notes = 0;              // notes in the compiled file, for the log
     std::string fallback;       // MIDI although SMAF was wanted: why (the exporter's first error); empty otherwise
 };
 
-// Whether this build has the SMAF exporter (core/convert/smaf_export.h, found with __has_include in
-// player_smaf.cpp). After the header first appears, an existing build tree must compile player_smaf.cpp again
-// (ninja does not know it depends on a header that did not exist): touch it, or build afresh.
-bool haveSmafExporter();
 // A phrase song (Target::phrase) as played, as a SMAF Phrase file; false with the exporter's first error.
 bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why);
 // The played song (silenced channels are left out) as SMAF bytes; false with the exporter's first error.
@@ -40,14 +40,32 @@ bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std
 // are muted, or not soloed while another channel is, are muted.
 core::Song songAsPlayed(const core::Song& song, bool songMode, int pattern);
 
+// The part that is heard. A song plays from its start marker to its stop marker, as a phone plays it; with the loop
+// switch on and a loop marked, that loop plays again and again, also in the pattern it lies in. stop -1: to the end.
+struct PlayRange {
+    core::Tick start = 0, stop = -1;
+    bool region = false;  // the marked loop
+};
+PlayRange playRange(const core::Song& song, bool songMode, int pattern, bool loop);
+
 // The same song beginning at a tick: clips before it are dropped, a clip that runs across it starts inside its
 // pattern (with the controls and voice in force there, as flatten does), the tempo in force there becomes the first.
 core::Song songStartingAt(const core::Song& song, core::Tick tick);
+// The same song with nothing after a tick: clips after it are dropped, a clip across it ends there.
+core::Song songEndingAt(const core::Song& song, core::Tick tick);
 
-// The live MIDI message that defines a channel's own voice (VoiceRef::Source::Song) in user bank 7C/09 at program
-// midiChannel, in the MA-3 form the realtime converter takes (spec section 4.2): F0 43 79 06 7F 01 ... F7. Empty when
-// the voice cannot be written that way (a drum voice, a wavetable or AL voice, a voice that does not fit MA-3).
-std::vector<std::uint8_t> liveVoiceDefinition(const core::Song& song, int channel, int midiChannel);
+// What a key pressed on a channel needs before it: the messages that define the voice of the song that sounds there,
+// in the MA-3 form the live converter takes (engine-dll-api.md 4.2: F0 43 79 06 7F 01 ... F7, waves 03), and the bank
+// and program that select it. A melody voice goes to user bank 7C/09 at program midiChannel, the sound of a drum key to
+// drum kit 7D/00/9. The key says which: the drum, or the zone of an MA-7 voice of several. An AL part is left out, and
+// what MA-3 has not is clamped. waveId (0..31, what the live converter takes) is the ID the wave gets. Empty (no voice
+// message) when the key plays a preset or the voice cannot be written that way.
+struct LiveVoice {
+    std::vector<std::uint8_t> wave;   // the message of the wave it plays, or empty
+    std::vector<std::uint8_t> voice;  // empty: nothing to define
+    int bankMsb = 0x7C, bankLsb = 9, program = 0;
+};
+LiveVoice liveVoice(const core::Song& song, int channel, int midiChannel, int key, int waveId);
 
 // The beats of what is played, for the metronome: their times in milliseconds from the start, the first beat of
 // each bar accented (the meter map decides what a beat is), up to length (exclusive).
@@ -72,9 +90,13 @@ SpeechProgram speechFile(const core::Song& song, int scriptIndex);
 // The most notes the song's target plays at once, 0 when not known.
 int voicesAllowed(const core::Song& song);
 
-// Compiles what should sound. fromTick > 0 cuts the start off (for an engine that cannot seek in a file).
-// smaf false: MIDI whatever the build has (after the engine refused the SMAF file).
-PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0, bool smaf = true);
+// Compiles what should sound from fromTick on; -1 is the start of the range. A tick before the range plays into it,
+// one after it plays to the end of the song (with a marked loop: the loop). seeks: the engine can be told to start
+// inside the file, which then holds the whole range (a SMAF file unchanged but for its markers, so that a tune plays
+// as the file it is); otherwise what lies before fromTick is cut off. smaf false: MIDI whatever the build has (after
+// the engine refused the SMAF file).
+PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0, bool smaf = true, bool loop = false,
+                                   bool seeks = false);
 
 // The song as it would be saved (all of it, mute and solo are not saved states), written as SMAF to learn its size:
 // true with the bytes, or false with the reason (no exporter in this build, or the exporter's first error).

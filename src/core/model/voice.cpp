@@ -336,12 +336,14 @@ std::vector<VoiceParamInfo> voiceParams(Chip chip, VoiceKind kind) {
         case Chip::MA2:
             if (kind != VoiceKind::Fm) return out;
             addMa12Place(&out, chip);
-            for (VoiceParam id : {P::Alg, P::Lfo, P::Fb, P::Bo, P::StoredOperators}) add(&out, id);
+            for (VoiceParam id : {P::Alg, P::Lfo, P::Fb, P::Bo, P::DrumKey, P::StoredOperators}) add(&out, id);
             for (VoiceParam id : {P::Multi, P::Ar, P::Dr, P::Sl, P::Rr, P::Tl, P::Ksl, P::Ksr, P::Ws, P::Evb, P::Dvb, P::Eam, P::Dam, P::Sus, P::Egt}) add(&out, id);
             for (VoiceParamInfo& p : out) {
                 if (p.id == P::Fb) {
                     p.group = G::Common;
                     p.meaning = "Self modulation of operator 1, from none to strong.";
+                } else if (p.id == P::DrumKey) {
+                    p.meaning = "Key a drum voice sounds at; 0 = the key it is played on. The notes of the file carry it.";
                 } else if (p.id == P::Lfo) {
                     p.meaning = "Speed of vibrato and tremolo: 1.9, 4.2, 6.1 or 7.2 Hz.";
                 } else if (p.id == P::Alg) {

@@ -351,7 +351,7 @@ bool askPath(const App& app, const std::string& ext, std::string* path) {
 
 void rememberFolder(const std::string& path) {
     settings().lastExportFolder = platform::dirName(path);
-    saveSettings();
+    saveSettingsLater();
 }
 
 void exportMidi(App& app) {
@@ -742,7 +742,7 @@ void checksLine(App& app, bool* closeDialog) {
 void exportDialog(App& app, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Export", "export");
+    const WindowTitle title("Export", "export");
     if (!g.opened) {
         begin(app);
         ImGui::OpenPopup(title);

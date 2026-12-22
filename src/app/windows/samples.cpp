@@ -26,6 +26,7 @@
 #include "app/windows/inspector/inspector_system.h"
 #include "app/windows/samples/sample_model.h"
 #include "app/windows/samples/wave_view.h"
+#include "app/windows/voice/voice_edit.h"
 #include "core/audio/wav.h"
 #include "core/model/edit.h"
 #include "imgui.h"
@@ -472,7 +473,21 @@ void usedAs(App& app, int index, const Sample& smp, Cache& cache) {
         if (button(TR("Make a voice from it"))) {
             std::string why;
             int voice = -1;
-            app.doc.edit("Add wavetable voice", [&](core::Song& s2) { voice = sm::addWaveVoice(s2, index, app.view.channel, &why); });
+            const int channel = app.view.channel, drum = app.view.drumKey;
+            app.doc.edit("Add wavetable voice", [&](core::Song& s2) {
+                if (voiceui::channelKitOf(s2, channel) < 0) {
+                    voice = sm::addWaveVoice(s2, index, channel, &why);
+                    return;
+                }
+                // a drum channel keeps its kit: the sound becomes the drum chosen last
+                const core::VoiceRef kit = s2.channels[(std::size_t)channel].voice;
+                const int made = sm::addWaveVoice(s2, index, channel, &why);
+                if (made < 0) return;
+                const core::Voice v = *s2.voices[(std::size_t)made];
+                s2.voices.pop_back();
+                s2.channels[(std::size_t)channel].voice = kit;
+                voice = voiceui::placeDrumSound(s2, channel, drum, {v});
+            });
             if (voice >= 0) {
                 app.view.showVoice = true;
                 say(TR("A wavetable voice was made and given to the channel the Voice window shows."));
@@ -673,6 +688,17 @@ bool samplesAcceptDrop(const std::string& path) {
     if (at.x < s.winPos.x || at.y < s.winPos.y || at.x >= s.winPos.x + s.winSize.x || at.y >= s.winPos.y + s.winSize.y) return false;
     addFiles(app(), std::vector<std::string>(1, path));
     return true;
+}
+
+void showSample(App& app, int index) {
+    State& s = st();
+    app.view.showSamples = true;
+    ImGui::SetWindowFocus("###samples");
+    if (index < 0 || index >= (int)app.doc.song().samples.size() || s.selected == index) return;
+    s.selected = index;
+    s.wave.needFit = true;
+    s.wave.sel = sm::Selection();
+    stopPlaying(app);
 }
 
 void samplesWindow(App& app, bool* open) {

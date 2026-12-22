@@ -71,7 +71,9 @@ TEST_CASE("batch: the list takes files and folders once") {
     writeText(dir.file("sub\\c.txt"), "x");
     FileList list;
     CHECK(list.add(dir.file("a.edifon")));
+#if defined(_WIN32) || defined(__APPLE__)
     CHECK_FALSE(list.add(dir.file("A.EDIFON")));  // the same file
+#endif
     CHECK(list.addFolder(dir.path(), false) == 0);
     CHECK(list.addFolder(dir.path(), true) == 1);  // sub\b only
     CHECK(list.files().size() == 2);
@@ -129,12 +131,12 @@ TEST_CASE("batch: the name pattern shows what a file will be called") {
     Plan p;
     p.recipe.outputKind = core::FileKind::Midi;
     p.recipe.namePattern = "{name}-loud";
-    CHECK(exampleOutput(p, "C:\\songs\\Tune.edifon", false) == "Tune-loud.mid");
-    CHECK(exampleOutput(p, "C:\\songs\\Tune.edifon", true) == "C:\\songs\\Tune-loud.mid");
-    p.recipe.outputFolder = "D:\\out";
-    CHECK(exampleOutput(p, "C:\\songs\\Tune.edifon", true) == "D:\\out\\Tune-loud.mid");
+    CHECK(exampleOutput(p, edifon::testing::native("C:\\songs\\Tune.edifon"), false) == "Tune-loud.mid");
+    CHECK(exampleOutput(p, edifon::testing::native("C:\\songs\\Tune.edifon"), true) == edifon::testing::native("C:\\songs\\Tune-loud.mid"));
+    p.recipe.outputFolder = edifon::testing::native("D:\\out");
+    CHECK(exampleOutput(p, edifon::testing::native("C:\\songs\\Tune.edifon"), true) == edifon::testing::native("D:\\out\\Tune-loud.mid"));
     p.recipe.namePattern = "{index}_{name}";
-    CHECK(exampleOutput(p, "C:\\songs\\Tune.edifon", false) == "1_Tune.mid");
+    CHECK(exampleOutput(p, edifon::testing::native("C:\\songs\\Tune.edifon"), false) == "1_Tune.mid");
 }
 
 TEST_CASE("batch: results are sentences, failures first") {

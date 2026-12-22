@@ -1,6 +1,5 @@
 10 move 109 14
 11 click
-14 move 120 256
-15 click
+14 click-item Samples
 40 shot out/samples-real.png
 42 quit

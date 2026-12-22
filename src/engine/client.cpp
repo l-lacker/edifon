@@ -3,26 +3,14 @@
 
 #include <cstring>
 
-#include "engine/ipc.h"
+#include "engine/host_link.h"
 #include "engine/locate.h"
 #include "engine/ring.h"
 #include "platform/file.h"
-#include "platform/process.h"
 #include "platform/thread.h"
 #include "platform/time.h"
 
 namespace edifon::engine {
-
-namespace {
-
-// Hosts are started one at a time in a process: a child inherits every inheritable handle, and two hosts starting
-// together would get each other's pipe ends.
-platform::Mutex& startLock() {
-    static platform::Mutex m;
-    return m;
-}
-
-}  // namespace
 
 struct Client::Impl {
     bool started = false;
@@ -30,13 +18,10 @@ struct Client::Impl {
     HostInfo info;
     ClientOptions options;
     std::string lastError;
-    platform::Process process;
-    ipc::Handle commandWrite = nullptr, replyRead = nullptr, memory = nullptr, wake = nullptr, data = nullptr, replyReady = nullptr;
-    void* view = nullptr;
+    HostLink link;
     Ring ring;
     std::uint32_t seq = 0;
     std::uint16_t lastFlush = 0;
-    ipc::Handle hostProcess = nullptr;  // our handle to the host: to hand it a file's memory, to put it in the job
     platform::Mutex requestLock;
 
     // watchdog
@@ -64,24 +49,15 @@ struct Client::Impl {
     std::atomic<std::uint32_t> underruns{0};
 
     void closeAll() {
-        ipc::unmapView(view);
-        view = nullptr;
         ring = Ring();
-        ipc::closeHandle(&commandWrite);
-        ipc::closeHandle(&replyRead);
-        ipc::closeHandle(&memory);
-        ipc::closeHandle(&wake);
-        ipc::closeHandle(&data);
-        ipc::closeHandle(&replyReady);
-        ipc::closeHandle(&hostProcess);
-        process.close();
+        link.close();
         started = false;
     }
 
     void markDead(const std::string& why) {
         if (!dead) lastError = why;
         dead = true;
-        if (process.started() && process.isRunning()) process.kill(1);
+        if (link.started() && link.isRunning()) link.kill(1);
     }
 
     int request(Request& q, Reply* out, unsigned timeoutMs);
@@ -115,14 +91,14 @@ int Client::Impl::request(Request& q, Reply* out, unsigned timeoutMs) {
         lastError = "a request to the engine was too large";
         return kBadArgument;
     }
-    if (!ipc::writeAll(commandWrite, bytes.data(), bytes.size())) {
+    if (!link.write(bytes.data(), bytes.size())) {
         markDead("the engine host is gone");
         return kHostGone;
     }
-    ipc::setEvent(wake);
+    link.wake();
     const std::int64_t deadline = platform::monotonicMillis() + timeoutMs;
     for (;;) {
-        const long avail = ipc::pipeAvailable(replyRead);
+        const long avail = link.available();
         if (avail < 0) {
             markDead("the engine host is gone");
             return kHostGone;
@@ -131,13 +107,13 @@ int Client::Impl::request(Request& q, Reply* out, unsigned timeoutMs) {
             unsigned char head[kHeaderBytes];
             MessageHeader mh;
             std::string error;
-            if (!ipc::readAll(replyRead, head, sizeof head) || !unpackHeader(core::ByteSpan(head, sizeof head), &mh, &error)) {
+            if (!link.read(head, sizeof head) || !unpackHeader(core::ByteSpan(head, sizeof head), &mh, &error)) {
                 markDead(error.empty() ? "the engine host is gone" : error);
                 return kHostGone;
             }
             std::vector<std::uint8_t> payload(mh.length);
             Reply reply;
-            if ((mh.length > 0 && !ipc::readAll(replyRead, payload.data(), payload.size())) ||
+            if ((mh.length > 0 && !link.read(payload.data(), payload.size())) ||
                 !unpackReply(mh, core::ByteSpan(payload), &reply, &error)) {
                 markDead(error.empty() ? "the engine host is gone" : error);
                 return kHostGone;
@@ -154,10 +130,9 @@ int Client::Impl::request(Request& q, Reply* out, unsigned timeoutMs) {
             markDead("the engine host did not answer within " + std::to_string(timeoutMs) + " ms and was stopped");
             return kTimeout;
         }
-        ipc::Handle h = replyReady;
-        ipc::waitAny(&h, 1, (unsigned)(left < 50 ? left : 50));
-        if (!process.isRunning()) {
-            if (ipc::pipeAvailable(replyRead) >= (long)kHeaderBytes) continue;  // it answered and then ended
+        link.waitReply((unsigned)(left < 50 ? left : 50));
+        if (!link.isRunning()) {
+            if (link.available() >= (long)kHeaderBytes) continue;  // it answered and then ended
             markDead("the engine host ended");
             return kHostGone;
         }
@@ -191,7 +166,7 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
     auto fail = [&](const std::string& why) {
         m.lastError = why;
         if (error) *error = why;
-        if (m.process.started() && m.process.isRunning()) m.process.kill(1);
+        if (m.link.started() && m.link.isRunning()) m.link.kill(1);
         m.closeAll();
         return false;
     };
@@ -215,53 +190,22 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
         if (consent::lookup(folder, chipName(chip), &chipSha, &middlewareSha)) accepted = chipSha + "," + middlewareSha;
     }
 
-    std::string why;
-    ipc::Handle commandRead = nullptr, replyWrite = nullptr, parent = nullptr;
-    {
-        platform::LockGuard lock(startLock());
-        if (!ipc::createPipe(&commandRead, &m.commandWrite, true, false, &why) || !ipc::createPipe(&m.replyRead, &replyWrite, false, true, &why)) {
-            ipc::closeHandle(&commandRead);
-            ipc::closeHandle(&replyWrite);
-            return fail(why);
-        }
-        m.memory = ipc::createMapping(sharedMemoryBytes(kRingBlocks), true, std::string(), &why);
-        m.view = m.memory != nullptr ? ipc::mapView(m.memory, sharedMemoryBytes(kRingBlocks)) : nullptr;
-        m.wake = ipc::createEvent(true, false);
-        m.data = ipc::createEvent(true, false);
-        m.replyReady = ipc::createEvent(true, false);
-        parent = ipc::inheritableSelf();
-        if (m.view == nullptr || m.wake == nullptr || m.data == nullptr || m.replyReady == nullptr || parent == nullptr) {
-            ipc::closeHandle(&commandRead);
-            ipc::closeHandle(&replyWrite);
-            ipc::closeHandle(&parent);
-            return fail(why.empty() ? "the engine's shared memory or events could not be made" : why);
-        }
-        m.ring.attach(m.view, kRingBlocks);
-        m.ring.init(options.leadBlocks == 0 ? 1 : options.leadBlocks);
-        std::vector<std::string> args = {"--engine", chipName(chip), "--dir", folder, "--ipc",
-                                         ipc::handleText(commandRead) + "," + ipc::handleText(replyWrite) + "," + ipc::handleText(m.memory) + "," +
-                                             ipc::handleText(m.wake) + "," + ipc::handleText(m.data) + "," + ipc::handleText(m.replyReady) + "," +
-                                             ipc::handleText(parent)};
-        if (options.acceptUnknown) args.push_back("--accept-unknown");
-        else if (!accepted.empty()) {
-            args.push_back("--accept");
-            args.push_back(accepted);
-        }
-        platform::ProcessOptions po;
-        po.inheritHandles = true;
-        const bool ok = m.process.start(exe, args, po, &why);
-        // the child has its copies now; ours of its ends go, and nothing else should inherit the rest
-        ipc::closeHandle(&commandRead);
-        ipc::closeHandle(&replyWrite);
-        ipc::closeHandle(&parent);
-        ipc::makeNotInheritable(m.memory);
-        ipc::makeNotInheritable(m.wake);
-        ipc::makeNotInheritable(m.data);
-        ipc::makeNotInheritable(m.replyReady);
-        if (!ok) return fail("the engine host could not be started: " + why);
-        m.hostProcess = ipc::openChild(m.process.id());
-        m.info.killedWithUs = ipc::killWithUs(m.hostProcess);
+    std::vector<std::string> args = {"--engine", chipName(chip), "--dir", folder};
+    if (options.acceptUnknown) args.push_back("--accept-unknown");
+    else if (!accepted.empty()) {
+        args.push_back("--accept");
+        args.push_back(accepted);
     }
+    auto prepare = [&](void* memory) {
+        m.ring.attach(memory, kRingBlocks);
+        m.ring.init(options.leadBlocks == 0 ? 1 : options.leadBlocks);
+    };
+    std::string why;
+    if (!m.link.open(exe, args, sharedMemoryBytes(kRingBlocks), prepare, &why)) {
+        m.ring = Ring();
+        return fail(why);
+    }
+    m.info.killedWithUs = m.link.killedWithUs();
     m.started = true;
     m.lastHeartbeat = 0;
     m.heartbeatSeenAt = platform::monotonicMillis();
@@ -270,7 +214,10 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
     q.command = Command::Hello;
     Reply reply;
     const int r = m.request(q, &reply, options.startTimeoutMs);
-    if (r == kHostGone || r == kTimeout) return fail(m.lastError);
+    if (r == kHostGone || r == kTimeout) {
+        const std::string words = m.link.lastWords();
+        return fail(words.empty() ? m.lastError : m.lastError + ": " + words);
+    }
     if (r != 0) return fail(reply.text.empty() ? std::string("the engine did not start") : reply.text);
     m.info.pumpRva = (unsigned)reply.value;
     m.info.referenceBuilds = true;
@@ -297,11 +244,11 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
 void Client::shutdown() {
     Impl& m = *impl_;
     if (!m.started) return;
-    if (!m.dead && m.process.isRunning()) {
+    if (!m.dead && m.link.isRunning()) {
         Request q;
         q.command = Command::Quit;
         m.request(q, nullptr, 500);
-        if (!m.process.wait(1000)) m.process.kill(1);
+        if (!m.link.wait(1000)) m.link.kill(1);
     }
     m.closeAll();
 }
@@ -309,7 +256,7 @@ void Client::shutdown() {
 bool Client::alive() {
     Impl& m = *impl_;
     if (!m.started || m.dead) return false;
-    if (!m.process.isRunning()) {
+    if (!m.link.isRunning()) {
         m.markDead("the engine host ended");
         return false;
     }
@@ -325,12 +272,12 @@ bool Client::alive() {
     return true;
 }
 
-unsigned long Client::hostProcessId() const { return impl_->process.started() ? impl_->process.id() : 0; }
+unsigned long Client::hostProcessId() const { return impl_->link.processId(); }
 
 void Client::killHost() {
     Impl& m = *impl_;
-    if (m.process.started()) m.process.kill(9);
-    m.process.wait(2000);
+    if (m.link.started()) m.link.kill(9);
+    m.link.wait(2000);
 }
 
 LoadResult Client::load(core::ByteSpan data) {
@@ -343,40 +290,26 @@ LoadResult Client::load(core::ByteSpan data) {
         return res;
     }
     // The file travels through a shared memory block of its own: the pipe stays small and never makes us wait.
-    std::string why;
-    // unnamed: the host gets its own handle to it, so no other process can find it by name
-    ipc::Handle mapping = ipc::createMapping(data.size, false, std::string(), &why);
-    void* view = mapping != nullptr ? ipc::mapView(mapping, data.size) : nullptr;
-    if (view == nullptr) {
-        ipc::closeHandle(&mapping);
-        res.code = kBadArgument;
-        res.message = why.empty() ? "the file could not be handed to the engine" : why;
-        return res;
-    }
-    std::memcpy(view, data.data, data.size);
-    m.dropBlock.store(true, std::memory_order_release);
-    Request q;
-    q.command = Command::Load;
-    q.a = (std::int32_t)data.size;
-    const ipc::Handle remote = ipc::duplicateInto(m.hostProcess, mapping);
-    if (remote == nullptr) {
-        ipc::unmapView(view);
-        ipc::closeHandle(&mapping);
-        if (!m.started || m.dead || !m.process.isRunning()) {
+    std::string why, name;
+    if (!m.link.give(data.data, data.size, &name, &why)) {
+        if (!m.started || m.dead || !m.link.isRunning()) {
             m.markDead("the engine host is gone");
             res.code = kHostGone;
             res.message = m.lastError;
         } else {
             res.code = kBadArgument;
-            res.message = "the file could not be handed to the engine";
+            res.message = why.empty() ? "the file could not be handed to the engine" : why;
         }
         return res;
     }
-    q.text = ipc::handleText(remote);  // a handle of the host's: it closes it
+    m.dropBlock.store(true, std::memory_order_release);
+    Request q;
+    q.command = Command::Load;
+    q.a = (std::int32_t)data.size;
+    q.text = name;
     Reply reply;
     const int r = m.request(q, &reply, m.options.loadTimeoutMs);
-    ipc::unmapView(view);
-    ipc::closeHandle(&mapping);
+    m.link.release();
     if (r == kHostGone || r == kTimeout) {
         res.code = r;
         res.message = m.lastError;
@@ -456,7 +389,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
             if (out != nullptr) *out = *count;
         }
     } finish = {markCount, &count};
-    if (!m.started || m.view == nullptr) {
+    if (!m.started || m.link.memory() == nullptr) {
         mark(0.0, false);
         m.haveLastEnd = false;
         std::memset(out, 0, (std::size_t)frames * 4);
@@ -476,7 +409,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
                 mark(0.0, false);
                 std::memset(out, 0, (std::size_t)frames * 4);
                 if ((Mode)m.ring.header()->mode.load(std::memory_order_relaxed) == Mode::Play) m.underruns.fetch_add(1, std::memory_order_relaxed);
-                ipc::setEvent(m.wake);
+                m.link.wake();
                 return;
             }
             m.current = index;
@@ -505,7 +438,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
         if (m.offset == kBlockFrames) {
             m.ring.release(m.current);
             m.haveBlock = false;
-            ipc::setEvent(m.wake);
+            m.link.wake();
         }
     }
 }
@@ -530,13 +463,13 @@ PlayStatus Client::status(bool takeClips) {
 
 unsigned Client::bufferedBlocks() const {
     const Impl& m = *impl_;
-    if (!m.started || m.view == nullptr) return 0;
+    if (!m.started || m.link.memory() == nullptr) return 0;
     return m.ring.fresh();
 }
 
 bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {
     Impl& m = *impl_;
-    if (!m.started || m.view == nullptr) return false;
+    if (!m.started || m.link.memory() == nullptr) return false;
     // the worker reads now (the device does not): the block the device last held is forgotten here as well
     if (m.dropBlock.exchange(false, std::memory_order_acquire)) {
         m.haveBlock = false;
@@ -548,13 +481,12 @@ bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {
         if (m.ring.nextBlock(&index)) {
             std::memcpy(out, m.ring.block(index), sizeof(BlockRecord));
             m.ring.release(index);
-            ipc::setEvent(m.wake);
+            m.link.wake();
             return true;
         }
         const std::int64_t left = deadline - platform::monotonicMillis();
         if (left <= 0 || !alive()) return false;
-        ipc::Handle h = m.data;
-        ipc::waitAny(&h, 1, (unsigned)(left < 50 ? left : 50));
+        m.link.waitSound((unsigned)(left < 50 ? left : 50));
     }
 }
 

@@ -13,19 +13,6 @@
 
 namespace edifon::app::batch {
 
-namespace {
-
-std::string lowered(const std::string& s) {
-    std::string out = s;
-    for (char& c : out) {
-        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
-        else if (c == '/') c = '\\';
-    }
-    return out;
-}
-
-}  // namespace
-
 // --- the files -------------------------------------------------------------------------------------------------------
 
 InputFile describeInput(const std::string& path) {
@@ -45,9 +32,8 @@ InputFile describeInput(const std::string& path) {
 }
 
 bool FileList::add(const std::string& path) {
-    const std::string key = lowered(path);
     for (const InputFile& f : files_)
-        if (lowered(f.path) == key) return false;
+        if (platform::sameText(f.path, path)) return false;
     files_.push_back(describeInput(path));
     return true;
 }

@@ -1,21 +1,10 @@
-10 move 120 14
+10 move 108 14
 12 click
-16 move 119 276
-18 click
-24 move 425 701
-26 down
-28 move 440 701
-30 move 450 701
-32 up
-40 move 283 738
-42 click
-46 text Hello phone
-48 move 621 390
-50 click
-52 move 442 512
-54 click
+16 click-item Pictures
+24 click-item Add words
+34 text Hello phone
+44 click-item Add the words
 60 shot out/add-words-done.png
-64 move 393 738
-66 click
-72 shot out/add-picture.png
+64 click-item Add a picture...
+76 shot out/add-picture.png
 80 quit

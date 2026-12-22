@@ -41,6 +41,10 @@ core::Voice* targetVoice(core::Song& song, const VoiceTarget& target);
 
 // The kit a channel plays: the program of a drum bank, 0 for a drum channel without one; -1 for a melody voice.
 int channelKitOf(const core::Song& song, int channel);
+
+// A drum channel that plays one drum of the tune and no kit, as every drum channel of an opened MA-2 ringtone does (the
+// notes' keys are its pitches): the index of that drum's voice, or -1.
+int oneDrumOf(const core::Song& song, int channel);
 // The kit and key of a drum voice of a chip (-1 for a voice that is not a drum).
 int drumKitOf(core::Chip chip, const core::Voice& v);
 int drumKeyOf(core::Chip chip, const core::Voice& v);
@@ -53,6 +57,24 @@ std::vector<int> kitKeys(const core::Song& song, int kit);
 // Whether a tune may define the sounds of a kit: kits 0..9 (smaf-voices.md 3.4: 7D/0 with program 0..9 are kits
 // the file registers; MA-2: kits 0..9 of bank 123). Kit 10 is the chip's ROM kit.
 bool kitIsDefinable(core::Chip chip, int kit);
+// Makes the kit a drum channel plays one whose sounds the tune can define, and returns it; -1 when the channel plays
+// no kit. A channel that names no drum bank gets it: without the bank the chip plays its built-in drums and never the
+// tune's (measured on the MA-5 and MA-7 emulators). The built-in ROM kit becomes a free kit of the tune, on which
+// every key the tune does not define still plays the built-in drum (measured), so that only the drum given changes.
+int editableKit(core::Song& song, int channel);
+// A voice as the sound of one key of a kit: at the kit's place for the key, the zone that covers the key of a voice of
+// several. A drum voice keeps the pitch it was made for (Drum Key); any other sounds at middle C, as it is tried.
+core::Voice asDrumSound(const std::vector<core::Voice>& zones, core::Chip chip, int kit, int key);
+// Gives a key of the kit a drum channel plays a voice as its sound, in place of the one the tune had there; the voice's
+// index in the tune, or -1. The kit is made the tune's own first (editableKit).
+int placeDrumSound(core::Song& song, int channel, int key, const std::vector<core::Voice>& zones);
+// The same for a channel that plays one drum of the tune (oneDrumOf): that drum gets the sound.
+int replaceOneDrum(core::Song& song, int channel, const std::vector<core::Voice>& zones);
+// The other way round: a drum voice as a voice for a melody channel, at a melody place.
+core::Voice asMelodyVoice(const core::Voice& voice);
+// What a drum of a channel is called: the tune's own voice there, the preset's name, the built-in drum's; "" when
+// nothing names it.
+std::string drumSoundLabel(const core::Song& song, int channel, int key);
 
 // The tune's voice that is a zone of a voice (the same place and keys), searched from the voice "from" on, or -1.
 int zoneVoiceOf(const core::Song& song, const core::Voice& zone, int from);
@@ -90,10 +112,11 @@ bool voiceFileKind(core::Chip chip, VoiceFileKind* out);
 // (voicefile.no_wave).
 std::vector<std::uint8_t> voiceFileBytes(const core::Voice& voice, core::Findings* findings);
 
-// The voices of a voice file of any kind Edifon reads (.vma, .vm3, .vm5, .m7p), named as the file names them, read
+// The voices of a voice file of any kind Edifon reads (.vma, .vm3, .vm5, .m7p), each with all its zones and the waves
+// it plays, named as the file names them, read
 // as the voice libraries are (core/voicelib.h). name is the file's name, for its extension. Empty, with findings,
 // when the file has none.
-std::vector<core::Voice> voicesInFile(const std::string& name, const std::vector<std::uint8_t>& data, core::Findings* findings);
+std::vector<std::vector<core::Voice>> voicesInFile(const std::string& name, const std::vector<std::uint8_t>& data, core::Findings* findings);
 
 // --- a tune to look at ---------------------------------------------------------------------------------------------
 

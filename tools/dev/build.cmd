@@ -51,12 +51,15 @@ exit /b 1
 :have
 rem A tree that was configured for the 32-bit hosted compiler is configured again for the 64-bit hosted one: the
 rem cache names the compiler by its path. Its objects are compiled again once; the programs do not change.
-if "%VCARCH%"=="amd64_x86" if not "%CACHED_CL%"=="" if not "%CACHED_CL:/Hostx86/=%"=="%CACHED_CL%" (
+rem (A new tree has no compiler in its cache, and cmd cannot read a line that replaces text in an empty variable.)
+if "%CACHED_CL%"=="" goto hosted
+if "%VCARCH%"=="amd64_x86" if not "%CACHED_CL:/Hostx86/=%"=="%CACHED_CL%" (
   echo Note: build\%PRESET% was configured for the 32-bit hosted compiler; configuring it again for the 64-bit hosted one.
   del /q "build\%PRESET%\CMakeCache.txt" "build\%PRESET%\build.ninja" 2>nul
   if exist "build\%PRESET%\CMakeFiles" rmdir /s /q "build\%PRESET%\CMakeFiles"
   set CACHED_CL=
 )
+:hosted
 call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" %VCARCH% >nul || exit /b 1
 rem Several builds often run side by side on one machine (one per worktree): keep each one modest
 rem unless the caller asks for more.

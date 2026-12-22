@@ -6,9 +6,10 @@ A Standard MIDI File is a tune without a phone in mind. To make a ringtone from 
 1. Choose **Turn a MIDI file into a ringtone...** on the start page, or **Import MIDI...** in the File menu. Pick the MIDI file. A window opens with the name of the file and how many notes and channels it has.
 2. At the left, choose the chip of the phone. For the MA-3 and the MA-5 also choose the mode (see [[words-chips]]). The MA-1 can be played and imported but cannot be chosen here yet.
 3. At the right the window lists what will change so that the tune plays on that chip, by kind, with counts and places. If nothing needs to change it says so. **Details** shows the choices Edifon makes as switches that you can turn off.
-4. Press **Open the tune**. The tune opens as a new, unsaved tune, fitted to the chip, and the [[problems|Problems window]] shows what is still open.
-5. Mend what the Problems window lists; many problems have a button that repairs them, and **Fix all that can be fixed** does every repair at once. You can undo it with [Ctrl+Z].
-6. Fill in the title and the rights in the [[song|Song window]].
-7. Save with [Ctrl+S] to keep the tune as a project, and then make the file for your phone with **File > Export...**; see [[make-file]]. A tune you save as a ringtone with Save is written as the file the phone plays, and the notice after it says what a ringtone cannot keep.
+4. Leave **Optimise for the chip** on for a heavy tune: Edifon keeps the melody, the bass and the beat and leaves out what is hardly heard, so that the phone keeps up. Off, only what the chip cannot play is changed. The same tool is in the Tools menu for a tune that is open; see [[tunetools]].
+5. Press **Open the tune**. The tune opens as a new, unsaved tune, fitted to the chip, and the [[problems|Problems window]] shows what is still open.
+6. Mend what the Problems window lists; many problems have a button that repairs them, and **Fix all that can be fixed** does every repair at once. You can undo it with [Ctrl+Z].
+7. Fill in the title and the rights in the [[song|Song window]].
+8. Save with [Ctrl+S] to keep the tune as a project, and then make the file for your phone with **File > Export...**; see [[make-file]]. A tune you save as a ringtone with Save is written as the file the phone plays, and the notice after it says what a ringtone cannot keep.
 
 > The MIDI file itself is never changed. A MIDI file often has more notes at once than an old chip can play, and keys the chip cannot sound; the window tells you what Edifon will shorten, move or drop, so that you decide with the facts in front of you.

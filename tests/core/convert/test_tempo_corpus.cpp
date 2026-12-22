@@ -10,7 +10,6 @@
 
 #include "core/convert/tempo_detect.h"
 #include "core/smf/smf_test_util.h"
-#include "platform/win32_util.h"
 
 using namespace edifon::core;
 
@@ -27,19 +26,19 @@ bool withinRel(double a, double b, double rel) { return std::fabs(a / b - 1.0) <
 }  // namespace
 
 TEST_CASE("tempo: real tunes without their tempo") {
-    const std::vector<std::wstring> all = smftest::corpusFiles();
+    const std::vector<std::string> all = smftest::corpusFiles();
     if (all.empty()) {
         MESSAGE("no MIDI corpus found (set EDIFON_CORPUS_MIDI); test skipped");
         return;
     }
-    const std::vector<std::wstring> files = smftest::sampleFiles(all, 6);
+    const std::vector<std::string> files = smftest::sampleFiles(all, 6);
     std::set<std::uint64_t> seen;
     int cuts = 0, singles = 0, exact = 0, octave = 0, multis = 0, multiRight = 0;
     // what the importer does with the guess: it applies one that has the confidence of the threshold. applied/right
     // count single-tempo tunes (right = exactly or half or double), shortApplied the applied ones with under 24 onsets
     int applied = 0, appliedRight = 0, shortApplied = 0, shortAppliedRight = 0, shortTunes = 0;
     std::string failures, multiFailures;
-    for (const std::wstring& path : files) {
+    for (const std::string& path : files) {
         smftest::Bytes data;
         REQUIRE(smftest::readFileBytes(path, &data));
         if (!seen.insert(fnv(data)).second) continue;
@@ -66,11 +65,11 @@ TEST_CASE("tempo: real tunes without their tempo") {
             }
             if (isExact) exact++;
             else if (isOctave) octave++;
-            else failures += "  " + edifon::platform::narrow(path) + ": truth " + std::to_string(truth.bpm) + ", found " + std::to_string(found) + ", confidence " + std::to_string(g.confidence) + "\n";
+            else failures += "  " + path + ": truth " + std::to_string(truth.bpm) + ", found " + std::to_string(found) + ", confidence " + std::to_string(g.confidence) + "\n";
         } else {
             multis++;
             if (isExact || isOctave) multiRight++;
-            else multiFailures += "  " + edifon::platform::narrow(path) + ": main tempo " + std::to_string(truth.bpm) + ", found " + std::to_string(found) + ", " + std::to_string(g.segments.size()) + " segments\n";
+            else multiFailures += "  " + path + ": main tempo " + std::to_string(truth.bpm) + ", found " + std::to_string(found) + ", " + std::to_string(g.segments.size()) + " segments\n";
         }
     }
     MESSAGE("single-tempo tunes: " << singles << ", exact " << exact << ", half or double " << octave << "; tunes that change tempo: " << multis

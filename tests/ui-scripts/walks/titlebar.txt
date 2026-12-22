@@ -1,0 +1,14 @@
+# A press on the title bar with nothing open (it crashed: the menu to close was not there), with a menu open (the menu
+# closes) and with a dialog open (the dialog stays); then maximised and back twice, as a double click does.
+10 titlebar
+20 shot build/ui-shots/walks/titlebar-1-pressed.png
+30 click-item View
+40 titlebar
+50 shot build/ui-shots/walks/titlebar-2-menu-closed.png
+60 titlebar-dblclick
+75 shot build/ui-shots/walks/titlebar-3-maximised.png
+80 titlebar-dblclick
+95 shot build/ui-shots/walks/titlebar-4-restored.png
+100 titlebar-dblclick
+110 titlebar-dblclick
+125 quit

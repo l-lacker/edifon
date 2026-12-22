@@ -1,0 +1,93 @@
+# Builds Edifon for the three systems and runs the tests that need none of Yamaha's files (the others skip themselves).
+name: build
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SDL_VERSION: 2.30.12
+  SDL_SHA256: ac356ea55e8b9dd0b2d1fa27da40ef7e238267ccf9324704850d5d47375b48ea
+
+jobs:
+  windows:
+    # the build that ships: MinGW-w64 for i686, Windows XP SP3 and newer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build g++-mingw-w64-i686-posix python3-pefile
+      - run: python3 tools/dev/i18n_check.py
+      - run: cmake --preset mingw-i686-release
+      - run: cmake --build --preset mingw-i686-release
+      - run: ctest --preset mingw-i686-release -R compat-audit
+      - run: python3 tools/dev/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edifon-windows-package
+          path: dist/*.zip
+      - run: i686-w64-mingw32-strip build/mingw-i686-release/bin/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edifon-windows
+          path: |
+            build/mingw-i686-release/bin/edifon.exe
+            build/mingw-i686-release/bin/edifon-cli.exe
+            build/mingw-i686-release/bin/edifon-engine.exe
+
+  windows-tests:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools\dev\build.cmd msvc-x86-release
+        shell: cmd
+      - run: ctest --preset msvc-x86-release
+
+  linux:
+    # the oldest system there is a machine for: a program runs on newer ones, not on older
+    runs-on: ubuntu-22.04
+    needs: windows
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          sudo apt-get update && sudo apt-get install -y ninja-build xvfb libgl-dev libfreetype-dev libfontconfig-dev fonts-dejavu-core
+          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev
+          libegl-dev wayland-protocols libdbus-1-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: edifon-windows
+          path: windows
+      - run: |
+          curl -fsSL -o sdl.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz"
+          echo "$SDL_SHA256  sdl.tar.gz" | sha256sum -c
+          tar xzf sdl.tar.gz
+      - run: xvfb-run -a tools/dev/package-unix.sh --sdl "SDL2-$SDL_VERSION" --host windows/edifon-engine.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edifon-linux
+          path: dist/*.tar.gz
+
+  macos:
+    runs-on: macos-latest
+    needs: windows
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja
+      - uses: actions/download-artifact@v4
+        with:
+          name: edifon-windows
+          path: windows
+      - run: |
+          curl -fsSL -o sdl.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz"
+          echo "$SDL_SHA256  sdl.tar.gz" | shasum -a 256 -c
+          tar xzf sdl.tar.gz
+      - run: tools/dev/package-unix.sh --sdl "SDL2-$SDL_VERSION" --host windows/edifon-engine.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edifon-macos
+          path: dist/*.zip

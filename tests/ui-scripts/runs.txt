@@ -58,6 +58,10 @@ inspector/hv.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Dave Bristo
 inspector/phrase.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\MA-3 middleware test audio\smaf_phrase\default\func\devoice.spf
 inspector/compare.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Software\VLF-MA2\Classic1.mmf ; EDIFON_INSPECT2={corpus}\Software\VLF-MA3\Classic_MA3.mmf
 
+karaoke/strip-russian.txt : --size 1280x800 --demo --lang ru ; EDIFON_IMPORT_DEMO={here}\twinkle.kar
+karaoke/dialog.txt : --size 1280x800 --demo ; EDIFON_IMPORT_DEMO={here}\kirakira-xf.mid
+karaoke/* : --size 1280x800 --demo ; EDIFON_IMPORT_DEMO={here}\twinkle.kar
+
 live-input/* : --size 1280x800 --demo
 
 patterns/empty.txt : --size 1280x800 --new
@@ -66,6 +70,7 @@ patterns/ru.txt : --size 1280x800 --lang ru --demo ; EDIFON_PATTERNIZE_DEMO=1
 patterns/* : --size 1280x800 --demo ; EDIFON_PATTERNIZE_DEMO=1
 
 piano-roll/key_chords.txt : --size 1280x800 --demo --windows pianoroll
+piano-roll/markers.txt : --size 1280x800 --demo --windows pianoroll
 piano-roll/tools_scale150.txt : --size 1280x800 --scale 1.5 --theme silver --demo
 piano-roll/look.txt : --size 1280x800 --scale 1.5 --theme silver --demo
 piano-roll/* : --size 1280x800 --demo
@@ -127,6 +132,10 @@ speech/look-silver.txt : --size 1280x800 --demo --theme silver ; EDIFON_SPEECH_D
 speech/look-scale15.txt : --size 1600x1000 --scale 1.5 --demo ; EDIFON_SPEECH_DEMO=1
 speech/* : --size 1280x800 --demo ; EDIFON_SPEECH_DEMO=1
 
+stats/empty.txt : --size 1280x800 --new --windows stats
+stats/red.txt : --size 1280x800 --demo --windows stats ; EDIFON_PROBLEMS_DEMO=errors
+stats/* : --size 1280x800 --demo --windows stats
+
 tunetools/cutfade-change.txt : --size 1280x800 --demo ; EDIFON_TUNETOOLS_DEMO=1
 tunetools/look.txt : --size 1280x800 --demo --theme silver
 tunetools/look-scale15.txt : --size 1280x800 --demo --theme silver --scale 1.5
@@ -135,13 +144,22 @@ tunetools/* : --size 1280x800 --demo
 
 voice/demo-kinds.txt : --size 1280x1400 --demo ; EDIFON_VOICE_DEMO=wave
 voice/more.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma5:0
-voice/chooser.txt : --size 1280x800 --demo
-voice/keys.txt : --size 1280x800 --demo
-voice/scale150.txt : --size 1280x1400 --scale 1.5 --demo
-voice/narrow.txt : --size 720x1000 --demo
-voice/look.txt : --size 1280x1400 --demo --theme silver
+voice/chooser.txt : --size 1280x800 --demo ; EDIFON_VOICE_TUNE=ma5:0
+voice/keys.txt : --size 1280x800 --demo ; EDIFON_VOICE_TUNE=ma5:0
+voice/scale150.txt : --size 1280x1400 --scale 1.5 --demo ; EDIFON_VOICE_TUNE=ma7:0
+voice/narrow.txt : --size 720x1000 --demo ; EDIFON_VOICE_TUNE=ma7:3
+voice/look.txt : --size 1280x1400 --demo --theme silver ; EDIFON_VOICE_TUNE=ma5:0
+voice/preset.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma5:6
+voice/ma7.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma7:0
+voice/wave7.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma7:3
+voice/zones.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma7:4
+voice/al.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma5:4
+voice/kits.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma5:9
+voice/drummenu.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma5:9
+voice/preset7.txt : --size 1280x1400 --demo ; EDIFON_VOICE_TUNE=ma7:6
 voice/* : --size 1280x1400 --demo
 
+walks/titlebar.txt : --size 1280x800 --demo
 walks/start.txt : --size 1280x800
 walks/open-given.txt : --size 1280x800 {ringtone}
 walks/road1.txt : --size 1280x800 ; EDIFON_EXPORT_FOLDER={tmp}

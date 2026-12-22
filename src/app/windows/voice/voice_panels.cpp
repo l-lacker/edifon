@@ -271,7 +271,7 @@ void zoneMap(VoiceCtx& c, const std::vector<VoiceZone>& zones, int* zone, float 
         const float x = xOf(key) + 0.5f;
         dl->AddLine(ImVec2(x, p.y + barH), ImVec2(x, p.y + barH + px(4.0f)), t.c.textDim, 1.0f);
         if ((key / 12) % 2 == 0) {
-            char name[8];
+            char name[16];
             keyText(key, name, sizeof name);
             dl->AddText(ImVec2(x + px(2.0f), p.y + barH + px(1.0f)), t.c.textDim, name);
         }
@@ -285,7 +285,7 @@ void zoneMap(VoiceCtx& c, const std::vector<VoiceZone>& zones, int* zone, float 
         ImGui::InvisibleButton("##zone", ImVec2(std::max(2.0f, b.x - a.x), b.y - a.y));
         const bool sel = (int)i == *zone;
         if (ImGui::IsItemClicked()) *zone = (int)i;
-        char low[8], high[8], text[96];
+        char low[16], high[16], text[96];
         keyText(z.low, low, sizeof low);
         keyText(z.high, high, sizeof high);
         std::snprintf(text, sizeof text, TR("Zone %d: keys %s to %s. Click to edit the voice of this zone"), (int)i + 1, low, high);
@@ -302,7 +302,7 @@ void zoneMap(VoiceCtx& c, const std::vector<VoiceZone>& zones, int* zone, float 
     for (std::size_t i = 0; i < zones.size(); i++) {
         const VoiceZone& z = zones[i];
         if ((int)i != *zone) continue;
-        char low[8], high[8], line[96];
+        char low[16], high[16], line[96];
         keyText(z.low, low, sizeof low);
         keyText(z.high, high, sizeof high);
         std::snprintf(line, sizeof line, TR("The editor shows the zone from %s to %s."), low, high);

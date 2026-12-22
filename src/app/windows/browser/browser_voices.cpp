@@ -37,7 +37,7 @@ const char* kindEnglish(VoiceKindLabel k) {
 }
 
 bool canHear(const core::CatalogueVoice& v) {
-    return !v.drum && v.kind == core::VoiceKind::Fm;
+    return v.kind != core::VoiceKind::Raw;
 }
 
 int hearKey(const core::CatalogueVoice& v) {
@@ -282,9 +282,9 @@ bool loadSourceFile(int source, int file) {
     return c->load(file);
 }
 
-bool voiceFromSource(int source, int file, int voice, core::Voice* out) {
+bool voiceFromSource(int source, int file, int voice, std::vector<core::Voice>* out) {
     if (!loadSourceFile(source, file)) return false;
-    return catalogueOf(source)->voice(file, voice, out);
+    return catalogueOf(source)->voiceZones(file, voice, out) && !out->empty();
 }
 
 const core::CatalogueVoice* catalogueVoice(int source, int file, int voice) {

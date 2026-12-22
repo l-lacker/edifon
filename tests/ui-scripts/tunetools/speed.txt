@@ -1,6 +1,6 @@
 10 move 148 14
 11 click
-14 move 160 88
+14 move 160 109
 15 click
 30 shot out/tt-speed.png
 32 quit

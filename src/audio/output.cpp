@@ -3,24 +3,40 @@
 #include <cstdio>
 #include <cstring>
 
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include "audio/miniaudio_config.h"
 #include "platform/time.h"
+#if defined(_WIN32)
 #include "platform/win32_util.h"
+#endif
 
 namespace edifon::audio {
 
 namespace {
 
 // Backends in the order they are tried for the default device. The null backend is never chosen on its own.
+#if defined(_WIN32)
 const ma_backend kRealBackends[] = {ma_backend_wasapi, ma_backend_dsound, ma_backend_winmm};
+#elif defined(__APPLE__)
+const ma_backend kRealBackends[] = {ma_backend_coreaudio};
+#else
+// PipeWire answers as PulseAudio
+const ma_backend kRealBackends[] = {ma_backend_pulseaudio, ma_backend_alsa, ma_backend_jack};
+#endif
+const ma_uint32 kRealBackendCount = sizeof kRealBackends / sizeof kRealBackends[0];
 
 const char* backendPrefix(ma_backend b) {
     switch (b) {
         case ma_backend_wasapi: return "wasapi";
         case ma_backend_dsound: return "dsound";
         case ma_backend_winmm: return "winmm";
+        case ma_backend_coreaudio: return "coreaudio";
+        case ma_backend_pulseaudio: return "pulse";
+        case ma_backend_alsa: return "alsa";
+        case ma_backend_jack: return "jack";
         case ma_backend_null: return "null";
         default: return "";
     }
@@ -31,16 +47,37 @@ const char* backendTitle(ma_backend b) {
         case ma_backend_wasapi: return "WASAPI";
         case ma_backend_dsound: return "DirectSound";
         case ma_backend_winmm: return "WinMM";
+        case ma_backend_coreaudio: return "Core Audio";
+        case ma_backend_pulseaudio: return "PulseAudio";
+        case ma_backend_alsa: return "ALSA";
+        case ma_backend_jack: return "JACK";
         case ma_backend_null: return "Null";
         default: return "unknown";
     }
 }
 
+#if defined(_WIN32)
 const char kHex[] = "0123456789abcdef";
+const char kNumbered[] = "winmm";  // the backend whose devices have numbers for ids
+#else
+const char kNumbered[] = "jack";
+#endif
+
+#if !defined(_WIN32)
+// A name in an array of the driver's that may lack its end.
+std::string textOf(const char* text, size_t size) { return std::string(text, strnlen(text, size)); }
+
+bool putText(const std::string& text, char* out, size_t size) {
+    if (text.empty() || text.size() >= size) return false;
+    std::memcpy(out, text.c_str(), text.size() + 1);
+    return true;
+}
+#endif
 
 std::string encodeId(ma_backend backend, const ma_device_id& id) {
     std::string text = std::string(backendPrefix(backend)) + ":";
     switch (backend) {
+#if defined(_WIN32)
         case ma_backend_wasapi: {
             // A UTF-16 string; make sure it ends inside the array whatever the driver gave us.
             std::wstring w;
@@ -55,18 +92,26 @@ std::string encodeId(ma_backend backend, const ma_device_id& id) {
             }
             break;
         case ma_backend_winmm: text += std::to_string(static_cast<unsigned long>(id.winmm)); break;
+#else
+        case ma_backend_coreaudio: text += textOf(id.coreaudio, sizeof id.coreaudio); break;
+        case ma_backend_pulseaudio: text += textOf(id.pulse, sizeof id.pulse); break;
+        case ma_backend_alsa: text += textOf(id.alsa, sizeof id.alsa); break;
+        case ma_backend_jack: text += std::to_string(id.jack); break;
+#endif
         case ma_backend_null: text += std::to_string(id.nullbackend); break;
         default: break;
     }
     return text;
 }
 
+#if defined(_WIN32)
 int hexValue(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
 }
+#endif
 
 // Text from encodeId back to a backend and a device id. Anything that does not fit is refused.
 bool decodeId(const std::string& text, ma_backend* backend, ma_device_id* id) {
@@ -75,6 +120,7 @@ bool decodeId(const std::string& text, ma_backend* backend, ma_device_id* id) {
     if (colon == std::string::npos) return false;
     const std::string prefix = text.substr(0, colon);
     const std::string body = text.substr(colon + 1);
+#if defined(_WIN32)
     if (prefix == "wasapi") {
         *backend = ma_backend_wasapi;
         const std::wstring w = platform::widen(body);
@@ -93,16 +139,35 @@ bool decodeId(const std::string& text, ma_backend* backend, ma_device_id* id) {
         }
         return true;
     }
-    if (prefix == "winmm" || prefix == "null") {
+#else
+    if (prefix == "coreaudio") {
+        *backend = ma_backend_coreaudio;
+        return putText(body, id->coreaudio, sizeof id->coreaudio);
+    }
+    if (prefix == "pulse") {
+        *backend = ma_backend_pulseaudio;
+        return putText(body, id->pulse, sizeof id->pulse);
+    }
+    if (prefix == "alsa") {
+        *backend = ma_backend_alsa;
+        return putText(body, id->alsa, sizeof id->alsa);
+    }
+#endif
+    if (prefix == kNumbered || prefix == "null") {
         if (body.empty() || body.size() > 9) return false;
         unsigned long value = 0;
         for (char c : body) {
             if (c < '0' || c > '9') return false;
             value = value * 10 + static_cast<unsigned long>(c - '0');
         }
-        if (prefix == "winmm") {
+        if (prefix == kNumbered) {
+#if defined(_WIN32)
             *backend = ma_backend_winmm;
             id->winmm = static_cast<ma_uint32>(value);
+#else
+            *backend = ma_backend_jack;
+            id->jack = static_cast<int>(value);
+#endif
         } else {
             *backend = ma_backend_null;
             id->nullbackend = static_cast<int>(value);
@@ -114,6 +179,10 @@ bool decodeId(const std::string& text, ma_backend* backend, ma_device_id* id) {
 
 // Device names: WASAPI gives UTF-8, DirectSound and WinMM give text in the ANSI code page.
 std::string deviceNameUtf8(ma_backend backend, const char* name) {
+#if !defined(_WIN32)
+    (void)backend;
+    return name;  // UTF-8 everywhere else
+#else
     if (backend == ma_backend_wasapi || backend == ma_backend_null) return name;
     const int n = MultiByteToWideChar(CP_ACP, 0, name, -1, nullptr, 0);
     if (n <= 1) return std::string();
@@ -121,6 +190,7 @@ std::string deviceNameUtf8(ma_backend backend, const char* name) {
     MultiByteToWideChar(CP_ACP, 0, name, -1, &w[0], n);
     w.resize(static_cast<size_t>(n) - 1);
     return platform::narrow(w);
+#endif
 }
 
 void setError(std::string* error, const std::string& text) {
@@ -143,7 +213,7 @@ int formatBits(ma_format f) {
 std::vector<DeviceInfo> playbackDevices() {
     std::vector<DeviceInfo> list;
     ma_context context;
-    if (ma_context_init(kRealBackends, 3, nullptr, &context) != MA_SUCCESS) return list;
+    if (ma_context_init(kRealBackends, kRealBackendCount, nullptr, &context) != MA_SUCCESS) return list;
     ma_device_info* playback = nullptr;
     ma_uint32 playbackCount = 0;
     if (ma_context_get_devices(&context, &playback, &playbackCount, nullptr, nullptr) == MA_SUCCESS && playback != nullptr) {
@@ -229,7 +299,7 @@ struct Output::Impl {
         }
         ma_result r;
         if (explicitDevice) r = ma_context_init(&wanted, 1, nullptr, &context);
-        else r = ma_context_init(kRealBackends, 3, nullptr, &context);
+        else r = ma_context_init(kRealBackends, kRealBackendCount, nullptr, &context);
         if (r != MA_SUCCESS) {
             setError(error, std::string("no sound backend could be started (") + ma_result_description(r) + ")");
             return false;

@@ -19,14 +19,6 @@
 
 namespace edifon::engine {
 
-const char* chipName(Chip chip) { return chip == Chip::Ma7 ? "ma7" : "ma5"; }
-
-bool chipFromName(const std::string& name, Chip* chip) {
-    if (name == "ma5") { *chip = Chip::Ma5; return true; }
-    if (name == "ma7") { *chip = Chip::Ma7; return true; }
-    return false;
-}
-
 namespace {
 
 // Every export of the DLLs is __cdecl and takes 32-bit integers or pointers (spec 1.2), so one variadic type calls

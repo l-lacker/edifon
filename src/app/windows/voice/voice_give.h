@@ -14,8 +14,11 @@ namespace edifon::app::voiceui {
 // label. Returns what needs saying: why it was refused (then nothing changes), or that it was adapted; "" when
 // nothing does.
 std::string giveVoice(App& app, int channel, const core::Voice& v, const char* label);
-// The same for every key zone of an MA-7 voice (core::copyVoicesToSong). On a drum channel with drumKey given (0..127),
-// the first zone becomes the kit's sound on that key instead, and the channel keeps its kit; the ROM kit refuses it.
+// The same for every key zone of an MA-7 voice (core::copyVoicesToSong). On a drum channel the voice becomes the kit's
+// sound on drumKey (0..127) instead, and the channel keeps its kit (the ROM kit becomes a kit of the tune, see
+// editableKit); without a key a drum voice goes to its own and any other to the drum selected last (View::drumKey).
+// The wave a wavetable voice plays comes with it. A voice given to the same place before, not changed since and played
+// by nothing else, is taken out of the tune again.
 std::string giveVoices(App& app, int channel, const std::vector<core::Voice>& zones, const char* label, int drumKey = -1);
 
 // What the last drop of a voice said (why it was refused, that it was adapted), "" when it needed no word.
@@ -33,12 +36,12 @@ struct VoiceDrag {
 };
 
 // Reads the voice a drag payload names from the browser's sources. False when it cannot be read.
-bool readDraggedVoice(const VoiceDrag& drag, core::Voice* out);
+bool readDraggedVoice(const VoiceDrag& drag, std::vector<core::Voice>* out);
 
 // Makes the item drawn last, or the rectangle, a place where a voice from the browser can be dropped: the channel
 // gets it. Returns the sentence to show when something needs saying ("" otherwise); *dropped says whether a voice
-// was dropped at all. Call right after the item (a channel's name button).
-std::string acceptVoiceDropOnItem(App& app, int channel, bool* dropped = nullptr);
+// was dropped at all. Call right after the item (a channel's name button, or a drum's with its key).
+std::string acceptVoiceDropOnItem(App& app, int channel, bool* dropped = nullptr, int drumKey = -1);
 // The same for the whole inner area of the window being drawn (the piano roll: the channel it shows).
 std::string acceptVoiceDropOnWindow(App& app, int channel, bool* dropped = nullptr);
 

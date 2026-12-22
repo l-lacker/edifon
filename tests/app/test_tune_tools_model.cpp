@@ -4,12 +4,16 @@
 
 #include <cmath>
 
+#include "app/windows/fit/optimize_job.h"
 #include "app/windows/tune_tools/tools_model.h"
+#include "core/check/check.h"
 #include "core/model/edit.h"
+#include "platform/time.h"
 
 using namespace edifon;
 using namespace edifon::app::tunetools;
 using namespace edifon::core;
+namespace fit = edifon::app::fit;
 
 namespace {
 
@@ -267,4 +271,61 @@ TEST_CASE("tune tools: the demo tune has something for every tool") {
     Settings loud;
     loud.db = -6.0;
     CHECK(preview(Tool::Loudness, s, loud).volumes.size() == 1);
+}
+
+TEST_CASE("tune tools: optimising lists its numbers, takes the settings and writes for the chip chosen") {
+    Song s = makeEmptySong(Target());
+    for (int bar = 0; bar < 8; bar++)
+        for (int ch = 0; ch < 6; ch++)
+            for (int k = 0; k < 6; k++) {
+                Note n;
+                n.start = bar * 1920;
+                n.length = 1800;
+                n.key = (std::uint8_t)(40 + ch * 6 + k);
+                n.velocity = 100;
+                addNote(editPart(s, 0, ch), n);
+            }
+    Settings set = defaultsFor(s);
+    CHECK(set.target == s.target);
+    set.target.chip = Chip::MA2;
+    set.maxNotes = 8;
+    set.cutToSize = true;
+    CHECK_FALSE(optimizeOptions(set).cutToSize);  // nothing to cut to without a size
+    const Preview p = preview(Tool::Optimize, s, set);
+    CHECK(p.changes);
+    CHECK(p.before.polyphony == 36);
+    CHECK(p.after.polyphony == 8);
+    CHECK(p.result.song.target.chip == Chip::MA2);
+    CHECK(polyphonyOf(p.result.song).total == 8);
+    Settings other = set;
+    other.maxKilobytes = 20;
+    CHECK_FALSE(sameSettings(set, other));
+    CHECK(optimizeOptions(other).maxBytes == 20 * 1024);
+}
+
+TEST_CASE("optimise job: the last request is the one answered, and none after it is cancelled") {
+    fit::OptimizeJob job;
+    CHECK_FALSE(job.working());
+    CHECK_FALSE((bool)job.take());
+    fit::OptimizeRequest q;
+    q.song = tune();
+    q.sized = false;
+    for (Chip chip : {Chip::MA2, Chip::MA7, Chip::MA5}) {
+        q.target.chip = chip;
+        job.ask(q);
+    }
+    CHECK(job.working());
+    std::shared_ptr<const OptimizeResult> r;
+    for (int i = 0; i < 1000 && !r; i++) {
+        r = job.take();
+        if (!r) platform::sleepMs(5);
+    }
+    REQUIRE((bool)r);
+    CHECK(r->song.target.chip == Chip::MA5);
+    CHECK_FALSE(job.working());
+    job.ask(q);
+    job.cancel();
+    CHECK_FALSE(job.working());
+    platform::sleepMs(50);
+    CHECK_FALSE((bool)job.take());
 }

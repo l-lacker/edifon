@@ -1,0 +1,29 @@
+# The ruler's markers: a loop marked with Shift and a drag, its menu, a place typed in the box, the flags and the
+# position box of the toolbar. Run with --windows pianoroll.
+5 shot m0_rest.png
+8 key shift down
+9 move-in 0.2 0.7 ##ruler
+11 down
+13 move-in 0.3 0.7 ##ruler
+15 move-in 0.45 0.7 ##ruler
+17 shot m1_marking.png
+18 up
+19 key shift up
+22 move-in 0.1 0.6 ##ruler
+25 click 1
+30 shot m2_menu.png
+32 click-item Start the tune here
+38 shot m3_started.png
+40 move-in 0.38 0.6 ##ruler
+42 click 1
+44 move 625 337
+52 shot m4_places.png
+54 move 740 355
+55 click
+60 text 2:4
+62 shot m5_box.png
+64 press enter
+70 shot m6_stop.png
+72 click-item ##time
+78 shot m7_listening.png
+80 quit

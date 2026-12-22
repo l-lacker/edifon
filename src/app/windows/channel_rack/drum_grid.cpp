@@ -1,5 +1,7 @@
 #include "app/windows/channel_rack/drum_grid.h"
 
+#include "app/windows/voice/voice_edit.h"
+
 #include <algorithm>
 
 #include "app/windows/channel_rack/rack_model.h"
@@ -39,7 +41,7 @@ int channelKit(const Song& song, int channel) {
     if (v.source != core::VoiceRef::Source::Preset) return -1;
     const bool drumBank = v.bankMsb == 125 || (song.target.chip == core::Chip::MA2 && v.bankMsb == 123);
     if (drumBank) return v.program;
-    return 0;  // no drum bank chosen: the channel plays the chip's first kit (assumed: Yamaha's tools do so)
+    return core::kitWithoutBank(song.target.chip);
 }
 
 std::string drumSoundName(const Song& song, int channel, int key) {
@@ -50,9 +52,11 @@ std::string drumSoundName(const Song& song, int channel, int key) {
 
 std::vector<int> drumLines(const Song& song, int channel, const Part* part, const std::vector<int>& extra) {
     std::vector<int> out;
+    const bool one = voiceui::oneDrumOf(song, channel) >= 0;
     const bool named = kitNames(song, channel);
     for (int key : usualDrumKeys())
-        if (!named || !drumSoundName(song, channel, key).empty()) out.push_back(key);
+        if (one) break;  // one drum, no kit: the lines are the pitches it is played at
+        else if (!named || !drumSoundName(song, channel, key).empty()) out.push_back(key);
     std::vector<int> others;
     auto add = [&](int key) {
         if (key < 0 || key > 127) return;
@@ -63,6 +67,13 @@ std::vector<int> drumLines(const Song& song, int channel, const Part* part, cons
     if (part != nullptr)
         for (const Note& n : part->notes) add(n.key);
     for (int key : extra) add(key);
+    if (one && others.empty()) {
+        // a pattern without it yet: the pitch it has elsewhere
+        for (const std::shared_ptr<const core::Pattern>& p : song.patterns)
+            if (const Part* there = p && others.empty() ? p->part(channel) : nullptr)
+                if (!there->notes.empty()) add(there->notes[0].key);
+        if (others.empty()) add(60);
+    }
     std::sort(others.begin(), others.end());
     out.insert(out.end(), others.begin(), others.end());
     return out;
@@ -70,6 +81,7 @@ std::vector<int> drumLines(const Song& song, int channel, const Part* part, cons
 
 std::vector<int> moreDrumSounds(const Song& song, int channel, const std::vector<int>& shown) {
     std::vector<int> out;
+    if (voiceui::oneDrumOf(song, channel) >= 0) return out;
     const bool named = kitNames(song, channel);
     for (int key = kFirstKey; key <= kLastKey; key++) {
         if (std::find(shown.begin(), shown.end(), key) != shown.end()) continue;

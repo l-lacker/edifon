@@ -39,6 +39,8 @@ void frameSetCaption(float height, float dragLeft, float dragRight);  // client 
 void frameMinimize();
 void frameToggleMaximize();
 void frameClose();
+// The name the system shows for the window (task bar, window list), which is not drawn: the interface has its own.
+void frameSetTitle(const std::string& title);
 bool frameIsMaximized();
 bool frameIsActive();      // the window has the keyboard focus
 // True once after the user grabbed the title bar: open menus should close, as they would on any click outside.
@@ -47,6 +49,10 @@ bool frameTakeCaptionClick();
 bool frameTakeCloseRequest();
 // The window's handle (an HWND), for system dialogs that want an owner.
 void* frameNativeWindow();
+// Whether the window is on the screen (a hidden or scripted run has none there).
+bool frameIsVisible();
+// The key (an ImGuiKey) that the keyboard's layout has at the place of a scan code of the PC keyboard, 0 for none.
+int frameKeyAt(unsigned scanCode);
 // Files dropped on the window since the last call, as UTF-8 paths.
 std::vector<std::string> frameTakeDroppedFiles();
 

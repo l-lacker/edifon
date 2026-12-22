@@ -99,7 +99,7 @@ bool ma35PcmDrum(int key) {
     }
 }
 
-const PresetKind K0 = PresetKind::Unknown, K2 = PresetKind::Fm2Op, K4 = PresetKind::Fm4Op, KP = PresetKind::Pcm,
+const PresetKind K4 = PresetKind::Fm4Op, KP = PresetKind::Pcm,
                  KR = PresetKind::PcmRam, KN = PresetKind::Noise;
 
 // MA-7, read: ATS-MA7-SMAF UM 1.6.0 section 9.1 ("F4", "ROM" = PCM with a ROM wave, "RAM" = PCM with a wave the file
@@ -293,6 +293,10 @@ std::vector<PresetBank> drumKits(Chip chip) {
 const char* presetName(Chip chip, int bankMsb, int bankLsb, int program) {
     if (program < 0 || program > 127 || !namedMelodyBank(chip, bankMsb, bankLsb)) return "";
     return chip == Chip::MA2 ? ma2Name(program) : kShortNames[program];
+}
+
+int kitWithoutBank(Chip chip) {
+    return layered(chip) ? 10 : 0;
 }
 
 const char* drumName(Chip chip, int kit, int key) {

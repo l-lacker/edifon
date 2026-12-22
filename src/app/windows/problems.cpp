@@ -283,6 +283,25 @@ void filterRow(App& app, const problems::Result& res) {
     }
 }
 
+// What a list of one place after another cannot do well: bring the whole tune under the limits at once.
+bool wantsOptimizing(const problems::Result& res) {
+    for (const core::Issue& i : res.issues) {
+        if (i.code == "check.voices.count" || i.code == "check.size.file" || i.code.compare(0, 14, "check.density.") == 0) return true;
+        // two notes on a channel of an opened MA-2 file are for the person to part, the optimiser counts the whole tune
+        if (i.code.compare(0, 16, "check.polyphony.") == 0 && i.code != "check.polyphony.channel") return true;
+    }
+    return false;
+}
+
+void optimizeRow(App& app, const problems::Result& res) {
+    if (!wantsOptimizing(res)) return;
+    if (iconTextButton(TR("Optimise for the chip..."), Icon::Chip, ImVec2(0, toolRowHeight()))) {
+        app.view.tuneTool = 0;
+        app.view.showTuneTools = true;
+    }
+    hint(TR("Brings the whole tune under the chip's limits at once: shows what would change, and changes nothing until you agree"));
+}
+
 void windowBody(App& app) {
     const Theme& t = theme();
     if (!app.haveDocument) {
@@ -297,6 +316,7 @@ void windowBody(App& app) {
         return;
     }
     filterRow(app, res);
+    optimizeRow(app, res);
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const std::vector<int> rows = problems::visibleRows(res, g_showErrors, g_showWarnings, g_showAdvice);
     if (rows.empty()) {

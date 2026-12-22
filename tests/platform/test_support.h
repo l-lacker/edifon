@@ -4,15 +4,26 @@
 #include "platform/path.h"
 #include "platform/process.h"
 #include "platform/thread.h"
-#include "platform/win32_util.h"
-
-#include <windows.h>
+#include "system.h"
 
 #include <atomic>
 #include <string>
 #include <vector>
 
 namespace edifon::testing {
+
+#if defined(_WIN32)
+const char kSep = '\\';
+#else
+const char kSep = '/';
+#endif
+
+// A path written with backslashes in a test, as this system writes it.
+inline std::string native(std::string path) {
+    for (char& c : path)
+        if (c == '\\') c = kSep;
+    return path;
+}
 
 inline void removeTree(const std::string& path) {
     std::vector<platform::DirEntry> entries;
@@ -31,14 +42,14 @@ class TempFolder {
 public:
     TempFolder() {
         static std::atomic<unsigned> counter(0);
-        path_ = platform::tempDir() + "edifon-test-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(counter.fetch_add(1)) + "\\";
+        path_ = platform::tempDir() + "edifon-test-" + std::to_string(processId()) + "-" + std::to_string(counter.fetch_add(1)) + kSep;
         platform::makeDirs(path_, nullptr);
     }
     ~TempFolder() { removeTree(path_); }
     TempFolder(const TempFolder&) = delete;
     TempFolder& operator=(const TempFolder&) = delete;
     const std::string& path() const { return path_; }
-    std::string file(const std::string& name) const { return platform::join(path_, name); }
+    std::string file(const std::string& name) const { return platform::join(path_, native(name)); }
 
 private:
     std::string path_;

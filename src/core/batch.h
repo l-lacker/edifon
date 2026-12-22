@@ -44,9 +44,10 @@
 
 namespace edifon::core {
 
-enum class FileKind : std::uint8_t { Unknown, Midi, Project, Smaf };
+// Foreign: a tune in another maker's format that core/foreign reads. It is read only, as a MIDI tune.
+enum class FileKind : std::uint8_t { Unknown, Midi, Project, Smaf, Foreign };
 
-// By the extension, in any case: .mid .midi .rmi, .edifon, .mmf .mld .spf.
+// By the extension, in any case: .mid .midi .rmi .kar, .edifon, .mmf .spf, and those of core/foreign (.mld .pmd .imy ...).
 FileKind kindOfPath(const std::string& path);
 const char* kindName(FileKind kind);  // "midi", "project", "smaf", "unknown"
 const char* kindExtension(FileKind kind);  // ".mid", ".edifon", ".mmf"

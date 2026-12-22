@@ -1,5 +1,8 @@
 #include "core/batch.h"
 
+#include "core/convert/midi_file.h"
+#include "core/foreign/foreign.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -93,6 +96,7 @@ const char* carrierText(LoudnessCarrier c) { return c == LoudnessCarrier::Master
 const char* existsText(OnExists e) { return e == OnExists::Overwrite ? "overwrite" : (e == OnExists::Number ? "number" : "skip"); }
 const char* chipText(Chip c) {
     switch (c) {
+        case Chip::Midi: return "midi";
         case Chip::MA1: return "ma1";
         case Chip::MA2: return "ma2";
         case Chip::MA5: return "ma5";
@@ -124,7 +128,7 @@ struct Reading {
     }
 
     void chip(const char* section, const char* key, Chip* out) {
-        choice<Chip>(section, key, out, {{"ma1", Chip::MA1}, {"ma2", Chip::MA2}, {"ma3", Chip::MA3}, {"ma5", Chip::MA5}, {"ma7", Chip::MA7}});
+        choice<Chip>(section, key, out, {{"midi", Chip::Midi}, {"ma1", Chip::MA1}, {"ma2", Chip::MA2}, {"ma3", Chip::MA3}, {"ma5", Chip::MA5}, {"ma7", Chip::MA7}});
     }
 
     double number(const char* section, const char* key, double fallback, double lo, double hi) {
@@ -274,9 +278,10 @@ bool recipeFromText(const std::string& text, Recipe* recipe, Findings* findings)
 
 FileKind kindOfPath(const std::string& path) {
     const std::string e = lower(extensionOf(fileNameOf(path)));
-    if (e == "mid" || e == "midi" || e == "rmi") return FileKind::Midi;
+    if (e == "mid" || e == "midi" || e == "rmi" || e == "kar") return FileKind::Midi;
     if (e == "edifon") return FileKind::Project;
-    if (e == "mmf" || e == "mld" || e == "spf") return FileKind::Smaf;
+    if (e == "mmf" || e == "spf") return FileKind::Smaf;
+    if (foreignKindOfExtension("." + e) != ForeignKind::None) return FileKind::Foreign;
     return FileKind::Unknown;
 }
 
@@ -285,6 +290,7 @@ const char* kindName(FileKind kind) {
         case FileKind::Midi: return "midi";
         case FileKind::Project: return "project";
         case FileKind::Smaf: return "smaf";
+        case FileKind::Foreign: return "foreign";
         default: return "unknown";
     }
 }
@@ -384,7 +390,7 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
     FileResult r;
     r.input = path;
     const FileKind kind = kindOfPath(path);
-    if (kind == FileKind::Unknown) return skip(r, "batch.skip.unknown_kind", "{0} is not a MIDI, project or SMAF file", {fileNameOf(path)});
+    if (kind == FileKind::Unknown) return skip(r, "batch.skip.unknown_kind", "{0} is not a MIDI, ringtone or project file", {fileNameOf(path)});
 
     // where it goes, and whether that is allowed
     std::string out = outputPathFor(path, index, recipe);
@@ -415,6 +421,10 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
         SmfImportOptions options;
         options.target = recipe.readTarget;
         song = importSmf(file, options, &r.findings);
+    } else if (kind == FileKind::Foreign) {
+        song = readForeign(ByteSpan(data), &r.findings);
+        if (r.findings.hasErrors()) return fail(r, "batch.fail.parse", "{0} is not a usable {1} file", {fileNameOf(path), foreignKindName(foreignKindOfExtension(lower("." + extensionOf(fileNameOf(path)))))});
+        if (!recipe.readTarget.isMidi() && recipe.outputKind == FileKind::Smaf && !recipe.fit) song = fitSong(song, recipe.readTarget, recipe.fitOptions).song;
     } else if (kind == FileKind::Project) {
         song = loadProject(ByteSpan(data), &r.findings);
         if (r.findings.hasErrors()) return fail(r, "batch.fail.parse", "{0} is not a usable {1} file", {fileNameOf(path), "project"});
@@ -438,7 +448,7 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
         // the chip that carries the loudness is the one the file ends up for
         LoudnessOptions loudness = recipe.loudnessOptions;
         if (recipe.fit && loudness.carrier == LoudnessCarrier::Auto)
-            loudness.carrier = (recipe.fitTarget.chip == Chip::MA1 || recipe.fitTarget.chip == Chip::MA2) ? LoudnessCarrier::ChannelVolumes : LoudnessCarrier::MasterVolume;
+            loudness.carrier = (recipe.fitTarget.chip == Chip::MA1 || recipe.fitTarget.chip == Chip::MA2 || recipe.fitTarget.isMidi()) ? LoudnessCarrier::ChannelVolumes : LoudnessCarrier::MasterVolume;
         step(changeLoudness(song, loudness));
     }
     if (recipe.fade) step(fadeOut(song, recipe.fadeOptions));
@@ -462,8 +472,9 @@ FileResult processOne(const std::string& path, std::size_t index, const Recipe& 
     if (recipe.outputKind == FileKind::Project) {
         bytes = saveProject(song, nullptr, &r.findings);
     } else if (recipe.outputKind == FileKind::Midi) {
-        const smf::File file = exportSmf(song, SmfExportOptions(), &r.findings);
-        bytes = smf::write(file, smf::WriteOptions(), &r.findings);
+        // a chip's banks mean nothing to other players: a MIDI file is written as a MIDI tune
+        if (!song.target.isMidi()) song = fitSong(song, Target::midi()).song;
+        bytes = writeMidiFile(song, MidiFileOptions(), &r.findings);
     } else {
         if (!hooks.writeSmaf) return fail(r, "batch.fail.no_smaf_writer", "SMAF files cannot be written here", {});
         if (!hooks.writeSmaf(song, &bytes, &r.findings)) return fail(r, "batch.fail.write", "{0} could not be written: {1}", {out, "the SMAF writer refused the song"});

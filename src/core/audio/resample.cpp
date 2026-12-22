@@ -59,6 +59,8 @@ inline std::int16_t saturate(double v) {
 
 std::size_t resampledFrames(std::size_t frames, std::uint32_t from, std::uint32_t to) {
     if (from == 0) return 0;
+    // in 64 bits; a count that does not fit even there is too long for any use
+    if (to != 0 && (std::uint64_t)frames > (UINT64_MAX - from) / to) return SIZE_MAX;
     const std::uint64_t n = ((std::uint64_t)frames * to + from - 1) / from;
     return n > (std::uint64_t)SIZE_MAX ? SIZE_MAX : (std::size_t)n;
 }

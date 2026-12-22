@@ -409,13 +409,14 @@ EngineFile examine(const std::string& path, const std::vector<KnownBuild>& table
     std::vector<std::uint8_t> bytes;
     if (!platform::readFile(path, &bytes, nullptr, kMaxEngineFile)) return f;
     f.sha256 = sha256Hex(bytes.data(), bytes.size());
-    f.version = fileVersion(path);
+    // a file that is no whole DLL is not given to the system's version reader (Wine's stops for ever on some)
+    const std::vector<std::string> names = exportNames(core::ByteSpan(bytes));
+    if (!names.empty()) f.version = fileVersion(path);
     const KnownBuild* known = lookup(table, f.file, f.sha256);
     f.quality = known != nullptr ? known->quality : Quality::Unknown;
     if (known != nullptr && f.version.empty()) f.version = known->version;
     const char* const* need = requiredExports(f.file);
     if (need != nullptr) {
-        const std::vector<std::string> names = exportNames(core::ByteSpan(bytes));
         f.exportsOk = true;
         for (const char* const* n = need; *n != nullptr; n++)
             if (std::find(names.begin(), names.end(), std::string(*n)) == names.end()) f.exportsOk = false;

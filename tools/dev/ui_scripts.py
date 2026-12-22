@@ -5,7 +5,9 @@ scale, theme, development switches) is in tests/ui-scripts/runs.txt.
 
     tools\dev\ui-scripts.cmd [build folder] [--only <folder>[/<script>]] [--timeout <s>]
 
-The build folder is build\msvc-x86-debug by default (build\mingw-i686-release for the MinGW build). The pictures go
+The build folder is build\msvc-x86-debug by default (build\mingw-i686-release for the MinGW build), on Linux and macOS
+build/linux-release or build/macos-release. The reference files come from EDIFON_CORPUS_DIR (the demo ringtones),
+EDIFON_UI_MIDI (a MIDI file) and EDIFON_UI_WAVS (a folder with 0funky.wav and 1yoh.wav of ATS-MA2-SMAF's samples). The pictures go
 to build\ui-shots\<build>\<folder>\<script>\. Many scripts click positions that were right when they were written and
 are not any more: such a script still runs. Where every picture of a script is the same, or a picture is missing, it
 is listed apart at the end as "probably no longer reaches its window"; that is not a failure of the program.
@@ -24,6 +26,9 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 SCRIPTS = os.path.join(ROOT, 'tests', 'ui-scripts')
+WINDOWS = os.name == 'nt'
+EXE = '.exe' if WINDOWS else ''
+DEFAULT_BUILD = 'msvc-x86-debug' if WINDOWS else 'macos-release' if sys.platform == 'darwin' else 'linux-release'
 FRAME_LINE = re.compile(r'^\s*\d+\s+\S')
 
 
@@ -84,18 +89,17 @@ def rule_for(rules, folder, script):
 def prepare(bin_dir, tmp):
     """The placeholders of runs.txt."""
     corpus = os.environ.get('EDIFON_CORPUS_DIR') or r'D:\GitHub\mmf_web_player\Yamaha SMAF demo ringtones'
-    midi = r'D:\GitHub\edifon-ref\yamaha\SMAF Sound Decorator\SSD-123-e\Sample\MA-3_MA-5\SMF\BluesyPosition.mid'
-    wav = r'D:\GitHub\edifon-ref\yamaha\SMAF Authoring Tool\ATS-MA2-SMAF\ATS-MA2-N-j\Sample\Sample1'
+    midi = os.environ.get('EDIFON_UI_MIDI') or r'D:\GitHub\edifon-ref\yamaha\SMAF Sound Decorator\SSD-123-e\Sample\MA-3_MA-5\SMF\BluesyPosition.mid'
+    wav = os.environ.get('EDIFON_UI_WAVS') or r'D:\GitHub\edifon-ref\yamaha\SMAF Authoring Tool\ATS-MA2-SMAF\ATS-MA2-N-j\Sample\Sample1'
     mididir = os.path.join(tmp, 'midi')
     os.makedirs(mididir, exist_ok=True)
     if os.path.exists(midi):
         for name in ('a.mid', 'b.mid', 'c.mid'):
             shutil.copyfile(midi, os.path.join(mididir, name))
-    fixture = os.path.join(os.environ.get('TEMP', tmp), 'edifon-browser-fixture')
-    if not os.path.isdir(fixture):
-        subprocess.call(['cmd', '/c', os.path.join(SCRIPTS, 'browser', 'make-fixture.cmd')], stdout=subprocess.DEVNULL)
+    fixture = os.path.join(tmp, 'edifon-browser-fixture')
+    make_fixture(fixture)
     engines = os.path.join(bin_dir, 'engines')
-    if not os.path.isdir(engines) and os.path.exists(os.path.join(ROOT, 'tools', 'fetch-engines.cmd')):
+    if WINDOWS and not os.path.isdir(engines) and os.path.exists(os.path.join(ROOT, 'tools', 'fetch-engines.cmd')):
         subprocess.call(['cmd', '/c', os.path.join(ROOT, 'tools', 'fetch-engines.cmd'), bin_dir], stdout=subprocess.DEVNULL)
     ringtone = os.path.join(tmp, 'ringtone', 'GuitarMan.mmf')
     os.makedirs(os.path.dirname(ringtone), exist_ok=True)
@@ -115,6 +119,24 @@ def prepare(bin_dir, tmp):
     }
 
 
+def make_fixture(folder):
+    """The folder tree the browser scripts expect; make-fixture.cmd makes the same for a script run by hand."""
+    shutil.rmtree(folder, ignore_errors=True)
+    long_name = 'A very long ringtone name that will not fit into the panel at all.mmf'
+    for where, names, size in (
+            ('Ringtones', ['song1.mmf', 'song2.mmf', 'song10.mmf', long_name, 'notes.txt', 'demo.edifon'], 3000),
+            ('Ringtones/Old', ['old1.mmf', 'old2.mid'], 5000),
+            ('Ringtones/Old/Archive', ['deep.mmf'], 100),
+            ('MIDI', ['a.mid', 'b.kar', 'c.rmi'], 2000),
+            ('Samples', ['kick.wav', 'snare.aif', 'pad.vm5', 'phrase.spf'], 40000),
+            ('Empty', [], 0)):
+        path = os.path.join(folder, *where.split('/'))
+        os.makedirs(path)
+        for name in names:
+            with open(os.path.join(path, name), 'wb') as fh:
+                fh.write(bytes(size))
+
+
 def make_three_notes(bin_dir, tmp):
     """A ringtone of three notes, made with edifon-cli from a MIDI file written here: its tempo cannot be told."""
     mid = os.path.join(tmp, 'three.mid')
@@ -126,12 +148,14 @@ def make_three_notes(bin_dir, tmp):
     with open(mid, 'wb') as fh:
         fh.write(b'MThd' + (6).to_bytes(4, 'big') + bytes([0, 0, 0, 1, 0x01, 0xE0]))
         fh.write(b'MTrk' + len(events).to_bytes(4, 'big') + events)
-    cli = os.path.join(bin_dir, 'edifon-cli.exe')
+    cli = os.path.join(bin_dir, 'edifon-cli' + EXE)
     subprocess.call([cli, 'midi-to-smaf', mid, out, '--chip', 'ma3'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return out
 
 
 def fill(text, values, here):
+    if '{' in text:  # the paths in runs.txt are written as on Windows
+        text = text.replace('\\', os.sep)
     text = text.replace('{here}', here)
     for k, v in values.items():
         text = text.replace(k, v)
@@ -208,7 +232,7 @@ def list_runs(rules, only):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('build', nargs='?', default=os.path.join('build', 'msvc-x86-debug'))
+    ap.add_argument('build', nargs='?', default=os.path.join('build', DEFAULT_BUILD))
     ap.add_argument('--only', default='')
     ap.add_argument('--timeout', type=float, default=90.0)
     ap.add_argument('--wait-display', type=float, default=30.0,
@@ -218,13 +242,15 @@ def main():
 
     build = a.build if os.path.isabs(a.build) else os.path.join(ROOT, a.build)
     bin_dir = os.path.join(build, 'bin')
-    exe = os.path.join(bin_dir, 'edifon.exe')
+    exe = os.path.join(bin_dir, 'edifon' + EXE)
     if not os.path.exists(exe):
         print('ui-scripts: %s does not exist: build first' % exe)
         return 2
     out_root = os.path.join(ROOT, 'build', 'ui-shots', os.path.basename(build.rstrip('\\/')))
     tmp = os.path.join(out_root, '_scratch')
     os.makedirs(tmp, exist_ok=True)
+    if not WINDOWS:  # the settings of a run are its own, not the ones of whoever works here
+        os.environ['XDG_CONFIG_HOME'] = os.path.join(tmp, 'config')
     if a.list:
         return list_runs(read_runs(), a.only)
     # One picture first: a locked screen or a session without a display refuses Direct3D, and then every script
@@ -288,7 +314,7 @@ def main():
                 continue
             if rc != 0:
                 counts['crashed'] += 1
-                code = rc & 0xFFFFFFFF
+                code = rc & 0xFFFFFFFF if rc > 0 or WINDOWS else 128 - rc  # a signal, as a shell counts it
                 print('crashed  %6.1f s  %s  (exit %s) %s' % (took, label, ('0x%08X' % code) if code > 255 else code, last_line(log)))
                 continue
             counts['ran'] += 1

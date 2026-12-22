@@ -58,6 +58,10 @@ inspector/hv.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Dave Bristo
 inspector/phrase.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\MA-3 middleware test audio\smaf_phrase\default\func\devoice.spf
 inspector/compare.txt : --size 1600x1000 --demo ; EDIFON_INSPECT={corpus}\Software\VLF-MA2\Classic1.mmf ; EDIFON_INSPECT2={corpus}\Software\VLF-MA3\Classic_MA3.mmf
 
+karaoke/strip-russian.txt : --size 1280x800 --demo --lang ru ; EDIFON_IMPORT_DEMO={here}\twinkle.kar
+karaoke/dialog.txt : --size 1280x800 --demo ; EDIFON_IMPORT_DEMO={here}\kirakira-xf.mid
+karaoke/* : --size 1280x800 --demo ; EDIFON_IMPORT_DEMO={here}\twinkle.kar
+
 live-input/* : --size 1280x800 --demo
 
 patterns/empty.txt : --size 1280x800 --new

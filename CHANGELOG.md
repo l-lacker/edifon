@@ -24,6 +24,8 @@ English | [Русский](CHANGELOG.ru.md)
 
 - Every drum has a menu of its own in the Voice window and in the drum grid: hear it, choose a sound from the libraries
   or another kit, change it, go back to the chip's. Before, a sound could only be given to the whole channel.
+- In an opened MA-2 ringtone every drum channel plays one drum. The grid shows it by its name and it has the same menu;
+  before, there were ten lines from "Key 36" on, and the menu was empty.
 - On the MA-2 a drum of the tune replaces the chip's instead of sounding with it, and kits 2 to 9 keep their sounds.
 
 ### Voices with a wave

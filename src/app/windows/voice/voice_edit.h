@@ -41,6 +41,10 @@ core::Voice* targetVoice(core::Song& song, const VoiceTarget& target);
 
 // The kit a channel plays: the program of a drum bank, 0 for a drum channel without one; -1 for a melody voice.
 int channelKitOf(const core::Song& song, int channel);
+
+// A drum channel that plays one drum of the tune and no kit, as every drum channel of an opened MA-2 ringtone does (the
+// notes' keys are its pitches): the index of that drum's voice, or -1.
+int oneDrumOf(const core::Song& song, int channel);
 // The kit and key of a drum voice of a chip (-1 for a voice that is not a drum).
 int drumKitOf(core::Chip chip, const core::Voice& v);
 int drumKeyOf(core::Chip chip, const core::Voice& v);
@@ -64,6 +68,8 @@ core::Voice asDrumSound(const std::vector<core::Voice>& zones, core::Chip chip, 
 // Gives a key of the kit a drum channel plays a voice as its sound, in place of the one the tune had there; the voice's
 // index in the tune, or -1. The kit is made the tune's own first (editableKit).
 int placeDrumSound(core::Song& song, int channel, int key, const std::vector<core::Voice>& zones);
+// The same for a channel that plays one drum of the tune (oneDrumOf): that drum gets the sound.
+int replaceOneDrum(core::Song& song, int channel, const std::vector<core::Voice>& zones);
 // The other way round: a drum voice as a voice for a melody channel, at a melody place.
 core::Voice asMelodyVoice(const core::Voice& voice);
 // What a drum of a channel is called: the tune's own voice there, the preset's name, the built-in drum's; "" when

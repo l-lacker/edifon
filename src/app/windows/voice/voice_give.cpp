@@ -103,7 +103,8 @@ std::string giveVoices(App& app, int channel, const std::vector<core::Voice>& gi
         app.view.drumKey = drumKey;
     }
     std::vector<core::Voice> zones = given;
-    if (kit < 0 && given[0].isDrum()) zones.assign(1, asMelodyVoice(given[0]));
+    const bool oneDrum = oneDrumOf(app.doc.song(), channel) >= 0;
+    if (kit < 0 && !oneDrum && given[0].isDrum()) zones.assign(1, asMelodyVoice(given[0]));
     core::Song probe = app.doc.song();
     core::Findings said;
     if (core::copyVoicesToSong(probe, zones, &said).source != core::VoiceRef::Source::Song || (kit >= 0 && editableKit(probe, channel) < 0)) {
@@ -115,7 +116,15 @@ std::string giveVoices(App& app, int channel, const std::vector<core::Voice>& gi
     const Given last = g_given;
     const core::Song before = app.doc.song();
     int movedFrom = -1;
-    if (kit >= 0) {
+    if (oneDrum) {
+        // the channel plays this one drum: it stays a drum, with another sound
+        app.doc.edit(label, [&](core::Song& s) {
+            voicesBefore = s.voices.size();
+            replaceOneDrum(s, channel, zones);
+            dropIdleWaves(s, last);
+        });
+        rememberGiven(before, app.doc.song(), channel, -1, voicesBefore);
+    } else if (kit >= 0) {
         // a drum channel: the voice becomes the kit's sound on the key
         const int key = drumKey & 0x7F;
         if (!kitIsDefinable(chip, kit)) movedFrom = kit;

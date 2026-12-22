@@ -362,3 +362,29 @@ TEST_CASE("voice edit: a voice made to play another wave takes that wave's rate 
     CHECK_FALSE(core::pointVoiceAtWave(s, &v, 5));
     CHECK(v.wave.waveId == 4);
 }
+
+TEST_CASE("voice edit: a channel that plays one drum of the tune gets another sound for that drum") {
+    core::Song s = songFor(core::Chip::MA2);
+    core::Voice hat = core::makeDrumVoice(core::Chip::MA2, core::VoiceKind::Fm, 42);
+    hat.place = drumPlace(core::Chip::MA2, 3, 42);
+    hat.name = "Hi-Hat Closed";
+    core::addVoice(s, core::makeVoice(core::Chip::MA2, core::VoiceKind::Fm, 2));
+    const int at = core::addVoice(s, hat);
+    s.channels[2].role = core::ChannelRole::Drums;
+    s.channels[2].voice = core::VoiceRef::song(at);
+    CHECK(oneDrumOf(s, 2) == at);
+    CHECK(oneDrumOf(s, 1) == -1);
+    CHECK(channelKitOf(s, 2) == -1);
+    CHECK(drumSoundLabel(s, 2, 71) == "Hi-Hat Closed");  // whatever pitch it is played at
+
+    core::Voice bell = core::makeVoice(core::Chip::MA3, core::VoiceKind::Fm, 4);
+    bell.name = "Bell";
+    CHECK(replaceOneDrum(s, 2, {bell}) == at);
+    CHECK(s.voices.size() == 2);
+    CHECK(s.channels[2].voice == core::VoiceRef::song(at));
+    CHECK(oneDrumOf(s, 2) == at);
+    CHECK(drumKitOf(core::Chip::MA2, *s.voices[(std::size_t)at]) == 3);
+    CHECK(drumKeyOf(core::Chip::MA2, *s.voices[(std::size_t)at]) == 42);
+    CHECK(drumSoundLabel(s, 2, 71) == "Bell");
+    CHECK(replaceOneDrum(s, 1, {bell}) == -1);
+}

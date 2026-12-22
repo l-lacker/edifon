@@ -36,7 +36,7 @@ void openDrum(App& app, int channel, int key) {
 void drumMenuItems(App& app, int channel, int key, bool inVoiceWindow) {
     const core::Song& song = app.doc.song();
     const int kit = channelKitOf(song, channel);
-    if (kit < 0) return;
+    if (kit < 0 && oneDrumOf(song, channel) < 0) return;
     char title[160];
     const std::string name = drumSoundLabel(song, channel, key);
     if (name.empty()) std::snprintf(title, sizeof title, TR("Key %d"), key);
@@ -54,6 +54,7 @@ void drumMenuItems(App& app, int channel, int key, bool inVoiceWindow) {
         if (ImGui::MenuItem(TR("Change its sound..."))) openDrum(app, channel, key);
         hint(TR("Open the Voice window at this drum"));
     }
+    if (kit < 0) return;  // the only drum of the channel: there is no kit to go back to
     const int own = drumSoundOf(song, kit, key);
     if (ImGui::MenuItem(TR("Back to the chip's own sound"), nullptr, false, own >= 0))
         app.doc.edit("Back to the chip's own drum", [own](core::Song& s) { core::removeVoice(s, own); });

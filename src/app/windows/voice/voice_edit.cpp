@@ -82,6 +82,15 @@ int channelKitOf(const core::Song& song, int channel) {
     return -1;
 }
 
+int oneDrumOf(const core::Song& song, int channel) {
+    if (channel < 0 || channel >= (int)song.channels.size()) return -1;
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    if (ch.role != core::ChannelRole::Drums || ch.voice.source != core::VoiceRef::Source::Song) return -1;
+    if (ch.voice.voice < 0 || ch.voice.voice >= (int)song.voices.size()) return -1;
+    const std::shared_ptr<const core::Voice>& v = song.voices[(std::size_t)ch.voice.voice];
+    return v && v->isDrum() ? ch.voice.voice : -1;
+}
+
 int drumKitOf(core::Chip chip, const core::Voice& v) {
     if (!v.isDrum()) return -1;
     if (chip == core::Chip::MA1 || chip == core::Chip::MA2) return v.place.bankMsb & 0x7F;
@@ -172,10 +181,10 @@ core::Voice asDrumSound(const std::vector<core::Voice>& zones, core::Chip chip, 
     return v;
 }
 
-int placeDrumSound(core::Song& song, int channel, int key, const std::vector<core::Voice>& zones) {
-    if (zones.empty()) return -1;
-    const int kit = editableKit(song, channel);
-    if (kit < 0) return -1;
+namespace {
+
+// Makes a voice the sound of a drum of the tune's kit. Returns the index of the drum's voice, or -1.
+int placeDrum(core::Song& song, int kit, int key, const std::vector<core::Voice>& zones) {
     core::Voice d = asDrumSound(zones, song.target.chip, kit, key);
     const int at = drumSoundOf(song, kit, key);
     const core::VoiceRef ref = core::copyVoiceToSong(song, d, nullptr, &d.place);
@@ -186,6 +195,23 @@ int placeDrumSound(core::Song& song, int channel, int key, const std::vector<cor
     song.voices.pop_back();
     core::editVoice(song, at) = fitted;
     return at;
+}
+
+}  // namespace
+
+int placeDrumSound(core::Song& song, int channel, int key, const std::vector<core::Voice>& zones) {
+    if (zones.empty()) return -1;
+    const int kit = editableKit(song, channel);
+    return kit < 0 ? -1 : placeDrum(song, kit, key, zones);
+}
+
+int replaceOneDrum(core::Song& song, int channel, const std::vector<core::Voice>& zones) {
+    const int one = oneDrumOf(song, channel);
+    if (one < 0 || zones.empty()) return -1;
+    const core::Voice was = *song.voices[(std::size_t)one];
+    const int voice = placeDrum(song, drumKitOf(song.target.chip, was), drumKeyOf(song.target.chip, was), zones);
+    if (voice >= 0) song.channels[(std::size_t)channel].voice = core::VoiceRef::song(voice);
+    return voice;
 }
 
 core::Voice asMelodyVoice(const core::Voice& voice) {
@@ -207,7 +233,12 @@ core::Voice asMelodyVoice(const core::Voice& voice) {
 
 std::string drumSoundLabel(const core::Song& song, int channel, int key) {
     const int kit = channelKitOf(song, channel);
-    if (kit < 0) return std::string();
+    if (kit < 0) {
+        const int one = oneDrumOf(song, channel);
+        if (one < 0) return std::string();
+        const core::Voice& v = *song.voices[(std::size_t)one];
+        return v.name.empty() ? std::string(core::drumName(song.target.chip, 0, drumKeyOf(song.target.chip, v))) : v.name;
+    }
     const int own = drumSoundOf(song, kit, key);
     if (own >= 0 && !song.voices[(std::size_t)own]->name.empty()) return song.voices[(std::size_t)own]->name;
     const char* name = core::drumName(song.target.chip, kit, key);

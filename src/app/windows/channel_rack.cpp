@@ -1074,7 +1074,7 @@ void soundButton(App& app, const Layout& L, int channel, int key, const std::str
 }
 
 // One line of the drum grid: the sound's button, its steps, the marks of hits off the grid.
-void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, int playStep) {
+void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, int playStep, bool withKey) {
     const Theme& t = theme();
     const int pattern = app.view.pattern;
     const float top = ImGui::GetCursorScreenPos().y;
@@ -1083,6 +1083,10 @@ void drumLineRow(App& app, const Layout& L, int channel, int key, ImU32 color, i
     if (name.empty()) {
         char text[48];
         std::snprintf(text, sizeof text, TR("Key %d"), key);
+        name = text;
+    } else if (withKey) {
+        char text[160];
+        std::snprintf(text, sizeof text, TR("%s, key %d"), name.c_str(), key);
         name = text;
     }
     soundButton(app, L, channel, key, name, color, top);
@@ -1201,12 +1205,16 @@ void drumGrid(App& app, const Layout& L, int channel, ImU32 color, int playStep)
     if (channel >= 0 && channel < (int)app.doc.song().channels.size())
         for (std::uint8_t key : app.doc.song().channels[(std::size_t)channel].drumLines) extra.push_back(key);
     const std::vector<int> lines = rack::drumLines(app.doc.song(), channel, partOf(app.doc.song(), app.view.pattern, channel), extra);
-    for (int key : lines) drumLineRow(app, L, channel, key, color, playStep);
+    // one drum at several pitches: its name alone would not tell the lines apart
+    const bool oneDrum = voiceui::oneDrumOf(app.doc.song(), channel) >= 0;
+    for (int key : lines) drumLineRow(app, L, channel, key, color, playStep, oneDrum && lines.size() > 1);
     // Add a sound
     const float y = ImGui::GetCursorScreenPos().y;
-    at(L.nameX + px(10.0f), y);
-    if (iconTextButton(TR("Add a sound"), Icon::Plus, ImVec2(0, L.lineH - px(2.0f)))) ImGui::OpenPopup("##addsound");
-    hint(TR("Add a line for another sound of the kit"));
+    if (!oneDrum) {
+        at(L.nameX + px(10.0f), y);
+        if (iconTextButton(TR("Add a sound"), Icon::Plus, ImVec2(0, L.lineH - px(2.0f)))) ImGui::OpenPopup("##addsound");
+        hint(TR("Add a line for another sound of the kit"));
+    }
     if (ImGui::BeginPopup("##addsound")) {
         const std::vector<int> more = rack::moreDrumSounds(app.doc.song(), channel, lines);
         if (more.empty()) label(TR("Every sound of the kit has a line."));

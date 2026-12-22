@@ -99,7 +99,7 @@ bool ma35PcmDrum(int key) {
     }
 }
 
-const PresetKind K0 = PresetKind::Unknown, K2 = PresetKind::Fm2Op, K4 = PresetKind::Fm4Op, KP = PresetKind::Pcm,
+const PresetKind K4 = PresetKind::Fm4Op, KP = PresetKind::Pcm,
                  KR = PresetKind::PcmRam, KN = PresetKind::Noise;
 
 // MA-7, read: ATS-MA7-SMAF UM 1.6.0 section 9.1 ("F4", "ROM" = PCM with a ROM wave, "RAM" = PCM with a wave the file

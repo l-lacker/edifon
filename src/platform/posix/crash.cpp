@@ -5,8 +5,12 @@
 #include <signal.h>
 #include <string.h>
 #include <sys/utsname.h>
-#include <ucontext.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <sys/ucontext.h>  // the type alone: <ucontext.h> there refuses to be used without _XOPEN_SOURCE
+#else
+#include <ucontext.h>
+#endif
 
 #include <atomic>
 #include <cstdint>

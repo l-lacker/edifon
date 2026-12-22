@@ -208,7 +208,7 @@ void chooser(App& app, int channel) {
     // the lists hold thousands of names: made again only when the tune or a library file changed
     static std::vector<ChooserGroup> groups;
     static std::array<std::uint64_t, 4> madeFor{};
-    static std::string madeIn;  // the language of "Kit 1" and the like
+    static std::string madeIn;  // the language of the names made here
     const auto makeGroups = [&] {
         std::uint64_t read = 0;
         for (const core::CatalogueFile& f : libraries().files()) read += (std::uint64_t)f.state;

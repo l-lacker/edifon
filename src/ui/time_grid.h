@@ -57,6 +57,11 @@ inline GridTick paintSlot(GridTick anchor, GridTick slot, double tick) {
 
 // --- axes ---------------------------------------------------------------------------------------------------------
 
+// A place on or near the screen. Without a mouse Dear ImGui puts it at -FLT_MAX, which no tick or key has a number for.
+inline float nearScreen(float v) {
+    return v < -1.0e6f ? -1.0e6f : (v > 1.0e6f ? 1.0e6f : v);
+}
+
 // Time from left to right.
 struct TimeAxis {
     double origin = 0.0;      // the tick at the left edge
@@ -65,7 +70,7 @@ struct TimeAxis {
 
     float x(double tick) const { return left + (float)((tick - origin) * pxPerTick); }
     float xPixel(double tick) const { return pixel(x(tick) + 0.5f); }
-    double tickAt(float sx) const { return origin + (double)(sx - left) / pxPerTick; }
+    double tickAt(float sx) const { return origin + (double)(nearScreen(sx) - left) / pxPerTick; }
     double ticksFor(float pixels) const { return (double)pixels / pxPerTick; }
 };
 
@@ -80,7 +85,7 @@ struct KeyAxis {
     // Row edges in whole pixels; the bottom of one row is the top of the row under it, so rows never overlap or gap.
     float rowTop(int key) const { return pixel(y((double)key + 1.0) + 0.5f); }
     float rowBottom(int key) const { return pixel(y((double)key) + 0.5f); }
-    double coordAt(float sy) const { return top - (double)(sy - y0) / rowHeight; }
+    double coordAt(float sy) const { return top - (double)(nearScreen(sy) - y0) / rowHeight; }
     int keyAt(float sy) const { return (int)std::floor(coordAt(sy)); }
 };
 

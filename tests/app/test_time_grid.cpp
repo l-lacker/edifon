@@ -1,5 +1,7 @@
 #include "doctest.h"
 
+#include <cfloat>
+
 #include "ui/time_grid.h"
 
 using namespace edifon::ui;
@@ -156,4 +158,14 @@ TEST_CASE("the snapper snaps to steps, to bars, or not at all") {
     Snapper none;
     CHECK(none.nearest(250.6) == 251);
     CHECK(none.stepAt(0.0) == 0);
+}
+
+TEST_CASE("time grid: a mouse that is nowhere gives a tick and a key that can be counted with") {
+    edifon::ui::TimeAxis time;
+    time.pxPerTick = 0.001;
+    CHECK(time.tickAt(-FLT_MAX) == doctest::Approx(-1.0e9));
+    edifon::ui::KeyAxis keys;
+    CHECK(keys.keyAt(-FLT_MAX) > 128);
+    CHECK(keys.keyAt(FLT_MAX) < 0);
+    CHECK(keys.keyAt(FLT_MAX) > -1000000);
 }

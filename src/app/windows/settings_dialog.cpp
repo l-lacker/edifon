@@ -11,6 +11,7 @@
 #include "app/windows/settings/test_tone.h"
 #include "audio/midi_in.h"
 #include "audio/output.h"
+#include "engine/locate.h"
 #include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -61,6 +62,7 @@ struct DialogState {
     std::vector<audio::MidiDevice> midiDevices;
     std::vector<engine::setup::EngineState> engines;  // read when the Engines page is first shown
     bool enginesRead = false;
+    bool canRun = true;  // Wine is there, where it is needed
     std::string toneError;
 };
 
@@ -188,7 +190,7 @@ void soundPage(float controlsX) {
     ImGui::SetNextItemWidth(comboW);
     if (ImGui::BeginCombo("##device", deviceName(g.audioDevice).c_str())) {
         if (ImGui::Selectable(TR("System default"), g.audioDevice.empty())) g.audioDevice.clear();
-        hint(TR("Play through the device Windows uses for sound"));
+        hint(TR("Play through the device the system uses for sound"));
         for (const audio::DeviceInfo& d : g.devices) {
             ImGui::PushID(d.id.c_str());
             if (ImGui::Selectable(d.name.c_str(), d.id == g.audioDevice)) g.audioDevice = d.id;
@@ -327,18 +329,18 @@ void lookPage(float controlsX) {
     rowCaption(TR("Font"), controlsX);
     const float h = t.rowHeight;
     bool segoe = g.look.font == FontId::Segoe;
-    if (toggleButton("Segoe UI", &segoe, ImVec2(0, h)) && g.look.font != FontId::Segoe) {
+    if (toggleButton(fontName(FontId::Segoe), &segoe, ImVec2(0, h)) && g.look.font != FontId::Segoe) {
         g.look.font = FontId::Segoe;
         requestLook(g.look);
     }
-    hint(TR("The font of Windows Vista and later"));
+    hint(fontHint(FontId::Segoe));
     ImGui::SameLine(0, 0);
     bool tahoma = g.look.font == FontId::Tahoma;
-    if (toggleButton("Tahoma", &tahoma, ImVec2(0, h)) && g.look.font != FontId::Tahoma) {
+    if (toggleButton(fontName(FontId::Tahoma), &tahoma, ImVec2(0, h)) && g.look.font != FontId::Tahoma) {
         g.look.font = FontId::Tahoma;
         requestLook(g.look);
     }
-    hint(TR("The font of Windows XP, a little smaller"));
+    hint(fontHint(FontId::Tahoma));
 
     rowCaption(TR("Size"), controlsX);
     const int percentNow = (int)(g.look.userScale * 100.0f + 0.5f);
@@ -352,7 +354,7 @@ void lookPage(float controlsX) {
             g.look.userScale = (float)p / 100.0f;
             requestLook(g.look);
         }
-        hint(TR("Makes everything larger or smaller, on top of the size Windows sets"));
+        hint(TR("Makes everything larger or smaller, on top of the size the system sets"));
     }
 
     rowCaption(TR("Language"), controlsX);
@@ -467,9 +469,7 @@ void foldersPage(float controlsX) {
 
 // --- Ringtones ----------------------------------------------------------------------------------------------------
 
-std::string edifonExe() {
-    return platform::join(platform::exeDirectory(), "edifon.exe");
-}
+std::string edifonExe() { return platform::programPath("edifon"); }
 
 void ringtonesPage(float controlsX) {
     const Theme& t = theme();
@@ -494,8 +494,8 @@ void ringtonesPage(float controlsX) {
     ImGui::Dummy(ImVec2(0, px(10.0f)));
     section(TR("Opening files"));
     const bool registered = platform::fileTypesRegistered(edifonExe());
-    wrappedDim(registered ? TR("Double-clicking a ringtone (.mmf) or a project (.edifon) in Windows opens it in Edifon.")
-                          : TR("Windows does not open ringtones (.mmf) and projects (.edifon) in Edifon yet."));
+    wrappedDim(registered ? TR("Double-clicking a ringtone (.mmf) or a project (.edifon) opens it in Edifon.")
+                          : TR("Ringtones (.mmf) and projects (.edifon) do not open in Edifon yet."));
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     if (!registered) {
         if (iconTextButton(TR("Open ringtones with Edifon"), Icon::Note, ImVec2(0, h + px(2.0f)))) {
@@ -526,9 +526,11 @@ void enginesPage(float) {
     const Theme& t = theme();
     if (!g.enginesRead) {
         g.engines = engine::setup::state();
+        g.canRun = engine::hostCanRun();
         g.enginesRead = true;
     }
     wrappedDim(TR("The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so what you hear is what a phone plays. They are Yamaha's files, not part of Edifon, and live in a folder of their own."));
+    if (!g.canRun) wrappedDim(TR("Wine is not installed here. The engines are Windows programs and need it to run; everything but the sound works without it."));
     for (const engine::setup::EngineState& e : g.engines) {
         ImGui::Dummy(ImVec2(0, px(6.0f)));
         section(e.engine == "ma7" ? TR("Engine for MA-7") : TR("Engine for MA-1 to MA-5"));

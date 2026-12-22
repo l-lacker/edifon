@@ -70,6 +70,7 @@ enum class FontId { Segoe, Tahoma };
 const int kThemeCount = 5;
 const char* themeName(ThemeId id);   // English, for the menu
 const char* fontName(FontId id);
+const char* fontHint(FontId id);
 
 struct Look {
     ThemeId theme = ThemeId::Slate;
@@ -82,6 +83,8 @@ void requestLook(const Look& look);
 // Call between frames with the display's scale. Builds fonts and style when a look was requested or the display
 // scale changed; returns true when it did.
 bool applyPendingLook(float displayScale);
+// The fonts of the look in force, for the atlas of another Dear ImGui context: theme().f names those afterwards.
+void reloadFonts();
 
 // Pixels at 100 % to pixels now, rounded to whole pixels (never less than 1 for a positive input).
 float px(float at100);

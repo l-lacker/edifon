@@ -1,6 +1,7 @@
 // The render job's real sound source: an engine host of its own, driven the way edifon-cli's render command does.
 #include "app/windows/export/export_job.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "engine/client.h"
@@ -34,7 +35,7 @@ public:
         std::string why;
         // the first start of a host checks the DLLs and may be slow on a busy or cold machine: wait longer than the player does
         engine::ClientOptions options;
-        options.startTimeoutMs = 60000;
+        options.startTimeoutMs = std::max(options.startTimeoutMs, 60000u);
         if (!client_.start(tune.chip, options, &why)) {
             error->failure = Failure::EngineStart;
             error->detail = why;

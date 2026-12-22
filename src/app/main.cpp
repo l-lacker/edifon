@@ -1,44 +1,6 @@
 // Edifon: program entry, the main window, the Direct3D 9 device and the frame loop.
 //
-// Command line: edifon.exe [file] opens a ringtone, a MIDI file or a project.
-// For development and automated checks:
-//   --shot <file.png>   draw a few frames, save the picture of the window's contents, quit
-//   --frames <n>        how many frames to draw before the shot (default 8)
-//   --size <w>x<h>      client size of the window in pixels
-//   --scale <s>         total interface scale (instead of the display's scale times the user's setting)
-//   --mouse <x>,<y>     pretend the mouse is at this client position (to look at hover states)
-//   --script <file>     feed recorded input and take pictures, one command a line: "<frame> <command> ..."
-//                         move x y | down [button] | up [button] | click [button] | dblclick | wheel dy
-//                         key <name> down|up | press <name> | text <utf-8 text> | shot <file.png> | quit
-//                         click-item <label> | rclick-item <label> | dblclick-item <label> | move-item <label>:
-//                         the mouse goes to the control with that label or id, from the frame drawn last
-//                         (ui/script_items.h: "Export...", "play", "Settings...@2"); one not found is named on
-//                         standard error and the line is skipped; dump-items <file.txt> writes every label found;
-//                         titlebar: a press on the window's own title bar; titlebar-dblclick: a double click there
-//                         move-in <fx> <fy> <label> goes to a point inside the item (0 0 its top left, 1 1 its
-//                         bottom right), for a drag in a grid or a wave
-//                       (key names: a-z, 0-9, f1-f12, space, enter, escape, tab, delete, backspace, left, right, up,
-//                       down, home, end, ctrl, shift, alt)
-//   --software          draw with the software renderer (src/app/soft_render.h) instead of Direct3D; the program also
-//                       falls back to it by itself when Direct3D cannot start
-//   --compare-renderers <folder>  with --shot on a display: save the frame drawn by Direct3D and by the software
-//                       renderer in the folder (direct3d.png, software.png) and print how far they differ
-//   --hidden            do not show the window
-//   --gallery           open the control gallery
-//   --demo              start with the demo tune open
-//   --theme <name>      slate, carbon, graphite, olive or silver
-//   --font <name>       segoe or tahoma
-//   --lang <code>       en or ru
-//   --uiscale <s>       the user's interface scale (1 = 100 %)
-//   --windows <list>    show only these windows and dialogs, comma separated (browser, channels, pianoroll,
-//                       playlist, voice, song, events, problems, inspector, help, gallery, about, settings, export,
-//                       speech, samples, pictures, batch, enginesetup, tempo, history, stats, tunetools,
-//                       patternize)
-//   --new               start with an empty tune open (to look at empty states)
-//   --layout <file>     keep the window layout in this file also in a hidden or scripted run (to test it)
-//   --idle-test <s>     run normally for s seconds without input, then write the frames drawn to standard error
-//                       and quit (to measure what keeps the program awake)
-//   --new-instance      run as a second copy instead of handing the file to the copy that already runs
+// The command line is described in run_options.h.
 //
 // One running copy: a normal start claims a named mutex. When another copy holds it, the file of the command line
 // (or nothing, which only brings that copy to the front) goes to its window with WM_COPYDATA and this copy ends;
@@ -58,6 +20,8 @@
 
 #include "app/files.h"
 #include "app/recovery.h"
+#include "app/run_options.h"
+#include "app/script_run.h"
 #include "core/version.h"
 #include "app/settings.h"
 #include "app/shell.h"
@@ -65,7 +29,9 @@
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
+#include "platform/arguments.h"
 #include "platform/crash.h"
+#include "platform/file.h"
 #include "platform/stall.h"
 #include "platform/dialogs.h"
 #include "platform/instance.h"
@@ -77,35 +43,9 @@
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#define STBIW_WINDOWS_UTF8
-#include "stb_image_write.h"
-
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace {
-
-struct Options {
-    std::wstring shotPath;
-    int frames = 8;
-    int width = 0, height = 0;
-    float scale = 0.0f;
-    bool haveMouse = false;
-    float mouseX = 0, mouseY = 0;
-    bool hidden = false;
-    bool gallery = false;
-    bool demo = false;
-    std::wstring theme, font, language, script;
-    std::wstring openPath;  // a file named on the command line: opened at start
-    float userScale = 1.0f;
-    std::wstring windows;
-    bool newTune = false;
-    double idleSeconds = 0.0;
-    std::wstring layoutFile;
-    bool newInstance = false;
-    bool software = false;
-    std::wstring compareDir;
-};
 
 IDirect3D9* g_d3d = nullptr;
 IDirect3DDevice9* g_device = nullptr;
@@ -128,193 +68,6 @@ const UINT_PTR kModalTimer = 1;
 bool g_inFrame = false;               // a frame is being drawn: a window message it causes must not start another
 std::function<void()> g_modalFrame;   // draws one frame from inside Windows' own message loops
 bool g_closeRequested = false;  // the user asked to close the window: the shell decides (unsaved changes)
-
-Options parseOptions() {
-    Options o;
-    int argc = 0;
-    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    for (int i = 1; argv != nullptr && i < argc; i++) {
-        const std::wstring a = argv[i];
-        const bool more = i + 1 < argc;
-        if (a == L"--shot" && more) o.shotPath = argv[++i];
-        else if (a == L"--frames" && more) o.frames = _wtoi(argv[++i]);
-        else if (a == L"--size" && more) swscanf(argv[++i], L"%dx%d", &o.width, &o.height);
-        else if (a == L"--scale" && more) o.scale = (float)_wtof(argv[++i]);
-        else if (a == L"--mouse" && more) o.haveMouse = swscanf(argv[++i], L"%f,%f", &o.mouseX, &o.mouseY) == 2;
-        else if (a == L"--hidden") o.hidden = true;
-        else if (a == L"--gallery") o.gallery = true;
-        else if (a == L"--demo") o.demo = true;
-        else if (a == L"--theme" && more) o.theme = argv[++i];
-        else if (a == L"--font" && more) o.font = argv[++i];
-        else if (a == L"--lang" && more) o.language = argv[++i];
-        else if (a == L"--script" && more) o.script = argv[++i];
-        else if (!a.empty() && a[0] != L'-') o.openPath = a;
-        else if (a == L"--uiscale" && more) o.userScale = (float)_wtof(argv[++i]);
-        else if (a == L"--windows" && more) o.windows = argv[++i];
-        else if (a == L"--new") o.newTune = true;
-        else if (a == L"--layout" && more) o.layoutFile = argv[++i];
-        else if (a == L"--idle-test" && more) o.idleSeconds = _wtof(argv[++i]);
-        else if (a == L"--new-instance") o.newInstance = true;
-        else if (a == L"--software") o.software = true;
-        else if (a == L"--compare-renderers" && more) o.compareDir = argv[++i];
-    }
-    if (argv != nullptr) LocalFree(argv);
-    return o;
-}
-
-// --- recorded input ---------------------------------------------------------------------------------------------
-
-struct ScriptLine {
-    int frame = 0;
-    std::string command;
-    std::vector<std::string> args;
-    std::string rest;  // everything after the command, for "text" and "shot"
-};
-
-std::vector<ScriptLine> loadScript(const std::wstring& path) {
-    std::vector<ScriptLine> lines;
-    FILE* f = _wfopen(path.c_str(), L"rb");
-    if (f == nullptr) return lines;
-    char buf[1024];
-    while (std::fgets(buf, sizeof buf, f) != nullptr) {
-        std::string line(buf);
-        while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        ScriptLine s;
-        std::size_t pos = 0;
-        auto word = [&]() {
-            while (pos < line.size() && line[pos] == ' ') pos++;
-            const std::size_t start = pos;
-            while (pos < line.size() && line[pos] != ' ') pos++;
-            return line.substr(start, pos - start);
-        };
-        s.frame = std::atoi(word().c_str());
-        s.command = word();
-        while (pos < line.size() && line[pos] == ' ') pos++;
-        s.rest = line.substr(pos);
-        for (;;) {
-            const std::string w = word();
-            if (w.empty()) break;
-            s.args.push_back(w);
-        }
-        lines.push_back(s);
-    }
-    std::fclose(f);
-    return lines;
-}
-
-ImGuiKey keyByName(const std::string& n) {
-    if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return (ImGuiKey)(ImGuiKey_A + (n[0] - 'a'));
-    if (n.size() == 1 && n[0] >= '0' && n[0] <= '9') return (ImGuiKey)(ImGuiKey_0 + (n[0] - '0'));
-    if (n.size() >= 2 && n[0] == 'f' && n[1] >= '1' && n[1] <= '9') {
-        const int k = std::atoi(n.c_str() + 1);
-        if (k >= 1 && k <= 12) return (ImGuiKey)(ImGuiKey_F1 + (k - 1));
-    }
-    struct Named { const char* name; ImGuiKey key; };
-    static const Named named[] = {
-        {"space", ImGuiKey_Space}, {"enter", ImGuiKey_Enter}, {"escape", ImGuiKey_Escape}, {"tab", ImGuiKey_Tab},
-        {"delete", ImGuiKey_Delete}, {"backspace", ImGuiKey_Backspace}, {"left", ImGuiKey_LeftArrow}, {"right", ImGuiKey_RightArrow},
-        {"up", ImGuiKey_UpArrow}, {"down", ImGuiKey_DownArrow}, {"home", ImGuiKey_Home}, {"end", ImGuiKey_End},
-        {"ctrl", ImGuiMod_Ctrl}, {"shift", ImGuiMod_Shift}, {"alt", ImGuiMod_Alt},
-    };
-    for (const Named& k : named)
-        if (n == k.name) return k.key;
-    return ImGuiKey_None;
-}
-
-struct ScriptState {
-    std::vector<ScriptLine> lines;
-    std::size_t next = 0;
-    std::vector<std::pair<int, ImGuiKey>> releaseKeys;   // frame, key
-    std::vector<std::pair<int, int>> releaseButtons;     // frame, button
-    std::vector<std::pair<int, int>> pressButtons;       // frame, button (second click of a double click)
-    std::vector<std::string> shots;                      // pictures to save after this frame is drawn
-    bool quit = false;
-    bool active = false;
-    float mouseX = -1, mouseY = -1;
-};
-
-void scriptFrame(ScriptState& st, int frame, ImGuiIO& io) {
-    st.shots.clear();
-    for (std::size_t i = 0; i < st.releaseKeys.size();) {
-        if (st.releaseKeys[i].first <= frame) { io.AddKeyEvent(st.releaseKeys[i].second, false); st.releaseKeys.erase(st.releaseKeys.begin() + (long)i); }
-        else i++;
-    }
-    for (std::size_t i = 0; i < st.releaseButtons.size();) {
-        if (st.releaseButtons[i].first <= frame) { io.AddMouseButtonEvent(st.releaseButtons[i].second, false); st.releaseButtons.erase(st.releaseButtons.begin() + (long)i); }
-        else i++;
-    }
-    for (std::size_t i = 0; i < st.pressButtons.size();) {
-        if (st.pressButtons[i].first <= frame) { io.AddMouseButtonEvent(st.pressButtons[i].second, true); st.pressButtons.erase(st.pressButtons.begin() + (long)i); }
-        else i++;
-    }
-    while (st.next < st.lines.size() && st.lines[st.next].frame <= frame) {
-        const ScriptLine& l = st.lines[st.next++];
-        const int button = !l.args.empty() && l.command != "wheel" ? std::atoi(l.args[0].c_str()) : 0;
-        if (l.command == "move" && l.args.size() >= 2) {
-            st.mouseX = (float)std::atof(l.args[0].c_str());
-            st.mouseY = (float)std::atof(l.args[1].c_str());
-            io.AddMousePosEvent(st.mouseX, st.mouseY);
-        } else if (l.command == "down") io.AddMouseButtonEvent(button, true);
-        else if (l.command == "up") io.AddMouseButtonEvent(button, false);
-        else if (l.command == "click") {
-            io.AddMouseButtonEvent(button, true);
-            st.releaseButtons.push_back(std::make_pair(frame + 1, button));
-        } else if (l.command == "dblclick") {
-            io.AddMouseButtonEvent(0, true);
-            st.releaseButtons.push_back(std::make_pair(frame + 1, 0));
-            st.pressButtons.push_back(std::make_pair(frame + 2, 0));
-            st.releaseButtons.push_back(std::make_pair(frame + 3, 0));
-        } else if (l.command == "wheel" && !l.args.empty()) io.AddMouseWheelEvent(0.0f, (float)std::atof(l.args[0].c_str()));
-        else if (l.command == "key" && l.args.size() >= 2) io.AddKeyEvent(keyByName(l.args[0]), l.args[1] == "down");
-        else if (l.command == "press" && !l.args.empty()) {
-            const ImGuiKey k = keyByName(l.args[0]);
-            io.AddKeyEvent(k, true);
-            st.releaseKeys.push_back(std::make_pair(frame + 1, k));
-        } else if (l.command == "text") io.AddInputCharactersUTF8(l.rest.c_str());
-        else if (l.command == "titlebar") SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-        else if (l.command == "titlebar-dblclick") {
-            SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-            SendMessageW(g_hwnd, WM_SYSCOMMAND, IsZoomed(g_hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
-        } else if (l.command == "shot") st.shots.push_back(l.rest);
-        else if (l.command == "dump-items") edifon::ui::dumpScriptItems(l.rest);
-        else if (l.command == "move-in" && l.args.size() >= 3) {
-            // move-in <fx> <fy> <label>: a point inside the item, for a drag in a grid or a wave
-            const std::size_t a = l.rest.find(' '), b = a == std::string::npos ? a : l.rest.find(' ', a + 1);
-            ImVec2 p;
-            if (b != std::string::npos && edifon::ui::findScriptItemAt(l.rest.substr(b + 1), (float)std::atof(l.args[0].c_str()), (float)std::atof(l.args[1].c_str()), &p)) {
-                st.mouseX = p.x;
-                st.mouseY = p.y;
-                io.AddMousePosEvent(p.x, p.y);
-            } else {
-                std::fprintf(stderr, "script: frame %d: no item \"%s\"\n", frame, l.rest.c_str());
-            }
-        }
-        else if (l.command == "click-item" || l.command == "rclick-item" || l.command == "dblclick-item" || l.command == "move-item") {
-            ImVec2 c;
-            if (!edifon::ui::findScriptItem(l.rest, &c)) {
-                std::fprintf(stderr, "script: frame %d: no item \"%s\"\n", frame, l.rest.c_str());
-                continue;
-            }
-            st.mouseX = c.x;
-            st.mouseY = c.y;
-            io.AddMousePosEvent(c.x, c.y);
-            // the mouse arrives in this frame and the button goes down in the next, as a hand does: the control is
-            // hovered before it is pressed
-            const int b = l.command == "rclick-item" ? 1 : 0;
-            if (l.command == "click-item" || l.command == "rclick-item") {
-                st.pressButtons.push_back(std::make_pair(frame + 1, b));
-                st.releaseButtons.push_back(std::make_pair(frame + 2, b));
-            } else if (l.command == "dblclick-item") {
-                st.pressButtons.push_back(std::make_pair(frame + 1, 0));
-                st.releaseButtons.push_back(std::make_pair(frame + 2, 0));
-                st.pressButtons.push_back(std::make_pair(frame + 3, 0));
-                st.releaseButtons.push_back(std::make_pair(frame + 4, 0));
-            }
-        }
-        else if (l.command == "quit") st.quit = true;
-    }
-}
 
 // The last CreateDevice result, for the message when the device cannot be made.
 HRESULT g_createResult = S_OK;
@@ -468,21 +221,17 @@ bool readBackBuffer(std::vector<unsigned char>* rgb, int* width, int* height) {
     return ok;
 }
 
-bool writePng(const std::wstring& path, const std::vector<unsigned char>& rgb, int width, int height) {
-    return width > 0 && height > 0 && stbi_write_png(edifon::platform::narrow(path).c_str(), width, height, 3, rgb.data(), width * 3) != 0;
-}
-
 // Saves what was just drawn as a PNG: the back buffer, or the software renderer's picture.
-bool saveBackBuffer(const std::wstring& path) {
-    if (g_useSoft) return writePng(path, g_soft.rgb(), g_soft.width(), g_soft.height());
+bool saveBackBuffer(const std::string& path) {
+    if (g_useSoft) return edifon::app::writePng(path, g_soft.rgb(), g_soft.width(), g_soft.height());
     std::vector<unsigned char> rgb;
     int w = 0, h = 0;
-    return readBackBuffer(&rgb, &w, &h) && writePng(path, rgb, w, h);
+    return readBackBuffer(&rgb, &w, &h) && edifon::app::writePng(path, rgb, w, h);
 }
 
 // Draws the frame again with the software renderer beside the Direct3D picture just drawn, saves both in the folder
 // and says how far they are apart, per colour channel.
-void compareRenderers(const std::wstring& folder, ImDrawData* data, const ImVec4& clear) {
+void compareRenderers(const std::string& folder, ImDrawData* data, const ImVec4& clear) {
     std::vector<unsigned char> direct;
     int w = 0, h = 0;
     if (!readBackBuffer(&direct, &w, &h)) {
@@ -493,9 +242,10 @@ void compareRenderers(const std::wstring& folder, ImDrawData* data, const ImVec4
     g_soft.clear((std::uint8_t)(clear.x * 255.0f), (std::uint8_t)(clear.y * 255.0f), (std::uint8_t)(clear.z * 255.0f));
     g_soft.draw(data);
     const std::vector<unsigned char> soft = g_soft.rgb();
-    CreateDirectoryW(folder.c_str(), nullptr);
-    writePng(folder + L"\\direct3d.png", direct, w, h);
-    writePng(folder + L"\\software.png", soft, w, h);
+    std::string error;
+    edifon::platform::makeDirs(folder, &error);  // what fails shows as the pictures that cannot be written
+    edifon::app::writePng(edifon::platform::join(folder, "direct3d.png"), direct, w, h);
+    edifon::app::writePng(edifon::platform::join(folder, "software.png"), soft, w, h);
     long long sum[3] = {0, 0, 0};
     int worst[3] = {0, 0, 0};
     const size_t pixels = (size_t)w * (size_t)h;
@@ -593,6 +343,14 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_windowActive = wParam != FALSE;
             g_wakeFrames = 3;
             return DefWindowProcW(hwnd, msg, wParam, -1);  // -1: do not repaint a frame that is not there
+        case WM_SETTEXT: {
+            // without themes the system draws its own title bar over the window here, unless it takes it for hidden
+            const LONG style = GetWindowLongW(hwnd, GWL_STYLE);
+            if ((style & WS_VISIBLE) != 0) SetWindowLongW(hwnd, GWL_STYLE, style & ~WS_VISIBLE);
+            const LRESULT r = DefWindowProcW(hwnd, msg, wParam, lParam);
+            if ((style & WS_VISIBLE) != 0) SetWindowLongW(hwnd, GWL_STYLE, style);
+            return r;
+        }
         case WM_NCLBUTTONDOWN:
             if (wParam == HTCAPTION) g_captionClicked = true;
             break;
@@ -685,6 +443,27 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+// The Dear ImGui key the Win32 backend reports for a virtual key, for the keys the typing keyboard uses.
+ImGuiKey imguiKeyOf(UINT vk) {
+    if (vk >= 'A' && vk <= 'Z') return (ImGuiKey)(ImGuiKey_A + (int)(vk - 'A'));
+    if (vk >= '0' && vk <= '9') return (ImGuiKey)(ImGuiKey_0 + (int)(vk - '0'));
+    switch (vk) {
+        case VK_OEM_COMMA: return ImGuiKey_Comma;
+        case VK_OEM_PERIOD: return ImGuiKey_Period;
+        case VK_OEM_2: return ImGuiKey_Slash;
+        case VK_OEM_1: return ImGuiKey_Semicolon;
+        case VK_OEM_7: return ImGuiKey_Apostrophe;
+        case VK_OEM_4: return ImGuiKey_LeftBracket;
+        case VK_OEM_6: return ImGuiKey_RightBracket;
+        case VK_OEM_MINUS: return ImGuiKey_Minus;
+        case VK_OEM_PLUS: return ImGuiKey_Equal;
+        case VK_OEM_5: return ImGuiKey_Backslash;
+        case VK_OEM_3: return ImGuiKey_GraveAccent;
+        case VK_OEM_102: return ImGuiKey_Oem102;
+        default: return ImGuiKey_None;
+    }
+}
+
 // Asks the desktop compositor (Vista and later) to keep the window's shadow although it has no frame of its own.
 void keepShadow(HWND hwnd) {
     struct Margins { int left, right, top, bottom; };
@@ -710,6 +489,12 @@ void frameSetCaption(float height, float dragLeft, float dragRight) {
 void frameMinimize() { ShowWindow(g_hwnd, SW_MINIMIZE); }
 void frameToggleMaximize() { ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
 void frameClose() { PostMessageW(g_hwnd, WM_CLOSE, 0, 0); }
+void frameSetTitle(const std::string& title) {
+    static std::string shown = "Edifon";
+    if (title == shown || g_hwnd == nullptr) return;
+    shown = title;
+    SetWindowTextW(g_hwnd, platform::widen(title).c_str());
+}
 bool frameIsMaximized() { return g_hwnd != nullptr && IsZoomed(g_hwnd) != FALSE; }
 bool frameIsActive() { return g_windowActive; }
 bool frameTakeCaptionClick() {
@@ -718,6 +503,8 @@ bool frameTakeCaptionClick() {
     return was;
 }
 void* frameNativeWindow() { return g_hwnd; }
+bool frameIsVisible() { return g_hwnd != nullptr && IsWindowVisible(g_hwnd) != FALSE; }
+int frameKeyAt(unsigned scanCode) { return (int)imguiKeyOf(MapVirtualKeyW(scanCode, 1 /* MAPVK_VSC_TO_VK */)); }
 bool frameTakeCloseRequest() {
     const bool was = g_closeRequested;
     g_closeRequested = false;
@@ -731,8 +518,16 @@ std::vector<std::string> frameTakeDroppedFiles() {
 
 }  // namespace edifon::app
 
+// A key pressed with Ctrl, Alt or Shift. What follows it waits for the next frame: when a frame takes long, the letting
+// go of Ctrl comes in the same batch, and the interface would see the letter without it and miss the shortcut.
+static bool chordPressed(const MSG& msg) {
+    if ((msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN) || (msg.lParam & (1L << 30)) != 0) return false;
+    if (msg.wParam == VK_CONTROL || msg.wParam == VK_SHIFT || msg.wParam == VK_MENU) return false;
+    return GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0;
+}
+
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
-    const Options options = parseOptions();
+    const edifon::app::RunOptions options = edifon::app::parseRunOptions(edifon::platform::programArguments(0, nullptr));
     const bool shot = !options.shotPath.empty();
     // A run that only takes pictures or plays back a script neither reads nor writes the user's settings.
     const bool automated = shot || !options.script.empty() || options.hidden;
@@ -751,7 +546,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (!automated && !options.newInstance && !singleCopy.claim("Local\\Edifon.Workstation")) {
         // Another copy runs: it opens the file. Should it not answer (still starting, or hung), this one runs.
         // The path is made whole here: the other copy has another current folder.
-        const std::string open = options.openPath.empty() ? std::string() : edifon::platform::absolutePath(edifon::platform::narrow(options.openPath));
+        const std::string open = options.openPath.empty() ? std::string() : edifon::platform::absolutePath(options.openPath);
         if (edifon::platform::forwardToInstance("EdifonMainWindow", open, 5000)) return 0;
     }
     edifon::app::Settings& settings = edifon::app::settings();
@@ -830,35 +625,26 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (g_useSoft) g_soft.init();
     else ImGui_ImplDX9_Init(g_device);
     // where the windows were docked, kept beside edifon.ini (not for pictures and scripts)
-    if (!options.layoutFile.empty()) edifon::app::shellLoadLayout(edifon::platform::narrow(options.layoutFile));
+    if (!options.layoutFile.empty()) edifon::app::shellLoadLayout(options.layoutFile);
     else if (!automated && !settingsFile.empty()) edifon::app::shellLoadLayout(edifon::platform::join(edifon::platform::dirName(settingsFile), "edifon-layout.ini"));
 
-    if (!options.language.empty()) settings.language = edifon::platform::narrow(options.language);
+    if (!options.language.empty()) settings.language = options.language;
     edifon::ui::setLanguage(settings.language.c_str());
-    edifon::ui::Look look = settings.look;
-    if (options.theme == L"carbon") look.theme = edifon::ui::ThemeId::Carbon;
-    else if (options.theme == L"graphite") look.theme = edifon::ui::ThemeId::Graphite;
-    else if (options.theme == L"olive") look.theme = edifon::ui::ThemeId::Olive;
-    else if (options.theme == L"silver") look.theme = edifon::ui::ThemeId::Silver;
-    if (options.font == L"tahoma") look.font = edifon::ui::FontId::Tahoma;
-    if (options.userScale > 0.0f && options.userScale != 1.0f) look.userScale = options.userScale;
-    edifon::ui::requestLook(look);
+    edifon::ui::requestLook(edifon::app::lookOf(options, settings.look));
     float scale = options.scale > 0.0f ? options.scale : ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
     edifon::ui::applyPendingLook(scale);
 
-    edifon::app::ShellOptions shell;
-    shell.showGallery = options.gallery;
-    shell.demoSong = options.demo;
-    shell.openPath = edifon::platform::narrow(options.openPath);
-    shell.windows = edifon::platform::narrow(options.windows);
-    shell.newTune = options.newTune;
-    shell.automated = automated;
+    const edifon::app::ShellOptions shell = edifon::app::shellOptionsOf(options, automated);
     const std::int64_t idleStart = edifon::platform::monotonicMicros();
     int idleFrames = 0;
 
-    ScriptState script;
+    edifon::app::ScriptState script;
+    script.titleBar = [hwnd](bool twice) {
+        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        if (twice) SendMessageW(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
+    };
     if (!options.script.empty()) {
-        script.lines = loadScript(options.script);
+        script.lines = edifon::app::loadScript(options.script);
         script.active = true;
         edifon::ui::scriptItemsEnable(true);
     }
@@ -898,7 +684,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         if (options.haveMouse) io.AddMousePosEvent(options.mouseX, options.mouseY);
         if (script.active) {
             edifon::ui::scriptItemsNewFrame();  // the items of the frame just drawn are the ones scripts find
-            scriptFrame(script, frame, io);
+            edifon::app::scriptFrame(script, frame, io);
         }
         if (!g_useSoft) ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
@@ -940,7 +726,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
                 if (compare) compareRenderers(options.compareDir, data, clear);
             }
         }
-        for (const std::string& name : script.shots) saveBackBuffer(edifon::platform::widen(name));
+        for (const std::string& name : script.shots) saveBackBuffer(name);
         if (script.quit) done = true;
         frame++;
         if (shot && frame >= options.frames) {
@@ -983,6 +769,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
             DispatchMessageW(&msg);
             if (msg.message == WM_QUIT) done = true;
             g_wakeFrames = 40;
+            if (chordPressed(msg)) break;
         }
         if (done) break;
 

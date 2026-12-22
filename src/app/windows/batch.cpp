@@ -807,7 +807,7 @@ void drawResults(State& s, float width, float height) {
         ImGui::BeginDisabled(folder.empty());
         if (iconTextButton(TR("Open the output folder"), Icon::Folder)) browser::showInExplorer(folder, true);
         ImGui::EndDisabled();
-        hint(TR("Show the folder with the finished files in Windows Explorer"));
+        hint(TR("Show the folder with the finished files in the system's own window"));
     }
     ImGui::EndChild();
 }

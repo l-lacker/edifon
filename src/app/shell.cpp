@@ -34,8 +34,6 @@
 #include <cstdlib>
 #include <cstdio>
 
-#include <windows.h>
-
 namespace edifon::app {
 
 using namespace edifon::ui;
@@ -408,8 +406,8 @@ void menuBar(App& a, bool* quit) {
         }
         if (ImGui::BeginMenu(TR("Font"))) {
             Look l = look();
-            if (ImGui::MenuItem("Segoe UI", nullptr, l.font == FontId::Segoe)) { l.font = FontId::Segoe; requestLook(l); }
-            if (ImGui::MenuItem("Tahoma", nullptr, l.font == FontId::Tahoma)) { l.font = FontId::Tahoma; requestLook(l); }
+            if (ImGui::MenuItem(fontName(FontId::Segoe), nullptr, l.font == FontId::Segoe)) { l.font = FontId::Segoe; requestLook(l); }
+            if (ImGui::MenuItem(fontName(FontId::Tahoma), nullptr, l.font == FontId::Tahoma)) { l.font = FontId::Tahoma; requestLook(l); }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu(TR("Language"))) {
@@ -476,6 +474,7 @@ void menuBar(App& a, bool* quit) {
         char title[200];
         if (a.haveDocument) std::snprintf(title, sizeof title, "%s%s - Edifon", a.doc.title().c_str(), a.doc.modified() ? " *" : "");
         else std::snprintf(title, sizeof title, "Edifon");
+        frameSetTitle(title);
         const float tw = ImGui::CalcTextSize(title).x;
         float tx = std::floor((barW - tw) * 0.5f);
         if (tx < menusEnd + px(12.0f)) tx = menusEnd + px(12.0f);
@@ -1074,7 +1073,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         }
         if (!options.openPath.empty()) openPath(a, options.openPath);
         // a hidden run is a scripted one: nobody listens, so nothing reaches a sound device
-        if (frameNativeWindow() == nullptr || !IsWindowVisible((HWND)frameNativeWindow())) a.player.setDeviceOverride("null:0");
+        if (!frameIsVisible()) a.player.setDeviceOverride("null:0");
         if (options.newTune) newTune(a);
         // the first start without an engine: the setup dialog offers to find them, once
         if (!options.automated && !settings().engineSetupOffered) {
@@ -1198,13 +1197,15 @@ bool shellFrame(const ShellOptions& options, double seconds) {
         else if (choice == StartChoice::SoundTune) attempt(a, After::SoundTune, askSoundPath());
         else if (choice == StartChoice::Batch) a.view.showBatch = true;
         else if (choice == StartChoice::Recent) attempt(a, After::Open, recentPath);
-        // the tools that need no tune float over the start page
+        // The tools that need no tune float over the start page, as windows of their own: the ones beside a tune keep
+        // the places they are docked at. Those places stay only while Dear ImGui sees their dock space every frame.
+        if (ImGuiDockNode* dock = ImGui::DockBuilderGetNode(ImGui::GetID("EdifonWorkspace"))) dock->LastFrameAlive = ImGui::GetFrameCount();
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (a.view.showBrowser) {
             ImGui::SetNextWindowPos(vp->WorkPos + ImVec2(px(8.0f), px(8.0f)), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSize(ImVec2(px(300.0f), std::max(px(200.0f), vp->WorkSize.y - px(16.0f))), ImGuiCond_FirstUseEver);
             // never down over the status bar: at the very first frame the work area did not leave room for it yet
-            const ImGuiWindow* placed = ImGui::FindWindowByName("###browser");
+            const ImGuiWindow* placed = ImGui::FindWindowByName("###startbrowser");
             const float top = placed != nullptr ? std::max(vp->WorkPos.y, placed->Pos.y) : vp->WorkPos.y + px(8.0f);
             ImGui::SetNextWindowSizeConstraints(ImVec2(px(160.0f), px(120.0f)), ImVec2(FLT_MAX, std::max(px(120.0f), vp->WorkPos.y + vp->WorkSize.y - px(8.0f) - top)));
             browserWindow(a, &a.view.showBrowser);

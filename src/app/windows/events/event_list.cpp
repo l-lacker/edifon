@@ -207,8 +207,8 @@ std::string formatLength(const core::TimeMap& time, Tick at, Tick length, Transl
         const Tick g = gcd(rem, perBeat);
         char buf[64];
         if (perBeat / g > 16) std::snprintf(buf, sizeof buf, "%.3f", (double)length / (double)perBeat);  // 11/24 reads worse than 0.458
-        else if (whole > 0) std::snprintf(buf, sizeof buf, "%lld %lld/%lld", whole, rem / g, perBeat / g);
-        else std::snprintf(buf, sizeof buf, "%lld/%lld", rem / g, perBeat / g);
+        else if (whole > 0) std::snprintf(buf, sizeof buf, "%lld %lld/%lld", (long long)whole, (long long)(rem / g), (long long)(perBeat / g));
+        else std::snprintf(buf, sizeof buf, "%lld/%lld", (long long)(rem / g), (long long)(perBeat / g));
         fraction = buf;
     }
     const bool one = length < perBeat || (whole == 1 && rem == 0);

@@ -5,17 +5,6 @@
 #include "platform/path.h"
 
 namespace edifon::app::browser {
-namespace {
-
-std::string trimSeparator(const std::string& path) {
-    std::string p = path;
-    // keep "C:\" whole: only strip when something else precedes the separator
-    while (p.size() > 3 && (p.back() == '\\' || p.back() == '/')) p.pop_back();
-    if (p.size() == 3 && p[1] == ':' && (p[2] == '/')) p[2] = '\\';
-    return p;
-}
-
-}  // namespace
 
 std::string placeName(const std::string& path) {
     const std::string base = platform::baseName(path);
@@ -60,7 +49,7 @@ void Tree::load(Node* folder) {
 void Tree::setPlaces(const std::vector<std::string>& paths) {
     std::vector<std::unique_ptr<Node>> next;
     for (const std::string& raw : paths) {
-        const std::string path = trimSeparator(platform::normalise(raw));
+        const std::string path = platform::withoutEndSeparator(platform::normalise(raw));
         if (path.empty()) continue;
         std::unique_ptr<Node> n;
         for (std::unique_ptr<Node>& o : places_)

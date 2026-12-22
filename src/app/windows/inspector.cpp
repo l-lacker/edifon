@@ -1201,7 +1201,7 @@ void inspectorWindow(App& app, bool* open) {
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowSize(ImVec2(std::min(px(1080.0f), vp->WorkSize.x - px(40.0f)), std::min(px(780.0f), vp->WorkSize.y - px(40.0f))), ImGuiCond_FirstUseEver);
-    if (beginWindow(WindowTitle("Inspector", "inspector"), open, ImGuiWindowFlags_NoNavInputs)) {
+    if (beginWindow(WindowTitle("Inspector", app.haveDocument ? "inspector" : "startinspector"), open, ImGuiWindowFlags_NoNavInputs)) {
         s.drawnFrame = ImGui::GetFrameCount();
         s.winPos = ImGui::GetWindowPos();
         s.winSize = ImGui::GetWindowSize();

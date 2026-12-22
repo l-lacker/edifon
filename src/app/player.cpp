@@ -1,7 +1,9 @@
 // The player. See player.h for the threads and docs/dev/player.md for how it all fits.
 #include "app/player.h"
 
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -37,7 +39,9 @@ double nowMs() { return (double)platform::monotonicMicros() / 1000.0; }
 // Things worth knowing that are not worth a box: written once each to the debugger's output and standard error.
 void note(const std::string& text) {
     const std::string line = "player: " + text + "\n";
+#if defined(_WIN32)
     OutputDebugStringA(line.c_str());
+#endif
     std::fputs(line.c_str(), stderr);
 }
 
@@ -641,7 +645,7 @@ engine::Client* Player::Impl::ensureHost(int chip, int slot) {
             p.title = format(TR("The %s engine is missing, so Edifon cannot play this tune."), name);
             p.text = format(TR("Edifon plays through Yamaha's own emulator, the files %s and %s."), dll.c_str(), middleware.c_str()) + " " +
                      TR("They come with Yamaha's authoring tools; Find them looks for them on this computer and copies them where Edifon needs them.");
-            p.details = details + "\nfolder: engines\\" + folder;
+            p.details = details + "\nfolder: engines/" + folder;
             p.actionLabel = TR("Find them...");
             p.action = [] { openEngineSetup(); };
             return p;
@@ -1416,21 +1420,28 @@ bool Player::Impl::engineReady(engine::Chip chip) {
     std::string searched;
     const bool host = platform::fileExists(engine::hostExecutable());
     const bool dlls = !engine::findEngineFolder(chip, &searched).empty();
-    if (host && dlls) return true;
+    const bool runs = engine::hostCanRun(host && dlls ? &searched : nullptr);
+    if (host && dlls && runs) return true;
     app::Problem p;
     std::string key;
     if (!host) {
         key = "host";
         p.title = TR("Edifon cannot play: the program edifon-engine.exe is missing.");
-        p.text = TR("It belongs in the same folder as edifon.exe. Copy the whole folder of the program again.");
+        p.text = TR("It belongs in the same folder as Edifon itself. Copy the whole folder of the program again.");
         p.details = engine::hostExecutable();
+    } else if (!runs && dlls) {
+        key = "wine";
+        p.title = TR("Edifon cannot play: Wine is not installed.");
+        p.text = TR("The sound engines are Windows programs, and Wine runs them here. Install Wine with the system's own program for "
+                    "installing software, then press Play again. Everything but the sound works without it.");
+        p.details = "searched: " + searched;
     } else {
         const char* name = chip == engine::Chip::Ma7 ? "MA-7" : "MA-5";
         key = std::string("engine-") + name;
         p.title = format(TR("Edifon cannot play: the %s sound engine is missing."), name);
         p.text = TR("Edifon plays through Yamaha's own chip emulators, which do not come with it. Put M5_EmuHw.dll and M5_EmuSmw5.dll "
-                    "into the folder engines\\ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines\\ma7, both beside "
-                    "edifon.exe. Settings, Engines can set them up.");
+                    "into the folder engines/ma5, and M7_EmuHw.dll and M7_EmuSmw7.dll into the folder engines/ma7, both beside the "
+                    "program. Settings, Engines can set them up.");
         p.details = "searched: " + searched;
     }
     if (showOnce(key, p)) note(p.title + " (" + p.details + ")");
@@ -1895,7 +1906,7 @@ bool Player::canSpeak(std::string* why) const {
     const engine::Chip chip = song.target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5;
     if (engine::findEngineFolder(chip).empty()) {
         if (why != nullptr)
-            *why = format(TR("The %s engine is missing: put its files into the folder engines\\%s beside edifon.exe."),
+            *why = format(TR("The %s engine is missing: put its files into the folder engines/%s beside the program."),
                           chip == engine::Chip::Ma7 ? "MA-7" : "MA-5", engine::chipName(chip));
         return false;
     }

@@ -5,7 +5,7 @@ The Browser lists the folders where you keep your files, so that a ringtone or a
 
 # Adding folders
 
-At first no folder is shown. **Add a folder...** asks for a folder on your computer and lists its files here, in a tree that opens as you click it. **Use the Documents folder** adds your Documents folder, where many programs keep their work. Add as many folders as you like. Right-click a folder you added to read it again (**Refresh**), to **Show in Explorer**, to **Copy path**, or to **Remove from the list**. Nothing is ever deleted from the disk.
+At first no folder is shown. **Add a folder...** asks for a folder on your computer and lists its files here, in a tree that opens as you click it. **Use the Documents folder** adds your Documents folder, where many programs keep their work. Add as many folders as you like. Right-click a folder you added to read it again (**Refresh**), to **Show in folder**, to **Copy path**, or to **Remove from the list**. Nothing is ever deleted from the disk.
 
 # Finding and opening
 

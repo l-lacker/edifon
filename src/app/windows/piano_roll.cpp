@@ -543,7 +543,7 @@ void toolPanel(State& st, const Ctx& c) {
             if (choice(TR("Keep inside the chip's range"), pn.flag && known, known ? TR("Notes that would leave the keys the chip plays are moved back by octaves") : TR("The range of this chip is not known"))) pn.flag = !pn.flag;
             ImGui::EndDisabled();
             if (known) {
-                char a[8], b[8], text[64];
+                char a[16], b[16], text[64];
                 roll::keyName(lo, a, sizeof a);
                 roll::keyName(hi, b, sizeof b);
                 std::snprintf(text, sizeof text, TR("The chip plays %s to %s."), a, b);

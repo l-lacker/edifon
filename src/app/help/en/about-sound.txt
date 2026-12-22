@@ -1,7 +1,7 @@
 @title = About the sound
 @keywords = emulator, yamaha, reference, dll, engine, licence, sound, chip
 
-Edifon does not make the sound of the chips itself. It uses the emulators that Yamaha wrote for its own authoring tools, the **engines**, and loads them in a separate helper program, so that a damaged file cannot take the program down with it. Every note, every Play and every rendered WAV file goes through them. There are two: one for MA-1 to MA-5 and one for MA-7.
+Edifon does not make the sound of the chips itself. It uses the emulators that Yamaha wrote for its own authoring tools, the **engines**, and loads them in a separate helper program, so that a damaged file cannot take the program down with it. Every note of a ringtone, every Play and every rendered WAV file goes through them. There are two: one for MA-1 to MA-5 and one for MA-7.
 
 # Why Yamaha's emulators
 
@@ -10,6 +10,10 @@ The sound of an MA chip is not a matter of taste: a ringtone is written to sound
 # Where they come from
 
 The engines are DLL files from Yamaha's authoring tools. They are Yamaha's work. Edifon does not contain them and does not distribute them; you copy them from your own copy of the tools (see [[trouble-engines]]). Edifon's licence covers Edifon's own code only.
+
+# MIDI tunes
+
+A [[midi-tunes|MIDI tune]] has no chip to sound like, so Yamaha's emulators have no part in it. It is played by the free synthesizer FluidSynth, which is a part of Edifon, with a sound bank of recorded instruments: GeneralUser GS by S. Christian Collins, or any other you choose in [[settings]]. When the engine of a ringtone's chip is missing, the ringtone is played the same way. You hear its notes then, but not the sound of the phone.
 
 # What the emulator does and does not do
 

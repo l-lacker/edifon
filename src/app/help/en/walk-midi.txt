@@ -1,9 +1,9 @@
 @title = Turn a MIDI file into a ringtone
 @keywords = import, midi, convert, mmf, phone, fit
 
-A Standard MIDI File is a tune without a phone in mind. To make a ringtone from it you choose the chip of the phone and let Edifon fit the tune to that chip.
+A Standard MIDI File is a tune without a phone in mind. To play it, change it and save it as MIDI, just open it: see [[midi-tunes]]. To make a ringtone from it you choose the chip of the phone and let Edifon fit the tune to that chip.
 
-1. Choose **Turn a MIDI file into a ringtone...** on the start page, or **Import MIDI...** in the File menu. Pick the MIDI file. A window opens with the name of the file and how many notes and channels it has.
+1. Choose **Turn a MIDI file into a ringtone...** on the start page, or in the File menu. Pick the MIDI file. A window opens with the name of the file and how many notes and channels it has.
 2. At the left, choose the chip of the phone. For the MA-3 and the MA-5 also choose the mode (see [[words-chips]]). The MA-1 can be played and imported but cannot be chosen here yet.
 3. At the right the window lists what will change so that the tune plays on that chip, by kind, with counts and places. If nothing needs to change it says so. **Details** shows the choices Edifon makes as switches that you can turn off.
 4. Leave **Optimise for the chip** on for a heavy tune: Edifon keeps the melody, the bass and the beat and leaves out what is hardly heard, so that the phone keeps up. Off, only what the chip cannot play is changed. The same tool is in the Tools menu for a tune that is open; see [[tunetools]].

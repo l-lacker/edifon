@@ -1,11 +1,13 @@
 @title = Settings
-@keywords = sound device, buffer, midi keyboard, theme, font, size, language, folders, engines
+@keywords = sound device, buffer, sound bank, soundfont, reverb, chorus, volume, midi keyboard, theme, font, size, language, folders, engines
 
 Settings is in the Tools menu. It has five pages, chosen at the left; **Apply** keeps the changes and leaves the window open, **OK** keeps them and closes it, and **Cancel** puts everything back as it was. The look and the language change at once so that you can judge them, and Cancel returns them too.
 
 # Sound
 
 **Device** is the sound card or headphones Edifon plays through; System default uses the one Windows uses. **Buffer** is how much sound is prepared ahead of time: a short buffer answers the keys sooner, a long one keeps the sound clean on a busy computer. 40 ms suits most computers. **Play a test tone** plays a quiet tone for one second through the chosen device. **MIDI keyboard** lets you pick a keyboard connected to the computer, after Edifon has seen it; the notes you play on it sound on the selected channel. See [[trouble-keyboard]].
+
+**Instruments of MIDI tunes** is what MIDI tunes are heard with. **Sound bank** is a SoundFont (.sf2, .sf3) or a DLS file; the one that comes with Edifon is GeneralUser GS. **Volume** is how loud the instruments play, **Reverb** puts them into a room (off at first) and **Chorus** makes some of them fuller (on at first). See [[midi-tunes]].
 
 # Look
 
@@ -19,8 +21,8 @@ The same choices are in the View menu.
 
 # Ringtones
 
-**New tunes are written for** is the chip a tune you start with New is made for. The tune you have open keeps its chip, and any tune can change it later with the chip button; see [[chipchooser]]. Under **Opening files**, **Open ringtones with Edifon** makes a double-click on an .mmf ringtone or an .edifon project in Windows open it in Edifon. It is for you only, takes effect at once, and **Stop opening ringtones with Edifon** gives the files back to the program that opened them before.
+**New tunes are written for** is what a tune you start with New is made for: MIDI, for any player, or the chip of a phone. The tune you have open stays what it is, and any tune can change it later with the chip button; see [[chipchooser]]. Under **Opening files**, **Open ringtones with Edifon** makes a double-click on an .mmf ringtone or an .edifon project in Windows open it in Edifon. It is for you only, takes effect at once, and **Stop opening ringtones with Edifon** gives the files back to the program that opened them before.
 
 # Engines
 
-The engines are Yamaha's own emulators of the sound chips. Every note Edifon plays goes through them, so that what you hear is what a phone plays. They are Yamaha's files and are not part of Edifon. This page says, for MA-1 to MA-5 and for MA-7, whether the engine plays, which build it is and from which folder it is taken. **Find engines...** opens the dialog [[enginesetup|Set up the sound engines]], which looks for the engines and Yamaha's voice lists on your computer and copies them where Edifon reads them; **Look again** reads the files again after you copied them by hand. See [[trouble-engines]] and [[about-sound]].
+The engines are Yamaha's own emulators of the sound chips. Every note of a ringtone goes through them, so that what you hear is what a phone plays. They are Yamaha's files and are not part of Edifon. This page says, for MA-1 to MA-5 and for MA-7, whether the engine plays, which build it is and from which folder it is taken. **Find engines...** opens the dialog [[enginesetup|Set up the sound engines]], which looks for the engines and Yamaha's voice lists on your computer and copies them where Edifon reads them; **Look again** reads the files again after you copied them by hand. See [[trouble-engines]] and [[about-sound]].

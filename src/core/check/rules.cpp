@@ -918,6 +918,12 @@ void ruleMa2Chords(Context& c) {
 }  // namespace
 
 void runRules(Context& c) {
+    if (c.limits.chip == Chip::Midi) {  // no chip, no limits: only what is a slip in any tune
+        ruleOverlap(c);
+        ruleLength(c);
+        ruleMarkers(c);
+        return;
+    }
     ruleTimebase(c);
     ruleChannels(c);
     ruleRoleVoice(c);

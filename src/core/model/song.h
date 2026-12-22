@@ -18,14 +18,17 @@ namespace edifon::core {
 
 // --- the target -------------------------------------------------------------------------------------------------
 
-enum class Chip : std::uint8_t { MA1 = 1, MA2 = 2, MA3 = 3, MA5 = 5, MA7 = 7 };
+// Midi is no chip: a plain MIDI tune, written as a Standard MIDI File and played by the SoundFont synthesizer
+// (engine/synth_core.h). It has none of the chips' limits.
+enum class Chip : std::uint8_t { Midi = 0, MA1 = 1, MA2 = 2, MA3 = 3, MA5 = 5, MA7 = 7 };
 
-const char* chipName(Chip chip);  // "MA-3"
+const char* chipName(Chip chip);  // "MA-3", "MIDI"
 
 // What the song is written for: the chip generation and the choices that go with it. The limits that follow from
 // a target (channels, polyphony, wave memory) are answered by core/target, not stored here.
 struct Target {
     Chip chip = Chip::MA3;
+    // For a MIDI tune: how many ports of 16 channels it has beyond the first, 0..3.
     std::uint8_t fmMode = 0;        // MA-3 and MA-5: 0 = 16 FM voices of 2 or 4 operators, 1 = 32 of 2 operators, 2 = MA-5's 32 FM + 32 wave mode
     std::uint8_t timebaseMs = 4;    // length of one tick of the file's sequence: 4, 5, 10 or 20 ms
     bool compress = false;          // Mobile Standard: write the sequence Huffman-coded (format type 1)
@@ -37,6 +40,13 @@ struct Target {
         return chip == o.chip && fmMode == o.fmMode && timebaseMs == o.timebaseMs && compress == o.compress && phrase == o.phrase;
     }
     bool operator!=(const Target& o) const { return !(*this == o); }
+    bool isMidi() const { return chip == Chip::Midi; }
+    static Target midi(int ports = 1) {
+        Target t;
+        t.chip = Chip::Midi;
+        t.fmMode = (std::uint8_t)(ports < 1 ? 0 : (ports > 4 ? 3 : ports - 1));
+        return t;
+    }
 };
 
 // --- events -----------------------------------------------------------------------------------------------------
@@ -106,7 +116,10 @@ struct VoiceChange {
     VoiceRef voice;
 };
 
-// An event kept as bytes: a system exclusive message, or anything of a file that has no better home.
+// An event kept as bytes: a system exclusive message, or anything of a file that has no better home. In a MIDI tune the
+// first byte says what it is: F0 or F7 a system exclusive message as a file has it, FF a meta event (its type, then its
+// data), 80..EF one or more channel messages, each whole, for the channel the part belongs to (its number in the status
+// is not looked at): NRPNs and other parameters, whose messages must stay together, and key pressure.
 struct RawEvent {
     Tick tick = 0;
     std::vector<std::uint8_t> bytes;
@@ -206,6 +219,10 @@ struct Markers {
     MusicKey key;  // the key the tune is in, a help for drawing notes; not part of a ringtone
 };
 
+// What a MIDI tune asks the synthesizer to be, by the reset message at its start.
+enum class MidiSystem : std::uint8_t { None, Gm, Gs, Xg, Gm2 };
+const char* midiSystemName(MidiSystem system);  // "General MIDI", "" for None
+
 struct SourceFile;  // the file a song was imported from, kept for saving without loss (core/smaf)
 
 // graphics: what the handset's screen shows while the tune plays (core/gfx/gtr.h, the "GTR" chunk of a SMAF file)
@@ -226,6 +243,10 @@ struct Song {
     Markers markers;
     std::uint8_t masterVolume = 100;  // 0..127
     std::shared_ptr<const SourceFile> source;
+
+    // MIDI tunes only
+    MidiSystem midiSystem = MidiSystem::None;
+    std::shared_ptr<const std::vector<std::uint8_t>> soundBank;  // the instruments the file brought (DLS or SF2), or null
 
     // graphics: the graphics track, null when the tune shows nothing
     std::shared_ptr<const gfx::GtrTrack> graphics;

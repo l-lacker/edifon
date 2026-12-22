@@ -91,6 +91,10 @@ Plan defaultPlan(int newTuneChip) {
     if (chip != 2 && chip != 3 && chip != 5 && chip != 7) chip = 3;
     p.recipe.fitTarget = chips::retarget(core::Target(), (core::Chip)chip);
     p.recipe.readTarget = p.recipe.fitTarget;
+    if (newTuneChip == 0) {  // who works with MIDI tunes wants MIDI files
+        p.recipe.outputKind = core::FileKind::Midi;
+        p.fit = false;
+    }
     return p;
 }
 
@@ -105,7 +109,8 @@ core::Recipe toRecipe(const Plan& plan) {
     r.silence = plan.cut && plan.silence;
     r.fade = plan.cut && plan.fade;
     // a MIDI file is read for the chip it is then fitted to
-    if (r.fit) r.readTarget = r.fitTarget;
+    if (r.fit || r.outputKind == core::FileKind::Smaf) r.readTarget = r.fitTarget;
+    else r.readTarget = core::Target::midi();  // and stays what it is where no chip is asked for
     return r;
 }
 

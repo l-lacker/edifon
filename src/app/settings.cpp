@@ -2,6 +2,7 @@
 
 #include "app/later_file.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "core/ini.h"
@@ -67,11 +68,15 @@ void fill(core::Ini& ini, const Settings& s) {
     ini.set("files", "folder", s.lastFolder);
     ini.set("files", "projects", s.projectFolder);
     ini.set("files", "export", s.lastExportFolder);
-    ini.setInt("tune", "chip", s.newTuneChip);
+    ini.setInt("tune", "for", s.newTuneChip);
     ini.set("sound", "device", s.audioDevice);
     ini.setInt("sound", "buffer", s.audioBufferMs);
     ini.set("midi", "input", s.midiInput);
     ini.setBool("sound", "metronome", s.metronome);
+    ini.set("synth", "bank", s.soundBank);
+    ini.setBool("synth", "reverb", s.synthReverb);
+    ini.setBool("synth", "chorus", s.synthChorus);
+    ini.setInt("synth", "volume", s.synthVolume);
     ini.setBool("sound", "position_in_bars", s.positionInBars);
     ini.setBool("midi", "typing", s.typingKeyboard);
     ini.setBool("help", "firststeps", s.firstStepsDone);
@@ -127,14 +132,20 @@ std::string loadSettings(const std::string& path) {
         s.lastFolder = g_ini.getString("files", "folder");
         s.projectFolder = g_ini.getString("files", "projects");
         s.lastExportFolder = g_ini.getString("files", "export");
-        s.newTuneChip = g_ini.getInt("tune", "chip", 3);
-        if (s.newTuneChip != 2 && s.newTuneChip != 3 && s.newTuneChip != 5 && s.newTuneChip != 7) s.newTuneChip = 3;
+        // Before MIDI tunes the key was "chip" and every settings file had it, 3 unless the user chose another
+        const int before = g_ini.getInt("tune", "chip", 3);
+        s.newTuneChip = g_ini.getInt("tune", "for", before == 2 || before == 5 || before == 7 ? before : 0);
+        if (s.newTuneChip != 0 && s.newTuneChip != 2 && s.newTuneChip != 3 && s.newTuneChip != 5 && s.newTuneChip != 7) s.newTuneChip = 0;
         s.audioDevice = g_ini.getString("sound", "device");
         s.audioBufferMs = g_ini.getInt("sound", "buffer", 40);
         if (s.audioBufferMs < 10) s.audioBufferMs = 10;
         if (s.audioBufferMs > 500) s.audioBufferMs = 500;
         s.midiInput = g_ini.getString("midi", "input");
         s.metronome = g_ini.getBool("sound", "metronome", false);
+        s.soundBank = g_ini.getString("synth", "bank");
+        s.synthReverb = g_ini.getBool("synth", "reverb", false);
+        s.synthChorus = g_ini.getBool("synth", "chorus", true);
+        s.synthVolume = std::min(200, std::max(10, g_ini.getInt("synth", "volume", 100)));
         s.positionInBars = g_ini.getBool("sound", "position_in_bars", false);
         s.typingKeyboard = g_ini.getBool("midi", "typing", false);
         s.firstStepsDone = g_ini.getBool("help", "firststeps", false);

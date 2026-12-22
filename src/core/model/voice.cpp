@@ -308,6 +308,7 @@ std::vector<VoiceParamInfo> voiceParams(Chip chip, VoiceKind kind) {
         return out;
     }
     switch (chip) {
+        case Chip::Midi: return out;
         case Chip::MA1:
             if (kind != VoiceKind::Fm) return out;
             addMa12Place(&out, chip);

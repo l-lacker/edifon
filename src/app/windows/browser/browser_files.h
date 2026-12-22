@@ -12,11 +12,12 @@ enum class Kind {
     Folder,
     Ringtone,  // .mmf
     Midi,      // .mid .midi .rmi .kar
+    OtherTune, // a tune in another maker's format that is read as a MIDI tune (.mld .pmd .imy .rtttl .xmf)
     Project,   // .edifon
     Sound,     // .wav .aif .aiff
     Voice,     // .vma .vm3 .vm5
     Phrase,    // .spf
-    Foreign,   // a ringtone of another phone maker's format (.mld .pmd .dxm ...): listed, greyed, not opened
+    Foreign,   // a ringtone of another phone maker's format (.dxm .als ...): listed, greyed, not opened
     Other,     // anything else; shown only when all files are asked for
 };
 

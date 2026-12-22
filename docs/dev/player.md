@@ -11,6 +11,8 @@ threads (platform::Thread, each with a queue of jobs):
 
 - The play worker owns the sound device (audio::Output) and up to four play hosts: two of the MA-5 engine and two of
   the MA-7 engine. Two of each, so that an edit can be loaded into one while the other goes on sounding.
+- MIDI tunes, and ringtones whose engine is missing, play the same way on two clients of the SoundFont engine, which
+  runs on a thread of the program instead of in a host (soundfont-player.md).
 - The live worker owns one more MA-5 host, in live MIDI mode, for keys (piano roll, events list, a MIDI keyboard).
 
 The device's callback mixes the playing host and the live host (with saturation) without locks: each is an atomic

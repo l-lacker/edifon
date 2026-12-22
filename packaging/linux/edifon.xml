@@ -6,6 +6,36 @@
     <magic priority="50"><match type="string" offset="0" value="MMMD"/></magic>
     <glob pattern="*.mmf"/>
   </mime-type>
+  <mime-type type="application/x-mld-ringtone">
+    <comment>MLD ringtone</comment>
+    <comment xml:lang="ru">рингтон MLD</comment>
+    <magic priority="50"><match type="string" offset="0" value="melo"/></magic>
+    <glob pattern="*.mld"/>
+  </mime-type>
+  <mime-type type="application/x-pmd-ringtone">
+    <comment>PMD ringtone</comment>
+    <comment xml:lang="ru">рингтон PMD</comment>
+    <magic priority="50"><match type="string" offset="0" value="cmid"/></magic>
+    <glob pattern="*.pmd"/>
+  </mime-type>
+  <mime-type type="audio/x-imelody">
+    <comment>iMelody ringtone</comment>
+    <comment xml:lang="ru">рингтон iMelody</comment>
+    <glob pattern="*.imy"/>
+  </mime-type>
+  <mime-type type="application/x-rtttl">
+    <comment>RTTTL ringtone</comment>
+    <comment xml:lang="ru">рингтон RTTTL</comment>
+    <glob pattern="*.rtttl"/>
+    <glob pattern="*.rttl"/>
+  </mime-type>
+  <mime-type type="audio/mobile-xmf">
+    <comment>XMF tune</comment>
+    <comment xml:lang="ru">мелодия XMF</comment>
+    <magic priority="50"><match type="string" offset="0" value="XMF_"/></magic>
+    <glob pattern="*.xmf"/>
+    <glob pattern="*.mxmf"/>
+  </mime-type>
   <mime-type type="application/x-edifon-project">
     <comment>Edifon project</comment>
     <comment xml:lang="ru">проект Edifon</comment>

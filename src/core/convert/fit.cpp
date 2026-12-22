@@ -89,6 +89,7 @@ bool isDrumBank(int msb) { return msb == 123 || msb == 125 || msb == 127; }
 bool melodyPresetOk(Chip chip, int msb, int lsb) {
     if (msb == 0 && lsb == 0) return true;
     switch (chip) {
+        case Chip::Midi: return true;
         case Chip::MA1: return true;  // Gl121 p.5: the program is the tone, of the 128 General MIDI tones built in
         case Chip::MA2: return (msb == 122 && (lsb == 0 || lsb == 1)) || (msb == 124 && lsb == 0);  // um132_e p.65; SSD maps 124 to 122
         case Chip::MA3:
@@ -1118,6 +1119,11 @@ void velocity(Song& song, FitContext& ctx) {
 FitResult fitSong(const Song& song, const Target& target, const FitOptions& options) {
     FitResult r;
     r.song = song;
+    if (target.isMidi()) {
+        if (!song.target.isMidi()) r.song = fit_detail::midiFromChip(song, &r.changes);
+        return r;
+    }
+    if (song.target.isMidi()) r.song = fit_detail::chipFromMidi(song, target, &r.changes);
     FitContext ctx;
     ctx.from = song.target;
     ctx.to = target;

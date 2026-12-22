@@ -178,6 +178,7 @@ void songWindow(App& app, bool* open) {
         const core::Song pinned = app.doc.song();
         const core::Song& song = pinned;
         updateFacts(app);
+        const bool midi = song.target.isMidi();  // a MIDI file holds a title and a copyright, no more
 
         // The caption column is as wide as the longest caption in the current language, so that fields line up.
         const char* captions[] = {TR("Title"),     TR("Artist"),    TR("Composer"),       TR("Lyricist"),    TR("Arranger"),
@@ -202,20 +203,23 @@ void songWindow(App& app, bool* open) {
             emptySay(TR("Type the tune's title to begin; every detail here is optional"));
             if (primaryButton(TR("Add a title"))) g_focusTitle = true;
             hint(TR("Put the cursor in the Title field to type the tune's name"));
-            emptyAbout(TR("A phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file."));
+            emptyAbout(midi ? TR("Players show the title while the tune plays.") : TR("A phone can show the title and the artist while the tune plays, and the rights say who may copy or change the file."));
             ImGui::Dummy(ImVec2(0, px(4.0f)));
         }
 
         section(TR("About the tune"));
-        textField(app, FTitle, TR("Title"), m, TR("The name of the tune. A phone shows it while the tune plays and in its list of ringtones."), "Change title", &core::Info::title);
+        textField(app, FTitle, TR("Title"), m, midi ? TR("The name of the tune. Players show it.") : TR("The name of the tune. A phone shows it while the tune plays and in its list of ringtones."), "Change title", &core::Info::title);
+        if (!midi) {
         textField(app, FArtist, TR("Artist"), m, TR("Who performs the tune. Many phones show it beside the title."), "Change artist", &core::Info::artist);
         textField(app, FComposer, TR("Composer"), m, TR("Who wrote the music. It is stored in the file and shown by phones that have room for it."), "Change composer", &core::Info::composer);
         textField(app, FLyricist, TR("Lyricist"), m, TR("Who wrote the words, if the tune has any. It is stored in the file."), "Change lyricist", &core::Info::lyricist);
         textField(app, FArranger, TR("Arranger"), m, TR("Who arranged the tune for the phone. It is stored in the file."), "Change arranger", &core::Info::arranger);
         textField(app, FGenre, TR("Genre"), m, TR("The kind of music, for example Pop or Classical. Some phones sort ringtones by it."), "Change genre", &core::Info::genre);
+        }
 
         section(TR("Rights"));
         textField(app, FCopyright, TR("Copyright"), m, TR("Who owns the tune, for example the year and a name. A phone can show it in the details of the ringtone."), "Change copyright", &core::Info::copyright);
+        if (!midi) {
         textField(app, FVendor, TR("Vendor"), m, TR("The company that sells or provides the tune. It is stored in the file."), "Change vendor", &core::Info::vendor);
         textField(app, FCarrier, TR("Carrier"), m, TR("The phone network the tune was made for, if it was made for one. It is stored in the file."), "Change carrier", &core::Info::carrier);
         textField(app, FManagement, TR("Management information"), m, TR("Free text for whoever looks after the file, for example a catalogue number. Phones do not show it."), "Change management information", &core::Info::management);
@@ -226,12 +230,13 @@ void songWindow(App& app, bool* open) {
         section(TR("Dates"));
         textField(app, FCreated, TR("Created"), m, TR("The day the tune was made, written as you like, for example 2002.6.20. A phone can show it in the details."), "Change created date", &core::Info::created, true);
         textField(app, FRevised, TR("Revised"), m, TR("The day the tune was last changed. Press Today after you edit it."), "Change revised date", &core::Info::revised, true);
+        }
 
         section(TR("The tune"));
         updateFacts(app);
         {
             char text[96];
-            factRow(TR("Written for"), core::chipName(song.target.chip), factsX, TR("The phone chip this file is written for. The chip button in the toolbar changes it."));
+            factRow(TR("Written for"), core::chipName(song.target.chip), factsX, midi ? TR("A MIDI tune, for any player. The MIDI button in the toolbar makes it a ringtone for a phone's chip.") : TR("The phone chip this file is written for. The chip button in the toolbar changes it."));
 
             const core::Tick length = core::songLength(song);
             const int seconds = static_cast<int>(song.time.ticksToMs(length) / 1000.0 + 0.5);

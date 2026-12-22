@@ -1,0 +1,20 @@
+--- a/src/utils/fluid_conv.c
++++ b/src/utils/fluid_conv.c
+@@ -178,7 +178,17 @@
+          * [...] For example, a value of 100 indicates that the volume will first rise ten dB, then fall ten dB."
+          *
+          * And in order to rise, a negative attenuation must be permitted.
++         *
++         * polyfon: but by no more than 12 dB, the deepest tremolo any bank of the app's catalogue asks for. Banks
++         * converted from Nokia's (Chippy, Idefix, Large, Mango: the Helicopter) and Beatnik's patches.sf2 (the
++         * Telephone) ask for up to 96 dB, meant as a tremolo that cuts the sound off, which would otherwise raise
++         * one note 48 to 55 dB over full scale.
+          */
++        if(cb < -120.0f)
++        {
++            cb = -120.0f;
++        }
++
+         return FLUID_POW(10.0f, cb / -200.0f);
+     }
+ 

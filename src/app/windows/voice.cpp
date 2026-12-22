@@ -16,6 +16,7 @@
 #include "app/shell.h"
 #include "app/tr.h"
 #include "app/windows/browser/browser_system.h"
+#include "app/windows/instruments/instruments.h"
 #include "app/windows/voice/voice_catalog.h"
 #include "app/windows/voice/voice_drum_menu.h"
 #include "app/windows/voice/voice_edit.h"
@@ -994,7 +995,13 @@ void kitBody(App& app, int channel, int kit, bool dragging) {
 }  // namespace
 
 void voiceWindow(App& app, bool* open) {
-    if (beginWindow(WindowTitle("Voice", "voice"), open)) {
+    const bool midi = app.doc.song().target.isMidi();
+    if (beginWindow(midi ? WindowTitle("Instrument", "voice") : WindowTitle("Voice", "voice"), open)) {
+        if (midi) {
+            instruments::window(app);
+            ImGui::End();
+            return;
+        }
         developmentVoice(app);
         pollLibraries();
         const core::Song& song = app.doc.song();

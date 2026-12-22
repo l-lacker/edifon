@@ -2,6 +2,7 @@
 # Start here
 start
 firststeps
+midi-tunes
 make-file
 walk-write
 walk-midi

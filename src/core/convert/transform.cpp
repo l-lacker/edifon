@@ -158,7 +158,7 @@ TransformResult changeLoudness(const Song& song, const LoudnessOptions& options)
     const double db = std::max(-60.0, std::min(60.0, options.db));
     LoudnessCarrier carrier = options.carrier;
     if (carrier == LoudnessCarrier::Auto)
-        carrier = (song.target.chip == Chip::MA1 || song.target.chip == Chip::MA2) ? LoudnessCarrier::ChannelVolumes : LoudnessCarrier::MasterVolume;
+        carrier = (song.target.chip == Chip::MA1 || song.target.chip == Chip::MA2 || song.target.isMidi()) ? LoudnessCarrier::ChannelVolumes : LoudnessCarrier::MasterVolume;
 
     auto newValue = [&](int before, int absolute) { return absolute >= 0 ? clamp127(absolute) : volumeAfterDb(before, db); };
     if (!options.absolute && db == 0.0) return r;

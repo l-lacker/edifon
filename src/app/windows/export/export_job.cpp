@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/convert/fit.h"
+#include "core/convert/midi_file.h"
 #include "core/convert/smf_export.h"
 #include "core/findings.h"
 #include "core/model/edit.h"
@@ -63,12 +65,13 @@ WavPlan planWav(const core::Song& song, bool wholeSong, int pattern, int passes,
     return p;
 }
 
-bool buildMidi(const core::Song& song, int format, bool includeMuted, std::vector<std::uint8_t>* bytes, int* tracks, std::string* details) {
+bool buildMidi(const core::Song& song, int format, bool includeMuted, std::vector<std::uint8_t>* bytes, int* tracks, std::string* details, bool forChip) {
     core::Findings findings;
     core::SmfExportOptions o;
     o.format = format == 0 ? 0 : 1;
     o.skipMuted = !includeMuted;
-    const core::smf::File midi = core::exportSmf(song, o, &findings);
+    // a tune for a chip goes out with General MIDI's instruments: the chip's banks mean nothing to other players
+    const core::smf::File midi = core::exportSmf(!forChip && !song.target.isMidi() ? core::fitSong(song, core::Target::midi()).song : song, o, &findings);
     std::vector<std::uint8_t> out = core::smf::write(midi);
     if (tracks != nullptr) *tracks = (int)midi.tracks.size();
     if (details != nullptr) {
@@ -100,9 +103,10 @@ bool compileForEngine(const core::Song& song, bool wholeSong, int pattern, Compi
         for (core::Channel& c : s.channels)
             if (!c.solo) c.muted = true;
     std::vector<std::uint8_t> bytes;
-    if (!buildMidi(s, 1, false, &bytes, nullptr, details)) return false;
+    if (!buildMidi(s, 1, false, &bytes, nullptr, details, true)) return false;
+    if (song.target.isMidi() && song.soundBank && !song.soundBank->empty()) bytes = core::wrapRmid(bytes, *song.soundBank);
     out->bytes.swap(bytes);
-    out->chip = song.target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5;
+    out->chip = song.target.isMidi() ? engine::Chip::Synth : (song.target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5);
     return true;
 }
 

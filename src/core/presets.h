@@ -10,6 +10,7 @@
 //     MIDI sets, drum kits 0 (2-op) and 1 (4-op) of 123/0; the voices themselves are in fm_temp.vma.
 //   MA-3, MA-5: bank 124/0 holds the 128 General MIDI presets of the authoring tool, drum kits 0 and 1 its preset
 //     kits; bank 124/10 and kit 10 are the chip's ROM set; 124/1..9 and kits 2..9 belong to the song.
+//   MIDI (no chip): the 128 instruments of General MIDI in bank 0 and the drum kits of GS by program.
 //   MA-7: the same layout; the kinds differ (the MA-7 presets use recorded waves for some programs).
 #pragma once
 #include <cstdint>
@@ -96,5 +97,8 @@ int gmGroupOf(int program);         // 0..15, -1 outside 0..127
 // The name to show for a voice reference of a song: a preset's name ("GrandPno"), the kit's name for a drum bank,
 // the name of the song's own voice, or a description when there is no name ("Bank 124/3, program 5", "Voice 2").
 std::string voiceLabel(const Song& song, const VoiceRef& voice);
+// The same for a voice as a channel plays it. In a MIDI tune the channel decides whether a program is an instrument or a
+// drum kit; elsewhere the bank does.
+std::string channelVoiceLabel(const Song& song, int channel, const VoiceRef& voice);
 
 }  // namespace edifon::core

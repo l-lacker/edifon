@@ -171,21 +171,21 @@ StartChoice startPage(std::string* recentPath, RecoveryChoice* recovery) {
         ImGui::PushFont(t.f.bold, t.f.uiSize * 1.75f);
         ImGui::TextUnformatted("Edifon");
         ImGui::PopFont();
-        label(TR("A workshop for the ringtones of Yamaha's MA sound chips."));
+        label(TR("A workshop for MIDI tunes and phone ringtones."));
         ImGui::Dummy(ImVec2(0, px(10.0f)));
 
         if (recovery != nullptr) recoveryBlock(columnW, recovery);
-        if (actionRow("##open", Icon::Open, TR("Open a ringtone..."), TR("Listen to an MMF file, look inside it, change it."), columnW / t.scale)) choice = StartChoice::Open;
-        hint(TR("Open an MMF, a MIDI file or an Edifon project (Ctrl+O)"));
+        if (actionRow("##open", Icon::Open, TR("Open a tune..."), TR("A MIDI file, or a ringtone: MMF, MLD, PMD, iMelody, RTTTL, XMF. Listen to it, change it."), columnW / t.scale)) choice = StartChoice::Open;
+        hint(TR("Open a MIDI file, a ringtone or an Edifon project (Ctrl+O)"));
+        ImGui::Dummy(ImVec2(0, px(1.0f)));
+        if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), settings().newTuneChip == 0 ? TR("A MIDI tune: start with an empty pattern, a piano, a bass and drums.") : TR("Start with an empty pattern and the chip's own voices."), columnW / t.scale)) choice = StartChoice::New;
+        hint(TR("Start an empty tune (Ctrl+N)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
         if (actionRow("##midi", Icon::Note, TR("Turn a MIDI file into a ringtone..."), TR("Choose the phone's chip, pick the voices, save an MMF."), columnW / t.scale)) choice = StartChoice::ImportMidi;
         hint(TR("Import a Standard MIDI File and fit it to a chip"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
         if (actionRow("##sound", Icon::Wave, TR("Make a ringtone from a sound..."), TR("A recording or a song as a file: keep the part you like, pick the chip, make a tune."), columnW / t.scale)) choice = StartChoice::SoundTune;
         hint(TR("Turn a WAV, FLAC or MP3 file into a ringtone"));
-        ImGui::Dummy(ImVec2(0, px(1.0f)));
-        if (actionRow("##new", Icon::Pencil, TR("Write a new tune"), TR("Start with an empty pattern and the chip's own voices."), columnW / t.scale)) choice = StartChoice::New;
-        hint(TR("Start an empty tune (Ctrl+N)"));
         ImGui::Dummy(ImVec2(0, px(1.0f)));
         if (actionRow("##batch", Icon::Playlist, TR("Convert many files..."), TR("MMF, MIDI and audio files, a folder at a time."), columnW / t.scale)) choice = StartChoice::Batch;
         hint(TR("Convert, check or change many files in one go"));

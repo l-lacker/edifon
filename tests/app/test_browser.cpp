@@ -39,10 +39,14 @@ TEST_CASE("browser: files are classified by extension without regard to case") {
     CHECK(classify("a.aiff", false) == Kind::Sound);
     CHECK(classify("a.vm5", false) == Kind::Voice);
     CHECK(classify("a.spf", false) == Kind::Phrase);
-    CHECK(classify("a.mld", false) == Kind::Foreign);
-    CHECK(classify("A.PMD", false) == Kind::Foreign);
+    CHECK(classify("a.mld", false) == Kind::OtherTune);  // read as MIDI tunes
+    CHECK(classify("A.PMD", false) == Kind::OtherTune);
+    CHECK(classify("a.rtttl", false) == Kind::OtherTune);
+    CHECK(classify("a.mxmf", false) == Kind::OtherTune);
+    CHECK(classify("a.mfm", false) == Kind::Foreign);
     CHECK(classify("a.smd", false) == Kind::Foreign);
-    CHECK(std::string(foreignKindName("a.mld")) == "i-melody (DoCoMo)");
+    CHECK(std::string(foreignKindName("a.dxm")) == "Feelsound (DDI Pocket)");
+    CHECK(std::string(foreignKindName("a.mld")).empty());
     CHECK(std::string(foreignKindName("a.mid")).empty());
     CHECK(classify("a.txt", false) == Kind::Other);
     CHECK(classify("noextension", false) == Kind::Other);

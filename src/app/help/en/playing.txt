@@ -1,7 +1,7 @@
 @title = Play, loop and listen
 @keywords = play, stop, pattern, song, loop, position, level meter, sound, engine
 
-**To play the tune**, press [Space] or the Play button in the toolbar. Press again to pause. The sound is made by Yamaha's emulator of the tune's chip; see [[about-sound]]. If there are no engine files the program says so in a box and nothing is heard; see [[trouble-engines]].
+**To play the tune**, press [Space] or the Play button in the toolbar. Press again to pause. A [[midi-tunes|MIDI tune]] is played by a synthesizer with a sound bank, a ringtone by Yamaha's emulator of its chip; see [[about-sound]]. When the engine of the chip is missing, a ringtone plays with General MIDI instruments and the hint bar says so; see [[trouble-engines]].
 
 **Pattern or Song.** The Pattern button plays the pattern you edit, again and again. The Song button plays the whole tune as arranged in the [[playlist]], once. Beside it, **Loop** repeats: the loop you marked on a ruler, in either mode, or the whole tune when no loop is marked. To mark one, hold Shift and drag along the ruler of the [[pianoroll]] or the playlist.
 
@@ -19,7 +19,7 @@
 
 **Metronome.** The Metronome button in the toolbar adds a click on every beat while the tune plays, higher on the first beat of a bar. It is not saved in the tune and not written into any file.
 
-**Meters.** The level meter shows how loud the chip plays, and its red lamps light when it clips. VOICES shows the notes sounding now and the most the chip plays at once. The two small lamps show when the handset's lamp and motor would work; see [[words-lamp]].
+**Meters.** The level meter shows how loud the chip plays, and its red lamps light when it clips. VOICES shows the notes sounding now and, for a ringtone, the most the chip plays at once. The two small lamps show when the handset's lamp and motor would work; see [[words-lamp]].
 
 **Trying a sound.** Clicking a key of the piano in the piano roll or the voice window, or a file in the browser, plays it at once.
 

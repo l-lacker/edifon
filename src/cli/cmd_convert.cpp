@@ -1,11 +1,15 @@
 // Conversion commands of edifon-cli: smaf-to-midi, midi-to-smaf and resave.
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
 #include "cli/command.h"
 #include "cli/smaf_text.h"
+#include "core/convert/fit.h"
+#include "core/convert/midi_file.h"
+#include "core/foreign/foreign.h"
 #include "core/check/check.h"
 #include "core/convert/optimize.h"
 #include "core/convert/smaf_export.h"
@@ -84,10 +88,42 @@ int runSmafToMidi(const std::vector<std::string>& args) {
         printFindings(f);
         return 1;
     }
-    const smf::File midi = exportSmf(song, SmfExportOptions(), &f);
-    if (!writeOutput(args[1], smf::write(midi))) return 1;
+    // with General MIDI's instruments and levels, as other players read it: a chip's banks mean nothing to them
+    const FitResult plain = fitSong(song, Target::midi());
+    if (!writeOutput(args[1], writeMidiFile(plain.song, MidiFileOptions(), &f))) return 1;
     printFindings(f);
+    for (const Change& c : plain.changes) std::printf("  %s\n", changeText(c).c_str());
     std::printf("%s, %u voices of the file not written (a MIDI file cannot hold them)\n", chipName(song.target.chip), (unsigned)song.voices.size());
+    return 0;
+}
+
+int runToMidi(const std::vector<std::string>& args) {
+    if (args.size() != 2) {
+        std::fprintf(stderr, "usage: edifon-cli to-midi <in> <out.mid|out.rmi>\n");
+        return 2;
+    }
+    std::vector<std::uint8_t> data;
+    if (!readInput(args[0], &data)) return 1;
+    const ForeignKind kind = foreignKind(ByteSpan(data));
+    if (kind == ForeignKind::None) {
+        if (data.size() > 4 && std::memcmp(data.data(), "MMMD", 4) == 0) return runSmafToMidi(args);
+        std::fprintf(stderr, "edifon-cli: %s is of no kind this command reads (.mld .pmd .imy .rtttl .xmf .mxmf .mmf)\n", args[0].c_str());
+        return 1;
+    }
+    Findings f;
+    const Song song = readForeign(ByteSpan(data), &f);
+    if (f.hasErrors()) {
+        printFindings(f);
+        return 1;
+    }
+    MidiFileOptions options;
+    options.bank = args[1].size() > 4 && args[1].compare(args[1].size() - 4, 4, ".rmi") == 0;
+    if (!writeOutput(args[1], writeMidiFile(song, options, &f))) return 1;
+    printFindings(f);
+    long long notes = 0;
+    for (const FlatChannel& c : flatten(song)) notes += (long long)c.notes.size();
+    std::printf("%s: \"%s\", %lld notes, %.1f s\n", foreignKindName(kind), song.info.title.c_str(), notes, song.time.ticksToMs(songLength(song)) / 1000.0);
+    if (song.soundBank && !options.bank) std::printf("its own instruments were not written: a file ending in .rmi can hold them\n");
     return 0;
 }
 
@@ -293,6 +329,7 @@ int runResave(const std::vector<std::string>& args) {
     return 0;
 }
 
+edifon::cli::Command toMidi("to-midi", "convert a ringtone of any kind that is read (MLD, PMD, iMelody, RTTTL, XMF, MMF) to a MIDI file", "to-midi <in> <out.mid|out.rmi>", runToMidi);
 edifon::cli::Command smafToMidi("smaf-to-midi", "convert a SMAF file to a Standard MIDI File", "smaf-to-midi <in.mmf> <out.mid>", runSmafToMidi);
 edifon::cli::Command midiToSmaf("midi-to-smaf", "convert a Standard MIDI File to a SMAF file",
                                 "midi-to-smaf <in.mid> <out.mmf> --chip ma2|ma3|ma5|ma7 [--compress]", runMidiToSmaf);

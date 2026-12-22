@@ -11,13 +11,13 @@ At first no folder is shown. **Add a folder...** asks for a folder on your compu
 
 The search field filters the tree to the names that contain what you type, in the folders you have opened and the ones just below them; [Ctrl+F] puts the cursor there. By default only files Edifon can use are shown: ringtones, MIDI files, projects, sounds and voice libraries. Switch on **All files** to see everything.
 
-Click a file to hear it, double-click to open it as the tune you work on. Opening replaces the tune, and Edifon asks what to do with unsaved changes first. Ringtones of other makers (.mld, .pmd, .dxm and the like) are listed greyed, with the name of their format at the right; they cannot be heard or opened.
+Click a file to hear it, double-click to open it as the tune you work on. Opening replaces the tune, and Edifon asks what to do with unsaved changes first. Ringtones of other phones (.mld, .pmd, .imy, .rtttl, .xmf) play and open like the rest. Those whose format nobody has published (.dxm, .mfm and the like) are listed greyed, with the name of their format at the right; they cannot be heard or opened.
 
 # The player
 
 Under the list is a strip that plays the file you clicked. It has the name of the file, a bar to drag to any place in it with the time beside it, and the buttons Previous, Play or Pause, Stop and Next. Previous and Next walk through the folder of the file and skip what cannot be played. **Loop** plays the file again and again until you stop it. **Play on** goes to the next file of the folder when one ends. The slider sets the volume of what you hear here only; double-click it for full volume. **More** shows **KEY**, which raises or lowers what you hear by semitones, and **SPEED**, which plays faster or slower in percent. Drag up or down on them. A file that cannot be changed in key or speed says so.
 
-The strip plays through the chip's engine, so it needs the engine for the file's chip; see [[trouble-engines]].
+The strip plays a MIDI file with the sound bank and a ringtone through its chip's engine, or with the sound bank when that engine is missing; see [[trouble-engines]]. While a [[midi-tunes|MIDI tune]] is open, the second button of the switch at the top is **Instruments** and lists its instruments.
 
 # Voices
 

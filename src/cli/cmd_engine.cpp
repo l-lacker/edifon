@@ -14,6 +14,8 @@
 
 #include "audio/output.h"
 #include "cli/command.h"
+#include "core/convert/midi_file.h"
+#include "core/foreign/foreign.h"
 #include "engine/client.h"
 #include "engine/locate.h"
 #include "engine/setup.h"
@@ -34,6 +36,7 @@ struct RenderOptions {
     int volume = -1;
     int tempo = 100;
     int key = 0;
+    SynthOptions synth;
 };
 
 // Whether the person pressed a key (Enter, where the terminal hands over whole lines). The key is taken.
@@ -69,7 +72,15 @@ bool parseRenderOptions(const std::vector<std::string>& args, std::size_t from, 
         bool ok = true;
         if (a == "--engine") {
             o->engine = v;
-            ok = v == "ma5" || v == "ma7" || v == "auto";
+            ok = v == "ma5" || v == "ma7" || v == "synth" || v == "auto";
+        } else if (a == "--soundfont") {
+            o->synth.bank = v;
+            ok = platform::fileExists(v);
+        } else if (a == "--reverb" || a == "--chorus") {
+            (a == "--reverb" ? o->synth.reverb : o->synth.chorus) = v == "on";
+            ok = v == "on" || v == "off";
+        } else if (a == "--gain") {
+            ok = parseInt(v, 10, 200, &o->synth.volumePercent);
         } else if (a == "--loops") ok = parseInt(v, 0, 32767, &o->loops);
         else if (a == "--seconds") {
             char* end = nullptr;
@@ -91,12 +102,40 @@ bool parseRenderOptions(const std::vector<std::string>& args, std::size_t from, 
     return true;
 }
 
-// Starts the engine(s) the option asks for and loads the file into one of them. Returns the client that took it,
+// Starts the engine(s) the option asks for and loads the file into one of them ("auto": a MIDI file into the SoundFont
+// engine where there is a bank for it, any other into Yamaha's). Returns the client that took it,
 // or null after printing the reference renderer's "load=" line or an error.
-Client* startAndLoad(const std::string& label, const std::vector<std::uint8_t>& data, const std::string& engineName, Client* ma5, Client* ma7,
+Client* startAndLoad(const std::string& label, const std::vector<std::uint8_t>& data, const RenderOptions& options, Client* ma5, Client* ma7,
                      int* exitCode) {
     std::string error;
     ClientOptions co;
+    co.synth = options.synth;
+    std::string engineName = options.engine;
+    if (engineName == "auto" && (detectFileKind(core::ByteSpan(data)) == FileKind::Midi || core::foreignKind(core::ByteSpan(data)) != core::ForeignKind::None) && engineAvailable(Chip::Synth, co.synth)) engineName = "synth";
+    if (engineName == "synth") {
+        // tunes in other formats play as the MIDI files they become
+        const core::ForeignKind foreign = core::foreignKind(core::ByteSpan(data));
+        if (foreign != core::ForeignKind::None) {
+            core::Findings f;
+            core::MidiFileOptions mo;
+            mo.bank = true;
+            const core::Song song = core::readForeign(core::ByteSpan(data), &f);
+            if (!f.hasErrors()) {
+                RenderOptions plain = options;
+                return startAndLoad(label, core::writeMidiFile(song, mo), plain, ma5, ma7, exitCode);
+            }
+        }
+        if (!ma5->start(Chip::Synth, co, &error)) {
+            std::fprintf(stderr, "edifon-cli: %s\n", error.c_str());
+            *exitCode = 4;
+            return nullptr;
+        }
+        const LoadResult r = ma5->load(core::ByteSpan(data));
+        if (r.ok) return ma5;
+        std::fprintf(stderr, "edifon-cli: %s\n", r.message.c_str());
+        *exitCode = 3;
+        return nullptr;
+    }
     if (engineName == "ma5" || engineName == "auto") {
         if (!ma5->start(Chip::Ma5, co, &error)) {
             if (engineName == "ma5") {
@@ -177,7 +216,7 @@ bool writeWav(const std::string& path, const std::vector<std::int16_t>& pcm, std
 }
 
 int renderRun(const std::vector<std::string>& args) {
-    const char* usage = "render <in.mmf|.mid> <out.wav|-> [--engine ma5|ma7|auto] [--loops n] [--seconds s] [--tail-ms t] [--volume v] [--tempo %] [--key n]";
+    const char* usage = "render <in.mmf|.mid> <out.wav|-> [--engine synth|ma5|ma7|auto] [--loops n] [--seconds s] [--tail-ms t] [--volume v] [--tempo %] [--key n] [--soundfont file] [--reverb on|off] [--chorus on|off] [--gain %]";
     if (args.size() < 2) {
         std::fprintf(stderr, "edifon-cli: usage: %s\n", usage);
         return 2;
@@ -193,7 +232,7 @@ int renderRun(const std::vector<std::string>& args) {
     const std::int64_t t0 = platform::monotonicMicros();
     Client ma5, ma7;
     int code = 0;
-    Client* c = startAndLoad(args[0], data, o.engine, &ma5, &ma7, &code);
+    Client* c = startAndLoad(args[0], data, o, &ma5, &ma7, &code);
     if (c == nullptr) return code;
     if (o.volume >= 0) std::fprintf(stderr, "volume %d: %d\n", o.volume, c->setVolume(o.volume));
     if (o.tempo != 100) std::fprintf(stderr, "tempo %d: %d\n", o.tempo, c->setTempo(o.tempo));
@@ -345,7 +384,7 @@ int enginesRun(const std::vector<std::string>& args) {
 }
 
 int playRun(const std::vector<std::string>& args) {
-    const char* usage = "play <file> [--engine ma5|ma7|auto] [--loops n] [--volume v] [--tempo %] [--key n]";
+    const char* usage = "play <file> [--engine synth|ma5|ma7|auto] [--loops n] [--volume v] [--tempo %] [--key n]";
     if (args.empty()) {
         std::fprintf(stderr, "edifon-cli: usage: %s\n", usage);
         return 2;
@@ -361,7 +400,7 @@ int playRun(const std::vector<std::string>& args) {
     Client ma5, ma7;
     int code = 0;
     std::int64_t t0 = platform::monotonicMicros();
-    Client* c = startAndLoad(args[0], data, o.engine, &ma5, &ma7, &code);
+    Client* c = startAndLoad(args[0], data, o, &ma5, &ma7, &code);
     if (c == nullptr) return code;
     const double loadMs = (double)(platform::monotonicMicros() - t0) / 1000.0;
     if (o.volume >= 0) c->setVolume(o.volume);
@@ -408,10 +447,10 @@ int playRun(const std::vector<std::string>& args) {
 
 edifon::cli::Command enginesCommand("engines", "list, find and install the sound engines (Yamaha's emulator DLLs)",
                                     "engines [--find [folder ...] | --install [folder or file ...] [--to <engines folder>] [--accept-unknown]]", enginesRun);
-edifon::cli::Command renderCommand("render", "render a SMAF or MIDI file through an engine to a WAV file",
-                                   "render <in.mmf|.mid> <out.wav|-> [--engine ma5|ma7|auto] [--loops n] [--seconds s] [--tail-ms t] [--volume v] [--tempo %] [--key n]",
+edifon::cli::Command renderCommand("render", "render a ringtone or MIDI file through an engine to a WAV file",
+                                   "render <in.mmf|.mid> <out.wav|-> [--engine synth|ma5|ma7|auto] [--loops n] [--seconds s] [--tail-ms t] [--volume v] [--tempo %] [--key n]",
                                    renderRun);
-edifon::cli::Command playCommand("play", "play a SMAF or MIDI file on the default sound device", "play <file> [--engine ma5|ma7|auto] [--loops n] [--volume v] [--tempo %] [--key n]",
+edifon::cli::Command playCommand("play", "play a ringtone or MIDI file on the default sound device", "play <file> [--engine synth|ma5|ma7|auto] [--loops n] [--volume v] [--tempo %] [--key n]",
                                  playRun);
 
 }  // namespace

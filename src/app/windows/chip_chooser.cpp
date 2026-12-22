@@ -3,6 +3,7 @@
 // edit of Song::target. See docs/design/ui.md.
 #include "app/windows.h"
 
+#include "app/settings.h"
 #include "app/tr.h"
 #include "app/windows/chips/chip_rows.h"
 #include "app/windows/fit/fit_report.h"
@@ -203,7 +204,7 @@ void openChipChooser() {
 
 void chipButton(App& app, float widthAt100, bool compact) {
     const Theme& t = theme();
-    const core::Target target = app.haveDocument ? app.doc.song().target : core::Target();
+    const core::Target target = app.haveDocument ? app.doc.song().target : retarget(core::Target(), (core::Chip)settings().newTuneChip);
     // compact: the chip alone ("MA-3"), when the toolbar is short of room; its mode is in the chooser and the hint
     const std::string text = compact ? std::string(core::chipName(target.chip)) : chipLabel(target);
     const float needed = ImGui::CalcTextSize(text.c_str()).x + px(16.0f) + px(5.0f) + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
@@ -214,7 +215,7 @@ void chipButton(App& app, float widthAt100, bool compact) {
         ImGui::OpenPopup("##chipchooser");
         g_change.done.clear();
     }
-    hint(TR("The sound chip this tune is written for. Click to choose another"));
+    hint(target.isMidi() ? TR("A MIDI tune, for any player. Click to make it a ringtone for a phone's chip") : TR("The sound chip this tune is written for. Click to choose another"));
     if (app.view.openChipChooser && app.haveDocument) {
         app.view.openChipChooser = false;
         ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + px(2.0f)));
@@ -230,11 +231,11 @@ void chipButton(App& app, float widthAt100, bool compact) {
     if (!open) return;
     const float width2 = px(560.0f);
     ImGui::PushFont(t.f.bold, 0.0f);
-    ImGui::TextUnformatted(TR("Which chip is this tune for?"));
+    ImGui::TextUnformatted(TR("What is this tune for?"));
     ImGui::PopFont();
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width2);
     ImGui::PushStyleColor(ImGuiCol_Text, t.c.textDim);
-    ImGui::TextUnformatted(TR("The tune is written for one chip and plays as that chip plays it."));
+    ImGui::TextUnformatted(TR("A MIDI tune plays on anything. A ringtone is written for one chip and plays as that chip plays it."));
     if (!g_change.done.empty()) {
         ImGui::PopStyleColor();
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.good);
@@ -242,13 +243,13 @@ void chipButton(App& app, float widthAt100, bool compact) {
     } else if (tuneHasNotes(app.doc.song())) {
         ImGui::PopStyleColor();
         ImGui::PushStyleColor(ImGuiCol_Text, t.c.warnInk);  // readable on light panels too
-        ImGui::TextUnformatted(TR("Before the chip changes, Edifon shows what has to change so that the tune plays on it."));
+        ImGui::TextUnformatted(TR("Before that changes, Edifon shows what has to change in the tune."));
     }
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(4.0f)));
 
-    for (core::Chip chip : kChips) {
+    for (core::Chip chip : kTuneKinds) {
         const core::Target now = app.doc.song().target;
         const bool current = now.chip == chip;
         const bool enabled = canTarget(chip);
@@ -256,7 +257,8 @@ void chipButton(App& app, float widthAt100, bool compact) {
             requestChange(app, retarget(now, chip));
             if (g_change.raise) ImGui::CloseCurrentPopup();
         }
-        if (enabled) hint(current ? TR("The chip the tune is written for now") : TR("Write the tune for this chip"));
+        if (chip == core::Chip::Midi) hint(current ? TR("The tune is a MIDI tune now") : TR("Make it a MIDI tune, without a chip's limits"));
+        else if (enabled) hint(current ? TR("The chip the tune is written for now") : TR("Write the tune for this chip"));
         else hint(TR("MA-1 files can be played and imported, but not yet written"));
         if (app.doc.song().target.chip == chip) chipOptions(app, px(38.0f));
         ImGui::Dummy(ImVec2(0, px(1.0f)));

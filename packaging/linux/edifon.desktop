@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Edifon
-GenericName=Ringtone editor
-GenericName[ru]=Редактор мелодий
-Comment=Makes and plays Yamaha SMAF ringtones
-Comment[ru]=Создаёт и играет мелодии Yamaha SMAF
+GenericName=MIDI and ringtone editor
+GenericName[ru]=Редактор MIDI и рингтонов
+Comment=Writes and plays MIDI tunes and phone ringtones
+Comment[ru]=Создаёт и играет мелодии MIDI и рингтоны
 Exec=edifon %f
 Icon=edifon
 Terminal=false
 Categories=AudioVideo;Audio;Midi;
 StartupWMClass=edifon
-MimeType=application/vnd.smaf;application/x-edifon-project;
+MimeType=application/vnd.smaf;application/x-edifon-project;audio/midi;audio/x-midi;application/x-mld-ringtone;application/x-pmd-ringtone;audio/x-imelody;application/x-rtttl;audio/mobile-xmf;

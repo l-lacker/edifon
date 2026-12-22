@@ -12,6 +12,7 @@
 #include "audio/midi_in.h"
 #include "audio/output.h"
 #include "engine/locate.h"
+#include "engine/synth_core.h"
 #include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -48,7 +49,11 @@ struct DialogState {
     int audioBufferMs = 40;
     std::string midiInput;
     std::string projectFolder;
-    int newTuneChip = 3;
+    int newTuneChip = 0;
+    std::string soundBank;
+    std::vector<std::string> banks;  // the ones in the folders for them
+    bool synthReverb = false, synthChorus = true;
+    int synthVolume = 100;
     std::string assocError;
     std::vector<std::string> places;
     int selectedPlace = -1;
@@ -85,6 +90,11 @@ void begin(App&) {
     g.midiInput = s.midiInput;
     g.projectFolder = s.projectFolder;
     g.newTuneChip = s.newTuneChip;
+    g.soundBank = s.soundBank;
+    g.synthReverb = s.synthReverb;
+    g.synthChorus = s.synthChorus;
+    g.synthVolume = s.synthVolume;
+    g.banks = engine::listSoundBanks();
     g.places = s.browserFolders;
     g.look = g.appliedLook = look();
     g.language = g.appliedLanguage = ui::language();
@@ -92,10 +102,15 @@ void begin(App&) {
     g.midiDevices = audio::midiInputDevices();
 }
 
+bool synthChanged() {
+    const Settings& s = settings();
+    return g.soundBank != s.soundBank || g.synthReverb != s.synthReverb || g.synthChorus != s.synthChorus || g.synthVolume != s.synthVolume;
+}
+
 bool changed() {
     const Settings& s = settings();
     return g.audioDevice != s.audioDevice || g.audioBufferMs != s.audioBufferMs || g.midiInput != s.midiInput ||
-           g.projectFolder != s.projectFolder || g.newTuneChip != s.newTuneChip || g.places != s.browserFolders || !sameLook(g.look, g.appliedLook) ||
+           g.projectFolder != s.projectFolder || g.newTuneChip != s.newTuneChip || synthChanged() || g.places != s.browserFolders || !sameLook(g.look, g.appliedLook) ||
            g.language != g.appliedLanguage;
 }
 
@@ -106,6 +121,13 @@ void apply() {
     s.midiInput = g.midiInput;
     s.projectFolder = g.projectFolder;
     s.newTuneChip = g.newTuneChip;
+    if (synthChanged()) {
+        s.soundBank = g.soundBank;
+        s.synthReverb = g.synthReverb;
+        s.synthChorus = g.synthChorus;
+        s.synthVolume = g.synthVolume;
+        app().player.soundSettingsChanged();
+    }
     s.browserFolders = g.places;
     s.look = g.look;
     s.language = g.language;
@@ -239,6 +261,52 @@ void soundPage(float controlsX) {
         ImGui::TextUnformatted(g.toneError.c_str());
         ImGui::PopStyleColor();
     }
+
+    ImGui::Dummy(ImVec2(0, px(10.0f)));
+    section(TR("Instruments of MIDI tunes"));
+    rowCaption(TR("Sound bank"), controlsX);
+    ImGui::SetNextItemWidth(comboW);
+    const std::string own = engine::findSoundBank();
+    const std::string shown = g.soundBank.empty() ? (own.empty() ? std::string(TR("None")) : platform::baseName(own)) : platform::baseName(g.soundBank);
+    if (ImGui::BeginCombo("##bank", shown.c_str())) {
+        for (const std::string& bank : g.banks) {
+            const bool usual = bank == own;
+            if (ImGui::Selectable(platform::baseName(bank).c_str(), usual ? g.soundBank.empty() || g.soundBank == bank : g.soundBank == bank)) g.soundBank = usual ? std::string() : bank;
+            hint(bank.c_str());
+        }
+        ImGui::Separator();
+        if (ImGui::Selectable(TR("Choose a file..."))) {
+            platform::OpenFileOptions o;
+            o.title = TR("Choose a sound bank");
+            platform::FileFilter f;
+            f.name = TR("Sound banks (*.sf2, *.sf3, *.dls)");
+            f.pattern = "*.sf2;*.sf3;*.dls";
+            o.filters = {f};
+            if (!g.soundBank.empty()) o.startDir = platform::dirName(g.soundBank);
+            std::vector<std::string> paths;
+            if (platform::openFileDialog(frameNativeWindow(), o, &paths) && !paths.empty()) {
+                g.soundBank = paths[0];
+                if (std::find(g.banks.begin(), g.banks.end(), g.soundBank) == g.banks.end()) g.banks.push_back(g.soundBank);
+            }
+        }
+        hint(TR("Any SoundFont (.sf2, .sf3) or DLS file of this computer"));
+        ImGui::EndCombo();
+    }
+    hint(TR("The recorded instruments MIDI tunes are played with"));
+    if (own.empty() && g.soundBank.empty()) {
+        ImGui::SetCursorPosX(controlsX);
+        wrappedDim(TR("There is no sound bank, so MIDI tunes cannot be heard. Choose a SoundFont file."));
+    }
+    rowCaption(TR("Volume"), controlsX);
+    ImGui::SetNextItemWidth(std::min(comboW, px(220.0f)));
+    ImGui::SliderInt("##synthvolume", &g.synthVolume, 10, 200, "%d %%", ImGuiSliderFlags_AlwaysClamp);
+    hint(TR("How loud the instruments play. 100 percent leaves room for full arrangements; above it loud tunes are held back by the limiter"));
+    rowCaption(TR("Effects"), controlsX);
+    ImGui::Checkbox(TR("Reverb"), &g.synthReverb);
+    hint(TR("Put the instruments into a room, as much as the tune asks for. Off, they sound dry and clear"));
+    ImGui::SameLine(0, px(16.0f));
+    ImGui::Checkbox(TR("Chorus"), &g.synthChorus);
+    hint(TR("Let the instruments that ask for it sound fuller"));
 
     ImGui::Dummy(ImVec2(0, px(10.0f)));
     section(TR("MIDI keyboard"));
@@ -479,17 +547,16 @@ void ringtonesPage(float controlsX) {
     const core::Chip chosen = (core::Chip)g.newTuneChip;
     ImGui::SetNextItemWidth(px(220.0f));
     if (ImGui::BeginCombo("##newchip", chips::chipLabel(chips::retarget(core::Target(), chosen)).c_str())) {
-        for (int i = 0; i < chips::kChipCount; i++) {
-            const core::Chip chip = chips::kChips[i];
+        for (const core::Chip chip : chips::kTuneKinds) {
             if (!chips::canTarget(chip)) continue;
             if (ImGui::Selectable(chips::chipLabel(chips::retarget(core::Target(), chip)).c_str(), chip == chosen)) g.newTuneChip = (int)chip;
-            hint(TR("Write new tunes for this chip"));
+            hint(chip == core::Chip::Midi ? TR("New tunes are MIDI tunes, for any player") : TR("Write new tunes for this chip"));
         }
         ImGui::EndCombo();
     }
-    hint(TR("The sound chip a new tune is made for. You can change it later for any tune"));
+    hint(TR("What a new tune is made for: any MIDI player, or the sound chip of a phone. You can change it later for any tune"));
     ImGui::SetCursorPosX(controlsX);
-    wrappedDim(TR("This applies to tunes you start with New. The tune you have open keeps its chip."));
+    wrappedDim(TR("This applies to tunes you start with New. The tune you have open stays as it is."));
 
     ImGui::Dummy(ImVec2(0, px(10.0f)));
     section(TR("Opening files"));

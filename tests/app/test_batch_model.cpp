@@ -275,4 +275,8 @@ TEST_CASE("batch: a window with no saved recipe makes ringtones for the chip of 
     CHECK(defaultPlan(99).recipe.fitTarget.chip == core::Chip::MA3);  // a setting that is none of the chips
     CHECK_FALSE(p.loudness);
     CHECK_FALSE(p.tidy);
+    const Plan midi = defaultPlan(0);  // MIDI tunes: MIDI files, as they are
+    CHECK(midi.recipe.outputKind == core::FileKind::Midi);
+    CHECK_FALSE(midi.fit);
+    CHECK(toRecipe(midi).readTarget.isMidi());
 }

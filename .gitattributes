@@ -15,3 +15,9 @@
 *.vm3 binary
 *.vm5 binary
 *.bin binary
+*.sf2 binary
+*.sf3 binary
+*.dls binary
+*.rmi binary
+*.mld binary
+*.pmd binary

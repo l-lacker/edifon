@@ -4,13 +4,13 @@
 To write a short tune and keep it, follow these steps.
 
 1. Press [Ctrl+N], or choose **Write a new tune** on the start page. You get a tune with three channels already in the rack: two melody channels and a drum channel. The card [[firststeps|First steps]] appears at the lower right.
-2. Look at the chip button in the toolbar. It shows the chip the tune is written for. Click it to choose another; the choice decides what the problems light will warn you about. See [[chipchooser]].
+2. Look at the button at the right of the tempo. It says MIDI for a tune that any player can play. To write for a phone, click it and choose the phone's chip; the problems light then warns you about what that chip cannot do. See [[chipchooser]].
 3. Make a drum beat: select the drum channel. Its grid opens by itself, with one line of steps for each drum. Click steps on the kick line and the snare line. See [[drums]].
 4. Write a melody: in the [[channels|Channels window]] click steps on a melody channel, or double-click its picture of notes to open it in the [[pianoroll|Piano roll]]. In the piano roll the Draw tool is on: click in the grid to add a note, drag it to move it, drag its end to make it longer. Right-drag erases. You can also play the notes on the keyboard of the computer; see [[keyboard]].
-5. Double-click a channel's name to open the [[voice]] window and choose the sound of that channel.
+5. Double-click a channel's name to open the Instrument window (for a phone's chip, the [[voice]] window) and choose the sound of that channel.
 6. Press [Space] to play. The Pattern button in the toolbar plays the pattern you edit; the Song button plays the whole tune as arranged in the [[playlist]].
 7. Look at the problems light. Green means that nothing stands in the way of the tune on its chip.
-8. Press [Ctrl+S]. You choose a name and a kind of file: an Edifon project keeps everything, a MIDI file keeps only what MIDI can hold, and a ringtone (.mmf) is the file a phone plays.
+8. Press [Ctrl+S]. You choose a name and a kind of file: a MIDI file plays anywhere, an Edifon project also keeps the patterns and the playlist, and a ringtone (.mmf), for a tune written for a chip, is the file a phone plays.
 9. To make the file for your phone, open **File > Export...** and follow [[make-file]].
 
 > Every change can be undone with [Ctrl+Z] and done again with [Ctrl+Y], also after a drag. If the program stops before you save, the tune comes back from a recovery copy; see [[recovery]].

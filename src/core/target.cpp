@@ -299,6 +299,7 @@ const char* modeDescription(Chip chip, int mode) {
 
 const char* chipDescription(Chip chip) {
     switch (chip) {
+        case Chip::Midi: return "MIDI: a tune for any player or synthesizer, without a chip's limits. Saved as a MIDI file.";
         case Chip::MA1: return "MA-1: four single notes at once, one voice and one volume per part. The oldest chip.";
         case Chip::MA2: return "MA-2: FM voices, 16 notes at once, and one channel of short recorded sounds (ADPCM).";
         case Chip::MA3: return "MA-3: FM and sampled voices, up to 40 notes at once, and two sound streams.";
@@ -319,6 +320,17 @@ TargetLimits limitsOf(const Target& target) {
         l.threeDSources = l.threeDPatterns = l.threeDPointsPerPattern = l.threeDSpacingMs = 0;
     }
     switch (target.chip) {
+        case Chip::Midi:
+            l.midiChannels = channelCount(target);
+            l.melodyKeyMin = l.drumKeyMin = 0;
+            l.melodyKeyMax = l.drumKeyMax = 127;
+            l.streamVoices = l.hvVoices = l.alVoices = l.alDefinedMax = 0;
+            l.velocityCurve = VelocityCurve::Log40;
+            l.channelVolumeDefault = 100;
+            l.expressionDefault = 127;
+            l.panDefault = 64;
+            l.masterVolumeDefault = 127;
+            break;
         case Chip::MA1: fillMa1(&l); break;
         case Chip::MA2: fillMa2(&l); break;
         case Chip::MA3: fillMa3(&l); applyMa3Mode(&l); break;
@@ -358,6 +370,7 @@ VoiceBytes voiceParameterBytes(const TargetLimits& l, VoiceLayout kind) {
     const bool isAl = kind == VoiceLayout::AlFm2Op || kind == VoiceLayout::AlFm4Op || kind == VoiceLayout::AlPcm || kind == VoiceLayout::AlNoise;
     if (isAl && (l.chip != Chip::MA5 || l.alDefinedMax <= 0)) return none;
     switch (l.chip) {
+        case Chip::Midi: return none;
         case Chip::MA1:
         case Chip::MA2:
             if (kind == VoiceLayout::Pcm) return none;  // MA-2 has ADPCM channel voices, not PCM voices; MA-1 states nothing

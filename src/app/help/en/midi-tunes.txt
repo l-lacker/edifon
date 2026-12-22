@@ -1,0 +1,37 @@
+@title = MIDI tunes and their instruments
+@keywords = midi, general midi, gm, gs, xg, instrument, soundfont, sf2, sf3, dls, sound bank, reverb, chorus, kit, drum channel, controller, fluidsynth
+
+A tune in Edifon is made for something. A **MIDI tune** is made for any player: it has 16 channels, no limit of notes and the instruments of General MIDI. A ringtone is made for the sound chip of one phone. New tunes are MIDI tunes unless you choose otherwise in [[settings]], and the button at the right of the tempo in the [[toolbar]] says which one the tune is. For a MIDI tune the windows that only a phone needs, such as speech, pictures and recorded sounds, are out of the way.
+
+# The Instrument window
+
+[F4] shows the instrument of the selected channel. The list has the 128 instruments of General MIDI by family; click a family to open it, or type part of a name in the search. A click gives the instrument to the channel and plays it. The rows set in from the others are variations that the sound bank has; another player may play the plain instrument instead.
+
+| Control | What it does |
+| --- | --- |
+| Volume, Pan, Expression | what the channel starts with. Changes inside the tune are drawn in the lane under the [[pianoroll|piano roll]] |
+| Bend range | how many semitones a full pitch bend moves the notes |
+| Drum channel | each key plays a drum of a kit. Channel 10 always is one; others need a player that knows GS or XG |
+| System | which synthesizer the tune asks for: General MIDI, Roland GS, Yamaha XG or General MIDI 2. It decides how variations and drum channels are chosen. Choosing a variation in a plain tune makes it a GS one |
+
+The lane under the piano roll also draws the pedal (Hold), the reverb and chorus sends and the brightness of a channel.
+
+# What it sounds with
+
+MIDI tunes are played by the synthesizer FluidSynth with a **sound bank**, a file of recorded instruments. The one that comes with Edifon is GeneralUser GS. On the Sound page of [[settings]] you can choose any other SoundFont (.sf2, .sf3) or DLS file.
+
+| Setting | What it does |
+| --- | --- |
+| Volume | how loud the instruments play. A full arrangement stays clean at 100 percent; what would clip is held back by a limiter |
+| Reverb | puts the instruments into a room, as much as the tune asks for. It is off at first, so that they sound dry and clear |
+| Chorus | makes the instruments that ask for it sound fuller. It is on at first |
+
+A MIDI file with its own instruments (.rmi) is played with those.
+
+# Opening and saving
+
+A MIDI file opens as a MIDI tune, and Save writes it back as a MIDI file. Messages Edifon has no control for, such as system exclusive ones, are kept as they are. Patterns, colours and the names of patterns are kept in a project only.
+
+Ringtones of other phones open as MIDI tunes too: .mld, .pmd, .imy, .rtttl and .xmf; see [[files]].
+
+To make a ringtone from a MIDI tune, click the MIDI button in the toolbar and choose the chip; see [[chipchooser]] and [[walk-midi]]. To make a MIDI tune from a ringtone, choose MIDI there: each voice made for the chip becomes the General MIDI instrument with the same number.

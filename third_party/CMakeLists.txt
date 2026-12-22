@@ -36,3 +36,19 @@ target_include_directories(miniaudio INTERFACE miniaudio)
 
 add_library(doctest INTERFACE)
 target_include_directories(doctest INTERFACE doctest)
+
+# FluidSynth, the synthesizer that plays plain MIDI tunes (LGPL-2.1-or-later). Its own CMake script looks for drivers and
+# writes a configuration; here the configuration is fluidsynth/config.h and the list of files is every file that is there.
+file(GLOB_RECURSE fluidsynth_sources "${CMAKE_CURRENT_SOURCE_DIR}/fluidsynth/src/*.c" "${CMAKE_CURRENT_SOURCE_DIR}/fluidsynth/src/*.cpp")
+add_library(fluidsynth STATIC ${fluidsynth_sources} fluidsynth/edifon/fluid_dls_mpeg.c stb/stb_vorbis.c)
+target_include_directories(fluidsynth
+  PUBLIC fluidsynth/include
+  PRIVATE fluidsynth fluidsynth/src fluidsynth/src/bindings fluidsynth/src/drivers fluidsynth/src/midi fluidsynth/src/rvoice fluidsynth/src/sfloader fluidsynth/src/synth fluidsynth/src/utils gcem/include minimp3)
+target_compile_definitions(fluidsynth PUBLIC FLUIDSYNTH_NOT_A_DLL PRIVATE STB_VORBIS_NO_STDIO STB_VORBIS_NO_PUSHDATA_API)
+if(MSVC)
+  target_compile_options(fluidsynth PRIVATE /W0 $<$<COMPILE_LANGUAGE:CXX>:/constexpr:steps10000000>)
+else()
+  # the synthesizer is worth the compiler's full effort whatever the program is built with
+  target_compile_options(fluidsynth PRIVATE -w -O3 $<$<COMPILE_LANGUAGE:C>:-std=gnu11>)
+  set_source_files_properties(fluidsynth/src/rvoice/fluid_iir_filter_impl.cpp PROPERTIES COMPILE_OPTIONS "-fno-math-errno;-ffast-math")
+endif()

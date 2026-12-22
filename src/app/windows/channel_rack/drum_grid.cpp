@@ -17,7 +17,9 @@ using core::Tick;
 
 namespace {
 
-const int kFirstKey = 24, kLastKey = 84;  // the keys Yamaha's kits name
+// the keys a kit names: Yamaha's 24 to 84, General MIDI's (with GS's additions) 27 to 87
+int firstKey(const Song& song) { return song.target.isMidi() ? 27 : 24; }
+int lastKey(const Song& song) { return song.target.isMidi() ? 87 : 84; }
 
 bool inside(const Note& n, int step) {
     const Tick a = (Tick)step * kStepTicks;
@@ -39,7 +41,7 @@ int channelKit(const Song& song, int channel) {
     if (channel < 0 || channel >= (int)song.channels.size()) return -1;
     const core::VoiceRef& v = song.channels[(std::size_t)channel].voice;
     if (v.source != core::VoiceRef::Source::Preset) return -1;
-    const bool drumBank = v.bankMsb == 125 || (song.target.chip == core::Chip::MA2 && v.bankMsb == 123);
+    const bool drumBank = song.target.isMidi() || v.bankMsb == 125 || (song.target.chip == core::Chip::MA2 && v.bankMsb == 123);
     if (drumBank) return v.program;
     return core::kitWithoutBank(song.target.chip);
 }
@@ -83,7 +85,7 @@ std::vector<int> moreDrumSounds(const Song& song, int channel, const std::vector
     std::vector<int> out;
     if (voiceui::oneDrumOf(song, channel) >= 0) return out;
     const bool named = kitNames(song, channel);
-    for (int key = kFirstKey; key <= kLastKey; key++) {
+    for (int key = firstKey(song); key <= lastKey(song); key++) {
         if (std::find(shown.begin(), shown.end(), key) != shown.end()) continue;
         if (named && drumSoundName(song, channel, key).empty()) continue;
         out.push_back(key);

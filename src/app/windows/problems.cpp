@@ -227,7 +227,8 @@ void dimWrapped(const char* text) {
 
 void emptyState(App& app, const problems::Result& res) {
     char text[160];
-    std::snprintf(text, sizeof text, TR("Nothing stands in the way of this tune on %s."), core::chipName(app.doc.song().target.chip));
+    if (app.doc.song().target.isMidi()) std::snprintf(text, sizeof text, "%s", TR("Nothing is wrong with this tune."));
+    else std::snprintf(text, sizeof text, TR("Nothing stands in the way of this tune on %s."), core::chipName(app.doc.song().target.chip));
     // a tick in the lamp's green, so that "all is well" is seen before it is read
     {
         const float side = px(16.0f);

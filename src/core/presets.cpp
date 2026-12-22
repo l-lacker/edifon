@@ -31,6 +31,68 @@ const char* const kShortNames[128] = {
     "FretNoiz", "BrthNoiz", "Seashore", "Tweet",    "Telphone", "Helicptr", "Applause", "Gunshot",
 };
 
+// The names of a plain MIDI tune: the 128 programs of General MIDI Level 1 as its sound set prints them, and the drums of
+// keys 27..87 (35..81 are General MIDI's, the others Roland GS's and General MIDI 2's standard set).
+const char* const kGmNames[128] = {
+    "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano",
+    "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavinet",
+    "Celesta", "Glockenspiel", "Music Box", "Vibraphone",
+    "Marimba", "Xylophone", "Tubular Bells", "Dulcimer",
+    "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ",
+    "Reed Organ", "Accordion", "Harmonica", "Tango Accordion",
+    "Acoustic Guitar (nylon)", "Acoustic Guitar (steel)", "Electric Guitar (jazz)", "Electric Guitar (clean)",
+    "Electric Guitar (muted)", "Overdriven Guitar", "Distortion Guitar", "Guitar Harmonics",
+    "Acoustic Bass", "Electric Bass (finger)", "Electric Bass (pick)", "Fretless Bass",
+    "Slap Bass 1", "Slap Bass 2", "Synth Bass 1", "Synth Bass 2",
+    "Violin", "Viola", "Cello", "Contrabass",
+    "Tremolo Strings", "Pizzicato Strings", "Orchestral Harp", "Timpani",
+    "String Ensemble 1", "String Ensemble 2", "Synth Strings 1", "Synth Strings 2",
+    "Choir Aahs", "Voice Oohs", "Synth Voice", "Orchestra Hit",
+    "Trumpet", "Trombone", "Tuba", "Muted Trumpet",
+    "French Horn", "Brass Section", "Synth Brass 1", "Synth Brass 2",
+    "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax",
+    "Oboe", "English Horn", "Bassoon", "Clarinet",
+    "Piccolo", "Flute", "Recorder", "Pan Flute",
+    "Blown Bottle", "Shakuhachi", "Whistle", "Ocarina",
+    "Lead 1 (square)", "Lead 2 (sawtooth)", "Lead 3 (calliope)", "Lead 4 (chiff)",
+    "Lead 5 (charang)", "Lead 6 (voice)", "Lead 7 (fifths)", "Lead 8 (bass + lead)",
+    "Pad 1 (new age)", "Pad 2 (warm)", "Pad 3 (polysynth)", "Pad 4 (choir)",
+    "Pad 5 (bowed)", "Pad 6 (metallic)", "Pad 7 (halo)", "Pad 8 (sweep)",
+    "FX 1 (rain)", "FX 2 (soundtrack)", "FX 3 (crystal)", "FX 4 (atmosphere)",
+    "FX 5 (brightness)", "FX 6 (goblins)", "FX 7 (echoes)", "FX 8 (sci-fi)",
+    "Sitar", "Banjo", "Shamisen", "Koto",
+    "Kalimba", "Bagpipe", "Fiddle", "Shanai",
+    "Tinkle Bell", "Agogo", "Steel Drums", "Woodblock",
+    "Taiko Drum", "Melodic Tom", "Synth Drum", "Reverse Cymbal",
+    "Guitar Fret Noise", "Breath Noise", "Seashore", "Bird Tweet",
+    "Telephone Ring", "Helicopter", "Applause", "Gunshot",
+};
+const int kFirstGmDrum = 27, kLastGmDrum = 87;
+const char* const kGmDrums[61] = {
+    "High Q", "Slap", "Scratch Push", "Scratch Pull",
+    "Sticks", "Square Click", "Metronome Click", "Metronome Bell",
+    "Acoustic Bass Drum", "Bass Drum 1", "Side Stick", "Acoustic Snare",
+    "Hand Clap", "Electric Snare", "Low Floor Tom", "Closed Hi-Hat",
+    "High Floor Tom", "Pedal Hi-Hat", "Low Tom", "Open Hi-Hat",
+    "Low-Mid Tom", "Hi-Mid Tom", "Crash Cymbal 1", "High Tom",
+    "Ride Cymbal 1", "Chinese Cymbal", "Ride Bell", "Tambourine",
+    "Splash Cymbal", "Cowbell", "Crash Cymbal 2", "Vibraslap",
+    "Ride Cymbal 2", "Hi Bongo", "Low Bongo", "Mute Hi Conga",
+    "Open Hi Conga", "Low Conga", "High Timbale", "Low Timbale",
+    "High Agogo", "Low Agogo", "Cabasa", "Maracas",
+    "Short Whistle", "Long Whistle", "Short Guiro", "Long Guiro",
+    "Claves", "Hi Wood Block", "Low Wood Block", "Mute Cuica",
+    "Open Cuica", "Mute Triangle", "Open Triangle", "Shaker",
+    "Jingle Bell", "Bell Tree", "Castanets", "Mute Surdo",
+    "Open Surdo",
+};
+// The drum kits of GS, General MIDI 2 and (with other names for some) XG, by program.
+const struct {
+    int program;
+    const char* name;
+} kGmKits[] = {{0, "Standard kit"}, {8, "Room kit"}, {16, "Power kit"}, {24, "Electronic kit"}, {25, "Analog kit"},
+               {32, "Jazz kit"}, {40, "Brush kit"}, {48, "Orchestra kit"}, {56, "Sound effects kit"}};
+
 // MA-2 spells ten of the names differently (read: ATS-MA2 GL 8.3; measured: banks 0 and 1 of fm_temp.vma).
 const char* ma2Name(int program) {
     switch (program) {
@@ -202,11 +264,12 @@ const char* presetKindName(PresetKind kind) {
 }
 
 bool hasBuiltInVoices(Chip chip) {
-    return layered(chip);
+    return layered(chip) || chip == Chip::Midi;
 }
 
 const char* presetNote(Chip chip) {
     switch (chip) {
+        case Chip::Midi: return "The instruments of General MIDI. How they sound is up to the sound bank that plays them.";
         case Chip::MA1: return "MA-1 has no built-in voices and no documented banks: a file defines every voice it plays.";
         case Chip::MA2:
             return "MA-2 has no voices of its own: a file defines every voice it plays. The preset banks are those of "
@@ -252,6 +315,10 @@ const char* const kUserKit = "For the song's own drum voices; Yamaha's tool star
 
 std::vector<PresetBank> melodyBanks(Chip chip) {
     std::vector<PresetBank> out;
+    if (chip == Chip::Midi) {
+        out.push_back(bank(0, 0, -1, BankRole::Preset, "General MIDI", "The 128 instruments every MIDI player has."));
+        return out;
+    }
     if (chip == Chip::MA2) {
         // read: ATS-MA2 GL 3.1-3.4 and 8.3, normal banks MSB 122 with LSB 0..9
         out.push_back(bank(122, 0, -1, BankRole::Preset, "Preset 2-op", "The 128 General MIDI voices of Yamaha's tool, 2 operators each."));
@@ -268,6 +335,11 @@ std::vector<PresetBank> melodyBanks(Chip chip) {
 
 std::vector<PresetBank> drumKits(Chip chip) {
     std::vector<PresetBank> out;
+    if (chip == Chip::Midi) {
+        for (const auto& k : kGmKits)
+            out.push_back(bank(0, 0, k.program, BankRole::Preset, k.name, k.program == 0 ? "The drums every MIDI player has." : "A player without this kit plays the standard one."));
+        return out;
+    }
     if (chip == Chip::MA2) {
         // read: ATS-MA2 GL 3.2 and 8.4, drum kits MSB 123 LSB 0, program 0..9
         out.push_back(bank(123, 0, 0, BankRole::Preset, "Kit 2-op", "The drum kit of Yamaha's tool, 2 operators each."));
@@ -291,6 +363,7 @@ std::vector<PresetBank> drumKits(Chip chip) {
 }
 
 const char* presetName(Chip chip, int bankMsb, int bankLsb, int program) {
+    if (chip == Chip::Midi) return program < 0 || program > 127 ? "" : kGmNames[program];
     if (program < 0 || program > 127 || !namedMelodyBank(chip, bankMsb, bankLsb)) return "";
     return chip == Chip::MA2 ? ma2Name(program) : kShortNames[program];
 }
@@ -300,6 +373,7 @@ int kitWithoutBank(Chip chip) {
 }
 
 const char* drumName(Chip chip, int kit, int key) {
+    if (chip == Chip::Midi) return key < kFirstGmDrum || key > kLastGmDrum ? "" : kGmDrums[key - kFirstGmDrum];
     if (!namedKit(chip, kit) || key < kFirstDrum || key > kLastDrum) return "";
     return chip == Chip::MA2 ? ma2DrumName(key) : kDrums[key - kFirstDrum].name;
 }
@@ -408,6 +482,13 @@ std::string voiceLabel(const Song& song, const VoiceRef& voice) {
         return buf;
     }
     const char* name = presetName(chip, voice.bankMsb, voice.bankLsb, voice.program);
+    if (chip == Chip::Midi && (voice.bankMsb != 0 || voice.bankLsb != 0)) {
+        const bool gm2 = voice.bankMsb == 121;  // GM2's melodic bank: the variation is in the low byte
+        if (!gm2 || voice.bankLsb != 0) {
+            std::snprintf(buf, sizeof buf, "%s (%d)", name, gm2 || voice.bankMsb == 0 ? voice.bankLsb : voice.bankMsb);
+            return buf;
+        }
+    }
     if (name[0] != 0) return name;
     // a user bank the song defines no voice for: the chip plays its ROM voice of the program (read: MA-3 middleware
     // Bank_Program3, smaf-voices.md 3.4; MA-5 and MA-7 assumed alike, the MA-7 GL maps unknown banks the same way)
@@ -422,6 +503,19 @@ std::string voiceLabel(const Song& song, const VoiceRef& voice) {
     }
     std::snprintf(buf, sizeof buf, "Bank %d/%d, program %d", voice.bankMsb, voice.bankLsb, voice.program);
     return buf;
+}
+
+std::string channelVoiceLabel(const Song& song, int channel, const VoiceRef& voice) {
+    if (song.target.isMidi() && channel >= 0 && channel < (int)song.channels.size() && song.channels[(std::size_t)channel].role == ChannelRole::Drums &&
+        voice.source == VoiceRef::Source::Preset) {
+        const char* near = kGmKits[0].name;
+        for (const auto& k : kGmKits) {
+            if (k.program == voice.program) return k.name;
+            if (k.program < voice.program) near = k.name;  // a variation of the kit below it ("Standard 2" at 1)
+        }
+        return std::string(near) + " (" + std::to_string(voice.program) + ")";
+    }
+    return voiceLabel(song, voice);
 }
 
 }  // namespace edifon::core

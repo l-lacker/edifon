@@ -1,5 +1,7 @@
 #include "app/windows/browser/browser_files.h"
 
+#include "core/foreign/foreign.h"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -57,6 +59,7 @@ Kind classify(const std::string& name, bool isDir) {
     const std::string ext = platform::extension(name);
     if (ext == ".mmf") return Kind::Ringtone;
     if (ext == ".mid" || ext == ".midi" || ext == ".rmi" || ext == ".kar") return Kind::Midi;
+    if (core::foreignKindOfExtension(ext) != core::ForeignKind::None) return Kind::OtherTune;
     if (ext == ".edifon") return Kind::Project;
     if (ext == ".wav" || ext == ".aif" || ext == ".aiff") return Kind::Sound;
     if (ext == ".vma" || ext == ".vm3" || ext == ".vm5") return Kind::Voice;
@@ -67,8 +70,7 @@ Kind classify(const std::string& name, bool isDir) {
 
 const char* foreignKindName(const std::string& name) {
     const std::string ext = platform::extension(name);
-    if (ext == ".mld") return "i-melody (DoCoMo)";
-    if (ext == ".pmd") return "PMD (au, tu-ka)";
+    if (ext == ".mfm") return "MFM (Faith)";
     if (ext == ".dxm") return "Feelsound (DDI Pocket)";
     if (ext == ".als") return "P-Melody (DDI Pocket)";
     if (ext == ".cmd") return "Cyara melody";

@@ -53,7 +53,9 @@ void nameVoice(const Song& song, const Channel& c, ChannelStats* out) {
     }
     if (v.source != VoiceRef::Source::Preset) return;
     out->program = v.program;
-    if (c.role == ChannelRole::Drums) {
+    if (song.target.isMidi()) {
+        out->voiceName = channelVoiceLabel(song, (int)(&c - song.channels.data()), v);
+    } else if (c.role == ChannelRole::Drums) {
         for (const PresetBank& kit : drumKits(song.target.chip))
             if (kit.kit == v.program) {
                 out->voiceName = kit.name;

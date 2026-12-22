@@ -377,7 +377,8 @@ void optimizePage(const core::Song&) {
 void loudnessPage(const core::Song& song) {
     tt::Settings& s = g.settings;
     heading(TR("Loudness"));
-    wrapped(TR("Makes the whole tune louder or quieter. On the later chips this moves the tune's master volume; on an MA-2 it moves the volume of every channel."), true);
+    if (song.target.isMidi()) wrapped(TR("Makes the whole tune louder or quieter, by the volume of every channel."), true);
+    else wrapped(TR("Makes the whole tune louder or quieter. On the later chips this moves the tune's master volume; on an MA-2 it moves the volume of every channel."), true);
     ImGui::Dummy(ImVec2(0, px(6.0f)));
     bool byDb = !s.absolute;
     if (toggleButton(TR("By decibels"), &byDb, ImVec2(px(130.0f), 0)) && byDb) s.absolute = false;
@@ -403,7 +404,7 @@ void loudnessPage(const core::Song& song) {
     } else {
         float level = (float)s.level;
         ImGui::AlignTextToFramePadding();
-        label(song.target.chip == core::Chip::MA2 ? TR("Volume of every channel") : TR("Master volume"));
+        label(song.target.chip == core::Chip::MA2 || song.target.isMidi() ? TR("Volume of every channel") : TR("Master volume"));
         ImGui::SameLine(0, px(8.0f));
         if (lcdDrag("##level", &level, 0.0f, 127.0f, 0.5f, "%.0f", 64.0f, TR("of 127"))) s.level = (int)(level + 0.5f);
         hint(TR("The volume to set, from 0 to 127. Drag, or double-click to type"));
@@ -718,6 +719,7 @@ void tuneToolsDialog(App& app, bool* open) {
         ImGui::EndChild();
     } else {
         // the tools
+        if (song.target.isMidi() && g.tool == tt::Tool::Optimize) g.tool = tt::Tool::Loudness;
         ImGui::BeginChild("##tools", ImVec2(navW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
         {
             const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -725,6 +727,7 @@ void tuneToolsDialog(App& app, bool* open) {
             ImGui::SetCursorScreenPos(p + ImVec2(px(4.0f), px(4.0f)));
             ImGui::BeginGroup();
             for (int i = 0; i < tt::kToolCount; i++) {
+                if (song.target.isMidi() && (tt::Tool)i == tt::Tool::Optimize) continue;  // there is no chip to optimise for
                 if (toolRow((tt::Tool)i, g.tool == (tt::Tool)i, navW - px(8.0f)) && g.tool != (tt::Tool)i) {
                     g.tool = (tt::Tool)i;
                     stopHearing(app);

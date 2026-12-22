@@ -55,6 +55,12 @@ Counted words are written so that no plural form is needed: "Ошибок: %d", 
 | envelope | огибающая | attack, decay, sustain, release: атака, спад, удержание, отпускание |
 | wavetable | волновая таблица | waveform: форма волны |
 | engine | движок | the emulator files of Yamaha |
+| instrument | инструмент | the sound of a channel of a MIDI tune; a chip has голоса |
+| MIDI tune | мелодия MIDI | |
+| sound bank | банк звуков | a SoundFont or DLS file |
+| drum kit | набор ударных | |
+| reverb, chorus | реверберация, хорус | a send: посыл на реверберацию |
+| player | проигрыватель | a program or device that plays files; плеер only for the strip in the browser |
 | sample | сэмпл | the window is "Сэмплы"; one recording in running text is "звук" |
 | stream | поток | streaming PCM: потоковый PCM |
 | speech | речь | script: сценарий; kana, romaji: кана, ромадзи; pinyin: пиньинь |

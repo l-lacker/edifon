@@ -3,9 +3,9 @@
 
 A ringtone file opens as a tune, like any other. You can hear it, look at its notes in the piano roll, change them and save it again.
 
-1. Choose **Open a ringtone...** on the start page, or press [Ctrl+O], and pick an .mmf file. A sound effect (.spf, a SMAF Phrase) opens the same way. You can also drag the file onto the window or double-click it in the [[browser]]. If a tune with unsaved changes is open, Edifon asks first.
+1. Choose **Open a tune...** on the start page, or press [Ctrl+O], and pick an .mmf file. A sound effect (.spf, a SMAF Phrase) opens the same way. You can also drag the file onto the window or double-click it in the [[browser]]. If a tune with unsaved changes is open, Edifon asks first.
 2. The tune opens with a channel for each channel that plays. Its chip is the chip the file was made for, shown in the toolbar.
-3. Press [Space] to play. The sound is made by the chip's emulator, so you hear what a phone plays. If a box says the engine is missing, see [[enginesetup]].
+3. Press [Space] to play. The sound is made by the chip's emulator, so you hear what a phone plays. When the engine is missing, the ringtone plays with General MIDI instruments instead; see [[enginesetup]].
 4. A ringtone has no tempo and no bars in it. Edifon works out the tempo from the notes, and the bar lines follow from it. If the bars look wrong in the piano roll, open **Tools > Tempo and bars of this tune...** and put them right; see [[tempo]].
 5. A ringtone is one long pattern. To cut it into the patterns that repeat, use **Tools > Find the patterns...**; see [[patternize]].
 6. Change what you like. Every change can be undone, and **Edit > History...** lists them; see [[history]].
@@ -17,6 +17,6 @@ To see how the file is built, open the [[inspector]] with [F12] or **Inspector**
 
 # Other kinds of ringtone
 
-Ringtones of other makers, such as .mld, .pmd and .dxm, are listed in the browser but are not opened: Edifon works with Yamaha's SMAF and with MIDI. Opening one says what format it is.
+Ringtones of other phones, .mld, .pmd, .imy, .rtttl and .xmf, open as [[midi-tunes|MIDI tunes]]: Edifon reads their notes, tempo and controllers and plays them with General MIDI instruments. Save writes such a tune as a MIDI file or a project; to make an .mmf of it, choose a chip first. A few formats, such as .dxm and .mfm, are only named, because nobody has published how they are built.
 
 > You can also hear any file listed in the browser by clicking it; see [[browser]].

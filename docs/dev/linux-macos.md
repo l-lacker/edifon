@@ -18,6 +18,8 @@ system does differently lies in `posix/` folders beside the Windows files.
 
 ## The engine host and Wine
 
+This is about ringtones. MIDI tunes play in the program itself (soundfont-player.md) and need no Wine.
+
 Yamaha's emulators are 32-bit Windows DLLs, so on every system they are loaded by `edifon-engine.exe`, a 32-bit Windows
 program. On Linux and macOS Wine runs it (`src/engine/posix/host_link.cpp`): commands and answers go over its standard
 input and output, and the sound through a file of shared memory that both sides map (`--stdio` in

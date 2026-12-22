@@ -5,7 +5,7 @@ Edifon plays through Yamaha's own emulators of the sound chips, the engines, and
 
 # Where it opens
 
-It opens by itself the first time the program starts, when no engine plays. After that you can open it from **Tools > Set up the sound engines...**, from **Find engines...** on the Engines page of [[settings]], and from **Find them...** in a box about a missing engine when the box has that button.
+Only ringtones need the engines; MIDI tunes play without them. When there is neither an engine nor a sound bank, the dialog opens by itself the first time the program starts. At any time you can open it from **Tools > Set up Yamaha's sound engines...**, from **Find engines...** on the Engines page of [[settings]], and from **Find them...** in a box about a missing engine when the box has that button.
 
 # What it does
 

@@ -12,6 +12,15 @@
 //    expression, bend range. Later program changes are voice changes; later controllers are lanes.
 //  - A song with no notes on a channel keeps that channel's state and nothing else of the events that set it.
 //
+// A MIDI tune (Target::isMidi) keeps everything a file says, as it will be written back as a MIDI file:
+//  - every controller has a lane; NRPNs and the other parameters whose messages belong together, and key pressure, are
+//    raw events of their channel (RawEvent in song.h);
+//  - system exclusive messages and texts (lyrics, markers, cue points, key signatures ...) are raw events of the first channel that plays;
+//  - the reset message before the first note is Song::midiSystem, a master volume before it Song::masterVolume; later ones
+//    stay where they are, so that a fade made with master volume messages is still one;
+//  - a channel is a drum channel when the file makes it one: channel 10, a GS or XG part mode message, a drum bank;
+//  - the target gets as many ports as the file uses (up to four), and the bank a RIFF file carries is Song::soundBank.
+//
 // Finding codes:
 //   convert.smf.division_rescaled   Note     the division does not divide 480 evenly; events moved by less than a tick
 //   convert.smf.smpte               Note     SMPTE division; tempo events were ignored
@@ -39,6 +48,7 @@ struct SmfImportOptions {
     // The file's words (lyrics, XF karaoke, KAR text: core/smf/words.h) become the graphics track: lines of this many
     // half-width places that light up as they are sung (core/convert/smf_words.h). Off: they are dropped.
     bool words = true;
+    // Not for a MIDI tune (Target::isMidi), which keeps the events themselves.
     int wordsLineLength = 20;
     smf::Charset wordsCharset = smf::Charset::Auto;
 };

@@ -162,12 +162,11 @@ TEST_CASE("browser voices: the tree of libraries and voices, opening, searching"
     CHECK(rows[1].type == ShelfRow::Type::Source);
 }
 
-TEST_CASE("files: ringtones of other makers are named, not 'unknown'") {
+TEST_CASE("files: ringtones of other makers are read or at least named, not 'unknown'") {
     const std::vector<std::uint8_t> melo = {'m', 'e', 'l', 'o', 0, 0};
     const std::vector<std::uint8_t> nothing = {1, 2, 3};
-    CHECK(app::sniffFile(melo, "x.bin") == app::FileKind::Unknown);
-    CHECK(app::foreignRingtoneName(melo, "x.bin") == "i-melody (DoCoMo)");
+    CHECK(app::sniffFile(melo, "x.bin") == app::FileKind::Foreign);
     CHECK(app::foreignRingtoneName(nothing, "tune.dxm") == "Feelsound (DDI Pocket)");
-    CHECK(app::foreignRingtoneName(nothing, "tune.pmd") == "PMD (au, tu-ka)");
+    CHECK(app::foreignRingtoneName(nothing, "tune.mfm") == "MFM (Faith)");
     CHECK(app::foreignRingtoneName(nothing, "notes.txt").empty());
 }

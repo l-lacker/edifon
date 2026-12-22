@@ -1,6 +1,12 @@
 // What the fit needs to know about a voice the song defines, so that fit.cpp does not need the whole voice model.
 #pragma once
+#include <vector>
+
 #include "core/model/song.h"
+
+namespace edifon::core {
+struct Change;
+}
 
 namespace edifon::core::fit_detail {
 
@@ -17,5 +23,9 @@ struct SongVoiceInfo {
 };
 
 SongVoiceInfo songVoiceInfo(const Song& song, int index);
+
+// fit_midi.cpp: a tune of a chip as a plain MIDI tune, and what a MIDI tune loses before it is fitted to a chip.
+Song midiFromChip(const Song& song, std::vector<Change>* changes);
+Song chipFromMidi(const Song& song, const Target& to, std::vector<Change>* changes);
 
 }  // namespace edifon::core::fit_detail

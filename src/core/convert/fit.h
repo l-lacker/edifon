@@ -36,6 +36,9 @@
 //                 table; MA-7: 1). On request, velocities are rescaled between the 20 log curve of MA-3 and the
 //                 40 log curve of MA-5 and MA-7 so that the loudness stays (FitOptions::rescaleVelocity).
 //
+// A MIDI tune (Target::isMidi) has no limits: fitting to it only takes out what a MIDI file cannot hold and gives every
+// channel its General MIDI instrument (fit_midi.cpp); fitting from it first takes out the messages no chip knows.
+//
 // What fitting does not do: times are quantised to the file's timebase by the exporter, not here, so that the song
 // keeps its musical times. The MA-2 tool turns each velocity into an Expression step through its volume table; the
 // exporter does that, so the song keeps its velocities. The density of events, the length of the song, the number

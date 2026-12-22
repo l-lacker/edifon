@@ -1,9 +1,9 @@
 @title = There is no sound
 @keywords = silent, nothing plays, engine, device, buffer, volume, mute, null device, crackle
 
-Edifon makes sound through Yamaha's emulators of the sound chips. If you hear nothing, look in this order.
+Edifon plays MIDI tunes with a sound bank, and ringtones through Yamaha's emulators of the sound chips. If you hear nothing, look in this order.
 
-1. **A box says the sound engine is missing.** The engine files for the tune's chip are missing; the transport stays off until they are there. Press **Find engines...** on the Engines page of Settings, or see [[enginesetup]] and [[trouble-engines]].
+1. **A box says there is no sound bank.** The file GeneralUser-GS.sf3 belongs into the folder soundfonts beside the program. Put it back, or choose another SoundFont or DLS file on the Sound page of [[settings]]. A ringtone needs the engine of its chip to sound as on the phone; without it, it plays with the sound bank. See [[enginesetup]] and [[trouble-engines]].
 2. **Is the right device chosen?** Open Settings, the Sound page, and press **Play a test tone**. If you hear nothing, choose another device, or check the volume of Windows and of your speakers. If Settings says no sound device was found, Edifon plays nothing until one is connected.
 3. **Are the channels switched on?** A channel whose green lamp in the [[channels|Channels window]] is dark is muted. Check its volume knob too. If a channel is soloed with Ctrl and a click, the others are silent.
 4. **Is the tune empty?** The [[problems|Problems window]] says when a tune has no notes.

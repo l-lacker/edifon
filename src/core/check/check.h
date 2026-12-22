@@ -13,6 +13,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/model/song.h"
@@ -124,6 +125,17 @@ Polyphony polyphonyOf(const Song& song);
 
 // Notes sounding at a tick (a note sounds from its start up to, not including, its end), all kinds together.
 int polyphonyAt(const Song& song, Tick tick);
+
+// The same for every tick of a song, worked out once: a meter asks many times a second about a song that stays the same.
+class SoundingNotes {
+public:
+    SoundingNotes() = default;
+    explicit SoundingNotes(const Song& song);
+    int at(Tick tick) const;
+
+private:
+    std::vector<std::pair<Tick, int>> steps_;  // from this tick on so many notes sound, by tick
+};
 
 struct Density {
     double averageBytesPerSecond = 0;

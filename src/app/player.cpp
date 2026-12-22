@@ -204,7 +204,8 @@ struct Player::Impl {
     PositionClock clock;
     RecompileGate gate;
     core::TimeMap time;          // of what is playing
-    core::Song played;           // what is playing, for counting the notes sounding
+    core::Song played;           // what is playing
+    core::SoundingNotes playedNotes;  // and how many of its notes sound when, for the meter
     std::uint64_t playedRevision = 0;
     LevelMeter left, right;
     Meters meters;
@@ -309,6 +310,7 @@ struct Player::Impl {
     audio::Output output;
     bool outputOpen = false;
     std::string outputDevice;
+    int outputBufferMs = 0;  // as asked for
     engine::Client hosts[2][2];  // [chip][slot]
     int activeChip = -1, activeSlot = -1;
     bool smafRefused = false;    // the engine refused this start's SMAF file: its edits compile MIDI at once
@@ -597,7 +599,7 @@ void Player::Impl::mix(std::int16_t* out, std::uint32_t frames) {
 // ---- the play worker ----------------------------------------------------------------------------------------------
 
 bool Player::Impl::ensureOutput(const std::string& device, int bufferMs) {
-    if (outputOpen && device == outputDevice) return true;
+    if (outputOpen && device == outputDevice && bufferMs == outputBufferMs) return true;
     if (outputOpen) {
         output.stop();
         output.close();
@@ -620,6 +622,7 @@ bool Player::Impl::ensureOutput(const std::string& device, int bufferMs) {
     }
     outputOpen = true;
     outputDevice = device;
+    outputBufferMs = bufferMs;
     latencyMs.store((int)(output.latencyMs() + 0.5));
     return true;
 }
@@ -1338,6 +1341,7 @@ void Player::Impl::startPlay(core::Tick fromTick, bool followCurrent) {
     if (!followCurrent) {
         // what is heard from now on is the new start; after an edit the old sound goes on until the new one is ready
         played = *job.played;
+        playedNotes = core::SoundingNotes(played);
         time = played.time;
         clock.reset(time.ticksToMs(fromTick));
         expect = Expect();
@@ -1386,6 +1390,7 @@ void Player::Impl::handleEvents() {
                 // the edited version sounds now: its time map counts from here, and the position goes on from where it was
                 lastSwitchMs = e.switchMs;
                 played = *e.played;
+                playedNotes = core::SoundingNotes(played);
                 time = played.time;
                 clock.reset(time.ticksToMs(heardTick));
             }
@@ -2082,7 +2087,7 @@ void Player::advance(const core::Song& song, bool songMode, int pattern, double 
     m.meters.lamp = sounding && heard.lamp;
     m.meters.motor = sounding && heard.motor;
     m.meters.voicesMax = voicesAllowed(song);
-    m.meters.voices = m.playing ? core::polyphonyAt(m.played, m.heardTick) : 0;
+    m.meters.voices = m.playing ? m.playedNotes.at(m.heardTick) : 0;
 }
 
 Player::Meters Player::meters() const { return impl_->meters; }

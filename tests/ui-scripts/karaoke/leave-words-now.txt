@@ -6,7 +6,6 @@
 41 key escape up
 46 move 108 14
 48 click
-52 move 119 276
-54 click
+52 click-item Pictures
 70 shot out/leave-words-now.png
 74 quit

@@ -1,7 +1,6 @@
 10 move 120 14
 12 click
-16 move 117 234
-18 click
+16 click-item Speech
 24 move 380 460
 26 click
 28 move 640 653

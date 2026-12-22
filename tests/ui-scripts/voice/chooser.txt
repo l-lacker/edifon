@@ -3,17 +3,16 @@
 5 press f4
 7 press f6
 9 press f8
-12 move 437 111
-14 click
+12 click-item Choose a voice...
 20 shot chooser-1-open.png
-22 move 828 157
+22 move 820 178
 24 click
 26 text bass
 30 shot chooser-2-search.png
-32 move 760 189
+32 move 760 209
 34 click
 38 shot chooser-3-chosen.png
-40 move 760 210
+40 move 760 228
 42 click
 46 shot chooser-4-second.png
 48 press escape

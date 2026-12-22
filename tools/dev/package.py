@@ -31,6 +31,10 @@ THIRD_PARTY_LICENCES = [
     ('third_party/imgui/LICENSE.txt', 'Dear ImGui.txt'),
     ('third_party/miniaudio/LICENSE', 'miniaudio.txt'),
     ('third_party/stb/LICENSE', 'stb.txt'),
+    ('third_party/fluidsynth/LICENSE', 'FluidSynth (LGPL 2.1).txt'),
+    ('third_party/fluidsynth/AUTHORS', 'FluidSynth, authors.txt'),
+    ('third_party/gcem/LICENSE', 'gcem.txt'),
+    ('soundfonts/LICENSE-GeneralUser-GS.txt', 'GeneralUser GS.txt'),
     # code of the toolchain is linked statically into every program
     ('packaging/licences/winpthreads (MinGW-w64).txt', 'winpthreads (MinGW-w64).txt'),
     ('packaging/licences/MinGW-w64 runtime.txt', 'MinGW-w64 runtime.txt'),
@@ -39,8 +43,9 @@ THIRD_PARTY_LICENCES = [
 
 README = """Edifon {version}
 
-Edifon is a workshop for the ringtones of Yamaha's MA sound chips (MA-1 to MA-7). It opens ringtones (.mmf) as tunes,
-plays them, lets you write and change them, turns MIDI files and sound recordings into ringtones, checks a tune
+Edifon is a workshop for MIDI tunes and for phone ringtones. It opens, plays, writes and saves MIDI files with the
+instruments of General MIDI, and opens the ringtones of many phones (.mmf .mld .pmd .imy .rtttl .xmf). For Yamaha's MA
+sound chips (MA-1 to MA-7) it also makes ringtones: it turns MIDI files and sound recordings into them, checks a tune
 against what its chip can do, and writes the file a phone plays.
 
 Starting
@@ -55,21 +60,24 @@ Requirements
   Windows XP with Service Pack 3 or any later Windows, 32-bit or 64-bit.
   A graphics card with Direct3D 9; for sound, any sound card that Windows knows.
 
-Sound: Yamaha's engine files are not included
-  Edifon makes its sound with Yamaha's own emulators of the MA chips, the engines. They are Yamaha's work and are
+Sound of MIDI tunes
+  MIDI tunes play with the sound bank in the folder soundfonts, GeneralUser GS by S. Christian Collins. Settings,
+  Sound chooses any other SoundFont (.sf2, .sf3) or DLS file. Reverb is off until you switch it on there.
+
+Sound of ringtones: Yamaha's engine files are not included
+  A ringtone sounds as on the phone through Yamaha's own emulators of the MA chips, the engines. They are Yamaha's work and are
   not part of this package. They came with Yamaha's SMAF tools, for example the SMAF Authoring Tool ATS-MA5-SMAF
   (1.3.3 or 1.4.0), ATS-MA3-L, the SMAF Phrase Authoring Tool ATS-SMAFPhraseL2, MCP-MA7 1.6.2, SCAS-MA7-SMAF 7.5x
   and the Wave Sound Decorator 1.12.
   When one of these tools is installed on the computer, Edifon finds the files by itself: the dialog Tools, Set up
-  the sound engines shows what it found and copies the files where Edifon reads them. It opens on its own the first
-  time Edifon starts and no engine plays. To add the files by hand, copy these four files into a folder named
+  Yamaha's sound engines shows what it found and copies the files where Edifon reads them. To add the files by hand, copy these four files into a folder named
   engines beside edifon.exe:
 {engines}
   The two files of ma5 ({ma5}) play MA-1, MA-2,
   MA-3 and MA-5 files; the two of ma7 ({ma7}) play MA-7 files.
   Edifon checks each file by its contents. Other builds from Yamaha's other tools work too; Edifon says which.
   From the command line: edifon-cli engines --find, and edifon-cli engines --install <folder>.
-  Without them Edifon still opens, edits, checks, converts and saves files, but cannot play them.
+  Without them a ringtone plays with the instruments of General MIDI, not as the phone would play it.
 
 Voice lists
   MA-2 ringtones are written with Yamaha's lists of voices (for example fm_temp.vma), and the voice chooser offers
@@ -78,7 +86,9 @@ Voice lists
 
 Licences
   Edifon is free software under the MIT licence (licences\\Edifon.txt). The licences folder also holds the licence
-  texts of the libraries that are part of these programs.
+  texts of the libraries that are part of these programs. FluidSynth, the synthesizer of the MIDI tunes, is under the
+  LGPL 2.1: its source, with the changes made to it, is in the folder third_party of Edifon's source, together with all
+  that is needed to build the programs with another version of it.
   Source code: https://github.com/l-lacker/edifon
 """
 
@@ -219,6 +229,11 @@ def main(argv=None):
             engine_lines.append('    engines\\%s\\%s' % (engine, f))
     if not engine_lines:
         fail('%s names no engine files' % a.manifest)
+
+    bank = os.path.join(out, 'soundfonts')
+    os.makedirs(bank)
+    for f in ('GeneralUser-GS.sf3', 'LICENSE-GeneralUser-GS.txt'):
+        shutil.copyfile(os.path.join(ROOT, 'soundfonts', f), os.path.join(bank, f))
 
     lic = os.path.join(out, 'licences')
     os.makedirs(lic)

@@ -34,7 +34,13 @@
       <key>CFBundleTypeName</key><string>MIDI file</string>
       <key>CFBundleTypeRole</key><string>Editor</string>
       <key>LSHandlerRank</key><string>Alternate</string>
-      <key>CFBundleTypeExtensions</key><array><string>mid</string><string>midi</string></array>
+      <key>CFBundleTypeExtensions</key><array><string>mid</string><string>midi</string><string>rmi</string><string>kar</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Phone ringtone</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>mld</string><string>pmd</string><string>imy</string><string>rtttl</string><string>xmf</string><string>mxmf</string></array>
     </dict>
   </array>
 </dict>

@@ -1,0 +1,131 @@
+--- a/src/sfloader/fluid_dls.cpp
++++ b/src/sfloader/fluid_dls.cpp
+@@ -23,6 +23,16 @@
+ #include <sndfile.h>
+ #endif
+ 
++#if !LIBSNDFILE_SUPPORT && defined(FLUID_DLS_MPEG)
++/* MPEG audio waves (Mobile DLS) without libsndfile: decoded by synth/fluid/fluid_dls_mpeg.c (polyfon) */
++extern "C" int fluid_dls_decode_mpeg(const unsigned char *data, int size, int max_samples, short **out, int *rate);
++#define FLUID_DLS_IS_MPEG(tag) ((tag) == 0x0050 || (tag) == 0x0055)
++/* the delay an MPEG layer 3 decoder adds before the first sample of the stream */
++#define FLUID_DLS_MPEG_DECODER_DELAY 529
++#else
++#define FLUID_DLS_IS_MPEG(tag) false
++#endif
++
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
+@@ -2191,6 +2201,7 @@
+     bool contains_data = false;
+     uint16_t fmtTag{};
+     uint16_t bitsPerSample{};
++    uint32_t factSamples{};
+ 
+     visit_subchunks(offset, WAVE_FCC, [&](RIFFChunk subchunk, int headersize [[maybe_unused]], fluid_long_long_t pos)
+     {
+@@ -2200,9 +2211,16 @@
+             sample.name = read_name_from_info_entries(pos + headersize, subchunk.size);
+             break;
+ 
++        case FACT_FCC:
++            if(subchunk.size >= 4)
++            {
++                READ32(this, factSamples); // samples of a compressed wave
++            }
++
++            break;
++
+         case DLID_FCC:
+         case GUID_FCC:
+-        case FACT_FCC:
+         case CUE_FCC:
+             break;
+ 
+@@ -2213,7 +2231,7 @@
+             READ16(this, temp16); // read formatTag
+             fmtTag = temp16;
+ 
+-            if(fmtTag != WAVE_FORMAT_PCM)
++            if(fmtTag != WAVE_FORMAT_PCM && !FLUID_DLS_IS_MPEG(fmtTag))
+             {
+ #if !LIBSNDFILE_SUPPORT
+                 throw std::runtime_error
+@@ -2236,6 +2254,11 @@
+             READ16(this, temp32); // read blockAlign
+             READ16(this, temp16); // read bitsPerSample
+ 
++            if(FLUID_DLS_IS_MPEG(fmtTag))
++            {
++                temp16 = 16; // what the decoder gives, whatever the header says
++            }
++
+             if(temp16 != 8 && temp16 != 16)
+             {
+                 throw std::runtime_error{ string_format("Unsupported wave bits per sample %u", temp16) };
+@@ -2264,6 +2287,55 @@
+                                           "to data chunk" };
+             }
+ 
++#if !LIBSNDFILE_SUPPORT && defined(FLUID_DLS_MPEG)
++            if(FLUID_DLS_IS_MPEG(fmtTag))
++            {
++                if(subchunk.size > (1u << 24))
++                {
++                    throw std::runtime_error{ "DLS MPEG wave too large" };
++                }
++
++                std::vector<unsigned char> mpeg(subchunk.size);
++
++                if(subchunk.size > 0 && fcbs.fread(mpeg.data(), subchunk.size, file) != FLUID_OK)
++                {
++                    throw std::runtime_error{ "fcbs::fread failed when reading DLS data chunk" };
++                }
++
++                short *pcm = nullptr;
++                int rate = 0;
++                int n = fluid_dls_decode_mpeg(mpeg.data(), static_cast<int>(mpeg.size()), 1 << 24, &pcm, &rate);
++
++                if(n <= 0)
++                {
++                    free(pcm);
++                    throw std::runtime_error{ "DLS MPEG wave cannot be decoded" };
++                }
++
++                // the decoder's delay comes first and the padding of the last frame last; the fact chunk
++                // says how many samples are the wave's own
++                int skip = 0;
++
++                if(factSamples > 0 && static_cast<uint32_t>(n) > factSamples)
++                {
++                    // the delay is that of a layer 3 decoder; for layers 1 and 2 only the end is cut
++                    skip = fmtTag == 0x0055 ? std::min(FLUID_DLS_MPEG_DECODER_DELAY, n - static_cast<int>(factSamples)) : 0;
++                    n = static_cast<int>(factSamples);
++                }
++
++                if(rate > 0)
++                {
++                    sample.samplerate = rate;
++                }
++
++                sample.start = sampledata.size();
++                sample.end = sample.start + n;
++                sampledata.insert(sampledata.end(), pcm + skip, pcm + skip + n);
++                free(pcm);
++                break;
++            }
++#endif
++
+             if(fmtTag != WAVE_FORMAT_PCM)
+             {
+                 break; // leave data to libsndfile
+@@ -2315,7 +2387,7 @@
+         throw std::runtime_error{ "DLS data chunk must exist in wave chunk" };
+     }
+ 
+-    if(fmtTag == WAVE_FORMAT_PCM)
++    if(fmtTag == WAVE_FORMAT_PCM || FLUID_DLS_IS_MPEG(fmtTag))
+     {
+         return;
+     }

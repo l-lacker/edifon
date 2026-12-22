@@ -1,0 +1,165 @@
+--- a/src/sfloader/fluid_dls.cpp
++++ b/src/sfloader/fluid_dls.cpp
+@@ -680,8 +680,23 @@
+ {
+     fseek(offset, SEEK_SET);
+     RIFFChunk chunk;
++    int header;
+ 
+-    if(READCHUNK(this, chunk) != 12)  // only LIST chunks contains subchunks
++    if(offset == 0)
++    {
++        // polyfon: the outermost RIFF form. Its size was checked against the file by the constructor, and mended
++        // where the writer got it wrong, so it is taken from there rather than read again.
++        READCHUNK_RAW(this, &chunk);
++        READID(this, &chunk.id);
++        chunk.size = static_cast<uint32_t>(filesize - 12);
++        header = 12;
++    }
++    else
++    {
++        header = READCHUNK(this, chunk);
++    }
++
++    if(header != 12)  // only LIST chunks contains subchunks
+     {
+         if(expected_4cc == 0)
+         {
+@@ -859,6 +874,29 @@
+     }
+ }
+ 
++// polyfon: G.711 waves (WAVE_FORMAT_ALAW 6, WAVE_FORMAT_MULAW 7), one byte a sample, as Nokia's Beatnik banks store
++// them (Lloyd, Tongbao for Series 30). Decoded here as ITU-T G.711 defines it, so that no libsndfile is needed.
++constexpr uint16_t FLUID_DLS_WAVE_FORMAT_ALAW = 0x0006;
++constexpr uint16_t FLUID_DLS_WAVE_FORMAT_MULAW = 0x0007;
++#define FLUID_DLS_IS_G711(tag) ((tag) == FLUID_DLS_WAVE_FORMAT_ALAW || (tag) == FLUID_DLS_WAVE_FORMAT_MULAW)
++
++static inline int16_t fluid_dls_alaw(uint8_t a)
++{
++    a ^= 0x55;
++    int t = (a & 0x0F) << 4;
++    const int seg = (a & 0x70) >> 4;
++    t = seg == 0 ? t + 8 : seg == 1 ? t + 0x108 : (t + 0x108) << (seg - 1);
++    return static_cast<int16_t>((a & 0x80) ? t : -t);
++}
++
++static inline int16_t fluid_dls_mulaw(uint8_t u)
++{
++    u = ~u;
++    int t = ((u & 0x0F) << 3) + 0x84;
++    t <<= (u & 0x70) >> 4;
++    return static_cast<int16_t>((u & 0x80) ? 0x84 - t : t - 0x84);
++}
++
+ // DLS-2.2 2.8 <rgnh-ck>, Region Header Chunk
+ [[maybe_unused]] constexpr uint16_t F_RGN_OPTION_SELFNONEXCLUSIVE = 0x0001;
+ 
+@@ -1523,6 +1561,15 @@
+         throw std::runtime_error{ string_format("Not a DLS file. Expected header identifier 'DLS ' but found '%c%c%c%c'", p[0], p[1], p[2], p[3]) };
+     }
+ 
++    if(chunk.size < 4 || (chunk.size + 8LL > filesize && chunk.size + 8LL - filesize <= 8))
++    {
++        // polyfon: the writer of Beatnik's mobileBAE banks put the length of the whole file here (8 bytes too many),
++        // or nothing at all; the form then runs to the end of the file. A file that is really cut short is refused
++        // below, as before.
++        FLUID_LOG(FLUID_WARN, "DLS RIFF size %u does not fit a file of %lld bytes; read to its end", chunk.size, filesize);
++        chunk.size = static_cast<uint32_t>(filesize - 8);
++    }
++
+     if(chunk.size + 8LL > filesize)
+     {
+         uint8_t from[4] = {
+@@ -2231,7 +2278,7 @@
+             READ16(this, temp16); // read formatTag
+             fmtTag = temp16;
+ 
+-            if(fmtTag != WAVE_FORMAT_PCM && !FLUID_DLS_IS_MPEG(fmtTag))
++            if(fmtTag != WAVE_FORMAT_PCM && !FLUID_DLS_IS_MPEG(fmtTag) && !FLUID_DLS_IS_G711(fmtTag))
+             {
+ #if !LIBSNDFILE_SUPPORT
+                 throw std::runtime_error
+@@ -2259,6 +2306,11 @@
+                 temp16 = 16; // what the decoder gives, whatever the header says
+             }
+ 
++            if(FLUID_DLS_IS_G711(fmtTag))
++            {
++                temp16 = 8; // one byte a sample, whatever the header says
++            }
++
+             if(temp16 != 8 && temp16 != 16)
+             {
+                 throw std::runtime_error{ string_format("Unsupported wave bits per sample %u", temp16) };
+@@ -2336,6 +2388,35 @@
+             }
+ #endif
+ 
++            if(FLUID_DLS_IS_G711(fmtTag))
++            {
++                sample.start = sampledata.size();
++                sample.end = sample.start + subchunk.size;
++                sampledata.resize(sampledata.size() + subchunk.size);
++                int16_t *destination = sampledata.data() + sample.start;
++                unsigned char buffer[4096];
++                uint32_t remaining = subchunk.size;
++
++                while(remaining > 0)
++                {
++                    uint32_t c = remaining > sizeof(buffer) ? sizeof(buffer) : remaining;
++
++                    if(fcbs.fread(buffer, c, file) != FLUID_OK)
++                    {
++                        throw std::runtime_error{ "fcbs::fread failed when reading DLS data chunk" };
++                    }
++
++                    for(uint32_t i = 0; i < c; i++)
++                    {
++                        *destination++ = fmtTag == FLUID_DLS_WAVE_FORMAT_ALAW ? fluid_dls_alaw(buffer[i]) : fluid_dls_mulaw(buffer[i]);
++                    }
++
++                    remaining -= c;
++                }
++
++                break;
++            }
++
+             if(fmtTag != WAVE_FORMAT_PCM)
+             {
+                 break; // leave data to libsndfile
+@@ -2387,7 +2468,7 @@
+         throw std::runtime_error{ "DLS data chunk must exist in wave chunk" };
+     }
+ 
+-    if(fmtTag == WAVE_FORMAT_PCM || FLUID_DLS_IS_MPEG(fmtTag))
++    if(fmtTag == WAVE_FORMAT_PCM || FLUID_DLS_IS_MPEG(fmtTag) || FLUID_DLS_IS_G711(fmtTag))
+     {
+         return;
+     }
+@@ -2515,6 +2596,13 @@
+             instrument.is_drums = (temp & 0x80000000) != 0;
+             instrument.bankmsb = (temp >> 8) & 0x7F;
+             instrument.banklsb = temp & 0x7F;
++
++            // polyfon: Mobile DLS banks of Beatnik's mobileBAE (and Nokia's) put their kit on the GM2 rhythm bank, MSB
++            // 78h, without the drum flag; GM2 and those engines take that bank for drums, so it is a kit here too.
++            if(instrument.bankmsb == 0x78)
++            {
++                instrument.is_drums = true;
++            }
+             READ32(this, temp);
+             instrument.pcnum = temp & 0x7F;
+             break;
+@@ -3294,7 +3382,10 @@
+ 
+     if(synth->bank_select == FLUID_BANK_STYLE_GS)
+     {
+-        return inst->bankmsb + (inst->is_drums ? DRUM_INST_BANK : 0);
++        // polyfon: a bank written for GM2 (melodic MSB 79h, rhythm MSB 78h, the variation in the LSB, as in Mobile
++        // DLS) answers a GS channel with its variation number, so that its GM set is bank 0 and its kit bank 128.
++        const int msb = (inst->bankmsb == 0x79 || inst->bankmsb == 0x78) ? inst->banklsb : inst->bankmsb;
++        return msb + (inst->is_drums ? DRUM_INST_BANK : 0);
+     }
+ 
+     if(synth->bank_select == FLUID_BANK_STYLE_XG ||

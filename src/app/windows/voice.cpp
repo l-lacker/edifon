@@ -6,6 +6,7 @@
 #include "app/windows.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -204,7 +205,20 @@ void chooser(App& app, int channel) {
     const core::Song& song = app.doc.song();
     const bool drums = isDrumChannel(song, channel);
     const core::VoiceRef current = song.channels[(std::size_t)channel].voice;
-    std::vector<ChooserGroup> groups = chooserGroups(song, drums, &libraries());
+    // the lists hold thousands of names: made again only when the tune or a library file changed
+    static std::vector<ChooserGroup> groups;
+    static std::array<std::uint64_t, 4> madeFor{};
+    static std::string madeIn;  // the language of "Kit 1" and the like
+    const auto makeGroups = [&] {
+        std::uint64_t read = 0;
+        for (const core::CatalogueFile& f : libraries().files()) read += (std::uint64_t)f.state;
+        const std::array<std::uint64_t, 4> now = {app.doc.revision(), drums ? 2u : 1u, (std::uint64_t)librariesReady() + 2 * librariesGeneration() + ((std::uint64_t)libraries().files().size() << 32), read};
+        if (now == madeFor && madeIn == language()) return;
+        madeFor = now;
+        madeIn = language();
+        groups = chooserGroups(song, drums, &libraries());
+    };
+    makeGroups();
     if (g.group < 0 || g.group >= (int)groups.size()) {
         int ge = -1;
         findCurrent(groups, current, &g.group, &ge);
@@ -220,7 +234,7 @@ void chooser(App& app, int channel) {
     // a library file is read when its group is shown
     if (g.search[0] == 0 && groups[(std::size_t)g.group].file >= 0 && !groups[(std::size_t)g.group].loaded) {
         loadLibraryFile(groups[(std::size_t)g.group].file);
-        groups = chooserGroups(song, drums, &libraries());
+        makeGroups();
         if (g.group >= (int)groups.size()) g.group = 0;
     }
 

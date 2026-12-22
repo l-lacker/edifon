@@ -7,12 +7,13 @@
 # with --host, for example from the Windows package of the same version. --sdl links SDL 2 in, so that the package runs
 # where SDL is not installed. Yamaha's files are never part of a package.
 set -eu
+start=$PWD
 cd "$(dirname "$0")/../.."
 sdl="" host="" tests=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --sdl) sdl=$(cd "$2" && pwd); shift 2 ;;
-    --host) host=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); shift 2 ;;
+    --sdl) sdl=$(cd "$start" && cd "$2" && pwd); shift 2 ;;
+    --host) host=$(cd "$start" && cd "$(dirname "$2")" && pwd)/$(basename "$2"); shift 2 ;;
     --no-tests) tests=0; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac

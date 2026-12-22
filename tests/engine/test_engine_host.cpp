@@ -412,11 +412,12 @@ TEST_CASE("engine host: SMAF Phrase files through the MA-5's phrase interface") 
     std::string error;
     REQUIRE_MESSAGE(c.start(Chip::Ma5, ClientOptions(), &error), error);
     std::string text;
-    int played = 0;
+    int played = 0, found = 0;
     for (const char* name : names) {
         std::vector<std::uint8_t> data;
         std::string why;
         if (!platform::readFile(dir + name, &data, &why)) continue;
+        found++;
         const LoadResult r = c.load(core::ByteSpan(data));
         char line[300];
         if (!r.ok) {
@@ -442,6 +443,10 @@ TEST_CASE("engine host: SMAF Phrase files through the MA-5's phrase interface") 
                       firstPos, lastPos);
         text += line;
         if (loud > 5) played++;
+    }
+    if (found == 0) {
+        MESSAGE("phrase files not found; test skipped");
+        return;
     }
     MESSAGE(text);
     CHECK(played > 0);

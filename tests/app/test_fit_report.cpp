@@ -84,7 +84,12 @@ TEST_CASE("fit report: changes are grouped by kind in the order of the steps") {
 TEST_CASE("fit report: the kind of a change comes from its code") {
     int order = -1;
     CHECK(std::string(fit::kindOf("fit.keys.note_octave", &order)) == "Notes out of range");
-    CHECK(order == 3);
+    CHECK(order == 5);
+    CHECK(std::string(fit::kindOf("optimize.rests.start", &order)) == "Silence at the ends");
+    CHECK(order == 0);
+    CHECK(std::string(fit::kindOf("optimize.controls.busy")) == "Controllers and tempo");
+    CHECK(std::string(fit::kindOf("optimize.voices.merged")) == "Voices");
+    CHECK(std::string(fit::kindOf("optimize.size.cut")) == "The size of the file");
     CHECK(std::string(fit::kindOf("fit.target.timebase")) == "The chip's settings");
     CHECK(std::string(fit::kindOf("fit.velocity.silent")) == "Velocity");
     CHECK(std::string(fit::kindOf("fit.unheard_of.thing", &order)) == "Other changes");
@@ -168,3 +173,19 @@ TEST_CASE("import: a MIDI file is read for the chip with the most channels; anyt
     platform::removeFile(txt, &error);
 }
 
+TEST_CASE("fit report: the words among the arguments are translated, numbers and names are not") {
+    std::vector<std::string> args = {"12", "16 FM notes", "MA-3 in FM16 mode", "bar 4, beat 1", "13 to 91", "22 ms", "drum", "Lead"};
+    fit::translateArguments(&args, [](const char* english) -> const char* {
+        const std::string t = english;
+        if (t == "%d {#FM note|FM notes}") return "%d {#FM-N|FM-Ns}";
+        if (t == "%s in %s mode") return "%s @ %s";
+        if (t == "bar %d, beat %d") return "B%d b%d";
+        if (t == "%d to %d") return "%d..%d";
+        if (t == "%d ms") return "%d MS";
+        if (t == "drum") return "DRUM";
+        return english;
+    });
+    CHECK(args == std::vector<std::string>{"12", "16 FM-Ns", "MA-3 @ FM16", "B4 b1", "13..91", "22 MS", "DRUM", "Lead"});
+    fit::translateArguments(&args, nullptr);
+    CHECK(args[0] == "12");
+}

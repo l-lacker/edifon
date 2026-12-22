@@ -1,10 +1,11 @@
 @title = Tune tools
-@keywords = loudness, cut, fade, speed, transpose, tidy, tools menu, whole tune
+@keywords = optimise, optimize, heavy midi, polyphony, size, loudness, cut, fade, speed, transpose, tidy, tools menu, whole tune
 
-The Tools menu has five tools that change the whole tune: **Loudness**, **Cut and fade**, **Speed**, **Transpose** and **Tidy up**. They open one dialog with the tool chosen at the left. Each page shows what it would change before you press **Apply**, and Apply is one undo step named after the tool. The dialog stays open afterwards. They need a tune with notes; with none, the dialog says so and offers **Open a ringtone...**.
+The Tools menu has six tools that change the whole tune: **Optimise for the chip**, **Loudness**, **Cut and fade**, **Speed**, **Transpose** and **Tidy up**. They open one dialog with the tool chosen at the left. Each page shows what it would change before you press **Apply**, and Apply is one undo step named after the tool. The dialog stays open afterwards. They need a tune with notes; with none, the dialog says so and offers **Open a ringtone...**.
 
 | Tool | What it does |
 | --- | --- |
+| Optimise for the chip | brings a heavy tune, such as a MIDI file made for a big synthesizer, under the limits of a chip. The melody, the bass and the beat stay; doubled notes, the inner notes of big chords, silence at the ends and controller points nobody hears go first. You can ask for fewer notes at once and for a biggest size of the file, and allow the tune to be cut to reach it. A table compares the tune before and after |
 | Loudness | makes the whole tune louder or quieter, by decibels (minus 60 to plus 60) or to a level from 0 to 127. On an MA-3, MA-5 or MA-7 it moves the master volume; on an MA-1 or MA-2 it moves the volume of every channel. A table lists every volume that changes |
 | Cut and fade | keeps one part of the tune (two handles on a strip of the notes, which stop at bar lines), adds silence in front of it, and fades the end out in a number of steps. Used together they are done in that order |
 | Speed | plays the tune faster or slower. The notes keep their places in the bars; only the tempo changes. 200 percent is twice as fast, 50 percent half. Shows the tempo and the length now and after |

@@ -40,7 +40,7 @@ struct View {
     bool showVoice = false;     // the Voice window: the selected channel's voice
     // tune tools: the dialog of the Tools menu (loudness, cut and fade, speed, transpose, tidy up) and the tool it opens on
     bool showTuneTools = false;
-    int tuneTool = 0;           // a tunetools::Tool
+    int tuneTool = 0;           // a tunetools::Tool; 0 = optimise for the chip
     bool showPatternize = false;  // the "Find the patterns" dialog of the Tools menu
     bool showHistory = false;     // the History window (Edit menu): the undo history as a list
     // samples

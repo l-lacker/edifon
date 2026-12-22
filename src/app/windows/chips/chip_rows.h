@@ -19,6 +19,8 @@ std::string chipLabel(const core::Target& target);
 std::string descriptionText(core::Chip chip);
 // Notes at once (the most any mode allows), channels, kinds of voice.
 std::string factsText(core::Chip chip);
+// Notes of voices (FM and sampled) at once, as the descriptions count them; streams and speech are extra.
+int notesAtOnce(const core::TargetLimits& limits);
 // The target after choosing another chip: mode, time step and compression kept where the chip allows them.
 core::Target retarget(const core::Target& from, core::Chip chip);
 bool tuneHasNotes(const core::Song& song);

@@ -523,9 +523,11 @@ TEST_CASE("fit: controllers, bend range and tempo") {
     control(s, 0, kControlVolume, 0, 70);
     control(s, 0, kControlPitchBend, 100, 9999);  // beyond 8191
     s.channels[0].bendRange = 40;
+    control(s, 0, kControlChannelPressure, 100, 90);
     FitResult r = fitSong(s, targetOf(Chip::MA2));
-    CHECK(findChange(r.changes, "fit.controls.unsupported") != nullptr);  // MA-2 keeps no expression
-    CHECK(r.song.patterns[0]->part(0)->lane(kControlExpression) == nullptr);
+    CHECK(findChange(r.changes, "fit.controls.unsupported") != nullptr);  // MA-2 keeps no pressure
+    CHECK(r.song.patterns[0]->part(0)->lane(kControlChannelPressure) == nullptr);
+    CHECK(r.song.patterns[0]->part(0)->lane(kControlExpression) != nullptr);
     CHECK(r.song.patterns[0]->part(0)->lane(kControlPitchBend)->points.front().value == 8191);
     CHECK(r.song.channels[0].bendRange == 24);
     CHECK(responsibleErrors(r.song).empty());

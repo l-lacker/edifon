@@ -85,6 +85,10 @@ enum class PolyphonyPolicy : std::uint8_t {
     // least four in five sound alone in their channel, whose average key is the highest. Of equal channels the
     // one with the lower number is the more important.
     ThinChannels,
+    // What a listener would miss least gives way: tails before attacks, drums that have been hit already, notes
+    // another channel doubles, inner notes of a chord before its top and its bass, the quiet before the loud. The
+    // melody and the bass channel stand above the others. See docs/spec/fit.md 4.
+    KeepMelody,
 };
 
 struct FitOptions {
@@ -101,6 +105,8 @@ struct FitOptions {
     bool velocity = true;
 
     PolyphonyPolicy polyphonyPolicy = PolyphonyPolicy::ShortenOldest;
+    // At most this many notes at once, for a phone that plays fewer than its chip could; 0 = as many as the chip.
+    int maxNotes = 0;
     // A melody channel moves as a whole when more than this share of its notes (in percent) is out of range, and
     // when moving it by octaves leaves fewer notes out of range than moving none.
     int wholeChannelPercent = 50;

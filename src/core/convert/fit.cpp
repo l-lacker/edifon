@@ -10,16 +10,17 @@
 
 #include "core/check/check.h"
 #include "core/convert/fit_internal.h"
+#include "core/convert/fit_notes.h"
 #include "core/model/edit.h"
 #include "core/model/voice.h"
 
 namespace edifon::core {
 
+using namespace fit_detail;
+
 namespace {
 
 // --- small helpers ----------------------------------------------------------------------------------------------
-
-std::string num(long long v) { return std::to_string(v); }
 
 std::string chipText(const TargetLimits& l) {
     std::string s = chipName(l.chip);
@@ -28,24 +29,6 @@ std::string chipText(const TargetLimits& l) {
 }
 
 std::string chipOnly(const TargetLimits& l) { return chipName(l.chip); }
-
-std::string when(const Song& s, Tick tick) {
-    const TimeMap::BarBeat bb = s.time.barBeatAt(tick < 0 ? 0 : tick);
-    return "bar " + num(bb.bar) + ", beat " + num(bb.beat);
-}
-
-Change& add(FitContext& ctx, const char* code, std::string message, std::vector<std::string> args, int channel, Tick tick, long long count, long long limit) {
-    Change c;
-    c.code = code;
-    c.message = std::move(message);
-    c.args = std::move(args);
-    c.channel = channel;
-    c.tick = tick;
-    c.count = count;
-    c.limit = limit;
-    ctx.changes->push_back(std::move(c));
-    return ctx.changes->back();
-}
 
 const char* roleWords(ChannelRole r) {
     switch (r) {
@@ -67,11 +50,6 @@ ChannelKind kindOf(ChannelRole r) {
 
 int channelSlots(const Song& song) { return (int)song.channels.size(); }
 
-const Part* partOf(const Song& s, size_t pattern, int channel) {
-    const Pattern* p = s.patterns[pattern].get();
-    return p == nullptr ? nullptr : p->part(channel);
-}
-
 bool channelHasContent(const Song& s, int ch) {
     for (size_t p = 0; p < s.patterns.size(); p++) {
         const Part* part = partOf(s, p, ch);
@@ -89,20 +67,6 @@ long long patternNoteCount(const Song& s, int ch) {
     return n;
 }
 
-// The parts of a channel that exist, editable, one call per part. fn returns true when it changed the part.
-template <class F>
-void editParts(Song& song, int ch, F fn) {
-    for (size_t p = 0; p < song.patterns.size(); p++) {
-        const Part* part = partOf(song, p, ch);
-        if (part == nullptr) continue;
-        Part copy = *part;
-        if (!fn(copy, (int)p)) continue;
-        Part& dst = editPart(song, (int)p, ch);
-        dst = copy;
-        normalize(dst);
-    }
-}
-
 // The smallest tick whose time is at least us, and the largest whose time is at most us.
 Tick tickAtLeast(const TimeMap& t, std::int64_t us) {
     Tick k = t.microsToTicks(us);
@@ -117,129 +81,6 @@ Tick tickAtMost(const TimeMap& t, std::int64_t us) {
     while (k < kMaxTick && t.ticksToMicros(k + 1) <= us) k++;
     return k;
 }
-
-// --- notes as they sound, with where they come from ---------------------------------------------------------------
-
-// A note of the flattened song (see flatten in core/model/song.cpp, which this follows step for step) and the
-// pattern note behind it, so that a decision made on what sounds can be carried back to what is edited.
-struct FlatNote {
-    Tick start = 0, end = 0;  // song ticks
-    int channel = 0;
-    int pattern = 0;
-    int index = 0;            // in the part's notes
-    Tick shift = 0;           // song tick = pattern tick + shift
-    std::uint8_t key = 0, velocity = 0;
-    int order = 0;            // place in the order of all flat notes, for ties
-};
-
-std::vector<std::vector<FlatNote>> flatNotes(const Song& song) {
-    std::vector<std::vector<FlatNote>> out(song.channels.size());
-    for (const Clip& c : song.playlist) {
-        if (c.muted) continue;
-        const Pattern* p = song.pattern(c.pattern);
-        if (p == nullptr) continue;
-        const Tick whole = patternLength(song, c.pattern);
-        const Tick from = c.offset < 0 ? 0 : c.offset;
-        const Tick to = c.length > 0 ? std::min(whole, from + c.length) : whole;
-        if (to <= from) continue;
-        const Tick shift = c.start - from;
-        for (size_t ch = 0; ch < p->parts.size() && ch < out.size(); ch++) {
-            const Part* part = p->parts[ch].get();
-            if (part == nullptr) continue;
-            for (size_t i = 0; i < part->notes.size(); i++) {
-                const Note& n = part->notes[i];
-                if (n.start < from || n.start >= to) continue;
-                const Tick end = std::min(n.end(), to);
-                if (end - n.start <= 0) continue;
-                FlatNote f;
-                f.start = n.start + shift;
-                f.end = end + shift;
-                f.channel = (int)ch;
-                f.pattern = c.pattern;
-                f.index = (int)i;
-                f.shift = shift;
-                f.key = n.key;
-                f.velocity = n.velocity;
-                out[ch].push_back(f);
-            }
-        }
-    }
-    int order = 0;
-    for (std::vector<FlatNote>& v : out) {
-        std::stable_sort(v.begin(), v.end(), [](const FlatNote& a, const FlatNote& b) { return a.start != b.start ? a.start < b.start : a.key < b.key; });
-        for (FlatNote& f : v) f.order = order++;
-    }
-    return out;
-}
-
-// Changes to pattern notes decided on flat notes. A pattern note played by several clips takes the strictest
-// decision of any of them: it can only become shorter or go, never sound more than before.
-class NoteEdits {
-public:
-    void shorten(const FlatNote& f, Tick songEnd) {
-        Edit& e = at(f);
-        const Tick local = songEnd - f.shift;
-        if (local < e.end) e.end = local;
-    }
-    void moveStart(const FlatNote& f, Tick songStart) {
-        Edit& e = at(f);
-        const Tick local = songStart - f.shift;
-        if (local > e.start) e.start = local;
-    }
-    void drop(const FlatNote& f) { at(f).drop = true; }
-    bool empty() const { return edits_.empty(); }
-
-    struct Count {
-        long long shortened = 0, moved = 0, dropped = 0;
-        Tick first = -1;  // pattern tick of the first note changed, for a place
-    };
-    // Applies the edits; returns what changed per channel.
-    std::map<int, Count> apply(Song& song) const {
-        std::map<int, Count> counts;
-        for (const auto& kv : edits_) {
-            const int pattern = kv.first.first, ch = kv.first.second;
-            const Part* old = partOf(song, (size_t)pattern, ch);
-            if (old == nullptr) continue;
-            Part part = *old;
-            std::vector<int> drop;
-            Count& cnt = counts[ch];
-            for (const auto& ie : kv.second) {
-                const int i = ie.first;
-                const Edit& e = ie.second;
-                if (i < 0 || (size_t)i >= part.notes.size()) continue;
-                Note& n = part.notes[(size_t)i];
-                const Tick start = std::max(n.start, e.start);
-                const Tick end = std::min(n.end(), e.end);
-                const bool changedStart = start != n.start, changedEnd = end != n.end();
-                if (!e.drop && !changedStart && !changedEnd) continue;
-                if (cnt.first < 0 || n.start < cnt.first) cnt.first = n.start;
-                if (e.drop || end <= start) {
-                    drop.push_back(i);
-                    cnt.dropped++;
-                    continue;
-                }
-                if (changedStart) cnt.moved++;
-                else cnt.shortened++;
-                n.start = start;
-                n.length = end - start;
-            }
-            removeNotes(part, drop);
-            Part& dst = editPart(song, pattern, ch);
-            dst = part;
-            normalize(dst);
-        }
-        return counts;
-    }
-
-private:
-    struct Edit {
-        Tick start = -1;
-        Tick end = kMaxTick * 2;
-        bool drop = false;
-    };
-    Edit& at(const FlatNote& f) { return edits_[std::make_pair(f.pattern, f.channel)][f.index]; }
-    std::map<std::pair<int, int>, std::map<int, Edit>> edits_;
-};
 
 // --- voices: what each chip has as presets (see mapVoice in fit.h) ---------------------------------------------
 
@@ -590,8 +431,8 @@ void keys(Song& song, FitContext& ctx) {
                 return changed;
             });
             if (shift != 0)
-                add(ctx, "fit.keys.channel_octave", "The whole of channel {1} ({0} {0#note|notes}) moved {2} {3} {4}: most of its notes lay outside the keys {5} plays ({6}).",
-                    {num((long long)all.size()), num(ch + 1), num(std::abs(shift)), std::abs(shift) == 1 ? "octave" : "octaves", shift < 0 ? "down" : "up", chipOnly(l), rangeText(l, kind)},
+                add(ctx, "fit.keys.channel_octave", "The whole of channel {1} ({0} {0#note|notes}) moved {2} {2#octave|octaves} {3}: most of its notes lay outside the keys {4} plays ({5}).",
+                    {num((long long)all.size()), num(ch + 1), num(std::abs(shift)), shift < 0 ? "down" : "up", chipOnly(l), rangeText(l, kind)},
                     ch, firstOut, (long long)all.size(), -1);
             if (folded > 0)
                 add(ctx, "fit.keys.note_octave", "{0} {0#note|notes} of channel {1} outside the keys {2} plays ({3}) moved by whole octaves into range (first at {4}).",
@@ -730,6 +571,53 @@ void voices(Song& song, FitContext& ctx) {
 
 namespace {
 
+// How much a listener would miss each note, for KeepMelody: its loudness at its start (0 to 1), more on the channels
+// that carry the melody and the bass, and for the drums that carry the beat.
+std::vector<std::vector<double>> noteWorths(const Song& song, const std::vector<std::vector<FlatNote>>& notes) {
+    const std::vector<FlatChannel> flat = flatten(song);
+    std::vector<std::vector<double>> out(notes.size());
+    int melody = -1, bass = -1;
+    double best = 0.0, lowest = 52.0;
+    for (size_t ch = 0; ch < notes.size(); ch++) {
+        const Channel& c = song.channels[ch];
+        const ControlLane* volume = nullptr;
+        const ControlLane* expression = nullptr;
+        if (ch < flat.size())
+            for (const ControlLane& l : flat[ch].lanes) {
+                if (l.control == kControlVolume) volume = &l;
+                if (l.control == kControlExpression) expression = &l;
+            }
+        size_t vi = 0, ei = 0;
+        int v = c.volume, e = c.expression;
+        long long alone = 0, keySum = 0;
+        double loud = 0.0;
+        Tick reach = -1;
+        for (const FlatNote& f : notes[ch]) {
+            while (volume != nullptr && vi < volume->points.size() && volume->points[vi].tick <= f.start) v = volume->points[vi++].value;
+            while (expression != nullptr && ei < expression->points.size() && expression->points[ei].tick <= f.start) e = expression->points[ei++].value;
+            const double l = (double)f.velocity * v * e / (127.0 * 127.0 * 127.0);
+            out[ch].push_back(l);
+            loud += l;
+            keySum += f.key;
+            if (f.start >= reach) alone++;
+            reach = std::max(reach, f.end);
+            if (c.role == ChannelRole::Drums) {
+                if (f.key == 35 || f.key == 36 || f.key == 38 || f.key == 40) out[ch].back() += 0.4;
+                else if (f.key == 42 || f.key == 44 || f.key == 46) out[ch].back() -= 0.1;
+            }
+        }
+        const long long n = (long long)notes[ch].size();
+        if (c.role != ChannelRole::Melody || n < 8 || alone * 5 < n * 4) continue;
+        const double mean = (double)keySum / (double)n;
+        if (mean < lowest) { lowest = mean; bass = (int)ch; continue; }
+        const double score = mean / 127.0 + 0.6 * loud / (double)n;
+        if (score > best) { best = score; melody = (int)ch; }
+    }
+    if (melody >= 0) for (double& w : out[(size_t)melody]) w += 0.9;
+    if (bass >= 0) for (double& w : out[(size_t)bass]) w += 0.5;
+    return out;
+}
+
 enum Limit { kPerChannel, kFourOp, kOperators, kFm, kPcm, kStream, kHv, kTotal, kLimitCount };
 
 std::string limitWords(Limit k, const TargetLimits& l) {
@@ -762,7 +650,10 @@ void polyphony(Song& song, FitContext& ctx) {
     limit[kHv] = l.hvVoices;
     limit[kTotal] = l.totalVoices;
 
+    if (ctx.options.maxNotes > 0 && (limit[kTotal] == kUnknown || ctx.options.maxNotes < limit[kTotal])) limit[kTotal] = ctx.options.maxNotes;
+
     const std::vector<std::vector<FlatNote>> fn = flatNotes(song);
+    const bool keepMelody = ctx.options.polyphonyPolicy == PolyphonyPolicy::KeepMelody;
     std::vector<VoiceClass> cls(song.channels.size());
     for (size_t ch = 0; ch < cls.size(); ch++) cls[ch] = voiceClassOf(song, (int)ch);
 
@@ -807,6 +698,20 @@ void polyphony(Song& song, FitContext& ctx) {
     std::vector<char> dropped(all.size(), 0), shortened(all.size(), 0);
     for (size_t i = 0; i < all.size(); i++) end[i] = all[i]->end;
 
+    // KeepMelody: what each note is worth at its start (see noteWorths); what has sounded of it is taken off below
+    std::vector<double> worth;
+    std::vector<std::int64_t> startUs;
+    if (keepMelody) {
+        const std::vector<std::vector<double>> w = noteWorths(song, fn);
+        worth.resize(all.size());
+        startUs.resize(all.size());
+        for (size_t i = 0; i < all.size(); i++) {
+            const std::vector<FlatNote>& own = fn[(size_t)all[i]->channel];
+            worth[i] = w[(size_t)all[i]->channel][(size_t)(all[i] - own.data())];
+            startUs[i] = song.time.ticksToMicros(all[i]->start);
+        }
+    }
+
     auto relevant = [&](size_t i, Limit k, size_t newcomer) {
         const VoiceClass c = cls[(size_t)all[i]->channel];
         switch (k) {
@@ -849,7 +754,40 @@ void polyphony(Song& song, FitContext& ctx) {
             // the note that gives way
             size_t victim = active.front();
             bool have = false;
-            for (size_t a : active) {
+            if (keepMelody) {
+                // the top and the bottom note of what sounds, and how often each key and each note name sounds
+                int keys[128] = {0}, names[12] = {0}, top = -1, bottom = 128;
+                for (size_t a : active) {
+                    if (song.channels[(size_t)all[a]->channel].role != ChannelRole::Melody) continue;
+                    const int key = all[a]->key & 127;
+                    keys[key]++;
+                    names[key % 12]++;
+                    top = std::max(top, key);
+                    bottom = std::min(bottom, key);
+                }
+                double least = 0.0;
+                for (size_t a : active) {
+                    if (!relevant(a, (Limit)over, i)) continue;
+                    double w = worth[a];
+                    const FlatNote& f = *all[a];
+                    const int key = f.key & 127;
+                    const double heardMs = (double)(startUs[i] - startUs[a]) / 1000.0;
+                    if (song.channels[(size_t)f.channel].role == ChannelRole::Melody) {
+                        if (key == top) w += 0.4;
+                        else if (key == bottom) w += 0.3;
+                        if (keys[key] > 1) w -= 0.6;
+                        else if (names[key % 12] > 1 && key != top && key != bottom) w -= 0.25;
+                        if (heardMs > 0.0) w -= 0.2 + 0.5 * (double)(t - f.start) / (double)std::max<Tick>(1, f.end - f.start) + std::min(0.4, heardMs / 5000.0);
+                    } else if (song.channels[(size_t)f.channel].role == ChannelRole::Drums && heardMs >= 100.0) {
+                        w -= 1.0;  // the hit has been heard, what is left is its tail
+                    }
+                    if (!have || w < least || (w == least && f.order > all[victim]->order)) {
+                        victim = a;
+                        least = w;
+                        have = true;
+                    }
+                }
+            } else for (size_t a : active) {
                 if (!relevant(a, (Limit)over, i)) continue;
                 if (!have) { victim = a; have = true; continue; }
                 const FlatNote& x = *all[a];
@@ -867,10 +805,12 @@ void polyphony(Song& song, FitContext& ctx) {
                         better = wx != wy ? wx > wy : (x.start != y.start ? x.start < y.start : (x.velocity != y.velocity ? x.velocity < y.velocity : x.order < y.order));
                         break;
                     }
+                    case PolyphonyPolicy::KeepMelody: break;  // above
                 }
                 if (better) victim = a;
             }
-            if (all[victim]->start >= t) dropped[victim] = 1;
+            // a melody note cut to less than 40 ms would be a click
+            if (all[victim]->start >= t || (keepMelody && startUs[i] - startUs[victim] < 40000)) dropped[victim] = 1;
             else {
                 end[victim] = t;
                 shortened[victim] = 1;

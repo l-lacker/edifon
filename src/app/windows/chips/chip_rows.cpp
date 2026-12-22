@@ -47,7 +47,6 @@ std::string descriptionText(core::Chip chip) {
     return s;
 }
 
-// Notes of voices (FM and sampled) at once, as the descriptions count them; streams and speech are extra.
 int notesAtOnce(const core::TargetLimits& l) {
     const int n = (l.fmVoices > 0 ? l.fmVoices : 0) + (l.pcmVoices > 0 ? l.pcmVoices : 0);
     return n > 0 ? n : (l.totalVoices > 0 ? l.totalVoices : 0);

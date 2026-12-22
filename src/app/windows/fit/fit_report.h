@@ -36,6 +36,10 @@ struct Report {
 // The group a change belongs to, by the step named in its code ("fit.keys.note_octave" is "Notes out of range").
 const char* kindOf(const std::string& code, int* order = nullptr);
 
+// The arguments of a message that are words ("drum", "lamp", "bar 3, beat 1", "0 to 127") in the interface's language;
+// numbers and names have no translation and stay. Shared with the Problems window.
+void translateArguments(std::vector<std::string>* args, Translate translate);
+
 // One change as a sentence: its English message translated, then the arguments put in.
 std::string changeSentence(const core::Change& change, Translate translate);
 
@@ -44,6 +48,7 @@ std::string placeText(const core::Song& fitted, const core::Change& change, Tran
 
 // The changes grouped by kind. translate may be null (English).
 Report makeReport(const core::FitResult& result, Translate translate);
+Report makeReport(const core::Song& fitted, const std::vector<core::Change>& changes, Translate translate);
 
 // Fits and reports in one step.
 Report fitReport(const core::Song& song, const core::Target& target, const core::FitOptions& options, Translate translate, core::Song* fitted = nullptr);

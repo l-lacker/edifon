@@ -1,0 +1,11 @@
+# Tools, Optimise for the chip, on the imported MIDI file or the demo: the numbers before and after, then Apply and Undo
+10 move 148 14
+11 click
+14 move 160 46
+15 click
+120 shot out/tt-optimize.png
+124 click-item MA-2
+240 shot out/tt-optimize-ma2.png
+250 click-item Apply
+260 shot out/tt-optimize-applied.png
+270 quit

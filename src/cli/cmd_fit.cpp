@@ -16,7 +16,7 @@ namespace {
 
 using namespace edifon::core;
 
-const char* const kUsage = "fit <in.mid> --chip ma1|ma2|ma3|ma5|ma7 [--mode fm16|fm32|all64] [--policy oldest|quietest|channels] [--rescale-velocity] [--out fitted.mid]";
+const char* const kUsage = "fit <in.mid> --chip ma1|ma2|ma3|ma5|ma7 [--mode fm16|fm32|all64] [--policy oldest|quietest|channels|melody] [--rescale-velocity] [--out fitted.mid]";
 
 bool parseChip(const std::string& s, Chip* chip) {
     if (s == "ma1") *chip = Chip::MA1;
@@ -61,8 +61,9 @@ int run(const std::vector<std::string>& args) {
             if (p == "oldest") options.polyphonyPolicy = PolyphonyPolicy::ShortenOldest;
             else if (p == "quietest") options.polyphonyPolicy = PolyphonyPolicy::DropQuietest;
             else if (p == "channels") options.polyphonyPolicy = PolyphonyPolicy::ThinChannels;
+            else if (p == "melody") options.polyphonyPolicy = PolyphonyPolicy::KeepMelody;
             else {
-                std::fprintf(stderr, "edifon-cli: unknown policy \"%s\"; use oldest, quietest or channels\n", p.c_str());
+                std::fprintf(stderr, "edifon-cli: unknown policy \"%s\"; use oldest, quietest, channels or melody\n", p.c_str());
                 return 2;
             }
         } else if (a == "--rescale-velocity") {

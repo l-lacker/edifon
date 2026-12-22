@@ -437,8 +437,8 @@ void menuBar(App& a, bool* quit) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
-        const char* toolItems[] = {TR("Loudness..."), TR("Cut and fade..."), TR("Speed..."), TR("Transpose..."), TR("Tidy up...")};
-        for (int i = 0; i < 5; i++)
+        const char* toolItems[] = {TR("Optimise for the chip..."), TR("Loudness..."), TR("Cut and fade..."), TR("Speed..."), TR("Transpose..."), TR("Tidy up...")};
+        for (int i = 0; i < 6; i++)
             if (ImGui::MenuItem(toolItems[i], nullptr, false, a.haveDocument)) {
                 a.view.tuneTool = i;
                 a.view.showTuneTools = true;

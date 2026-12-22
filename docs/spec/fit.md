@@ -48,9 +48,9 @@ What fitting does not do, and why:
 - It does not quantise times to the timebase: the exporter does that, so that the song keeps its musical times and a
   later change of timebase loses nothing.
 - It does not fold MA-2 velocities into Expression. The MA-2 tool converts every note's velocity into an Expression
-  step through its volume table (Gl100_e p.8); the exporter does the same, and the song keeps its velocities. The
-  checks treat an Expression lane on MA-2 as unsupported (the SMF guideline refuses controller 11, um132_e p.58), so
-  writing the steps into the song would only trade one problem for another.
+  step through its volume table (Gl100_e p.8); the exporter does the same with velocity and Expression together
+  (conversion.md 2.3a), and the song keeps both. Yamaha's guideline for MIDI files refuses controller 11
+  (um132_e p.58) because its own tool would overwrite it; ours does not, so the checks and the fit keep the lane.
 - MA-1 has no velocity (Gl121 p.5): the exporter writes none, and the song keeps its velocities for the next chip.
 - Event density, the length of the song, the number of voices a song may use, the stream bandwidth and memory are
   left to the checks and the user: no change that a fit could make is clearly what the musician wants there.
@@ -105,6 +105,9 @@ Policies (`FitOptions::polyphonyPolicy`):
 | ShortenOldest | the oldest sounding note; of notes that started together the quietest, then the lowest key. What the chips do themselves when they run out of voices (GL5 p.7), done in advance so that it can be seen | yes |
 | DropQuietest | the quietest sounding note; of equally quiet notes the oldest | |
 | ThinChannels | a note of the least important channel, the oldest of that channel. Most important is the melody channel: a melody channel with at least 8 notes, at least four in five of them sounding alone in their channel, whose average key is the highest. The others rank by the sum of their notes' velocities (their number of notes times their average velocity); the lower channel number wins a tie | |
+| KeepMelody | the note missed least: the highest and the lowest note of what sounds and the drums stay, doubled notes and the inner notes of chords go first, a note in its release before one that starts. What the optimiser uses (section 7) | |
+
+`FitOptions::maxNotes` sets a total below the chip's own.
 
 ## 5. Velocity curves
 
@@ -131,3 +134,34 @@ round trip is not exact in whole numbers (64 becomes 90 and comes back as 64, bu
 | Channels 17 to 32 of an MA-7 song as its audio tracks | write a file with audio on track 1 and compare with what ATS-MA7 writes |
 | Which notes the chips drop when they run out of voices (to make ShortenOldest exact) | render a chord one note larger than the limit, see which note is missing |
 | The 22 ms gap on MA-7 | render volume changes 0 to 50 ms before a note and compare the attack (targets.md section 8) |
+
+## 7. Optimising (core/convert/optimize)
+
+The fit makes a tune legal; optimising makes a heavy one play well: a MIDI file written for a synthesizer of 64
+voices has chords, doubled parts and thousands of controller points that a phone reads late or drops. PsmPlayer did
+this with options for each chip (docs/research/psmplay.md 5.3 and 6.3); here every step measures the tune and goes only
+as far as a limit asks. The steps, each listed as a Change:
+
+| # | Step | What it does |
+|---|---|---|
+| 1 | rests | whole bars without a note before the first and after the last note go; not in a tune with patterns placed by hand, with pictures or words, or with a start marker |
+| 2 | overlaps | a note that starts while its own key still sounds ends the earlier one, which the chip would tie (`check.timing`) |
+| 3 | fit | sections 2 to 5 with KeepMelody |
+| 4 | voices | MA-2: beyond 16 voices the least used play the nearest one of the same family |
+| 5 | controls | points that repeat a value, sound under no note (300 ms of release counted in) or are a step below the table go. A second of the tune over the chip's peak density takes coarser steps by itself; the average density and the size of the file raise the step everywhere |
+| 6 | size | notes doubled by another channel with the same voice go, then, if asked, the tune is cut at a bar line found by halving |
+
+A point goes when it differs from the last one kept by less than this, or comes sooner after it:
+
+| Level | Volume, expression, pan | Modulation | Bend (cents) | Time (ms) |
+|---|---|---|---|---|
+| 1 | 2 | 6 | 6 | 8 |
+| 2 | 4 | 12 | 12 | 20 |
+| 3 | 8 | 24 | 25 | 40 |
+| 4 | 12 | all go | 50 | 80 |
+
+(designed: level 1 cannot be told from the original by ear.) MA-2 starts at level 2: a bend takes ten to twenty bytes there.
+
+Measured on a synthetic heavy file (11 channels, 2,376 notes, 18,430 control points, 68 notes at once, 1,192 bytes
+a second): MA-3 1,809 notes, 2,310 points, 19 at once, 324 bytes a second, 19 KB; MA-2 1,737 notes, 2,139 points, 16
+at once, 37 KB. No check has an error or a warning afterwards. Eight and a half minutes of it (22,275 notes) take 0.4 s.

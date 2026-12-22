@@ -1,6 +1,6 @@
 10 move 161 14
 11 click
-14 move 180 67
+14 move 180 88
 15 click
 30 move 700 220
 31 down

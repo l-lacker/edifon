@@ -859,13 +859,14 @@ void toolRow(State& st, const Ctx& c) {
 
     // the lane
     group(ImGui::CalcTextSize(TR("Lane")).x + px(5.0f) + px(96.0f));
+    if (!c.song->target.isMidi() && (int)st.lane >= roll::kLaneKinds) st.lane = LaneKind::Velocity;
     rowLabel(TR("Lane"));
     ImGui::SameLine(0, px(5.0f));
     if (chooser("##lanechooser", 0, TR(roll::laneName(st.lane)), 96, &at)) ImGui::OpenPopup("##lanemenu");
     hint(TR("What the lane under the notes shows: velocity or a controller"));
     ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##lanemenu")) {
-        for (int i = 0; i < roll::kLaneKinds; i++) {
+        for (int i = 0; i < (c.song->target.isMidi() ? roll::kMidiLaneKinds : roll::kLaneKinds); i++) {
             if (i == 1) ImGui::Separator();
             if (ImGui::Selectable(TR(roll::laneName((LaneKind)i)), st.lane == (LaneKind)i, 0, ImVec2(px(120.0f), 0))) st.lane = (LaneKind)i;
         }

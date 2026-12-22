@@ -12,6 +12,7 @@
 #include "app/shell.h"
 #include "app/tr.h"
 #include "app/windows.h"
+#include "app/windows/instruments/instruments.h"
 #include "app/windows/browser/browser_files.h"
 #include "app/windows/browser/browser_player.h"
 #include "app/windows/browser/browser_system.h"
@@ -137,7 +138,8 @@ Icon kindIcon(Kind k) {
     switch (k) {
         case Kind::Folder: return Icon::Folder;
         case Kind::Ringtone: return Icon::Note;
-        case Kind::Midi: return Icon::Keys;
+        case Kind::Midi:
+        case Kind::OtherTune: return Icon::Keys;
         case Kind::Project: return Icon::Playlist;
         case Kind::Sound: return Icon::Wave;
         case Kind::Voice: return Icon::Sliders;
@@ -773,15 +775,15 @@ void filesPanel(App& a) {
 }
 
 // Files | Voices: the two things the browser lists.
-void drawSwitch(State& s) {
+void drawSwitch(State& s, bool instruments) {
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     const float half = std::floor((ImGui::GetContentRegionAvail().x - spacing) * 0.5f);
     bool files = !s.voices, voices = s.voices;
     if (toggleButton(TR("Files"), &files, ImVec2(half, 0))) s.voices = false;
     hint(TR("List the ringtones, MIDI files and sounds in your folders"));
     ImGui::SameLine();
-    if (toggleButton(TR("Voices"), &voices, ImVec2(-FLT_MIN, 0))) s.voices = true;
-    hint(TR("List the voices in the voice libraries, to hear them and give them to a channel"));
+    if (toggleButton(instruments ? TR("Instruments") : TR("Voices"), &voices, ImVec2(-FLT_MIN, 0))) s.voices = true;
+    hint(instruments ? TR("List the instruments, to hear them and give them to the selected channel") : TR("List the voices in the voice libraries, to hear them and give them to a channel"));
     ImGui::Dummy(ImVec2(0, px(2.0f)));
 }
 
@@ -792,8 +794,15 @@ void browserWindow(App& a, bool* open) {
         State& s = state();
         if (!s.started) startUp(s);
         if (a.player.takePreviewEnded() && s.playOn && !playNeighbour(a, s, 1)) s.heardPath.clear();
-        drawSwitch(s);
-        if (s.voices) browserVoicesPanel(a, placesList(s), [&s] { askForFolder(s); });
+        const bool midi = a.haveDocument && a.doc.song().target.isMidi();
+        const bool noTune = !a.haveDocument && settings().newTuneChip == 0;
+        drawSwitch(s, midi || noTune);
+        if (s.voices && midi) instruments::list(a);
+        else if (s.voices && noTune) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(TR("Open or start a tune, and the instruments for it are listed here."));
+            ImGui::PopTextWrapPos();
+        } else if (s.voices) browserVoicesPanel(a, placesList(s), [&s] { askForFolder(s); });
         else filesPanel(a);
     }
     ImGui::End();

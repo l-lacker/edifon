@@ -193,7 +193,7 @@ bool removeChannel(Song& song, int channel) {
         p.parts[(std::size_t)channel].reset();
         while (!p.parts.empty() && !p.parts.back()) p.parts.pop_back();
     }
-    song.channels[(std::size_t)channel] = core::Channel();
+    song.channels[(std::size_t)channel] = core::makeEmptySong(song.target).channels[(std::size_t)channel];
     return true;
 }
 

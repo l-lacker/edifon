@@ -90,7 +90,7 @@ void chooseFiles(State& s) {
     o.multiple = true;
     platform::FileFilter known;
     known.name = TR("Ringtones, MIDI files and projects");
-    known.pattern = "*.mmf;*.mid;*.midi;*.rmi;*.kar;*.edifon";
+    known.pattern = "*.mid;*.midi;*.rmi;*.kar;*.mmf;*.mld;*.pmd;*.cmf;*.imy;*.rtttl;*.rttl;*.rtx;*.xmf;*.mxmf;*.edifon";
     platform::FileFilter any;
     any.name = TR("All files");
     any.pattern = "*.*";
@@ -203,7 +203,8 @@ bool number(const char* id, const char* caption, float* value, float lo, float h
 
 Icon kindIcon(core::FileKind k) {
     switch (k) {
-        case core::FileKind::Midi: return Icon::Keys;
+        case core::FileKind::Midi:
+        case core::FileKind::Foreign: return Icon::Keys;
         case core::FileKind::Project: return Icon::Playlist;
         case core::FileKind::Smaf: return Icon::Note;
         default: return Icon::File;

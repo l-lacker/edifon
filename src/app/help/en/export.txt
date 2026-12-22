@@ -10,7 +10,7 @@ The file a phone plays, written for the chip of the tune. This is the first row,
 
 # MIDI file
 
-A Standard MIDI File that other music programs and many phones can play. It keeps the notes, the controllers, the tempo and the voices of the chip. It cannot keep the lamp, the motor, loop markers or voices that belong to the tune alone.
+A Standard MIDI File that other music programs and many phones can play. For a [[midi-tunes|MIDI tune]] this is the first row, and the file keeps everything but the patterns and colours, which a project keeps. A ringtone keeps its notes, controllers and tempo, and plays with the General MIDI instruments of the same numbers. The lamp, the motor and voices that belong to the tune alone cannot be kept.
 
 | Option | What it does |
 | --- | --- |
@@ -20,6 +20,6 @@ A Standard MIDI File that other music programs and many phones can play. It keep
 
 # Sound (WAV)
 
-Plays the tune through the chip's own emulator and saves what it sounds like, as a phone would play it: 16-bit stereo at 48 kHz. Choose to render the whole tune or only the pattern the piano roll shows, how many times it repeats (1 to 9), and whether the last notes die away after the end (up to three seconds, cut sooner when it falls silent). A progress bar shows the render; it runs faster than the sound, the window stays free, and **Cancel** throws it away without saving. It needs the engine for the chip; see [[trouble-engines]]. A render is cut after a number of minutes so that the program does not run out of memory, and the window says so.
+Plays the tune and saves what you hear, a ringtone through the chip's own emulator and a MIDI tune with the sound bank and the effects chosen in [[settings]]: 16-bit stereo at 48 kHz. Choose to render the whole tune or only the pattern the piano roll shows, how many times it repeats (1 to 9), and whether the last notes die away after the end (up to three seconds, cut sooner when it falls silent). A progress bar shows the render; it runs faster than the sound, the window stays free, and **Cancel** throws it away without saving. A ringtone needs the engine for its chip; see [[trouble-engines]]. A render is cut after a number of minutes so that the program does not run out of memory, and the window says so.
 
 > Where the files go: **Show in folder** or **Open the folder** opens the folder with the new file selected. When a file could not be saved, the dialog says what to check: the folder, the disk and any other program holding the file.

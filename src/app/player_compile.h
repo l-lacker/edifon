@@ -26,6 +26,7 @@ struct PlaybackProgram {
     core::Tick length = 0;      // where the sound ends: the end, the stop marker or the end of the loop
     core::Tick loopTick = 0;    // where a loop begins again
     bool restarts = false;      // a pass of this file is not the loop: play it once, then start again at loopTick
+    bool synth = false;         // a MIDI tune: the SoundFont engine plays it, whole, and finds the loop in it by itself
     bool ma7 = false;           // the MA-7 engine plays it (an MA-7 target); the MA-5 engine otherwise
     int notes = 0;              // notes in the compiled file, for the log
     std::string fallback;       // MIDI although SMAF was wanted: why (the exporter's first error); empty otherwise
@@ -95,6 +96,8 @@ int voicesAllowed(const core::Song& song);
 // inside the file, which then holds the whole range (a SMAF file unchanged but for its markers, so that a tune plays
 // as the file it is); otherwise what lies before fromTick is cut off. smaf false: MIDI whatever the build has (after
 // the engine refused the SMAF file).
+// A MIDI tune is written whole whatever is asked for, up to where it ends: the synthesizer starts anywhere in it with
+// everything before in force, and goes back to the start of the range (the cue point START) by itself.
 PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pattern, core::Tick fromTick = 0, bool smaf = true, bool loop = false,
                                    bool seeks = false);
 

@@ -2,6 +2,7 @@
 // core/model/voice.h, whose VoiceKind is not core/target.h's.
 #include "app/default_voices.h"
 #include "app/player_compile.h"
+#include "core/convert/midi_file.h"
 #include "core/convert/phrase_export.h"
 #include "core/convert/smaf_export.h"
 #include "core/model/edit.h"
@@ -65,6 +66,10 @@ bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, s
 
 bool savedSize(const core::Song& song, std::size_t* bytes, std::string* why) {
     core::Findings f;
+    if (song.target.isMidi()) {
+        if (bytes != nullptr) *bytes = core::writeMidiFile(song).size();
+        return true;
+    }
     const DefaultVoices defaults = defaultVoiceSet(song.target);
     core::SmafExportOptions options;
     options.defaultVoices = defaults.get();

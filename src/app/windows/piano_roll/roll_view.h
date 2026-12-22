@@ -13,8 +13,9 @@
 namespace edifon::app::roll {
 
 // What the lane under the notes shows.
-enum class LaneKind { Velocity, Volume, Pan, Expression, Modulation, PitchBend };
-const int kLaneKinds = 6;
+enum class LaneKind { Velocity, Volume, Pan, Expression, Modulation, PitchBend, Hold, Reverb, Chorus, Brightness };
+const int kLaneKinds = 6;       // of every tune
+const int kMidiLaneKinds = 10;  // of a MIDI tune: the rest are General MIDI's
 
 inline const char* laneName(LaneKind k) {  // English, translated where shown
     switch (k) {
@@ -23,6 +24,10 @@ inline const char* laneName(LaneKind k) {  // English, translated where shown
         case LaneKind::Expression: return "Expression";
         case LaneKind::Modulation: return "Modulation";
         case LaneKind::PitchBend: return "Pitch bend";
+        case LaneKind::Hold: return "Hold";
+        case LaneKind::Reverb: return "Reverb send";
+        case LaneKind::Chorus: return "Chorus send";
+        case LaneKind::Brightness: return "Brightness";
         default: return "Velocity";
     }
 }
@@ -34,6 +39,10 @@ inline core::ControlId laneControl(LaneKind k) {
         case LaneKind::Expression: return core::kControlExpression;
         case LaneKind::Modulation: return core::kControlModulation;
         case LaneKind::PitchBend: return core::kControlPitchBend;
+        case LaneKind::Hold: return core::kControlHold;
+        case LaneKind::Reverb: return 91;
+        case LaneKind::Chorus: return 93;
+        case LaneKind::Brightness: return 74;
         default: return core::kControlVolume;
     }
 }

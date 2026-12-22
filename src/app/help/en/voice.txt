@@ -1,7 +1,7 @@
 @title = Voice
 @keywords = instrument, preset, library, fm, operator, wavetable, editor, make it my own, compare, keep, al, filter, envelope, zone, copy, paste, voice file
 
-The Voice window shows the voice of the selected channel, the instrument it plays, and lets you choose another or edit one that belongs to the tune. Press [F4] to show or hide it, or double-click a channel's name.
+The Voice window shows the voice of the selected channel, the instrument it plays, and lets you choose another or edit one that belongs to the tune. For a MIDI tune the same key shows the **Instrument** window instead, with the instruments of General MIDI; see [[midi-tunes]]. Press [F4] to show or hide it, or double-click a channel's name.
 
 # The tool row
 

@@ -1,9 +1,9 @@
 @title = The chip chooser
 @keywords = chip, mode, time step, compress, target, ma-1, ma-2, ma-3, ma-5, ma-7, change the chip, report
 
-The chip button in the toolbar shows the chip the tune is written for. Click it to open the chooser.
+The chip button in the toolbar shows what the tune is made for: MIDI, or the chip of a phone. Click it to open the chooser.
 
-A tune is written for one chip and plays as that chip plays it. The chooser lists the chips from MA-1 to MA-7, each with one sentence about what it can do; the one in use now is marked. MA-1 files can be played and imported but not yet written (an MA-1 ringtone can only be saved unchanged), so that chip is offered for listening only.
+A [[midi-tunes|MIDI tune]] plays on anything, with the instruments of General MIDI, and has no chip's limits. A ringtone is written for one chip and plays as that chip plays it. The chooser lists MIDI and the chips from MA-1 to MA-7, each with one sentence about what it can do; the one in use now is marked. MA-1 files can be played and imported but not yet written (an MA-1 ringtone can only be saved unchanged), so that chip is offered for listening only.
 
 # Changing the chip
 

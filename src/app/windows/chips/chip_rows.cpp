@@ -21,6 +21,8 @@ using namespace edifon::ui;
 
 const core::Chip kChips[kChipCount] = {core::Chip::MA1, core::Chip::MA2, core::Chip::MA3, core::Chip::MA5, core::Chip::MA7};
 
+const core::Chip kTuneKinds[kTuneKindCount] = {core::Chip::Midi, core::Chip::MA1, core::Chip::MA2, core::Chip::MA3, core::Chip::MA5, core::Chip::MA7};
+
 // MA-1 files are played and imported, but nothing writes them yet.
 bool canTarget(core::Chip chip) {
     return chip != core::Chip::MA1;
@@ -54,6 +56,7 @@ int notesAtOnce(const core::TargetLimits& l) {
 
 // A line of facts: notes at once (the most any mode allows), channels, kinds of voice.
 std::string factsText(core::Chip chip) {
+    if (chip == core::Chip::Midi) return TR("16 channels, any number of notes, the instruments of General MIDI. Plays with a sound bank (SoundFont).");
     int notes = 0, channels = 0;
     core::VoiceTypeMask kinds = 0;
     bool streams = false;
@@ -94,7 +97,8 @@ std::string factsText(core::Chip chip) {
 core::Target retarget(const core::Target& from, core::Chip chip) {
     core::Target t = from;
     t.chip = chip;
-    if (t.fmMode >= core::modeCount(chip)) t.fmMode = 0;
+    if (chip == core::Chip::Midi) return core::Target::midi();
+    if (from.isMidi() || t.fmMode >= core::modeCount(chip)) t.fmMode = 0;
     const core::TargetLimits l = core::limitsOf(t);
     if (!core::timebaseAllowed(l, t.timebaseMs)) {
         t.timebaseMs = 4;

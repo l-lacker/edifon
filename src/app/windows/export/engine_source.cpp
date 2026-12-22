@@ -12,7 +12,8 @@ namespace edifon::app::exporting {
 
 static_assert(kBlockSamples == (int)engine::kBlockSamples, "the job and the engine must agree on the size of a block");
 
-bool engineAvailable(engine::Chip chip, std::string* searched) {
+bool engineAvailable(engine::Chip chip, std::string* searched, const engine::SynthOptions& synth) {
+    if (chip == engine::Chip::Synth) return engine::engineAvailable(chip, synth, searched);
     std::string where;
     const bool folder = !engine::findEngineFolder(chip, &where).empty();
     const std::string host = engine::hostExecutable();
@@ -27,7 +28,7 @@ class EngineSource : public BlockSource {
 public:
     bool begin(const CompiledTune& tune, int passes, SourceError* error) override {
         std::string searched;
-        if (!engineAvailable(tune.chip, &searched)) {
+        if (!engineAvailable(tune.chip, &searched, tune.synth)) {
             error->failure = Failure::EngineMissing;
             error->detail = searched;
             return false;
@@ -35,6 +36,7 @@ public:
         std::string why;
         // the first start of a host checks the DLLs and may be slow on a busy or cold machine: wait longer than the player does
         engine::ClientOptions options;
+        options.synth = tune.synth;
         options.startTimeoutMs = std::max(options.startTimeoutMs, 60000u);
         if (!client_.start(tune.chip, options, &why)) {
             error->failure = Failure::EngineStart;
@@ -47,6 +49,7 @@ public:
             error->detail = r.message + " (stage " + std::to_string(r.stage) + ", code " + std::to_string(r.code) + ")";
             return false;
         }
+        lengthMs_ = tune.chip == engine::Chip::Synth ? r.lengthMs : -1;
         const int rc = client_.render(passes);
         if (rc != 0) {
             error->failure = Failure::EngineStart;
@@ -64,7 +67,8 @@ public:
             return false;
         }
         std::memcpy(out->pcm, rec.pcm, sizeof out->pcm);
-        out->playing = rec.playing != 0;
+        // the synthesizer plays on while the last notes die away; the tune itself ends where its position stands still
+        out->playing = rec.playing != 0 && (lengthMs_ < 0 || rec.positionMs < lengthMs_);
         return true;
     }
 
@@ -75,6 +79,7 @@ public:
 
 private:
     engine::Client client_;
+    int lengthMs_ = -1;
 };
 
 }  // namespace

@@ -373,11 +373,11 @@ Layout computeLayout(const core::Song& song, int pattern) {
     L.motorCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Motor")).x) + px(6.0f));
     L.playsCell = std::max(L.lampW, std::floor(ImGui::CalcTextSize(TR("Plays")).x) + px(6.0f));
     ImGui::PopFont();
+    if (song.target.isMidi()) L.lampCell = L.motorCell = 0.0f;  // what only a phone has
     const float flagsW = L.lampCell + L.motorCell + L.playsCell;
     L.flagsX = std::max(L.stepsX, L.x0 + L.width - flagsW);
     L.stepsW = std::max(0.0f, L.flagsX - px(8.0f) - L.stepsX);
 
-    (void)song;
     (void)pattern;
     L.total = g_window.total;
     L.steps = g_window.count;
@@ -535,8 +535,10 @@ void columnCaptions(const Layout& L) {
     x += L.knobD + px(6.0f);
     caption(TR("Channel"), x + px(13.0f), 0.0f);
     if (L.stepsW > 0.0f) caption(TR("Notes"), L.stepsX, 0.0f);
-    caption(TR("Lamp"), L.flagsX + L.lampCell * 0.5f, 0.5f);
-    caption(TR("Motor"), L.flagsX + L.lampCell + L.motorCell * 0.5f, 0.5f);
+    if (L.lampCell > 0.0f) {
+        caption(TR("Lamp"), L.flagsX + L.lampCell * 0.5f, 0.5f);
+        caption(TR("Motor"), L.flagsX + L.lampCell + L.motorCell * 0.5f, 0.5f);
+    }
     caption(TR("Plays"), L.flagsX + L.lampCell + L.motorCell + L.playsCell * 0.5f, 0.5f);
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(L.width, h));
@@ -764,7 +766,7 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
         ImGui::EndMenu();
     }
     hint(TR("The colour of the channel's strip and of its notes"));
-    if (ImGui::MenuItem(TR("Choose a voice..."))) {
+    if (ImGui::MenuItem(song.target.isMidi() ? TR("Choose an instrument...") : TR("Choose a voice..."))) {
         openVoice(app, channel);
         voiceui::askVoiceChooser();
     }
@@ -808,13 +810,16 @@ void channelMenu(App& app, int channel, bool showsSteps, int steps) {
         ImGui::PopStyleColor();
     }
     ImGui::Separator();
-    if (ImGui::MenuItem(TR("Lamp follows this channel"), nullptr, ch.lamp))
+    const bool midi = song.target.isMidi();  // no lamp, no motor
+    if (!midi && ImGui::MenuItem(TR("Lamp follows this channel"), nullptr, ch.lamp))
         app.doc.edit("Lamp follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].lamp = !s.channels[(std::size_t)channel].lamp; });
-    hint(TR("The handset's lamp lights with this channel's notes"));
-    if (ImGui::MenuItem(TR("Motor follows this channel"), nullptr, ch.motor))
+    if (!midi) hint(TR("The handset's lamp lights with this channel's notes"));
+    if (!midi && ImGui::MenuItem(TR("Motor follows this channel"), nullptr, ch.motor))
         app.doc.edit("Motor follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].motor = !s.channels[(std::size_t)channel].motor; });
-    hint(TR("The handset's vibration motor runs with this channel's notes"));
-    ImGui::Separator();
+    if (!midi) {
+        hint(TR("The handset's vibration motor runs with this channel's notes"));
+        ImGui::Separator();
+    }
     static const int every[3] = {2, 4, 8};
     static const char* const fillLabels[3] = {"Fill every 2 steps", "Fill every 4 steps", "Fill every 8 steps"};
     for (int i = 0; i < 3; i++) {
@@ -1319,6 +1324,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
 
     // lamp, motor, and what sounds now, each in the middle of its column
     x = L.flagsX;
+    if (L.lampCell > 0.0f) {
     at(std::floor(x + (L.lampCell - L.lampW) * 0.5f), mid(t.rowHeight));
     bool lampOn = ch.lamp;
     if (lampToggle("##lamp", &lampOn, t.c.accent))
@@ -1331,6 +1337,7 @@ void channelRow(App& app, const Layout& L, int channel, bool playing, core::Tick
         app.doc.edit("Motor follows channel", [channel](core::Song& s) { s.channels[(std::size_t)channel].motor = !s.channels[(std::size_t)channel].motor; });
     hint(TR("Vibration: click so that this channel's notes run the phone's vibration motor"));
     x += L.motorCell;
+    }
     at(std::floor(x + (L.playsCell - (px(4.5f) * 2.0f + px(6.0f))) * 0.5f), mid(t.rowHeight));
     const bool sounding = playing && rack::soundingAt(app.doc.song(), app.view.songMode, pattern, channel, playTick);
     lamp("##activity", t.c.good, sounding ? 1.0f : 0.0f);

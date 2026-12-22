@@ -1,7 +1,7 @@
 @title = A file will not open
 @keywords = open, mmf, mid, damaged, format, error, drop, not a midi file
 
-Edifon opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its own projects (.edifon). When it cannot open a file it tells you what happened, why, and what to do.
+Edifon opens MIDI files (.mid, .rmi, .kar), ringtones (.mmf, .mld, .pmd, .imy, .rtttl, .xmf), sound effects (.spf) and its own projects (.edifon). When it cannot open a file it tells you what happened, why, and what to do.
 
 | The message | What to do |
 | --- | --- |
@@ -9,9 +9,10 @@ Edifon opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its o
 | This is not a MIDI file | the file neither begins like a MIDI file nor ends in .mid. Ringtones and projects open with File > Open |
 | This MIDI file could not be read | the file may be damaged or cut short; try saving it again from the program that made it |
 | This ringtone could not be read | the file may be damaged or cut short; the Inspector shows what the reader found odd |
-| This is a ringtone in the (name) format | the file is from another maker, such as .mld or .pmd. Edifon works with Yamaha's SMAF ringtones and MIDI files only |
+| This is a ringtone in the (name) format | nobody has published how files such as .dxm or .mfm are built, so Edifon cannot read them |
+| This (name) file could not be read | a ringtone of another phone, such as .mld or .pmd, is damaged or cut short, or holds no notes, only sounds or pictures |
 | This is a sound recording, not a tune | open or start a tune first, then drop the recording on its playlist, or make a ringtone from it as in [[walk-sound]] |
-| Edifon does not know this kind of file | only .mmf, .spf, .mid and .edifon files are tunes |
+| Edifon does not know this kind of file | the file is not one of the kinds in [[files]] |
 | This project could not be read | the file may be damaged, or made by a newer Edifon |
 
 Click **Details** in the message to see the technical reason, for those who want it. Nothing is changed in the tune you were working on when a file fails to open.

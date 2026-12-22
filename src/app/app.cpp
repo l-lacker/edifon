@@ -25,7 +25,7 @@ std::string channelLabel(const core::Song& song, int channel) {
         if (!ch.name.empty()) return ch.name;
         // no bank chosen on a drum channel: the chip's own kit (core::kitWithoutBank)
         if (ch.role == core::ChannelRole::Drums && ch.voice.source == core::VoiceRef::Source::Preset && ch.voice.bankMsb == 0 && ch.voice.bankLsb == 0) return TR("Drums");
-        const std::string voice = core::voiceLabel(song, ch.voice);
+        const std::string voice = core::channelVoiceLabel(song, channel, ch.voice);
         if (!voice.empty()) return voice;
         if (ch.role == core::ChannelRole::Drums) return TR("Drums");
     }

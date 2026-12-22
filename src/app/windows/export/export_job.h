@@ -18,6 +18,7 @@
 
 #include "core/model/song.h"
 #include "engine/core.h"
+#include "engine/synth_core.h"
 #include "platform/thread.h"
 
 namespace edifon::app::exporting {
@@ -53,8 +54,9 @@ struct MidiPlan {
     int tracks = 0;
     double seconds = 0.0;
 };
-// Builds the MIDI file as it would be written (format 0 or 1) and reports its size, or ok = false.
-bool buildMidi(const core::Song& song, int format, bool includeMuted, std::vector<std::uint8_t>* bytes, int* tracks, std::string* details);
+// Builds the MIDI file as it would be written (format 0 or 1) and reports its size, or ok = false. forChip: with the banks of
+// the tune's chip, for its engine; otherwise with General MIDI's instruments, for any player.
+bool buildMidi(const core::Song& song, int format, bool includeMuted, std::vector<std::uint8_t>* bytes, int* tracks, std::string* details, bool forChip = false);
 MidiPlan planMidi(const core::Song& song, int format, bool includeMuted);
 
 // --- the compile step ----------------------------------------------------------------------------------------------
@@ -65,11 +67,12 @@ MidiPlan planMidi(const core::Song& song, int format, bool includeMuted);
 struct CompiledTune {
     std::vector<std::uint8_t> bytes;
     engine::Chip chip = engine::Chip::Ma5;
+    engine::SynthOptions synth;  // for engine::Chip::Synth: the bank and the effects of the settings
 };
 bool compileForEngine(const core::Song& song, bool wholeSong, int pattern, CompiledTune* out, std::string* details);
 
 // True when the engine host and the DLLs of this engine are there. *searched lists where they were looked for.
-bool engineAvailable(engine::Chip chip, std::string* searched);
+bool engineAvailable(engine::Chip chip, std::string* searched, const engine::SynthOptions& synth = engine::SynthOptions());
 
 // --- the render job -------------------------------------------------------------------------------------------------
 

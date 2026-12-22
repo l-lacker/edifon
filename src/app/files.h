@@ -9,12 +9,12 @@
 
 namespace edifon::app {
 
-enum class FileKind { Unknown, Smaf, Midi, Project, Wave };  // Smaf: a ringtone or a phrase file
+enum class FileKind { Unknown, Smaf, Midi, Project, Wave, Foreign };  // Smaf: a ringtone or a phrase file; Foreign: core/foreign reads it
 
 // What a file is, by its first bytes, and by its name when the bytes do not say.
 FileKind sniffFile(const std::vector<std::uint8_t>& bytes, const std::string& path);
 
-// The name of a ringtone format of another maker (i-melody, PMD, ...) that a file with Unknown kind is, by its first
+// The name of a ringtone format of another maker that Edifon does not read (Feelsound, P-Melody, ...) that a file with Unknown kind is, by its first
 // bytes or its name; "" when it is none. Names of formats are not translated.
 std::string foreignRingtoneName(const std::vector<std::uint8_t>& bytes, const std::string& path);
 

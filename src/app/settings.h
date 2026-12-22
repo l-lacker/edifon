@@ -23,10 +23,14 @@ struct Settings {
     std::string lastExportFolder;          // where the last MIDI file or sound was exported
     std::vector<std::string> browserFolders;  // the folders the browser lists, in the user's order
     std::string projectFolder;             // where a new project is saved first; empty = the Documents folder
-    int newTuneChip = 3;                   // the chip a new tune is written for: 2, 3, 5 or 7 (core::Chip)
+    int newTuneChip = 0;                   // what a new tune is made for: 0 MIDI, or the chip 2, 3, 5 or 7 (core::Chip)
     // sound
     std::string audioDevice;               // an id from audio::playbackDevices(); empty = the system's default
     int audioBufferMs = 40;                // the wanted length of the device buffer, 10 to 500
+    std::string soundBank;                 // the SoundFont or DLS bank MIDI tunes play with; empty = the one beside the program
+    bool synthReverb = false;              // the synthesizer's reverb and chorus
+    bool synthChorus = true;
+    int synthVolume = 100;                 // its volume in percent, 10 to 200
     std::string midiInput;                 // an id from audio::midiInputDevices(); empty = no MIDI keyboard
     bool positionInBars = false;           // the toolbar's position as bar, beat and tick instead of a time
     bool metronome = false;                // the player clicks on every beat while the tune plays

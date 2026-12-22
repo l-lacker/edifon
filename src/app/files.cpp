@@ -11,7 +11,10 @@
 #include "app/tr.h"
 #include "app/windows/browser/browser_files.h"
 #include "app/windows/export/ringtone_export.h"
+#include "core/convert/fit.h"
+#include "core/convert/midi_file.h"
 #include "core/findings.h"
+#include "core/foreign/foreign.h"
 #include "core/convert/smf_export.h"
 #include "core/project/project.h"
 #include "core/smf/smf.h"
@@ -64,9 +67,8 @@ std::string findingsText(const core::Findings& findings) {
 // The name of a ringtone format of another maker, by the file's first bytes or else by its name; "" when it is none.
 std::string foreignRingtoneName(const std::vector<std::uint8_t>& b, const std::string& path) {
     auto starts = [&](const char* magic) { return b.size() >= std::strlen(magic) && std::memcmp(b.data(), magic, std::strlen(magic)) == 0; };
-    if (starts("melo") || starts("BEGIN:IMELODY")) return "i-melody (DoCoMo)";
-    if (starts("cmid")) return "PMD (au, tu-ka)";
     if (starts("MCDF")) return "Cyara melody";
+    if (starts("mfmp")) return "MFM (Faith)";
     return browser::foreignKindName(path);
 }
 
@@ -152,6 +154,7 @@ FileKind sniffFile(const std::vector<std::uint8_t>& b, const std::string& path) 
     }
     if (starts("FORM") && b.size() >= 12 && std::memcmp(b.data() + 8, "AIF", 3) == 0) return FileKind::Wave;
     if (starts("EDIFON")) return FileKind::Project;
+    if (core::foreignKind(core::ByteSpan(b)) != core::ForeignKind::None) return FileKind::Foreign;
     const std::string ext = platform::extension(path);
     if (ext == ".mmf" || ext == ".smaf" || ext == ".spf") return FileKind::Smaf;
     if (ext == ".mid" || ext == ".midi" || ext == ".rmi" || ext == ".kar") return FileKind::Midi;
@@ -171,6 +174,14 @@ bool readMidiForImport(const std::string& path, core::Song* out, Problem* proble
         p.text = TR("Check that it still exists and that another program is not holding it.");
         p.details = path + "\n" + error;
         return false;
+    }
+    if (sniffFile(bytes, path) == FileKind::Foreign) {
+        core::Findings found;
+        *out = core::readForeign(core::ByteSpan(bytes), &found);
+        if (!found.hasErrors()) {
+            if (out->info.title.empty()) out->info.title = platform::stem(path);
+            return true;
+        }
     }
     if (sniffFile(bytes, path) != FileKind::Midi) {
         p.title = TR("This is not a MIDI file.");
@@ -233,12 +244,9 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
     switch (kind) {
         case FileKind::Midi: {
 #ifdef EDIFON_HAVE_SMF_IMPORT
-            const core::smf::File midi = core::smf::read(core::ByteSpan(bytes), &findings);
-            if (!findings.hasErrors()) {
-                core::SmfImportOptions options;
-                song = core::importSmf(midi, options, &findings);
-                ok = !findings.hasErrors();
-            }
+            // as the MIDI tune it is; "Turn a MIDI file into a ringtone" fits it to a chip
+            song = core::readMidiTune(core::ByteSpan(bytes), &findings);
+            ok = !findings.hasErrors();
             if (!ok) {
                 p.title = TR("This MIDI file could not be read.");
                 p.text = TR("It may be damaged or cut short. Try saving it again from the program that made it.");
@@ -249,6 +257,16 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
 #endif
             break;
         }
+        case FileKind::Foreign:
+            song = core::readForeign(core::ByteSpan(bytes), &findings);
+            ok = !findings.hasErrors();
+            if (!ok) {
+                char title[200];
+                std::snprintf(title, sizeof title, TR("This %s file could not be read."), core::foreignKindName(core::foreignKind(core::ByteSpan(bytes))));
+                p.title = title;
+                p.text = findings.has("foreign.no_notes") ? TR("It has no notes, only sounds or pictures that a MIDI tune cannot hold.") : TR("It may be damaged or cut short.");
+            }
+            break;
         case FileKind::Smaf:
             ok = readRingtone(bytes, &song, &findings, &phrase, &tempoTold);
             if (!ok) {
@@ -275,11 +293,11 @@ bool openDocument(App& app, const std::string& path, Problem* problem) {
                 char title[200];
                 std::snprintf(title, sizeof title, TR("This is a ringtone in the %s format."), other.c_str());
                 p.title = title;
-                p.text = TR("Edifon works with Yamaha's SMAF ringtones (.mmf) and with MIDI files, not with this format.");
+                p.text = TR("Nobody has published how this format is built, so Edifon cannot read it.");
                 break;
             }
             p.title = TR("Edifon does not know this kind of file.");
-            p.text = TR("It opens ringtones (.mmf), sound effects (.spf), MIDI files (.mid) and its own projects (.edifon).");
+            p.text = TR("It opens MIDI files, ringtones (.mmf .mld .pmd .imy .rtttl .xmf), sound effects (.spf) and its own projects (.edifon).");
             break;
         }
     }
@@ -319,7 +337,7 @@ void clearTempoNotice() {
 
 SaveKind saveKindOf(const std::string& path) {
     const std::string ext = platform::extension(path);
-    if (ext == ".mid" || ext == ".midi") return SaveKind::Midi;
+    if (ext == ".mid" || ext == ".midi" || ext == ".rmi" || ext == ".kar") return SaveKind::Midi;
     if (ext == ".mmf" || ext == ".smaf") return SaveKind::Ringtone;
     if (ext == ".spf") return SaveKind::Phrase;
     return SaveKind::Project;
@@ -349,6 +367,12 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
     core::Findings findings;
     std::vector<std::uint8_t> bytes;
     if (kind == SaveKind::Project) bytes = core::saveProject(app.doc.song(), g_extrasGeneration == app.doc.generation() ? &g_extras : nullptr, &findings);
+    else if ((kind == SaveKind::Ringtone || kind == SaveKind::Phrase) && app.doc.song().target.isMidi()) {
+        p.title = TR("This tune is not made for a phone's chip yet.");
+        p.text = TR("Choose the chip first, with the MIDI button in the toolbar; Edifon then shows what has to change. The tune can be saved as a MIDI file or a project as it is.");
+        p.details = path;
+        return false;
+    }
     else if (kind == SaveKind::Ringtone || kind == SaveKind::Phrase) {
         const bool written = kind == SaveKind::Ringtone ? writeRingtone(app.doc.song(), &bytes, &findings)
                                                         : writePhrase(app.doc.song(), !g_phrasePath.empty() && g_phrasePath == app.doc.path() ? &g_phraseBytes : nullptr, &bytes, &findings);
@@ -361,8 +385,10 @@ bool saveDocument(App& app, const std::string& path, SaveKind kind, Problem* pro
         }
     }
     else {
-        const core::smf::File midi = core::exportSmf(app.doc.song(), core::SmfExportOptions(), &findings);
-        bytes = core::smf::write(midi);
+        // a tune for a chip is written with General MIDI's instruments: its own banks mean nothing to other players
+        core::MidiFileOptions options;
+        options.bank = platform::extension(path) == ".rmi";
+        bytes = core::writeMidiFile(app.doc.song().target.isMidi() ? app.doc.song() : core::fitSong(app.doc.song(), core::Target::midi()).song, options, &findings);
     }
     std::string error;
     if (findings.hasErrors() || bytes.empty() || !platform::writeFileAtomic(path, bytes.data(), bytes.size(), &error)) {
@@ -409,7 +435,20 @@ std::string askSavePath(const App& app, SaveKind* kind) {
     // The kind the tune already is comes first: a ringtone that was opened is saved as a ringtone, a phrase as a
     // phrase, and a tune made here as a project, which keeps its patterns and names (a ringtone file cannot).
     const SaveKind now = app.doc.path().empty() ? SaveKind::Project : saveKindOf(app.doc.path());
-    if (app.doc.song().target.phrase != 0) {
+    if (app.doc.song().target.isMidi()) {
+        if (app.doc.song().soundBank) {
+            platform::FileFilter own;
+            own.name = TR("MIDI file with its own instruments (*.rmi)");
+            own.pattern = "*.rmi";
+            o.filters = {midi, own, project};
+        } else o.filters = {midi, project};
+        o.defaultExtension = "mid";
+        if (platform::extension(app.doc.path()) == ".edifon") {
+            std::rotate(o.filters.begin(), o.filters.end() - 1, o.filters.end());
+            o.defaultExtension = "edifon";
+        }
+    }
+    else if (app.doc.song().target.phrase != 0) {
         o.filters = {effect, project, midi};
         o.defaultExtension = "spf";
     }
@@ -437,11 +476,14 @@ std::string askOpenPath(bool midiOnly) {
     platform::OpenFileOptions o;
     o.title = midiOnly ? TR("Choose a MIDI file") : TR("Open");
     platform::FileFilter all;
-    all.name = TR("Ringtones, MIDI files and projects");
-    all.pattern = "*.mmf;*.spf;*.mid;*.midi;*.rmi;*.kar;*.edifon";
+    all.name = TR("MIDI files, ringtones and projects");
+    all.pattern = "*.mid;*.midi;*.rmi;*.kar;*.mmf;*.spf;*.mld;*.pmd;*.cmf;*.imy;*.rtttl;*.rttl;*.rtx;*.xmf;*.mxmf;*.edifon";
     platform::FileFilter mmf;
     mmf.name = TR("Ringtones and sound effects (*.mmf, *.spf)");
     mmf.pattern = "*.mmf;*.spf";
+    platform::FileFilter other;
+    other.name = TR("Other phones' ringtones (*.mld, *.pmd, *.imy, *.rtttl, *.xmf)");
+    other.pattern = "*.mld;*.pmd;*.cmf;*.imy;*.rtttl;*.rttl;*.rtx;*.xmf;*.mxmf";
     platform::FileFilter mid;
     mid.name = TR("MIDI files (*.mid)");
     mid.pattern = "*.mid;*.midi;*.rmi;*.kar";
@@ -449,7 +491,7 @@ std::string askOpenPath(bool midiOnly) {
     any.name = TR("All files");
     any.pattern = "*.*";
     if (midiOnly) o.filters = {mid, all, any};
-    else o.filters = {all, mmf, mid, any};
+    else o.filters = {all, mid, mmf, other, any};
     o.startDir = settings().lastFolder;
     std::vector<std::string> paths;
     if (!platform::openFileDialog(frameNativeWindow(), o, &paths) || paths.empty()) return std::string();

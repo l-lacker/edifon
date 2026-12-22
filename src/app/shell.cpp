@@ -17,6 +17,7 @@
 #include "app/windows/export/ringtone_notice.h"
 #include "app/windows/import_dialog.h"
 #include "app/windows/sound_import.h"
+#include "engine/client.h"
 #include "engine/setup.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -139,6 +140,10 @@ void resetLayout(App& a) {
     g_layoutDone = false;
     g_resetLayout = true;
 }
+
+// The tune is a plain MIDI tune: what only a phone's chip has is not offered for it.
+// Without a tune: what the next new one will be.
+bool midiTune(const App& a) { return a.haveDocument ? a.doc.song().target.isMidi() : settings().newTuneChip == 0; }
 
 void newTune(App& a) {
     a.doc.reset(makeStarterSong(), std::string());
@@ -356,7 +361,7 @@ void menuBar(App& a, bool* quit) {
         if (ImGui::MenuItem(TR("Save as..."), "Ctrl+Shift+S", false, a.haveDocument)) saveAs(a);
         if (ImGui::MenuItem(TR("Revert to saved"), nullptr, false, a.haveDocument && a.doc.modified() && !revertPath(a).empty())) requestRevert();
         ImGui::Separator();
-        if (ImGui::MenuItem(TR("Import MIDI..."))) attempt(a, After::ImportMidi, askOpenPath(true));
+        if (ImGui::MenuItem(TR("Turn a MIDI file into a ringtone..."))) attempt(a, After::ImportMidi, askOpenPath(true));
         if (ImGui::MenuItem(TR("Ringtone from a sound..."))) attempt(a, After::SoundTune, askSoundPath());
         if (ImGui::MenuItem(TR("Export..."), "Ctrl+E", false, a.haveDocument)) a.view.showExport = true;
         ImGui::Separator();
@@ -385,14 +390,16 @@ void menuBar(App& a, bool* quit) {
         item(TR("Channels"), "F6", &a.view.showChannels, true);
         item(TR("Piano roll"), "F7", &a.view.showPianoRoll, true);
         item(TR("Playlist"), "F5", &a.view.showPlaylist, true);
-        item(TR("Voice"), "F4", &a.view.showVoice, true);
+        item(midiTune(a) ? TR("Instrument") : TR("Voice"), "F4", &a.view.showVoice, true);
         item(TR("Song"), "F9", &a.view.showSong, true);
         item(TR("Events"), "F10", &a.view.showEvents, true);
         item(TR("Problems"), "F11", &a.view.showProblems, true);
         item(TR("Inspector"), "F12", &a.view.showInspector, false);
-        item(TR("Speech"), nullptr, &a.view.showSpeech, true);
-        item(TR("Samples"), nullptr, &a.view.showSamples, true);
-        item(TR("Pictures"), nullptr, &a.view.showPictures, true);
+        if (!midiTune(a)) {  // what only a phone has
+            item(TR("Speech"), nullptr, &a.view.showSpeech, true);
+            item(TR("Samples"), nullptr, &a.view.showSamples, true);
+            item(TR("Pictures"), nullptr, &a.view.showPictures, true);
+        }
         item(TR("About this tune"), nullptr, &a.view.showStats, true);
         ImGui::Separator();
         if (ImGui::BeginMenu(TR("Look"))) {
@@ -437,7 +444,7 @@ void menuBar(App& a, bool* quit) {
     }
     if (ImGui::BeginMenu(TR("Tools"))) {
         const char* toolItems[] = {TR("Optimise for the chip..."), TR("Loudness..."), TR("Cut and fade..."), TR("Speed..."), TR("Transpose..."), TR("Tidy up...")};
-        for (int i = 0; i < 6; i++)
+        for (int i = midiTune(a) ? 1 : 0; i < 6; i++)
             if (ImGui::MenuItem(toolItems[i], nullptr, false, a.haveDocument)) {
                 a.view.tuneTool = i;
                 a.view.showTuneTools = true;
@@ -453,8 +460,8 @@ void menuBar(App& a, bool* quit) {
         ImGui::Separator();
         if (ImGui::MenuItem(TR("Convert files..."))) a.view.showBatch = true;
         ImGui::Separator();
-        if (ImGui::MenuItem(TR("Set up the sound engines..."))) a.view.showEngineSetup = true;
-        hint(TR("Find Yamaha's engines and voice lists on this computer and copy them where Edifon reads them"));
+        if (ImGui::MenuItem(TR("Set up Yamaha's sound engines..."))) a.view.showEngineSetup = true;
+        hint(TR("For ringtones that sound as on the phone: find Yamaha's engines and voice lists on this computer and copy them where Edifon reads them"));
         if (ImGui::MenuItem(TR("Settings..."))) a.view.showSettings = true;
         ImGui::EndMenu();
     }
@@ -563,14 +570,16 @@ struct ToolbarFit {
     float needed[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};  // the first row's width without the window buttons, per step (0: not measured)
     float scale = 0.0f;
     std::string language;
+    bool midi = false;  // a MIDI tune has fewer displays
 };
 ToolbarFit g_fit;
 
 void toolbarReset() {
-    if (g_fit.scale != theme().scale || g_fit.language != language()) {
+    if (g_fit.scale != theme().scale || g_fit.language != language() || g_fit.midi != midiTune(app())) {
         g_fit = ToolbarFit();
         g_fit.scale = theme().scale;
         g_fit.language = language();
+        g_fit.midi = midiTune(app());
     }
 }
 
@@ -636,7 +645,7 @@ void toolbar(App& a) {
         {TR("Channels"), Icon::Channels, &a.view.showChannels, TR("Show or hide the channels of the tune (F6)"), true, "show-channels"},
         {TR("Piano roll"), Icon::Keys, &a.view.showPianoRoll, TR("Show or hide the piano roll, where notes are drawn (F7)"), true, "show-pianoroll"},
         {TR("Playlist"), Icon::Playlist, &a.view.showPlaylist, TR("Show or hide the playlist, where the tune is arranged (F5)"), true, "show-playlist"},
-        {TR("Voice"), Icon::Sliders, &a.view.showVoice, TR("Show or hide the voice of the selected channel (F4)"), true, "show-voice"},
+        {midiTune(a) ? TR("Instrument") : TR("Voice"), Icon::Sliders, &a.view.showVoice, midiTune(a) ? TR("Show or hide the instrument of the selected channel (F4)") : TR("Show or hide the voice of the selected channel (F4)"), true, "show-voice"},
         {TR("Song"), Icon::Info, &a.view.showSong, TR("Show or hide the tune's title, artist and other details (F9)"), true, "show-song"},
     };
     const int buttonCount = (int)(sizeof buttons / sizeof buttons[0]);
@@ -666,7 +675,7 @@ void toolbar(App& a) {
         hint(TR("New: start an empty tune (Ctrl+N)"));
         ImGui::SameLine(0, gap);
         if (iconButton("##open", Icon::Open)) openWithDialog(a, false);
-        hint(TR("Open: load a ringtone, a MIDI file or a project (Ctrl+O)"));
+        hint(TR("Open: load a MIDI file, a ringtone or a project (Ctrl+O)"));
         ImGui::SameLine(0, gap);
         ImGui::BeginDisabled(!have);
         if (iconButton("##save", Icon::Save)) saveCurrent(a);
@@ -768,12 +777,12 @@ void toolbar(App& a) {
         if (level < 7) {
             ImGui::SameLine(0, px(6));
             char voices[24];
-            if (meters.voicesMax > 0) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
+            if (meters.voicesMax > 0 && !midiTune(a)) std::snprintf(voices, sizeof voices, "%d/%d", meters.voices, meters.voicesMax);
             else std::snprintf(voices, sizeof voices, "%d", meters.voices);
             lcd("##voices", voices, 50, captions ? TR("VOICES") : nullptr);
-            hint(TR("Voices sounding now, and the most this chip can play at once"));
+            hint(midiTune(a) ? TR("Notes sounding now") : TR("Voices sounding now, and the most this chip can play at once"));
         }
-        if (level < 6) {
+        if (level < 6 && !midiTune(a)) {
             ImGui::SameLine(0, px(4));
             // the size of the file as it would be saved: a dash until it is known, never a false number
             const Player::FileSize fs = a.player.fileSize();
@@ -803,9 +812,9 @@ void toolbar(App& a) {
             ImGui::Dummy(ImVec2(0, std::floor((t.rowHeight + px(2) - px(16)) * 0.5f) - ImGui::GetStyle().ItemSpacing.y));
             meter("##out", meters.left, meters.right, meters.clipLeft, meters.clipRight, ImVec2(level < 1 ? 110.0f : 56.0f, 16));
             ImGui::EndGroup();
-            hint(TR("Output level of the chip. The red lamps light when it clips"));
+            hint(midiTune(a) ? TR("Output level. The red lamps light when it clips") : TR("Output level of the chip. The red lamps light when it clips"));
         }
-        if (!compact) {
+        if (!compact && !midiTune(a)) {
             ImGui::SameLine(0, px(8));
             lamp("##led", t.c.accent, meters.lamp ? 1.0f : 0.0f);
             hint(TR("The handset's lamp, as this tune drives it"));
@@ -1081,6 +1090,7 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             saveSettingsLater();
             bool plays = false;
             for (const engine::setup::EngineState& e : engine::setup::state()) plays = plays || e.playable;
+            plays = plays || engine::engineAvailable(engine::Chip::Synth, playerSynthOptions());  // the synthesizer plays everything, ringtones too
             if (!plays) a.view.showEngineSetup = true;
         }
         // for pictures of a second start: EDIFON_RECENT_DEMO=<path>|<path>|... fills the recent files (a hidden run never
@@ -1169,15 +1179,15 @@ bool shellFrame(const ShellOptions& options, double seconds) {
             placeOnFirstOpen("###inspector", Home::Floating);
             inspectorWindow(a, &a.view.showInspector);
         }
-        if (a.view.showSpeech) {
+        if (a.view.showSpeech && !midiTune(a)) {
             placeOnFirstOpen("###speech", Home::BesidePianoRoll);
             speechWindow(a, &a.view.showSpeech);
         }
-        if (a.view.showSamples) {
+        if (a.view.showSamples && !midiTune(a)) {
             placeOnFirstOpen("###samples", Home::BesidePianoRoll);
             samplesWindow(a, &a.view.showSamples);
         }
-        if (a.view.showPictures) {
+        if (a.view.showPictures && !midiTune(a)) {
             placeOnFirstOpen("###pictures", Home::BesidePianoRoll);
             picturesWindow(a, &a.view.showPictures);
         }

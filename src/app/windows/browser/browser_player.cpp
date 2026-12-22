@@ -5,7 +5,7 @@
 namespace edifon::app::browser {
 
 bool playableKind(Kind kind) {
-    return kind == Kind::Ringtone || kind == Kind::Midi || kind == Kind::Phrase;
+    return kind == Kind::Ringtone || kind == Kind::Midi || kind == Kind::OtherTune || kind == Kind::Phrase;
 }
 
 std::string clockText(int ms) {

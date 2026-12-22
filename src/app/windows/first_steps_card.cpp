@@ -124,17 +124,18 @@ void firstStepsCard(App& app) {
             return;
         }
         ImGui::PushFont(nullptr, t.f.smallSize);
+        const bool midi = app.haveDocument && app.doc.song().target.isMidi();
         const char* lines[firststeps::kStepCount] = {
             TR("Click some steps or draw notes"),
             TR("Press Play (Space)"),
             TR("Double-click a channel's name to choose its sound"),
-            TR("File, Export: make the file for your phone"),
+            midi ? TR("File, Export: save it as a MIDI file or a recording") : TR("File, Export: make the file for your phone"),
         };
         const char* hints[firststeps::kStepCount] = {
             TR("The steps are in the channel rack; the piano roll draws longer notes"),
             TR("Play is the triangle in the toolbar; Space starts and stops it too"),
-            TR("The Voice window shows the channel's sound and lets you choose another"),
-            TR("Export writes the ringtone file that the phone plays"),
+            midi ? TR("The Instrument window lists every instrument; a click gives one to the channel") : TR("The Voice window shows the channel's sound and lets you choose another"),
+            midi ? TR("A MIDI file plays in any player, a WAV sounds the same everywhere") : TR("Export writes the ringtone file that the phone plays"),
         };
         for (int i = 0; i < firststeps::kStepCount; i++) {
             const bool done = g_state.done[i];

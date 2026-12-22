@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/convert/midi_file.h"
 #include "core/convert/smf_export.h"
 
 #include "core/target.h"
@@ -145,6 +146,22 @@ PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pa
         start = fromTick;
         stop = total;
         p.restarts = true;
+    }
+    if (song.target.isMidi()) {
+        // fromTick lies before the loop: the synthesizer plays into it and turns back to its start, nothing has to restart
+        if (p.startTick < range.stop) p.restarts = false;
+        p.synth = true;
+        p.length = stop;
+        p.fromTick = 0;
+        core::Song whole = stop < total ? songEndingAt(p.song, stop) : p.song;
+        whole.markers = core::Markers();
+        whole.markers.start = range.start;
+        for (const core::FlatChannel& c : core::flatten(whole)) p.notes += (int)c.notes.size();
+        core::MidiFileOptions o;
+        o.smf.skipMuted = true;
+        o.bank = true;
+        p.bytes = core::writeMidiFile(whole, o);
+        return p;
     }
     if (!seeks && p.startTick > start) {
         start = p.startTick;

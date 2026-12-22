@@ -1,7 +1,7 @@
 @title = Start here
 @keywords = begin, first, overview, screen, hint bar, menu, start page
 
-Edifon is a workshop for the ringtones of Yamaha's MA sound chips, the chips that played tunes in mobile phones of the early 2000s. It plays tunes through Yamaha's own chip emulators, so what you hear is what a phone played. It lets you write tunes, turn MIDI files into ringtones and sound recordings into ringtones, look inside ringtone files, and convert many files at once. It knows what each chip can and cannot do, and tells you in plain words when a tune asks too much of its chip. One program replaces the many small tools that Yamaha made for this work.
+Edifon is a workshop for MIDI tunes and for the ringtones of mobile phones of the early 2000s. It opens, plays, writes and saves MIDI files with the instruments of General MIDI. It also makes ringtones for Yamaha's MA sound chips and plays them through Yamaha's own chip emulators, so that you hear what a phone played. It lets you turn MIDI files and sound recordings into ringtones, look inside ringtone files, and convert many files at once. It knows what each chip can and cannot do, and tells you in plain words when a tune asks too much of its chip.
 
 # Where to start
 
@@ -9,13 +9,13 @@ On the start page, before any tune is open, there are five choices and your rece
 
 | Choice | What it does |
 | --- | --- |
-| Open a ringtone | listen to an MMF file, look inside it, change it: see [[walk-listen]] |
+| Open a tune | listen to a MIDI file or a ringtone, look at it, change it: see [[midi-tunes]] and [[walk-listen]] |
 | Turn a MIDI file into a ringtone | choose the phone's chip, pick the voices, save an MMF: see [[walk-midi]] |
 | Make a ringtone from a sound | a recording or a song as a file: see [[walk-sound]] |
-| Write a new tune | an empty pattern with the chip's own voices: see [[walk-write]] |
+| Write a new tune | an empty pattern with a piano, a bass and drums, or with a chip's own voices: see [[walk-write]] |
 | Convert many files | MMF, MIDI and audio files, a folder at a time: see [[batch]] |
 
-Each road ends in the same place: the file for your phone, made as in [[make-file]].
+A MIDI tune is saved with [Ctrl+S]; the file for a phone is made as in [[make-file]].
 
 You can also drop a file anywhere on the window to open it.
 

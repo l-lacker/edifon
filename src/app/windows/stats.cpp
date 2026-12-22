@@ -114,7 +114,8 @@ void windowBody(App& app) {
         emptySay(TR("This tune has no notes yet."));
         if (primaryButton(TR("Open the piano roll"))) app.view.showPianoRoll = true;
         hint(TR("Shows the piano roll, where you draw the first notes."));
-        emptyAbout(TR("When it has notes, this window says how many, how high and how loud, and whether the chip can play them all at once."));
+        if (app.haveDocument && app.doc.song().target.isMidi()) emptyAbout(TR("When it has notes, this window says how many, how high and how loud."));
+        else emptyAbout(TR("When it has notes, this window says how many, how high and how loud, and whether the chip can play them all at once."));
         return;
     }
     wholeTune(st, song);

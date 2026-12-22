@@ -10,6 +10,9 @@ namespace edifon::app::chips {
 
 const int kChipCount = 5;
 extern const core::Chip kChips[kChipCount];  // MA-1, MA-2, MA-3, MA-5, MA-7
+// What a tune can be made for: a MIDI tune, then the chips.
+const int kTuneKindCount = kChipCount + 1;
+extern const core::Chip kTuneKinds[kTuneKindCount];
 
 // MA-1 files are played and imported, but nothing writes them yet.
 bool canTarget(core::Chip chip);

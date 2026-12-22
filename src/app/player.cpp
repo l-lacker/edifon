@@ -1,6 +1,10 @@
 // The player. See player.h for the threads and docs/dev/player.md for how it all fits.
 #include "app/player.h"
 
+#include "app/files_midi.h"
+#include "core/convert/fit.h"
+#include "core/convert/smf_export.h"
+
 #if defined(_WIN32)
 #include <windows.h>
 #endif
@@ -136,7 +140,7 @@ struct PlayJob {
     std::shared_ptr<const core::Song> played;
 };
 
-const int kChipMa5 = 0, kChipMa7 = 1;
+const int kChipMa5 = 0, kChipMa7 = 1, kChipSynth = 2;  // the engines, as the play hosts are numbered
 
 // A position in ms for the engine: rounded, and never past what an int holds (a clip far out in the playlist).
 int msArgument(double ms) {
@@ -144,9 +148,45 @@ int msArgument(double ms) {
     return ms >= 2.0e9 ? 2000000000 : (int)(ms + 0.5);
 }
 
-engine::Chip chipOf(int index) { return index == kChipMa7 ? engine::Chip::Ma7 : engine::Chip::Ma5; }
+engine::Chip chipOf(int index) { return index == kChipSynth ? engine::Chip::Synth : (index == kChipMa7 ? engine::Chip::Ma7 : engine::Chip::Ma5); }
+const char* titleOf(int index) { return engine::engineTitle(chipOf(index)); }
+
+int indexOf(const core::Song& song) {
+    if (song.target.isMidi()) return kChipSynth;
+    return song.target.chip == core::Chip::MA7 && song.target.phrase == 0 ? kChipMa7 : kChipMa5;  // a phrase plays on the MA-5
+}
+
+engine::SynthOptions synthOptions() { return playerSynthOptions(); }
+
+bool yamahaReady(int index) {
+    return platform::fileExists(engine::hostExecutable()) && !engine::findEngineFolder(chipOf(index)).empty() && engine::hostCanRun(nullptr);
+}
+
+// The tune as it can be heard here. A ringtone without Yamaha's engine for its chip plays all the same, as the MIDI tune
+// it would become: its notes and controllers with General MIDI instruments, not the phone's sound. Song::channels keep
+// their numbers.
+bool playsAsMidi(const core::Song& song) {
+    return !song.target.isMidi() && !yamahaReady(indexOf(song)) && engine::engineAvailable(engine::Chip::Synth, synthOptions());
+}
+
+core::Song asMidi(const core::Song& song) {
+    core::Song out = core::fitSong(song, core::Target::midi()).song;
+    out.channels.resize(std::max(out.channels.size(), song.channels.size()));  // channels past the sixteenth are silent
+    return out;
+}
 
 }  // namespace
+
+// The settings of the synthesizer, on the main thread.
+engine::SynthOptions playerSynthOptions() {
+    engine::SynthOptions o;
+    o.bank = settings().soundBank;
+    if (!o.bank.empty() && !platform::fileExists(o.bank)) o.bank.clear();  // moved or deleted: the one of the program plays
+    o.reverb = settings().synthReverb;
+    o.chorus = settings().synthChorus;
+    o.volumePercent = settings().synthVolume;
+    return o;
+}
 
 struct Player::Impl {
     // ---- the main thread ----
@@ -178,6 +218,7 @@ struct Player::Impl {
     int pattern = 0;
     bool thenLoopWhole = false; // this pass is not the loop: start again at loopTick after it
     core::Tick loopTick = 0;
+    bool asMidiNoted = false;   // a ringtone was started on the synthesizer: said in the status line
     bool playedLoop = false;    // the loop switch when the sound was made
     int passes = 0;
     std::uint64_t generation = 0;
@@ -297,8 +338,8 @@ struct Player::Impl {
     void countInClicks(std::int16_t* out, std::uint32_t n);
     int countInBars = 0;         // main thread: for the next play()
     std::atomic<std::uint32_t> clicks{0}, accents{0};  // started, for the tests
-    std::vector<Beat> beats[2][2];
-    double beatOffsetMs[2][2] = {{0.0, 0.0}, {0.0, 0.0}};
+    std::vector<Beat> beats[3][2];
+    double beatOffsetMs[3][2] = {{0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}};
     std::vector<std::int16_t> clickAccent, clickBeat;
     const std::vector<std::int16_t>* click = nullptr;  // the click sounding, the callback's own
     std::size_t clickAt = 0;
@@ -311,7 +352,9 @@ struct Player::Impl {
     bool outputOpen = false;
     std::string outputDevice;
     int outputBufferMs = 0;  // as asked for
-    engine::Client hosts[2][2];  // [chip][slot]
+    engine::Client hosts[3][2];  // [chip][slot]
+    engine::SynthOptions synth;            // what the synthesizer is to be, and what each of its hosts was started with
+    engine::SynthOptions synthStarted[2];
     int activeChip = -1, activeSlot = -1;
     bool smafRefused = false;    // the engine refused this start's SMAF file: its edits compile MIDI at once
     bool haveLastJob = false;
@@ -325,9 +368,13 @@ struct Player::Impl {
     Worker liveWorker;
     engine::Client live;
     bool liveStarted = false;
+    engine::Chip liveChip = engine::Chip::Ma5;
+    engine::SynthOptions liveSynth;        // what it was started with
+    core::MidiSystem liveSystem = core::MidiSystem::None;
     struct LiveChannel {
         int msb = -1, lsb = -1, program = -1;  // the bank and program selected
         int volume = -1, pan = -1;
+        int drums = -1, expression = -1, bend = -1;  // MIDI tunes
     } liveChannels[16];
     // The voices of the tune the live host has, by bank, program and drum key: the messages sent, so that an edited
     // voice is sent again. The host holds 32 waves in 8 KB; when it takes no more it starts again with none.
@@ -412,7 +459,10 @@ struct Player::Impl {
     void closePlay();
 
     // live worker
-    bool ensureLive();
+    bool ensureLive(engine::Chip chip, const engine::SynthOptions& options);
+    void liveMidiChannel(const core::Song& song, int channel, int midi);
+    engine::Chip liveChipNow() const;
+    engine::SynthOptions liveOptionsFor(const core::Song& song) const;
     void liveIdle();
     void closeLive();
 
@@ -443,7 +493,7 @@ void Player::Impl::makeClicks() {
 void Player::Impl::mixClicks(engine::Client* p, std::int16_t* out, std::uint32_t frames, const engine::Client::ReadMark* marks, unsigned count) {
     // which host: its beats and the offset from its file's time to the tune's
     int chip = -1, slot = -1;
-    for (int c = 0; c < 2; c++)
+    for (int c = 0; c < 3; c++)
         for (int k = 0; k < 2; k++)
             if (p == &hosts[c][k]) chip = c, slot = k;
     // where clicks start in this buffer: at most a few
@@ -629,15 +679,28 @@ bool Player::Impl::ensureOutput(const std::string& device, int bufferMs) {
 
 engine::Client* Player::Impl::ensureHost(int chip, int slot) {
     engine::Client& c = hosts[chip][slot];
-    if (c.started() && c.alive()) return &c;
+    const bool other = chip == kChipSynth && c.started() && synthStarted[slot] != synth;  // the settings changed since
+    if (!other && c.started() && c.alive()) return &c;
     if (playClient.load() == &c) {  // a dead host the device still points at: let go of it before it is restarted
         playClient.store(nullptr);
         waitCallback();
     }
     std::string error;
     engine::ClientOptions o;
+    o.synth = synth;
+    if (chip == kChipSynth) synthStarted[slot] = synth;
     if (c.start(chipOf(chip), o, &error)) return &c;
-    const char* name = chip == kChipMa7 ? "MA-7" : "MA-5";
+    if (chip == kChipSynth) {
+        problem("start-synth", [error] {
+            app::Problem p;
+            p.title = TR("The synthesizer did not start, so Edifon cannot play.");
+            p.text = TR("Choose another sound bank in Settings, Sound: a SoundFont (.sf2, .sf3) or a DLS file.");
+            p.details = error;
+            return p;
+        });
+        return nullptr;
+    }
+    const char* name = titleOf(chip);
     std::string searched;
     if (engine::findEngineFolder(chipOf(chip), &searched).empty()) {
         const engine::Chip which = chipOf(chip);
@@ -706,7 +769,7 @@ void Player::Impl::runSpeech(std::uint64_t jobSerial, std::uint64_t forGeneratio
     const int pr = r.ok ? c->play(1) : 0;
     if (!r.ok || pr != 0) {
         char details[300];
-        std::snprintf(details, sizeof details, "%s: load code %d (%s), play %d", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
+        std::snprintf(details, sizeof details, "%s: load code %d (%s), play %d", titleOf(chip), engine::loadErrorNumber(r),
                       r.message.c_str(), pr);
         const std::string d = details;
         problem("speech", [d] {
@@ -864,7 +927,7 @@ void Player::Impl::runPlay(PlayJob job) {
         return;
     }
     const double t0 = nowMs();
-    const int chip = job.song.target.chip == core::Chip::MA7 ? kChipMa7 : kChipMa5;
+    const int chip = indexOf(job.song);
     if (job.followCurrent && runSeamless(job, chip, t0)) return;
     // otherwise an edit goes on from where the sound is now: the position after the block the device is taking
     if (job.followCurrent) {
@@ -908,7 +971,7 @@ void Player::Impl::runPlay(PlayJob job) {
     if (!r.ok && program.kind != engine::FileKind::Midi) {
         // the engine refused the SMAF file: the tune still plays, as MIDI with the chip's preset voices
         char why[200];
-        std::snprintf(why, sizeof why, program.kind == engine::FileKind::Phrase ? "the %s engine refused the phrase: code %d (%s)" : "the %s engine refused the SMAF file: code %d (%s)", chip == kChipMa7 ? "MA-7" : "MA-5", engine::loadErrorNumber(r),
+        std::snprintf(why, sizeof why, program.kind == engine::FileKind::Phrase ? "the %s engine refused the phrase: code %d (%s)" : "the %s engine refused the SMAF file: code %d (%s)", titleOf(chip), engine::loadErrorNumber(r),
                       r.message.c_str());
         smafRefused = true;
         program = compileForPlayback(job.song, job.songMode, job.pattern, job.fromTick, false, job.loop, !cut);
@@ -919,8 +982,8 @@ void Player::Impl::runPlay(PlayJob job) {
     }
     if (!r.ok) {
         char details[400];
-        std::snprintf(details, sizeof details, "code %d (stage %d, Yamaha's code %d): %s", engine::loadErrorNumber(r), r.stage, r.code, r.message.c_str());
-        const char* name = chip == kChipMa7 ? "MA-7" : "MA-5";
+        std::snprintf(details, sizeof details, "code %d (stage %d, the engine's code %d): %s", engine::loadErrorNumber(r), r.stage, r.code, r.message.c_str());
+        const char* name = titleOf(chip);
         const std::string d = details;
         problem("refused", [name, d] {
             app::Problem p;
@@ -1035,14 +1098,23 @@ void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGen
     engine::LoadResult r5, r7;
     engine::Client* c = nullptr;
     int chip = kChipMa5;
-    if (onlyChip != kChipMa7) {
+    if (onlyChip == kChipSynth) {
+        c = ensureHost(kChipSynth, 0);
+        if (c == nullptr) {  // said already
+            failed(forGeneration, true);
+            return;
+        }
+        chip = kChipSynth;
+        r5 = c->load(core::ByteSpan(*bytes));
+        if (!r5.ok) c = nullptr;
+    } else if (onlyChip != kChipMa7) {
         engine::Client* c5 = engine::findEngineFolder(engine::Chip::Ma5).empty() ? nullptr : ensureHost(kChipMa5, 0);
         if (c5 != nullptr) {
             r5 = c5->load(core::ByteSpan(*bytes));
             if (r5.ok) c = c5;
         }
     }
-    if (c == nullptr && onlyChip != kChipMa5) {
+    if (c == nullptr && onlyChip != kChipMa5 && onlyChip != kChipSynth) {
         engine::Client* c7 = ensureHost(kChipMa7, 0);
         if (c7 != nullptr) {
             r7 = c7->load(core::ByteSpan(*bytes));
@@ -1073,13 +1145,15 @@ void Player::Impl::runPreviewBytes(std::uint64_t jobSerial, std::uint64_t forGen
     }
     if (c == nullptr || c->play(controls.loop ? 0 : 1) != 0) {
         char details[600];
-        std::snprintf(details, sizeof details, "%s: MA-5 code %d (%s); MA-7 code %d (%s)", name.c_str(), engine::loadErrorNumber(r5), r5.message.c_str(),
+        if (onlyChip == kChipSynth) std::snprintf(details, sizeof details, "%s: %s", name.c_str(), r5.message.c_str());
+        else std::snprintf(details, sizeof details, "%s: MA-5 code %d (%s); MA-7 code %d (%s)", name.c_str(), engine::loadErrorNumber(r5), r5.message.c_str(),
                       engine::loadErrorNumber(r7), r7.message.c_str());
         const std::string d = details;
-        problem("preview:" + name, [d] {
+        const bool synthesizer = onlyChip == kChipSynth;
+        problem("preview:" + name, [d, synthesizer] {
             app::Problem p;
-            p.title = TR("Neither engine plays this file.");
-            p.text = TR("It may be damaged, or of a kind Yamaha's emulators do not take.");
+            p.title = synthesizer ? TR("This file cannot be played.") : TR("Neither engine plays this file.");
+            p.text = synthesizer ? TR("It may be damaged or cut short.") : TR("It may be damaged, or of a kind Yamaha's emulators do not take.");
             p.details = d;
             return p;
         });
@@ -1183,19 +1257,32 @@ void Player::Impl::closePlay() {
 
 // ---- the live worker ----------------------------------------------------------------------------------------------
 
-bool Player::Impl::ensureLive() {
-    if (liveStarted && live.alive()) return true;
+bool Player::Impl::ensureLive(engine::Chip chip, const engine::SynthOptions& options) {
+    const bool same = chip == liveChip && (chip != engine::Chip::Synth || options == liveSynth);
+    if (liveStarted && same && live.alive()) return true;
     liveClient.store(nullptr);
     waitCallback();
     liveStarted = false;
     forgetLiveVoices();
+    liveChip = chip;
+    liveSynth = options;
+    liveSystem = core::MidiSystem::None;
     std::string error;
     engine::ClientOptions o;
     o.leadBlocks = 3;  // keys are heard sooner with less rendered ahead; the live host has little else to do
-    // Live notes always use the MA-5 engine: the MA-7's live MIDI is not verified (docs/spec/engine-dll-api.md 4.6),
-    // so an MA-7 tune's keys sound with MA-5 voices for now.
-    if (!live.start(engine::Chip::Ma5, o, &error)) {
-        if (engine::findEngineFolder(engine::Chip::Ma5).empty())
+    o.synth = options;
+    // A ringtone's live notes always use the MA-5 engine: the MA-7's live MIDI is not verified
+    // (docs/spec/engine-dll-api.md 4.6), so an MA-7 tune's keys sound with MA-5 voices for now.
+    if (!live.start(chip, o, &error)) {
+        if (chip == engine::Chip::Synth)
+            problem("start-synth", [error] {
+                app::Problem p;
+                p.title = TR("The synthesizer did not start, so Edifon cannot play.");
+                p.text = TR("Choose another sound bank in Settings, Sound: a SoundFont (.sf2, .sf3) or a DLS file.");
+                p.details = error;
+                return p;
+            });
+        else if (engine::findEngineFolder(engine::Chip::Ma5).empty())
             problem("engine-MA-5", [error] {
                 app::Problem p;
                 p.title = TR("The MA-5 engine is missing, so Edifon cannot sound keys.");
@@ -1222,6 +1309,63 @@ void Player::Impl::liveSend(std::initializer_list<int> bytes) {
     std::size_t n = 0;
     for (int x : bytes) b[n++] = (std::uint8_t)x;
     live.midi(b, n);
+}
+
+// A channel of a MIDI tune as its file would set it up: the same messages, sent when they changed.
+void Player::Impl::liveMidiChannel(const core::Song& song, int channel, int midi) {
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    if (liveSystem != song.midiSystem) {
+        // the messages of the system are those the file begins with; None begins as the synthesizer starts
+        liveSystem = song.midiSystem;
+        core::Song empty = core::makeEmptySong(core::Target::midi());
+        empty.midiSystem = song.midiSystem == core::MidiSystem::None ? core::MidiSystem::Gs : song.midiSystem;
+        const core::smf::File file = core::exportSmf(empty);
+        for (const core::smf::Event& e : file.tracks[0].events) {
+            if (!e.isSysEx()) continue;
+            std::vector<std::uint8_t> bytes(1, 0xF0);
+            bytes.insert(bytes.end(), e.bytes.begin(), e.bytes.end());
+            live.midi(bytes.data(), bytes.size());
+            break;
+        }
+        for (LiveChannel& c : liveChannels) c = LiveChannel();
+    }
+    LiveChannel& c = liveChannels[midi];
+    const int drums = ch.role == core::ChannelRole::Drums ? 1 : 0;
+    if (c.drums != drums) {
+        c = LiveChannel();
+        c.drums = drums;
+        // GS "use for rhythm part": the synthesizer takes it in every system
+        const int block = 0x10 | (midi >= 10 ? midi : (midi == 9 ? 0 : midi + 1));
+        const int sum = (0x80 - ((0x40 + block + 0x15 + drums) & 0x7F)) & 0x7F;
+        const std::uint8_t bytes[] = {0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, (std::uint8_t)block, 0x15, (std::uint8_t)drums, (std::uint8_t)sum, 0xF7};
+        live.midi(bytes, sizeof bytes);
+    }
+    const core::VoiceRef& v = ch.voice;
+    if (v.source == core::VoiceRef::Source::Preset) liveSelect(midi, v.bankMsb, v.bankLsb, v.program);
+    else liveSelect(midi, 0, 0, 0);
+    if (c.expression != ch.expression) {
+        liveSend({0xB0 | midi, 11, ch.expression & 0x7F});
+        c.expression = ch.expression;
+    }
+    if (c.bend != ch.bendRange) {
+        liveSend({0xB0 | midi, 101, 0});
+        liveSend({0xB0 | midi, 100, 0});
+        liveSend({0xB0 | midi, 6, ch.bendRange & 0x7F});
+        liveSend({0xB0 | midi, 101, 127});
+        liveSend({0xB0 | midi, 100, 127});
+        c.bend = ch.bendRange;
+    }
+}
+
+engine::Chip Player::Impl::liveChipNow() const {
+    const core::Song& song = app().doc.song();
+    return song.target.isMidi() || playsAsMidi(song) ? engine::Chip::Synth : engine::Chip::Ma5;
+}
+
+engine::SynthOptions Player::Impl::liveOptionsFor(const core::Song& song) const {
+    engine::SynthOptions o = synthOptions();
+    if (song.target.isMidi()) o.own = song.soundBank;
+    return o;
 }
 
 void Player::Impl::liveSelect(int midi, int msb, int lsb, int program) {
@@ -1311,7 +1455,11 @@ void Player::Impl::ensureWorkers() {
     if (!liveWorker.running()) liveWorker.start("live notes", [this] { liveIdle(); });
     const std::string device = deviceId();
     const int bufferMs = settings().audioBufferMs;
-    playWorker.post([this, device, bufferMs] { ensureOutput(device, bufferMs); });
+    const engine::SynthOptions options = synthOptions();
+    playWorker.post([this, device, bufferMs, options] {
+        synth = options;
+        ensureOutput(device, bufferMs);
+    });
 }
 
 void Player::Impl::startPlay(core::Tick fromTick, bool followCurrent) {
@@ -1323,7 +1471,8 @@ void Player::Impl::startPlay(core::Tick fromTick, bool followCurrent) {
     PlayJob job;
     job.generation = generation;
     job.serial = serial;
-    job.song = a.doc.song();
+    job.song = playsAsMidi(a.doc.song()) ? asMidi(a.doc.song()) : a.doc.song();
+    if (job.song.target != a.doc.song().target) asMidiNoted = true;
     job.songMode = songMode;
     job.pattern = pattern;
     job.fromTick = fromTick;
@@ -1374,6 +1523,8 @@ void Player::Impl::handleEvents() {
             expect = Expect();
         } else if (e.type == WorkerEvent::Started) {
             statusLine.clear();
+            if (asMidiNoted && !e.preview) statusLine = TR("Yamaha's engine for this chip is missing: the tune plays with General MIDI instruments, not as the phone would.");
+            asMidiNoted = false;
             if (!e.fallback.empty()) {
                 if (e.fallback != lastFallback) note("playing as MIDI: " + e.fallback);
                 statusLine = TR("The tune plays as a MIDI file with the chip's preset voices: it could not be written as SMAF.");
@@ -1423,6 +1574,17 @@ void Player::Impl::handleEvents() {
 // missing and what to do, the status line repeats it, and nothing looks as if it played.
 bool Player::Impl::engineReady(engine::Chip chip) {
     std::string searched;
+    if (chip == engine::Chip::Synth) {
+        if (engine::engineAvailable(chip, synthOptions(), &searched)) return true;
+        app::Problem p;
+        p.title = TR("Edifon cannot play: there is no sound bank.");
+        p.text = TR("The instruments of MIDI tunes come from a sound bank, a SoundFont (.sf2, .sf3) or a DLS file. The one that comes with Edifon "
+                    "belongs into the folder soundfonts beside the program; any other can be chosen in Settings, Sound.");
+        p.details = "searched: " + searched;
+        if (showOnce("engine-synth", p)) note(p.title + " (" + p.details + ")");
+        statusLine = p.title;
+        return false;
+    }
     const bool host = platform::fileExists(engine::hostExecutable());
     const bool dlls = !engine::findEngineFolder(chip, &searched).empty();
     const bool runs = engine::hostCanRun(host && dlls ? &searched : nullptr);
@@ -1499,7 +1661,7 @@ void Player::play() {
     if (m.previewing) stopPreview();
     if (m.playing) return;
     if (core::songLength(songAsPlayed(a.doc.song(), a.view.songMode, a.view.pattern)) <= 0) return;  // nothing to play
-    if (!m.engineReady(a.doc.song().target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5)) return;
+    if (!playsAsMidi(a.doc.song()) && !m.engineReady(chipOf(indexOf(a.doc.song())))) return;
     m.playing = true;
     m.songMode = a.view.songMode;
     m.pattern = a.view.pattern;
@@ -1616,18 +1778,24 @@ void Player::noteOn(int channel, int key, int velocity) {
 void Player::noteOnWith(const core::Song& song, int channel, int key, int velocity) {
     Impl& m = *impl_;
     if (channel < 0 || channel >= (int)song.channels.size() || key < 0 || key > 127) return;
-    if (!m.engineReady(engine::Chip::Ma5)) return;  // keys always sound through the MA-5
+    // a MIDI tune's keys sound through the synthesizer, a ringtone's through the MA-5
+    const bool convert = playsAsMidi(song);
+    const engine::Chip chip = song.target.isMidi() || convert ? engine::Chip::Synth : engine::Chip::Ma5;
+    if (!m.engineReady(chip)) return;
     m.ensureWorkers();
     const int midi = channel & 15;
     // the song as it is now: its parts are shared, not copied
-    const std::shared_ptr<const core::Song> played = std::make_shared<const core::Song>(song);
-    m.liveWorker.post([&m, midi, played, key, velocity, channel] {
-        if (!m.ensureLive()) return;
+    const std::shared_ptr<const core::Song> played = std::make_shared<const core::Song>(convert ? asMidi(song) : song);
+    const engine::SynthOptions options = m.liveOptionsFor(*played);
+    m.liveWorker.post([&m, midi, played, key, velocity, channel, chip, options] {
+        if (!m.ensureLive(chip, options)) return;
         const core::Channel& ch = played->channels[(std::size_t)channel];
         const core::VoiceRef& ref = ch.voice;
         const bool drums = ch.role == core::ChannelRole::Drums;
         LiveVoice voice;
-        if (m.liveDefine(*played, channel, midi, key, &voice)) {
+        if (chip == engine::Chip::Synth) {
+            m.liveMidiChannel(*played, channel, midi);
+        } else if (m.liveDefine(*played, channel, midi, key, &voice)) {
             m.liveSelect(midi, voice.bankMsb, voice.bankLsb, voice.program);
         } else {
             if (!m.liveStarted) return;
@@ -1678,8 +1846,11 @@ void Player::liveControl(int channel, int control, int value) {
     if (channel < 0 || control < 0 || control > 127) return;
     m.ensureWorkers();
     const int midi = channel & 15, v = value < 0 ? 0 : (value > 127 ? 127 : value);
-    m.liveWorker.post([&m, midi, control, v] {
-        if (!m.ensureLive()) return;
+    const engine::Chip chip = m.liveChipNow();
+    const engine::SynthOptions options = m.liveOptionsFor(app().doc.song());
+    if (chip == engine::Chip::Synth && !m.engineReady(chip)) return;
+    m.liveWorker.post([&m, midi, control, v, chip, options] {
+        if (!m.ensureLive(chip, options)) return;
         const std::uint8_t b[3] = {(std::uint8_t)(0xB0 | midi), (std::uint8_t)control, (std::uint8_t)v};
         m.live.midi(b, 3);
     });
@@ -1690,8 +1861,11 @@ void Player::liveBend(int channel, int value14) {
     if (channel < 0) return;
     m.ensureWorkers();
     const int midi = channel & 15, v = value14 < 0 ? 0 : (value14 > 16383 ? 16383 : value14);
-    m.liveWorker.post([&m, midi, v] {
-        if (!m.ensureLive()) return;
+    const engine::Chip chip = m.liveChipNow();
+    const engine::SynthOptions options = m.liveOptionsFor(app().doc.song());
+    if (chip == engine::Chip::Synth && !m.engineReady(chip)) return;
+    m.liveWorker.post([&m, midi, v, chip, options] {
+        if (!m.ensureLive(chip, options)) return;
         const std::uint8_t b[3] = {(std::uint8_t)(0xE0 | midi), (std::uint8_t)(v & 0x7F), (std::uint8_t)(v >> 7)};
         m.live.midi(b, 3);
     });
@@ -1714,20 +1888,42 @@ void Player::previewFile(const std::string& path) {
     Impl& m = *impl_;
     if (m.playing) pause();
     if (m.previewing) stopPreview();
-    // either engine will do: the MA-7 takes what the MA-5 refuses
-    if (engine::findEngineFolder(engine::Chip::Ma7).empty() && !m.engineReady(engine::Chip::Ma5)) return;
+    // Yamaha's engines play ringtones, the synthesizer everything else, and ringtones too where the engines are missing
+    const bool synthesizer = engine::engineAvailable(engine::Chip::Synth, synthOptions()), yamaha = yamahaReady(kChipMa5) || yamahaReady(kChipMa7);
+    if (!synthesizer && !yamaha && !m.engineReady(engine::Chip::Synth)) return;
     m.ensureWorkers();
     m.beginPreview(Impl::PreviewKind::File, path);
     const std::uint64_t g = m.generation, serial = m.serial;
     const std::string name = path;
     const PreviewControls controls = m.previewControls;
-    m.playWorker.post([&m, serial, g, name, controls] {
+    m.playWorker.post([&m, serial, g, name, controls, synthesizer, yamaha] {
         // the file is read here, not on the main thread
         std::shared_ptr<std::vector<std::uint8_t>> bytes = std::make_shared<std::vector<std::uint8_t>>();
         std::string readError;
         if (!platform::readFile(name, bytes.get(), &readError, 16ull * 1024 * 1024)) {
             note("cannot preview " + name + ": " + readError);  // the browser says why a file cannot be read
             m.failed(g, true);
+            return;
+        }
+        const engine::FileKind kind = engine::detectFileKind(core::ByteSpan(*bytes));
+        const bool ringtone = kind == engine::FileKind::Smaf || kind == engine::FileKind::Phrase;
+        if (synthesizer && !(ringtone && yamaha)) {
+            // as the MIDI file it is or becomes
+            std::string why;
+            std::shared_ptr<std::vector<std::uint8_t>> midi = std::make_shared<std::vector<std::uint8_t>>();
+            if (!midiFileOf(*bytes, name, midi.get(), &why)) {
+                note("cannot preview " + name + ": " + why);
+                m.problem("preview:" + name, [why] {
+                    app::Problem p;
+                    p.title = TR("This file cannot be played.");
+                    p.text = TR("It may be damaged or cut short.");
+                    p.details = why;
+                    return p;
+                });
+                m.failed(g, true);
+                return;
+            }
+            m.runPreviewBytes(serial, g, midi, name, kChipSynth, controls);
             return;
         }
         m.runPreviewBytes(serial, g, bytes, name, -1, controls);
@@ -1738,19 +1934,19 @@ void Player::previewSong(const core::Song& song) {
     Impl& m = *impl_;
     if (m.playing) pause();
     if (m.previewing) stopPreview();
-    const bool ma7 = song.target.chip == core::Chip::MA7 && song.target.phrase == 0;  // a phrase plays on the MA-5
-    if (!m.engineReady(ma7 ? engine::Chip::Ma7 : engine::Chip::Ma5)) return;
+    const bool convert = playsAsMidi(song);
+    if (!convert && !m.engineReady(chipOf(indexOf(song)))) return;
     m.ensureWorkers();
     m.beginPreview(Impl::PreviewKind::Song, song.info.title);
     const std::uint64_t g = m.generation, serial = m.serial;
-    std::shared_ptr<const core::Song> copy = std::make_shared<const core::Song>(song);
+    std::shared_ptr<const core::Song> copy = std::make_shared<const core::Song>(convert ? asMidi(song) : song);
     PreviewControls controls = m.previewControls;
     controls.loop = false;  // once from its start
     m.playWorker.post([&m, serial, g, copy, controls] {
         if (serial != m.latestSerial.load()) return;
         // compiled here as the tune is for playing (SMAF, or a phrase, when that can be), the whole song once
         PlaybackProgram program = compileForPlayback(*copy, true, 0, -1);
-        const int chip = program.ma7 ? kChipMa7 : kChipMa5;
+        const int chip = program.synth ? kChipSynth : (program.ma7 ? kChipMa7 : kChipMa5);
         std::shared_ptr<const std::vector<std::uint8_t>> fallback;
         if (program.kind != engine::FileKind::Midi)
             fallback = std::make_shared<const std::vector<std::uint8_t>>(compileForPlayback(*copy, true, 0, -1, false).bytes);
@@ -2154,6 +2350,15 @@ void Player::enginesChanged() {
         if (k.compare(0, 7, "engine-") != 0 && k.compare(0, 6, "start-") != 0 && k != "host") keep.push_back(k);
     m.problemsShown.swap(keep);
 }
+void Player::soundSettingsChanged() {
+    Impl& m = *impl_;
+    enginesChanged();
+    if (!m.playWorker.running()) return;
+    if (m.previewing) return;  // from the next start on
+    // the next version of the tune comes from a host with the new settings, as after an edit
+    if (m.playing) m.startPlay(m.heardTick, true);
+}
+
 void Player::setDeviceOverride(const std::string& deviceId) { impl_->deviceOverride = deviceId; }
 
 void Player::shutdown() {

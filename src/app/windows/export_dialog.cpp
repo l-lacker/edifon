@@ -21,6 +21,7 @@
 #include "app/windows/chips/chip_rows.h"
 #include "app/windows/export/export_job.h"
 #include "app/windows/export/ringtone_export.h"
+#include "core/convert/fit.h"
 #include "core/check/check.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -83,6 +84,8 @@ struct State {
     // worked out once per change
     bool engineOk[2] = {false, false};   // the MA-1 to MA-5 engine, the MA-7 engine
     std::string engineSearched[2];
+    bool synthOk = false;
+    bool asMidi = false;   // a ringtone whose engine is missing: the synthesizer renders it, as it plays it
     std::uint64_t checksRevision = 0;
     bool checksValid = false;
     int problemCount = 0;
@@ -141,6 +144,7 @@ const char* chipFamily(engine::Chip chip) {
 }
 
 engine::Chip chipOf(const core::Song& song) {
+    if (song.target.isMidi() || g.asMidi) return engine::Chip::Synth;
     return song.target.chip == core::Chip::MA7 ? engine::Chip::Ma7 : engine::Chip::Ma5;
 }
 
@@ -272,10 +276,16 @@ void begin(App& app) {
         const engine::Chip chip = i == 0 ? engine::Chip::Ma5 : engine::Chip::Ma7;
         g.engineOk[i] = ex::engineAvailable(chip, &g.engineSearched[i]);
     }
+    const core::Song& song = app.doc.song();
+    g.synthOk = ex::engineAvailable(engine::Chip::Synth, nullptr, playerSynthOptions());
+    g.asMidi = !song.target.isMidi() && g.synthOk && !g.engineOk[song.target.chip == core::Chip::MA7 && song.target.phrase == 0 ? 1 : 0];
+    if (song.target.isMidi()) g.kind = KMidi;
 }
 
 bool engineReady(App& app) {
-    return g.engineOk[chipOf(app.doc.song()) == engine::Chip::Ma7 ? 1 : 0];
+    const engine::Chip chip = chipOf(app.doc.song());
+    if (chip == engine::Chip::Synth) return g.synthOk;
+    return g.engineOk[chip == engine::Chip::Ma7 ? 1 : 0];
 }
 
 // --- doing it ----------------------------------------------------------------------------------------------------------
@@ -290,6 +300,10 @@ void failWith(const char* title, const char* text, const std::string& details) {
 void failureProblem(ex::Failure f, const std::string& detail, engine::Chip chip) {
     switch (f) {
         case ex::Failure::EngineMissing: {
+            if (chip == engine::Chip::Synth) {
+                failWith(TR("Edifon cannot play: there is no sound bank."), TR("Choose another sound bank in Settings, Sound: a SoundFont (.sf2, .sf3) or a DLS file."), detail);
+                break;
+            }
             char text[400];
             std::snprintf(text, sizeof text, TR("Edifon makes its sound with Yamaha's own emulator files for the %s chips. They are not part of Edifon. Put them in a folder named engines beside the program and try again."), chipFamily(chip));
             failWith(TR("The sound engine was not found."), text, detail);
@@ -400,15 +414,16 @@ void exportRingtone(App& app) {
 }
 
 void exportWav(App& app) {
-    const core::Song& song = app.doc.song();
+    const core::Song song = g.asMidi ? core::fitSong(app.doc.song(), core::Target::midi()).song : app.doc.song();
     ex::JobSpec spec;
+    spec.tune.synth = playerSynthOptions();
     std::string details;
     if (!ex::compileForEngine(song, g.wavWhole, app.view.pattern, &spec.tune, &details)) {
         failWith(TR("The tune could not be prepared for the sound engine."), TR("Something in the tune cannot be written for it. The details say what."), details);
         return;
     }
     std::string searched;
-    if (!ex::engineAvailable(spec.tune.chip, &searched)) {
+    if (!ex::engineAvailable(spec.tune.chip, &searched, spec.tune.synth)) {
         failureProblem(ex::Failure::EngineMissing, searched, spec.tune.chip);
         return;
     }
@@ -570,9 +585,10 @@ void ringtonePage(App& app, bool* closeDialog) {
     }
 }
 
-void midiPage() {
+void midiPage(const core::Song& song) {
     heading(TR("MIDI file"));
-    wrapped(TR("A standard MIDI file, which other music programs and many phones can play. It keeps the notes, the controllers, the tempo and the voices of the chip. It cannot keep the lamp, the motor, loop markers or voices that belong to the tune alone."), true);
+    if (song.target.isMidi()) wrapped(TR("A standard MIDI file, which every music program and player reads. It keeps everything of the tune but its patterns and colours, which a project keeps."), true);
+    else wrapped(TR("A standard MIDI file, which other music programs and many phones can play. It keeps the notes, the controllers, the tempo and the voices of the chip. It cannot keep the lamp, the motor, loop markers or voices that belong to the tune alone."), true);
     section(TR("Format"));
     if (radio(TR("Format 1: a track for each channel"), g.midiFormat == 1, TR("The usual choice. Music programs show each channel on a row of its own, and channel names are kept."),
               TR("Write one track for each channel, as most programs expect")))
@@ -587,10 +603,17 @@ void midiPage() {
 
 void wavPage(App& app) {
     heading(TR("Sound (WAV)"));
-    wrapped(TR("Plays the tune through the chip's own emulator and saves what it sounds like, as a phone would play it. The file is 16-bit stereo at 48 kHz, as the chip makes it."), true);
+    wrapped(chipOf(app.doc.song()) == engine::Chip::Synth ? TR("Plays the tune and saves what you hear, with the sound bank and the effects chosen in Settings, Sound. The file is 16-bit stereo at 48 kHz.")
+                                                          : TR("Plays the tune through the chip's own emulator and saves what it sounds like, as a phone would play it. The file is 16-bit stereo at 48 kHz, as the chip makes it."), true);
+    if (g.asMidi) {
+        ImGui::Dummy(ImVec2(0, px(4.0f)));
+        notice(TR("Yamaha's engine for this chip is missing: the tune plays with General MIDI instruments, not as the phone would."), false);
+    }
     ImGui::Dummy(ImVec2(0, px(4.0f)));
     const engine::Chip chip = chipOf(app.doc.song());
-    if (!engineReady(app)) {
+    if (!engineReady(app) && chip == engine::Chip::Synth) {
+        notice(TR("Edifon cannot play: there is no sound bank."), true);
+    } else if (!engineReady(app)) {
         char text[400];
         std::snprintf(text, sizeof text, TR("The sound engine for the %s chips was not found, so the sound cannot be rendered. Edifon makes it with Yamaha's own emulator files, which are not part of Edifon. Put them in a folder named engines beside the program."), chipFamily(chip));
         notice(text, true);
@@ -654,7 +677,7 @@ void progressBar(float fraction, float width) {
 void renderingPage() {
     const ex::JobStatus s = g.job.status();
     heading(TR("Rendering the sound"));
-    wrapped(TR("The tune is playing through the chip's emulator and being recorded, faster than it would sound. You can wait here or cancel; nothing is saved until it is done."), true);
+    wrapped(TR("The tune is playing and being recorded, faster than it would sound. You can wait here or cancel; nothing is saved until it is done."), true);
     ImGui::Dummy(ImVec2(0, px(10.0f)));
     float fraction = s.expectedMs > 0 ? (float)s.renderedMs / (float)s.expectedMs : 0.0f;
     if (fraction > 0.99f) fraction = 0.99f;
@@ -716,7 +739,7 @@ void checksLine(App& app, bool* closeDialog) {
     float buttonW = 0.0f;
     if (any) buttonW = ImGui::CalcTextSize(TR("Show problems")).x + ImGui::GetStyle().FramePadding.x * 2.0f + px(8.0f);
     std::string text;
-    if (!any) text = TR("The checks found nothing wrong for this chip.");
+    if (!any) text = app.doc.song().target.isMidi() ? TR("The checks found nothing wrong.") : TR("The checks found nothing wrong for this chip.");
     else {
         char buf[320];
         if (g.problemCount == 1) std::snprintf(buf, sizeof buf, TR("1 problem: %s"), g.firstProblem.c_str());
@@ -773,12 +796,14 @@ void exportDialog(App& app, bool* open) {
         ImGui::SetCursorScreenPos(p + ImVec2(px(4.0f), px(4.0f)));
         ImGui::BeginGroup();
         struct Item { const char* title; const char* text; Icon icon; bool enabled; const char* hintText; };
+        const bool plainTune = app.doc.song().target.isMidi();
         const Item items[KCount] = {
             {app.doc.song().target.phrase != 0 ? TR("Sound effect (SPF)") : TR("Ringtone (MMF)"), TR("The file for the phone, for the chip of this tune"), Icon::Note, true, TR("Save the file a phone plays, written for the chip this tune is made for")},
             {TR("MIDI file"), TR("For other music programs and many phones"), Icon::Keys, true, TR("Save the tune as a standard MIDI file")},
-            {TR("Sound (WAV)"), TR("What the chip sounds like, as a recording"), Icon::Wave, true, TR("Record the tune through the chip's own emulator and save it as a WAV file")},
+            {TR("Sound (WAV)"), plainTune ? TR("What you hear, as a recording") : TR("What the chip sounds like, as a recording"), Icon::Wave, true,
+             plainTune ? TR("Record the tune as it plays and save it as a WAV file") : TR("Record the tune through the chip's own emulator and save it as a WAV file")},
         };
-        for (int i = 0; i < KCount; i++) {
+        for (int i = plainTune ? (int)KMidi : 0; i < KCount; i++) {
             if (kindRow(items[i].title, items[i].icon, items[i].title, items[i].text, g.kind == i, items[i].enabled, navW - px(8.0f), busy)) {
                 g.kind = i;
                 g.cancelledNote = false;
@@ -800,7 +825,7 @@ void exportDialog(App& app, bool* open) {
         case PFailed: failedPage(); break;
         default:
             if (g.kind == KRingtone) ringtonePage(app, &closeFromPage);
-            else if (g.kind == KMidi) midiPage();
+            else if (g.kind == KMidi) midiPage(app.doc.song());
             else wavPage(app);
             break;
     }

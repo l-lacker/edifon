@@ -13,8 +13,12 @@
 
 #include "core/audio/pcm.h"
 #include "core/model/song.h"
+#include "engine/synth_core.h"
 
 namespace edifon::app {
+
+// The synthesizer as the settings want it. Main thread.
+engine::SynthOptions playerSynthOptions();
 
 class Player {
 public:
@@ -166,6 +170,8 @@ public:
     // The engine files changed (the setup dialog copied some): the "missing" messages are forgotten, so that a
     // failure is told again; the engines are started afresh at the next sound anyway.
     void enginesChanged();
+    // The sound bank, the effects or the volume of the synthesizer changed in the settings: heard at once while a tune plays.
+    void soundSettingsChanged();
     // A problem to show the user in a box, each kind once per run (the shell shows it with showProblem).
     bool takeProblem(struct Problem* out);
 

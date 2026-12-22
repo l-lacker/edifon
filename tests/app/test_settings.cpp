@@ -47,6 +47,10 @@ TEST_CASE("settings: everything written reads back") {
     s.windowMaximized = true;
     s.lastExportFolder = testing::native("D:\\Exports");
     s.newTuneChip = 5;
+    s.soundBank = testing::native("D:\\Banks\\big.sf2");
+    s.synthReverb = true;
+    s.synthChorus = false;
+    s.synthVolume = 80;
     s.showPlaylist = true;
     s.showBrowser = false;
     s.browserFolders = {testing::native("C:\\Music"), " leading space", testing::native("D:\\\xD0\xBC\xD0\xB5\xD0\xBB\xD0\xBE\xD0\xB4\xD0\xB8\xD0\xB8")};
@@ -58,6 +62,10 @@ TEST_CASE("settings: everything written reads back") {
     s = app::Settings();
     app::loadSettings(path);
     CHECK(s.look.theme == ui::ThemeId::Silver);
+    CHECK(s.soundBank == saved.soundBank);
+    CHECK(s.synthReverb);
+    CHECK_FALSE(s.synthChorus);
+    CHECK(s.synthVolume == 80);
     CHECK(s.look.font == ui::FontId::Tahoma);
     CHECK(s.look.userScale == doctest::Approx(1.25f));
     CHECK(s.language == "ru");
@@ -136,10 +144,10 @@ TEST_CASE("settings: the chip for new tunes is one a tune can be written for") {
     TempFolder dir;
     const std::string path = dir.file("edifon.ini");
     app::loadSettings(path);
-    CHECK(app::settings().newTuneChip == 3);
+    CHECK(app::settings().newTuneChip == 0);
     writeText(path, "[tune]\nchip=9\n");
     app::loadSettings(path);
-    CHECK(app::settings().newTuneChip == 3);
+    CHECK(app::settings().newTuneChip == 0);
     writeText(path, "[tune]\nchip=7\n");
     app::loadSettings(path);
     CHECK(app::settings().newTuneChip == 7);

@@ -183,7 +183,7 @@ Preview preview(Tool tool, const Song& song, const Settings& s) {
             core::LoudnessOptions o;
             if (s.absolute) {
                 o.absolute = true;
-                if (song.target.chip == core::Chip::MA2) o.channelValue = s.level;
+                if (song.target.chip == core::Chip::MA2 || song.target.isMidi()) o.channelValue = s.level;
                 else o.masterValue = s.level;
             } else {
                 o.db = s.db;

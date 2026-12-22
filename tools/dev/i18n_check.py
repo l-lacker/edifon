@@ -32,7 +32,7 @@ STR = r'"((?:[^"\\]|\\.)*)"'
 CORE_FILES = ('src/core/batch.cpp', 'src/core/convert', 'src/core/model/voice.cpp', 'src/core/check',
               'src/app/windows/problems/problems_model.cpp')
 CORE_PATTERNS = (
-    re.compile(r'\b(?:change|add)\(\s*(?:ctx\s*,\s*)?"[a-z0-9_.]+"\s*,\s*' + STR),                 # a Change: code, sentence
+    re.compile(r'\b(?:change|add)\(\s*(?:(?:ctx|changes)\s*,\s*)?"[a-z0-9_.]+"\s*,\s*' + STR),                 # a Change: code, sentence
     re.compile(r'\b(?:skip|fail)\(\s*r\s*,\s*"[a-z0-9_.]+"\s*,\s*' + STR),                        # a result of the batch runner
     re.compile(r'\.message = ' + STR),
     re.compile(r'\btranslate\(\s*' + STR + r'\)'),                                            # the problems model translating its own words

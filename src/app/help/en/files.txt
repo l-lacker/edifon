@@ -1,18 +1,19 @@
 @title = Files and file types
-@keywords = mmf, mid, edifon, project, wav, flac, mp3, spf, extension, open, associate
+@keywords = mmf, mid, edifon, project, wav, flac, mp3, spf, mld, pmd, imy, rtttl, xmf, extension, open, associate
 
 | Kind | Extension | What Edifon does with it |
 | --- | --- | --- |
 | Ringtone | .mmf | opens as a tune, see [[walk-listen]]; Save writes it back, Export writes the file for a phone, see [[make-file]]; the [[inspector]] shows how it is built |
-| MIDI file | .mid, .midi, .rmi, .kar | opens as a tune; **File > Import MIDI...** fits it to the phone's chip through the guided import of [[walk-midi]]; export from [[export]] |
+| MIDI file | .mid, .midi, .rmi, .kar | opens as a MIDI tune and is saved back as one, see [[midi-tunes]]; **File > Turn a MIDI file into a ringtone...** fits it to a phone's chip, see [[walk-midi]] |
 | Edifon project | .edifon | opens and saves a tune with everything in it: patterns, the playlist, voices, sounds, scripts, pictures |
 | Sound | .wav, .aif, .flac, .mp3 | added in the [[samples]] window, or made into a ringtone as in [[walk-sound]]; WAV is also written by Export |
 | Sound effect | .spf | a SMAF Phrase: opens as a tune, plays, and is saved again as a sound effect; the [[inspector]] reads it too |
-| Other ringtones | .mld, .pmd, .dxm and the like | listed in the browser, greyed, with the name of the format; Edifon does not open them |
+| Ringtones of other phones | .mld, .pmd, .imy, .rtttl, .xmf, .mxmf | open as MIDI tunes, with General MIDI instruments. MLD is the i-melody of DoCoMo, PMD the ringtone of au and tu-ka, iMelody and RTTTL are written as text, XMF is a MIDI file in a wrapper. Recorded sounds in them are left out. Edifon does not write these formats |
+| Other ringtones | .dxm, .mfm and the like | listed in the browser, greyed, with the name of the format. Nobody has published how they are built, so Edifon does not open them |
 | Recipe | .ini | the steps of [[batch]] |
 
 **Opening files.** A file opens with [Ctrl+O], by dragging it onto the window, by double-clicking it in the [[browser]], or from the system's file manager. Only one Edifon runs at a time: a file opened while it is running goes to the first window, which comes to the front. Start the program again with the option --new-instance to get a second copy.
 
 **From the file manager.** Edifon opens a file named on its command line, so Open with in Explorer, and in the file managers of Linux and macOS, works. To make a double-click open .mmf and .edifon files in Edifon, press **Open ringtones with Edifon** on the Ringtones page of [[settings]]; it acts at once and can be taken back there.
 
-> A MIDI file brought in with **File > Import MIDI...** is not changed on disk. Save asks for a name and a kind: an Edifon project, a ringtone (.mmf) or a MIDI file. Export has more choices; see [[export]].
+> A MIDI file turned into a ringtone is not changed on disk. Save asks for a name and a kind: an Edifon project, a ringtone (.mmf) or a MIDI file. Export has more choices; see [[export]].

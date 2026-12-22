@@ -476,6 +476,7 @@ void soundChanged(core::Sample& sample) {
 UseSupport supportFor(const core::Target& target) {
     UseSupport s;
     switch (target.chip) {
+        case core::Chip::Midi: break;
         case core::Chip::MA1:
         case core::Chip::MA2: s.audioTrack = true; break;
         case core::Chip::MA3:
@@ -492,6 +493,7 @@ int maxStreamWaves(const core::Target& target) {
 audio::WaveTarget waveTargetFor(const core::Target& target, Sample::Use use) {
     const bool voice = use == Sample::Use::VoiceWave;
     switch (target.chip) {
+        case core::Chip::Midi: break;
         case core::Chip::MA1:
         case core::Chip::MA2: return audio::WaveTarget::AudioTrackMa2;
         case core::Chip::MA3: return voice ? audio::WaveTarget::WavetableMa3 : audio::WaveTarget::StreamMa3;

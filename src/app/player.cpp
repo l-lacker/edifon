@@ -102,6 +102,7 @@ struct WorkerEvent {
     int lengthMs = 0;           // Started (a preview): the length of one pass, in the file's own time
     bool canSeek = false;       // Started (a preview): the engine seeks in this file
     bool canChangeSpeed = true; // Started (a preview): speed and key work (not on a phrase)
+    bool fromBeginning = false; // Started: asked to start after the end of the file, it plays from its beginning
     double positionMs = 0.0;    // Moved: where the sound goes on from (a seek, a change of loop)
 };
 
@@ -765,26 +766,34 @@ bool Player::Impl::runSeamless(const PlayJob& job, int chip, double t0) {
     const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
     const int slot = 1 - activeSlot;
     engine::Client* c = ensureHost(chip, slot);
-    if (c == nullptr || !c->load(core::ByteSpan(program.bytes)).ok) return false;
+    if (c == nullptr) return false;
+    const engine::LoadResult loaded = c->load(core::ByteSpan(program.bytes));
+    // a file can end before the song's last bar does (a stop mark, the end its maker wrote): the target is not in it then
+    if (!loaded.ok || (loaded.lengthMs > 0 && targetMs - offsetMs >= loaded.lengthMs)) return false;
     if (c->render(loopWholeAfter ? 1 : job.passes, cut ? -1 : msArgument(startMs)) != 0) return false;
     // ahead as fast as the host renders, up to the target
     engine::BlockRecord b;
     double newPos = startMs;
-    // with a limit: a sequence that ends early or turns at a loop never reaches the target
-    const double prerollUntil = nowMs() + prerollMs + 3000.0;
+    // With limits, since the edit is not heard until this is done or given up: a sequence whose position stands still
+    // never reaches the target, and a computer that is busy may render no faster than the sound plays. A host that
+    // answers no more is given up after half a second; the plain start below then replaces it.
+    const double prerollUntil = nowMs() + 1200.0;
+    int standing = 0;  // blocks in a row whose position did not move
     while (newPos < targetMs - 10.0) {
-        if (quitting.load() || nowMs() > prerollUntil || !c->readBlock(&b, 2000) || !b.playing) return false;
+        if (quitting.load() || job.serial != latestSerial.load() || nowMs() > prerollUntil || !c->readBlock(&b, 500) || !b.playing) return false;
         const double pos = b.positionMs + offsetMs;
         if (pos < newPos - 20.0) return false;  // it went back: a loop
+        standing = pos > newPos ? 0 : standing + 1;
+        if (standing > 50) return false;
         newPos = pos;
     }
     // where the sound being taken is now, in milliseconds of the new version
     auto oldNow = [&] { return newTime.ticksToMs(oldTime.msToTicks(old->status(false).positionMs + lastJobOffsetMs)); };
     // wait for it to reach the target; if it went past while rendering ahead, catch up with it
-    const double deadline = nowMs() + 3000.0;
+    const double deadline = nowMs() + marginMs + 500.0;
     while (oldNow() < targetMs - 10.0 && old->alive() && nowMs() < deadline && !quitting.load()) platform::sleepMs(1);
     for (int i = 0; i < 1000 && newPos < oldNow() - 10.0; i++) {
-        if (quitting.load() || !c->readBlock(&b, 2000)) return false;
+        if (quitting.load() || !c->readBlock(&b, 500)) return false;
         newPos = b.positionMs + offsetMs;
     }
     if (c->switchToPlay() != 0) return false;
@@ -849,6 +858,16 @@ void Player::Impl::runPlay(PlayJob job) {
         return;
     }
     engine::LoadResult r = c->load(core::ByteSpan(program.bytes));
+    if (!r.ok && (r.code == engine::kHostGone || r.code == engine::kTimeout)) {
+        // the host died or stopped answering: that says nothing about the tune, which a fresh host gets once more
+        note("the engine host was lost at a load: " + r.message);
+        c = ensureHost(chip, slot);
+        if (c == nullptr) {
+            failed(job.generation, false);
+            return;
+        }
+        r = c->load(core::ByteSpan(program.bytes));
+    }
     if (!r.ok && program.kind != engine::FileKind::Midi) {
         // the engine refused the SMAF file: the tune still plays, as MIDI with the chip's preset voices
         char why[200];
@@ -875,10 +894,14 @@ void Player::Impl::runPlay(PlayJob job) {
         failed(job.generation, false);
         return;
     }
+    // A file can end before the song's last bar does (a stop mark, the end its maker wrote), and the engine refuses to
+    // start after its end: from there, as from after the end of the song, the tune plays from its beginning.
+    const bool afterEnd = !cut && r.lengthMs > 0 && seekMs >= r.lengthMs;
+    if (afterEnd) seekMs = 0.0;
     const bool loopWholeAfter = cut && program.fromTick > 0 && job.passes == 0;
     int pr = c->play(loopWholeAfter ? 1 : job.passes, seekMs > 0.0 ? msArgument(seekMs) : -1);
     if (pr != 0) {
-        const std::string d = "code " + std::to_string(pr) + ": " + c->lastError();
+        const std::string d = "code " + std::to_string(pr) + " at " + std::to_string((long)seekMs) + " ms of " + std::to_string(r.lengthMs) + ": " + c->lastError();
         problem("start", [d] {
             app::Problem p;
             p.title = TR("The engine would not start the tune.");
@@ -928,6 +951,7 @@ void Player::Impl::runPlay(PlayJob job) {
     e.loopWholeAfter = loopWholeAfter;
     e.played = job.played;
     e.fallback = program.fallback;
+    e.fromBeginning = afterEnd;
     e.countInMs = job.countInBars > 0 ? countInMsForEvent : 0.0;
     post(e);
     // the other host of this chip takes the next edit: start it now, while the sound plays, so that an edit does not
@@ -1261,6 +1285,7 @@ void Player::Impl::handleEvents() {
                 time = played.time;
                 clock.reset(time.ticksToMs(heardTick));
             }
+            if (e.fromBeginning) clock.reset(0.0);
             thenLoopWhole = e.loopWholeAfter;
             if (e.sound) soundStarted = true;
             if (e.preview && !e.sound) {
@@ -1999,7 +2024,7 @@ void Player::enginesChanged() {
     m.statusLine.clear();
     std::vector<std::string> keep;
     for (const std::string& k : m.problemsShown)
-        if (k.compare(0, 8, "missing-") != 0) keep.push_back(k);
+        if (k.compare(0, 7, "engine-") != 0 && k.compare(0, 6, "start-") != 0 && k != "host") keep.push_back(k);
     m.problemsShown.swap(keep);
 }
 void Player::setDeviceOverride(const std::string& deviceId) { impl_->deviceOverride = deviceId; }

@@ -474,3 +474,38 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     p.shutdown();
     a.haveDocument = false;
 }
+
+TEST_CASE("player: a start after the tune's stop mark plays from the beginning") {
+    if (engine::findEngineFolder(engine::Chip::Ma5).empty() || !platform::fileExists(engine::hostExecutable())) {
+        MESSAGE("the MA-5 engine or edifon-engine.exe is not beside the tests; player test skipped");
+        return;
+    }
+    App& a = edifon::app::app();
+    Player& p = a.player;
+    p.setDeviceOverride("null:0");
+    core::Song song = makeDemoSong();
+    song.markers.stop = core::songLength(song) / 2;
+    const core::Tick length = core::songLength(song);
+    a.doc.reset(song, std::string());
+    a.haveDocument = true;
+    a.view.songMode = true;
+    a.view.loop = true;
+    p.stop();
+    p.seek(length * 3 / 4);
+    p.play();
+    const std::int64_t end = platform::monotonicMillis() + 15000;
+    bool atStart = false;
+    while (!atStart && p.playing() && platform::monotonicMillis() < end) {
+        p.advance(a.doc.song(), true, 0, 0.016);
+        atStart = p.stats().lastStartMs > 0.0 && p.position() > 0 && p.position() < length / 2;
+        platform::sleepMs(2);
+    }
+    Problem problem;
+    const bool failed = p.takeProblem(&problem);
+    INFO(problem.title << " " << problem.details << " at tick " << p.position() << " of " << length << ", started " << p.stats().lastStartMs);
+    CHECK_FALSE(failed);
+    CHECK(atStart);
+    p.shutdown();
+    a.view.songMode = false;
+    a.view.loop = false;
+}

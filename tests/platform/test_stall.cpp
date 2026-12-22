@@ -15,6 +15,8 @@ namespace {
 
 #if defined(_WIN32)
 const char kInside[] = "edifon_tests.exe+0x";
+#elif defined(__APPLE__)
+const char kInside[] = "edifon_tests  ";
 #else
 const char kInside[] = "edifon_tests(";
 #endif

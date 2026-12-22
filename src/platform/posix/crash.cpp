@@ -6,11 +6,6 @@
 #include <string.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#if defined(__APPLE__)
-#include <sys/ucontext.h>  // the type alone: <ucontext.h> there refuses to be used without _XOPEN_SOURCE
-#else
-#include <ucontext.h>
-#endif
 
 #include <atomic>
 #include <cstdint>
@@ -18,14 +13,10 @@
 #include <cstdlib>
 #include <exception>
 
-#if defined(__GLIBC__) || defined(__APPLE__)
-#include <execinfo.h>
-#define EDIFON_HAVE_BACKTRACE 1
-#endif
-
 #include "platform/dialogs.h"
 #include "platform/file.h"
 #include "platform/path.h"
+#include "platform/posix/callers.h"
 #include "platform/thread.h"
 #include "platform/time.h"
 
@@ -38,6 +29,7 @@ char g_version[64] = "?";
 std::string g_message = "Edifon stopped because of an error in the program.";
 void (*g_hook)() = nullptr;
 bool g_showBox = true;
+const void* g_context = nullptr;  // of the signal, null for an uncaught exception
 
 const int kSignals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
 
@@ -88,7 +80,7 @@ std::string writeReport(const std::string& folder, unsigned long code, const voi
 #if defined(EDIFON_HAVE_BACKTRACE)
     put(fd, "callers:\n");
     void* frames[64];
-    const int n = backtrace(frames, 64);
+    const int n = callersOf(g_context, frames, 64);
     backtrace_symbols_fd(frames, n, fd);
 #endif
 #if defined(__linux__)
@@ -143,6 +135,7 @@ std::uintptr_t stackPointer(const void* context) {
 }
 
 void onSignal(int number, siginfo_t* info, void* context) {
+    g_context = context;
     const void* address = info != nullptr ? info->si_addr : nullptr;
     // A fault close to the stack pointer: the stack has no page left there.
     const char* what = nullptr;

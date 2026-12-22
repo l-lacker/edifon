@@ -85,7 +85,7 @@ TEST_CASE("a program path with spaces starts, and the working folder is used") {
     REQUIRE(makeDirs(sub, nullptr));
     const std::string copy = join(sub, std::string("copy of tests") + kExe);
     std::vector<std::uint8_t> exe;
-    REQUIRE(readFile(selfPath(), &exe, nullptr));
+    REQUIRE(readFile(selfPath(), &exe, nullptr, 1024u * 1024 * 1024));  // with the sanitizers it is large
     REQUIRE(writeFileAtomic(copy, exe, nullptr));
 #if !defined(_WIN32)
     REQUIRE(chmod(copy.c_str(), 0700) == 0);
@@ -98,7 +98,11 @@ TEST_CASE("a program path with spaces starts, and the working folder is used") {
     REQUIRE_MESSAGE(runCapture(copy, {"--edifon-cwd"}, options, &out, &code, 20000, &error), error);
     CHECK(code == 0);
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-    CHECK(fromHex(out) == sub);
+    std::string where = fromHex(out);
+#if defined(__APPLE__)
+    if (where.compare(0, 8, "/private") == 0 && sub.compare(0, 8, "/private") != 0) where.erase(0, 8);  // where /var and /tmp lead to
+#endif
+    CHECK(where == sub);
 }
 
 TEST_CASE("exit code, stdout and stderr are reported") {

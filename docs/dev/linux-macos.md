@@ -77,4 +77,4 @@ asks the system only for the C library, OpenGL and FreeType, and looks for the r
 | --- | --- |
 | Linux, x86-64 | the whole test suite, also under the address and undefined-behaviour sanitizers; the window, the mouse, keys with an English and a Russian layout, sound through PulseAudio, the program's own file dialog, a second copy (Ubuntu 24.04, X11, openbox) |
 | Linux with Wayland, `kdialog`, `zenity`, a real MIDI keyboard | not tried |
-| macOS | built and tested by the workflow in `.github/workflows/build.yml`; nobody has worked with it on a Mac yet |
+| macOS, Intel and Apple processors in one program | built by the workflow in `.github/workflows/build.yml`, which also runs the tests that need neither Wine nor Yamaha's engines; nobody has worked with it on a Mac yet |

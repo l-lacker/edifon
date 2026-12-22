@@ -9,13 +9,9 @@
 #include <cstdio>
 #include <cstdlib>
 
-#if defined(__GLIBC__) || defined(__APPLE__)
-#include <execinfo.h>
-#define EDIFON_HAVE_BACKTRACE 1
-#endif
-
 #include "platform/file.h"
 #include "platform/path.h"
+#include "platform/posix/callers.h"
 #include "platform/thread.h"
 #include "platform/time.h"
 
@@ -40,13 +36,7 @@ struct Watch {
 Watch* g_watch = nullptr;
 
 // Runs on the window's thread, wherever that is: it only copies the callers.
-void onLook(int) {
-#if defined(EDIFON_HAVE_BACKTRACE)
-    g_frameCount.store(backtrace(g_frames, kMaxFrames));
-#else
-    g_frameCount.store(0);
-#endif
-}
+void onLook(int, siginfo_t*, void* context) { g_frameCount.store(callersOf(context, g_frames, kMaxFrames)); }
 
 std::string look(Watch& w) {
     g_frameCount.store(-1);
@@ -109,8 +99,8 @@ void watchStalls(void*, const std::string& folder, const char* version) {
 #endif
     struct sigaction a;
     memset(&a, 0, sizeof a);
-    a.sa_handler = onLook;
-    a.sa_flags = SA_RESTART;
+    a.sa_sigaction = onLook;
+    a.sa_flags = SA_RESTART | SA_SIGINFO;
     sigemptyset(&a.sa_mask);
     if (sigaction(SIGUSR2, &a, nullptr) != 0) return;
     Watch* w = new Watch;

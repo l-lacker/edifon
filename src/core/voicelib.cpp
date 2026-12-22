@@ -231,17 +231,17 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
         case FileType::Vm5: {
             f.chip = type == FileType::Vm3 ? Chip::MA3 : Chip::MA5;
             const voicefile::VoiceList list = voicefile::readVoiceList(data, &local);
-            std::map<int, std::shared_ptr<const Sample>> waves;  // by ID; the voices that play one wave share it
+            std::map<int, std::shared_ptr<const Sample>> carried;  // by ID; the voices that play one wave share it
             for (const voicefile::ListVoice& v : list.voices) {
                 decoded->voices.push_back(v.voice);
                 Voice& voice = decoded->voices.back();
                 std::string caveat;
                 if (playsRamWave(voice)) {
                     const int id = voice.wave.waveId;
-                    auto at = waves.find(id);
-                    if (at == waves.end()) {
+                    auto at = carried.find(id);
+                    if (at == carried.end()) {
                         const voicefile::ListWave* w = list.findWave((std::uint8_t)id);
-                        at = waves.insert(std::make_pair(id, w != nullptr && !w->samples.empty() ? makeCarriedWave(w->name, id, w->flags(), w->samples) : nullptr)).first;
+                        at = carried.insert(std::make_pair(id, w != nullptr && !w->samples.empty() ? makeCarriedWave(w->name, id, w->flags(), w->samples) : nullptr)).first;
                     }
                     voice.carriedWave = at->second;
                     if (!at->second) caveat = "\"" + voice.name + "\" plays a wave its file does not hold";

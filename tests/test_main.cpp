@@ -42,6 +42,15 @@ int echoWide(int argc, char** argv) {
     return 0;
 }
 
+// An access violation. The undefined-behaviour sanitizer would end the program before the write.
+#if defined(__GNUC__)
+__attribute__((noinline, no_sanitize("undefined")))
+#endif
+void writeNowhere() {
+    volatile int* nowhere = nullptr;
+    *nowhere = 1;
+}
+
 // Uses a page of stack a call until the stack is gone (the crash handler must still report).
 volatile int g_keepGoing = 1;
 int overflowStack(int depth) {
@@ -96,13 +105,11 @@ int main(int argc, char** argv) {
                 static edifon::platform::Thread other;
                 other.start([] {
                     go.wait(edifon::platform::kInfinite);
-                    volatile int* nowhere = nullptr;
-                    *nowhere = 2;
+                    writeNowhere();
                 });
                 go.set();
             }
-            volatile int* nowhere = nullptr;
-            *nowhere = 1;
+            writeNowhere();
             return 0;
         }
         if (std::strcmp(argv[1], "--edifon-cwd") == 0) {

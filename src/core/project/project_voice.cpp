@@ -13,6 +13,7 @@
 #include "core/project/project_ext.h"
 #include "core/project/voice_text.h"
 #include "core/smaf/voice_msg.h"
+#include "core/voicewave.h"
 
 namespace edifon::core {
 namespace {
@@ -210,13 +211,20 @@ std::string voiceToText(const Voice& voice) {
     o.set("edifon", json::Value::string("voice"));
     const json::Value v = toJson(voice, nullptr);
     for (std::size_t i = 0; i < v.keys().size(); i++) o.set(v.keys()[i], v.values()[i]);
+    if (voice.carriedWave && playsRamWave(voice)) {
+        json::Value wave = json::Value::object();
+        wave.set("name", json::Value::string(voice.carriedWave->name));
+        wave.set("flags", json::Value::integer(voice.carriedWave->fileHeader.empty() ? 0 : voice.carriedWave->fileHeader[0]));
+        wave.set("bytes", json::Value::string(toHex(voice.carriedWave->fileWave)));
+        o.set("wave", wave);
+    }
     json::WriteOptions w;
     w.indent = true;
     return json::write(o, w);
 }
 
 bool voiceFromText(const std::string& text, Voice* out, Findings* findings) {
-    if (text.size() > 64 * 1024) {
+    if (text.size() > 256 * 1024) {  // a wave of 64 KB, the most a voice can address, is 192 KB of hex
         if (findings != nullptr) findings->error("voice.text.not_voice", "the text is too long to be a voice");
         return false;
     }
@@ -232,7 +240,13 @@ bool voiceFromText(const std::string& text, Voice* out, Findings* findings) {
         message.clear();
         if (findings != nullptr) findings->warn("project.voice_message", "the voice message is not hex; the values are used alone");
     }
-    return fromJson(in, message, "the voice", out, findings);
+    if (!fromJson(in, message, "the voice", out, findings)) return false;
+    out->carriedWave.reset();
+    const json::Value& wave = in.get("wave");
+    std::vector<std::uint8_t> bytes;
+    if (playsRamWave(*out) && wave.isObject() && fromHex(wave.get("bytes").asString(), &bytes) && !bytes.empty())
+        out->carriedWave = makeCarriedWave(wave.get("name").asString(), out->wave.waveId, (std::uint8_t)(wave.get("flags").asInt(0) & 0xFF), bytes);
+    return true;
 }
 
 }  // namespace edifon::core

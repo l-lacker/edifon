@@ -45,6 +45,9 @@ struct Voice;  // core/model/voice.h
 Voice& editVoice(Song& song, int index);
 // Adds a voice to the song's own voices and returns its index.
 int addVoice(Song& song, const Voice& voice);
+// Takes a voice out of the song. The others keep their index, since channels, program changes and the messages of an
+// opened file name voices by it: the place of one that is not the last stays, empty.
+void removeVoice(Song& song, int index);
 
 // --- scripts ----------------------------------------------------------------------------------------------------
 

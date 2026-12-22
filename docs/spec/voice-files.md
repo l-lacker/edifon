@@ -268,6 +268,9 @@ Edifon does this in `core/voicefile/m7p.cpp`; all 10,972 voices it makes of the 
 | FM | 00 00 (drum: key, 00) | 02 if 578 byte 2 bit 3 (filter on), else 00 | 578[0 .. 3 + 10 × operators] (+ 578[43 .. 58] for type 02); 2 operators when ALG < 2 |
 | wave, per used zone | one zone: 00 7F; several: 80 + lowest key, highest key; drum: key, 00 | 1, + 2 if zone byte 1 bit 3, + 4 if zone byte 2 bit 2 | 70A[1..2] + zone[0..7] + 70A[3..8] + (zone[8..23] if filter) + (zone[24..32] if pitch envelope) + (70A[9] & 80 \| 708[1]) |
 
+The wave a RAM zone plays is record 1068/FA0 whose number is 708 byte 1 (measured: the zone's EP is the length of that
+wave for all 15 RAM-wave zones of `default.m7p`). LP = EP is a one-shot, a wave without a loop.
+
 A zone is used when its 70A byte 9 bit 7 is set or 708 is not 0000; zones are used from the first on without gaps
 (measured). Two wave presets of the sample projects, "Helicptr" and "Applause" (measured: tests/core/voices/
 test_voice_files.cpp; both are "Noise" voices of the MA-7 voice map, UM 9.1), have no used zone; their message form is

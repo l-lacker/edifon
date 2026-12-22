@@ -219,7 +219,7 @@ struct Song {
     std::vector<Channel> channels;                         // as many as the target has
     std::vector<std::shared_ptr<const Pattern>> patterns;  // never null
     std::vector<Clip> playlist;                            // sorted by start, then row
-    std::vector<std::shared_ptr<const Voice>> voices;
+    std::vector<std::shared_ptr<const Voice>> voices;      // null where one was taken out (edit.h removeVoice)
     std::vector<std::shared_ptr<const Sample>> samples;
     std::vector<std::shared_ptr<const Script>> scripts;
     Info info;

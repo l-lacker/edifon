@@ -564,6 +564,16 @@ DeviceControl 2/3/4 calls) was not established. A bank-select then program chang
 order; MSVC evaluates function arguments right to left, which silently reversed them in a first version of the
 demo: send messages in separate statements.
 
+Waves and drums over live MIDI, MA-5 (measured in the engine host):
+
+- a wave voice (message 01, flag 1) with its wave (message 03) sounds, and so does a drum voice at 7D/0/kit/key after
+  the channel selected bank 7D/0 and the kit;
+- wave numbers of 32 and more are refused (-1), though a file may use 0..127;
+- the waves share about 8 KB; one that does not fit is refused (-1), and none can be freed. Shutting the engine down and
+  starting the live sequence again empties the memory.
+
+`app/player_voice.cpp` therefore numbers live waves on its own and restarts the live sequence when the memory is full.
+
 ### 4.4 A file sequence and a realtime sequence at once
 
 Not possible on the MA-5 with USER 2 (measured, `rmdprobe` with MMF set): while a SMAF sequence is loaded, opened and

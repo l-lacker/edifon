@@ -570,6 +570,19 @@ middleware (LSB 0..9 RAM, 10 ROM). Not yet measured on the emulator.
 For drum kits the MA-5 UM drum map (5.1.5) heads its columns "125/2", "125/0", "125/1 ... User Assignable", "125/9
 Default"; the exact program-to-kit assignment is not clear from the extracted text (open question).
 
+**What a drum channel plays on each key** (measured on the MA-3, MA-5 and MA-7 emulators, one note per file, RMS of the
+render):
+
+- A drum channel that names no bank plays the ROM drums, whatever the file registers at 7D/0. The file's own drum
+  voices are heard only after an explicit bank select 7D/0 and a program change.
+- On a key the file does not define, every kit 0..9 plays the ROM drum of that key: the RMS for no bank and for programs
+  0, 3, 9 and 10 is equal on keys 38, 42, 46, 49, 50 and 56. So a kit can hold a single drum and still be a whole kit.
+- The MA-7 does the same, but the whole tune plays 8.4 dB quieter as soon as the file has setup data
+  (a factor of 2.64; assumed: the master volume the middleware takes when the setup data has no message 22).
+
+`core/presets.h` `kitWithoutBank` states the first point; `app/windows/voice/voice_edit.h` `editableKit` moves a channel
+off the ROM kit when one of its drums is given a sound.
+
 Program change only takes effect at the next program change after a bank select (read: MA-5 GL 4.4.1). A drum bank
 channel does not accept key control (same).
 

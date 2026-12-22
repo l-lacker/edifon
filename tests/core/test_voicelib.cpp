@@ -5,13 +5,18 @@
 #include <map>
 #include <string>
 
+#include "core/audio/smafwave.h"
+#include "core/convert/smaf_export.h"
+#include "core/convert/smaf_import.h"
 #include "core/model/edit.h"
+#include "core/model/sample.h"
 #include "core/smaf/voice_msg.h"
 #include "core/voicefile/m7p.h"
 #include "core/voicefile/stream_list.h"
 #include "core/voicefile/vma.h"
 #include "core/voicefile/voice_list.h"
 #include "core/voicelib.h"
+#include "core/voicewave.h"
 #include "platform/path.h"
 #include "platform/voice_library_fs.h"
 #include "voices/voice_test_util.h"
@@ -445,7 +450,7 @@ TEST_CASE("voicelib: damaged files in a library never crash") {
 }
 
 // MA-7: the tool's default.m7p, where it is on this machine: bank 7C/00 and kits 0 and 1, every zone of a multi-zone
-// voice, without the voices that play a wave of the tool's wave library.
+// voice; the voices that play a wave of the tool's wave library bring it with them.
 TEST_CASE("voicelib: the MA-7 default voices keep every zone") {
     const std::vector<std::string> paths = voicetest::referenceFiles({"default.m7p"});
     if (paths.empty()) {
@@ -462,16 +467,27 @@ TEST_CASE("voicelib: the MA-7 default voices keep every zone") {
     CHECK(!f.hasErrors());
     REQUIRE(!voices.empty());
     std::vector<const Voice*> grand;
-    int melody = 0, drums = 0;
+    int melody = 0, drums = 0, ram = 0;
     for (const Voice& v : voices) {
         CHECK(v.chip == Chip::MA7);
-        CHECK(!((v.kind == VoiceKind::Wave) && !v.wave.rom));
+        if (playsRamWave(v)) {
+            // the wave of the number the voice names, and long enough for its end point (a wave ends at EP up to its length)
+            REQUIRE((v.carriedWave != nullptr));
+            CHECK(v.carriedWave->waveNumber == v.wave.waveId);
+            Sample s = *v.carriedWave;
+            describeVoiceWave(&s, &v.wave);
+            const std::uint64_t frames = audio::waveFramesInBytes(s.fileDescription, s.fileWave.size());
+            CAPTURE(v.name);
+            CHECK(v.wave.end <= frames);
+            CHECK(v.wave.end + 2 >= frames);
+            ram++;
+        }
         if (v.isDrum()) drums++;
         else melody++;
         if (!v.isDrum() && v.place.program == 0) grand.push_back(&v);
         CHECK(!smaf::encodeVoiceMessage(v).empty());
     }
-    MESSAGE("default.m7p: " << melody << " melody voices and zones, " << drums << " drum voices");
+    MESSAGE("default.m7p: " << melody << " melody voices and zones, " << drums << " drum voices, " << ram << " with a wave of their own");
     // GrandPno: five zones on the waves of the piano, keys as the tool writes them (presets.md)
     REQUIRE(grand.size() == 5);
     const int lows[5] = {0x00, 0x35, 0x3A, 0x4E, 0x5E}, highs[5] = {0x34, 0x39, 0x4D, 0x5D, 0x7F};
@@ -481,9 +497,161 @@ TEST_CASE("voicelib: the MA-7 default voices keep every zone") {
         CHECK(grand[(std::size_t)z]->zoneHigh == highs[z]);
         CHECK(grand[(std::size_t)z]->wave.rom);
     }
-    // no Pizz.Str (45): it plays a wave of the wave library
-    for (const Voice& v : voices) CHECK(!(!v.isDrum() && v.place.program == 45));
+    // Pizz.Str (45) plays a wave of the wave library
+    int pizz = 0;
+    for (const Voice& v : voices) pizz += !v.isDrum() && v.place.program == 45 && playsRamWave(v);
+    CHECK(pizz > 0);
     CHECK(melody >= 120);
+}
+
+namespace {
+
+// A list of three wave voices: two on wave 5, one on wave 9, which the file does not hold.
+Bytes waveListFile(voicefile::ListFormat format) {
+    const Chip chip = format == voicefile::ListFormat::Vm3 ? Chip::MA3 : Chip::MA5;
+    voicefile::VoiceList l;
+    l.format = format;
+    for (int i = 0; i < 3; i++) {
+        voicefile::ListVoice v;
+        const char* names[] = {"Flute", "Flute low", "Lost"};
+        v.voice = named(makeVoice(chip, VoiceKind::Wave), names[i]);
+        v.voice.place.program = (std::uint8_t)(i == 2 ? 3 : 1);
+        v.voice.wave.rom = false;
+        v.voice.wave.mode = 0;
+        v.voice.wave.waveId = (std::uint8_t)(i == 2 ? 9 : 5);
+        v.voice.wave.fs = 8000;
+        v.voice.wave.loop = 40;
+        v.voice.wave.end = 199;
+        l.voices.push_back(v);
+    }
+    voicefile::ListChunk c;
+    std::memcpy(c.tag, format == voicefile::ListFormat::Vm3 ? "WVM3" : "WVM5", 4);
+    c.kind = voicefile::ListChunk::Kind::Waves;
+    voicefile::ListWave w;
+    w.id = 5;
+    w.name = "flute.wav";
+    w.header.assign(format == voicefile::ListFormat::Vm3 ? 17 : 1, 0);
+    for (int i = 0; i < 100; i++) w.samples.push_back((std::uint8_t)(i * 37 + 11));
+    c.waves.push_back(w);
+    l.chunks.push_back(c);
+    return voicefile::writeVoiceList(l);
+}
+
+int waveCount(const Song& s) {
+    int n = 0;
+    for (const std::shared_ptr<const Sample>& x : s.samples) n += x && x->use == Sample::Use::VoiceWave;
+    return n;
+}
+
+}  // namespace
+
+TEST_CASE("voicelib: a wave voice brings its wave into the tune") {
+    for (const voicefile::ListFormat format : {voicefile::ListFormat::Vm3, voicefile::ListFormat::Vm5}) {
+        MemoryFs m;
+        m.files[format == voicefile::ListFormat::Vm3 ? "root/w.vm3" : "root/w.vm5"] = waveListFile(format);
+        VoiceCatalogue cat(m.fs());
+        cat.scan("root");
+        Voice flute, low, lost;
+        Findings fl;
+        REQUIRE(cat.voice(0, 0, &flute, &fl));
+        CHECK(fl.empty());
+        REQUIRE(cat.voice(0, 1, &low));
+        Findings fm;
+        REQUIRE(cat.voice(0, 2, &lost, &fm));
+        CHECK(fm.has("voicelib.partial"));
+        REQUIRE((flute.carriedWave != nullptr));
+        CHECK(flute.carriedWave->sound.empty());  // decoded when it is used, not when the library is listed
+
+        Song song = makeEmptySong(Target());
+        song.target.chip = flute.chip;
+        // the ID the file gave the wave is taken by a wave of the tune
+        Sample other;
+        other.use = Sample::Use::VoiceWave;
+        other.waveNumber = 5;
+        other.fileWave = {1, 2, 3, 4};
+        addSample(song, other);
+
+        Findings f;
+        const VoiceRef a = copyVoiceToSong(song, flute, &f);
+        REQUIRE(a.source == VoiceRef::Source::Song);
+        CHECK(!f.has("voicelib.wave_missing"));
+        REQUIRE(waveCount(song) == 2);
+        const Voice& va = *song.voices[(std::size_t)a.voice];
+        CHECK((va.carriedWave == nullptr));
+        CHECK(va.wave.waveId == 0);
+        const std::shared_ptr<const Sample> wave = voiceWaveOf(song, va);
+        REQUIRE((wave != nullptr));
+        CHECK(wave->name == (format == voicefile::ListFormat::Vm3 ? "Flute" : "flute.wav"));
+        CHECK(wave->sound.frames() == 200);
+        CHECK(wave->sound.rate == 8000);
+        REQUIRE(wave->sound.loops.size() == 1);
+        CHECK(wave->sound.loops[0].start == 40);
+        CHECK(wave->sound.loops[0].end == 199);
+
+        // a second voice on the same wave uses it again, at a place of its own
+        const VoiceRef b = copyVoiceToSong(song, low);
+        const Voice& vb = *song.voices[(std::size_t)b.voice];
+        CHECK(waveCount(song) == 2);
+        CHECK(vb.wave.waveId == 0);
+        CHECK(vb.place != song.voices[(std::size_t)a.voice]->place);
+
+        // the wave is not in the file: the voice is copied and the finding says so
+        Findings fx;
+        copyVoiceToSong(song, lost, &fx);
+        CHECK(fx.has("voicelib.wave_missing"));
+        CHECK(waveCount(song) == 2);
+
+        // to the chip next door the wave goes too
+        Song next = makeEmptySong(Target());
+        next.target.chip = flute.chip == Chip::MA3 ? Chip::MA5 : Chip::MA3;
+        const VoiceRef n = copyVoiceToSong(next, flute);
+        REQUIRE(n.source == VoiceRef::Source::Song);
+        CHECK(waveCount(next) == 1);
+        CHECK(next.voices[(std::size_t)n.voice]->wave.waveId == 5);
+
+        // and it is in the file that is written, byte for byte
+        next.channels[0].voice = n;
+        const int p = next.patterns.empty() ? addPattern(next, "p") : 0;
+        Note note;
+        note.key = 60;
+        note.velocity = 100;
+        note.length = 480;
+        addNote(editPart(next, p, 0), note);
+        if (next.playlist.empty()) {
+            Clip c;
+            c.pattern = p;
+            c.length = 1920;
+            addClip(next, c);
+        }
+        Findings fe;
+        const std::vector<std::uint8_t> file = exportSmaf(next, SmafExportOptions(), &fe);
+        REQUIRE(!file.empty());
+        const Song back = importSmaf(ByteSpan(file));
+        REQUIRE(waveCount(back) == 1);
+        const Voice* played = nullptr;
+        for (const std::shared_ptr<const Voice>& v : back.voices)
+            if (v && playsRamWave(*v)) played = v.get();
+        REQUIRE(played != nullptr);
+        const std::shared_ptr<const Sample> kept = voiceWaveOf(back, *played);
+        REQUIRE((kept != nullptr));
+        CHECK(kept->fileWave == flute.carriedWave->fileWave);
+    }
+}
+
+TEST_CASE("voicelib: a library voice does not take the place of a preset the tune plays") {
+    Song s = makeEmptySong(Target());
+    s.target.chip = Chip::MA5;
+    s.channels[1].voice = VoiceRef::preset(0x7C, 0, 5);
+    const VoiceRef r = copyVoiceToSong(s, [] {
+        Voice v = makeVoice(Chip::MA5, VoiceKind::Fm, 2);
+        v.place.program = 5;
+        v.place.bankLsb = 0;
+        return v;
+    }());
+    const VoicePlace& p = s.voices[(std::size_t)r.voice]->place;
+    CHECK(p.bankMsb == 0x7C);
+    CHECK(p.bankLsb == 1);
+    CHECK(p.program == 5);
 }
 
 TEST_CASE("voicelib: a scan skips linked folders and stops when it is asked to") {

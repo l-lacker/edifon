@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <map>
 
 #include "core/model/edit.h"
 #include "core/voicefile/m7p.h"
 #include "core/voicefile/stream_list.h"
 #include "core/voicefile/vma.h"
 #include "core/voicefile/voice_list.h"
+#include "core/voicewave.h"
 
 namespace edifon::core {
 
@@ -229,7 +231,23 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
         case FileType::Vm5: {
             f.chip = type == FileType::Vm3 ? Chip::MA3 : Chip::MA5;
             const voicefile::VoiceList list = voicefile::readVoiceList(data, &local);
-            for (const voicefile::ListVoice& v : list.voices) decoded->voices.push_back(v.voice);
+            std::map<int, std::shared_ptr<const Sample>> waves;  // by ID; the voices that play one wave share it
+            for (const voicefile::ListVoice& v : list.voices) {
+                decoded->voices.push_back(v.voice);
+                Voice& voice = decoded->voices.back();
+                std::string caveat;
+                if (playsRamWave(voice)) {
+                    const int id = voice.wave.waveId;
+                    auto at = waves.find(id);
+                    if (at == waves.end()) {
+                        const voicefile::ListWave* w = list.findWave((std::uint8_t)id);
+                        at = waves.insert(std::make_pair(id, w != nullptr && !w->samples.empty() ? makeCarriedWave(w->name, id, w->flags(), w->samples) : nullptr)).first;
+                    }
+                    voice.carriedWave = at->second;
+                    if (!at->second) caveat = "\"" + voice.name + "\" plays a wave its file does not hold";
+                }
+                decoded->caveats.push_back(caveat);
+            }
             break;
         }
         case FileType::M7p: {
@@ -245,8 +263,8 @@ bool VoiceCatalogue::decode(int index, std::shared_ptr<const Decoded>* out, Find
                 std::string caveat;
                 if (v.zones.size() > 1)
                     caveat = "\"" + v.voice.name + "\" has " + std::to_string(v.zones.size()) + " key zones; only the first is copied";
-                else if (v.voice.kind == VoiceKind::Wave && !v.voice.wave.rom)
-                    caveat = "\"" + v.voice.name + "\" plays a wave of the project, which is not copied with it";
+                else if (playsRamWave(v.voice) && !v.voice.carriedWave)
+                    caveat = "\"" + v.voice.name + "\" plays a wave its file does not hold";
                 decoded->caveats.push_back(caveat);
             }
             break;
@@ -342,8 +360,8 @@ bool VoiceCatalogue::voiceZones(int file, int index, std::vector<Voice>* out, Fi
             for (const Finding& f : local.all())
                 if (f.code != "voicelib.partial") findings->add(f.severity, f.code, f.detail);
         for (const Voice& z : *out)
-            if (z.kind == VoiceKind::Wave && !z.wave.rom && findings != nullptr)
-                findings->warn("voicelib.partial", "\"" + first.name + "\" plays a wave of the project, which is not copied with it");
+            if (playsRamWave(z) && !z.carriedWave && findings != nullptr)
+                findings->warn("voicelib.partial", "\"" + first.name + "\" plays a wave its file does not hold");
         return true;
     }
     if (findings != nullptr) findings->append(local);
@@ -415,6 +433,54 @@ std::string placeText(Chip chip, const VoicePlace& p) {
     return buf;
 }
 
+// Whether something of the song is at a melody place already: one of its voices, or a channel or program change that
+// plays the preset there (a voice of the song at that place would play instead of the preset).
+bool melodyPlaceTaken(const Song& song, const VoicePlace& p) {
+    const bool ma2 = song.target.chip == Chip::MA2;
+    for (const std::shared_ptr<const Voice>& v : song.voices)
+        if (v && !v->isDrum() && v->place.bankMsb == p.bankMsb && v->place.bankLsb == p.bankLsb && v->place.program == p.program) return true;
+    auto plays = [&](const VoiceRef& r) {
+        if (r.source != VoiceRef::Source::Preset || r.program != p.program) return false;
+        const bool noBank = r.bankMsb == 0 && r.bankLsb == 0;  // plays the General MIDI order of the first bank
+        if (ma2) return (noBank ? 0 : r.bankMsb == 122 ? (int)r.bankLsb : -1) == p.bankMsb;
+        return (noBank ? 0x7C : (int)r.bankMsb) == p.bankMsb && r.bankLsb == p.bankLsb;
+    };
+    for (const Channel& c : song.channels)
+        if (c.role != ChannelRole::Drums && c.role != ChannelRole::Audio && plays(c.voice)) return true;
+    for (const std::shared_ptr<const Pattern>& pattern : song.patterns) {
+        if (!pattern) continue;
+        for (int c = 0; c < (int)song.channels.size(); c++) {
+            const Part* part = pattern->part(c);
+            if (part == nullptr) continue;
+            for (const VoiceChange& change : part->voiceChanges)
+                if (plays(change.voice)) return true;
+        }
+    }
+    return false;
+}
+
+// The place asked for, or the nearest free one: the same program in another user bank, then any program of them. Two
+// voices at one place could not both be heard. The place asked for when every one is taken.
+VoicePlace freeMelodyPlace(const Song& song, const VoicePlace& wanted) {
+    const Chip chip = song.target.chip;
+    if (chip != Chip::MA2 && chip != Chip::MA3 && chip != Chip::MA5 && chip != Chip::MA7) return wanted;
+    if (!melodyPlaceTaken(song, wanted)) return wanted;
+    auto at = [&](int bank, int program) {
+        VoicePlace p = wanted;
+        if (chip == Chip::MA2) p.bankMsb = (std::uint8_t)bank;
+        else p.bankLsb = (std::uint8_t)bank;
+        p.program = (std::uint8_t)program;
+        return p;
+    };
+    const int first = std::min(9, (int)(chip == Chip::MA2 ? wanted.bankMsb : wanted.bankLsb));
+    for (int program = 0; program < 128; program++)
+        for (int k = 0; k < 10; k++) {
+            const VoicePlace p = at((first + k) % 10, (wanted.program + program) % 128);
+            if (!melodyPlaceTaken(song, p)) return p;
+        }
+    return wanted;
+}
+
 }  // namespace
 
 VoiceRef copyVoiceToSong(Song& song, const Voice& voice, Findings* findings, const VoicePlace* place) {
@@ -454,12 +520,14 @@ VoiceRef copyVoiceToSong(Song& song, const Voice& voice, Findings* findings, con
     if (chip == Chip::MA2 && (v.kind == VoiceKind::Fm) && v.fm.storedOperators != algorithmOperators(v.fm.alg)) {
         v.fm.storedOperators = (std::uint8_t)algorithmOperators(v.fm.alg);
     }
+    if (place == nullptr && !v.isDrum()) v.place = freeMelodyPlace(song, v.place);
     if (findings != nullptr) {
         if (v.place != voice.place) findings->note("voicelib.place", "\"" + v.name + "\" goes to " + placeText(chip, v.place));
         for (const std::shared_ptr<const Voice>& other : song.voices)
             if (other && other->place == v.place && other->isDrum() == v.isDrum())
                 findings->note("voicelib.place_taken", "the song already has a voice at " + placeText(chip, v.place) + "; choose another place for one of them");
     }
+    settleCarriedWave(song, &v, findings);
     const int index = addVoice(song, v);
     return VoiceRef::song(index);
 }
@@ -471,22 +539,22 @@ VoiceRef copyVoicesToSong(Song& song, const std::vector<Voice>& zones, Findings*
     Song probe = song;
     for (const Voice& z : zones)
         if (copyVoiceToSong(probe, z, nullptr).source != VoiceRef::Source::Song) return copyVoiceToSong(probe, z, findings);
-    // A multi-zone voice whose place the song already uses goes to the first user bank where its program is free:
-    // two voices at one place could not both be heard, and their zones would mix (smaf-voices.md 3.3.1).
+    // A voice whose place the song already uses goes to a free one, all its zones together: two voices at one place
+    // could not both be heard, and their zones would mix (smaf-voices.md 3.3.1).
     std::vector<Voice> copies = zones;
-    const Chip chip = song.target.chip;
-    const bool layered = chip == Chip::MA3 || chip == Chip::MA5 || chip == Chip::MA7;
-    if (layered && zones.size() > 1 && !zones[0].isDrum()) {
-        auto taken = [&](int lsb) {
-            for (const std::shared_ptr<const Voice>& v : song.voices)
-                if (v && !v->isDrum() && v->place.bankMsb == 0x7C && v->place.bankLsb == lsb && v->place.program == zones[0].place.program) return true;
-            return false;
-        };
-        int lsb = zones[0].place.bankLsb;
-        for (int tryLsb = lsb; taken(lsb) && tryLsb <= 9; tryLsb++) lsb = tryLsb;
-        if (lsb != zones[0].place.bankLsb && !taken(lsb)) {
-            for (Voice& z : copies) z.place.bankLsb = (std::uint8_t)lsb;
-            if (findings != nullptr) findings->note("voicelib.place", "\"" + zones[0].name + "\" goes to bank 124/" + std::to_string(lsb) + ", as its own place is taken");
+    for (Voice& z : copies) {
+        const VoicePlace p = translatePlace(z, song.target.chip);
+        if (z.chip == Chip::MA2 && song.target.chip != Chip::MA2 && z.isDrum()) z.fm.drumKey = p.key;
+        z.place = p;
+    }
+    if (!copies[0].isDrum()) {
+        const VoicePlace p = freeMelodyPlace(song, copies[0].place);
+        if (p != copies[0].place && findings != nullptr)
+            findings->note("voicelib.place", "\"" + zones[0].name + "\" goes to " + placeText(song.target.chip, p) + ", as its own place is taken");
+        for (Voice& z : copies) {
+            z.place.bankMsb = p.bankMsb;
+            z.place.bankLsb = p.bankLsb;
+            z.place.program = p.program;
         }
     }
     VoiceRef first = none;
@@ -534,12 +602,12 @@ std::vector<Voice> defaultVoices(const Target& target, VoiceCatalogue& catalogue
         else take = (p.bankMsb == 0x7C && p.bankLsb == 0) || (p.bankMsb == 0x7D && p.bankLsb == 0 && p.program <= 1);
         if (!take) continue;
         if (target.chip == Chip::MA7) {
-            // every zone; a voice that plays a wave of the tool's wave library is left out, as the wave is not copied
+            // every zone; a voice that plays a wave its file does not hold is left out
             std::vector<Voice> zones;
             Findings quiet;
             if (!catalogue.voiceZones(file, (int)i, &zones, &quiet)) continue;
             bool ram = false;
-            for (const Voice& z : zones) ram = ram || ((z.kind == VoiceKind::Wave || z.kind == VoiceKind::AlWave) && !z.wave.rom);
+            for (const Voice& z : zones) ram = ram || (playsRamWave(z) && !z.carriedWave);
             if (ram) continue;
             out.insert(out.end(), zones.begin(), zones.end());
             continue;

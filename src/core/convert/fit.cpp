@@ -11,6 +11,7 @@
 #include "core/check/check.h"
 #include "core/convert/fit_internal.h"
 #include "core/model/edit.h"
+#include "core/model/voice.h"
 
 namespace edifon::core {
 
@@ -293,6 +294,13 @@ VoiceRef drumDefault(Chip chip) {
     return chip == Chip::MA2 ? VoiceRef::preset(123, 0, 0) : VoiceRef::preset(125, 0, 0);
 }
 
+// Whether the song has a drum sound of its own in a kit.
+bool songKit(const Song& song, int kit) {
+    for (const std::shared_ptr<const Voice>& v : song.voices)
+        if (v && v->isDrum() && (v->chip == Chip::MA2 ? v->place.bankMsb & 0x7F : v->place.program) == kit) return true;
+    return false;
+}
+
 bool songVoiceOk(const fit_detail::SongVoiceInfo& v, const TargetLimits& l) {
     if (!v.exists) return false;
     if (v.raw) return v.chip == l.chip;
@@ -339,6 +347,8 @@ VoiceRef mapVoice(const Song& song, const VoiceRef& voice, ChannelRole role, int
     }
     if (drums) {
         if (drumPresetOk(limits.chip, voice.bankMsb, voice.bankLsb, voice.program, channel)) return voice;
+        // a kit the song puts sounds into: its other keys play the chip's own drums (smaf-voices.md)
+        if (isDrumBank(voice.bankMsb) && voice.program <= 9 && songKit(song, voice.program)) return voice;
         if (reason != nullptr) *reason = isDrumBank(voice.bankMsb) ? VoiceMapReason::NotPreset : VoiceMapReason::NeedsDrumKit;
         return drumDefault(limits.chip);
     }

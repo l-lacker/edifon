@@ -191,7 +191,9 @@ the song once with a callback that notes the question, so it is the exporter's r
   the 2 operator kit, 1 the 4 operator kit; read: um132_e 3.4.2.2 and p.65); they map to the MA-2 banks 0..9 and
   128 + kit. A MIDI file that names another chip's standard banks (124/0, kits 125) is moved to these by the fit
   (fit.md section 3). A drum channel (bank 123, bank 128 and above, or the role Drums) selects the kit's voice
-  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. The kits of fm_temp.vma
+  of each key (program = key, as fm_temp.vma numbers them) before every note of another key. A drum the song defines
+  itself, in kits 0 and 1 or in kits 2..9, is written in place of the preset; a kit 2..9 plays kit 0's preset on the
+  keys the song does not define (kits 2..9 without any drum of the song are kit 0). The kits of fm_temp.vma
   have voices for keys 24 to 84 only (`kMa2DrumKeyLow`; the other places hold a silent placeholder): a drum note on
   another key is left out (`convert.smaf.dropped`), and `check.voices.drum_key` says so before saving, with a fix
   that removes such notes. Without a definition: one `convert.smaf.no_voice` Error naming the channels; the

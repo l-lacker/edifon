@@ -118,6 +118,13 @@ int addVoice(Song& song, const Voice& voice) {
     return (int)song.voices.size() - 1;
 }
 
+void removeVoice(Song& song, int index) {
+    if (index < 0 || index >= (int)song.voices.size()) return;
+    // only a voice added after a file was opened may leave the list, or a new one would take its message's place
+    if (index == (int)song.voices.size() - 1 && !song.source) song.voices.pop_back();
+    else song.voices[(std::size_t)index] = nullptr;
+}
+
 Script& editScript(Song& song, int index) {
     std::shared_ptr<const Script>& slot = song.scripts[(std::size_t)index];
     auto copy = slot ? std::make_shared<Script>(*slot) : std::make_shared<Script>();

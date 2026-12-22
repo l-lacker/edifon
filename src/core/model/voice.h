@@ -10,6 +10,7 @@
 // The voice editor is built from it, and voiceParam / setVoiceParam read and write a parameter by its id.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -191,6 +192,9 @@ struct Voice {
     bool rawPacked = false;     // Raw: extra is 7-bit packed, as an MA-3 message stores it (library files do not pack)
     std::uint8_t rawType = 0;   // Raw: the type byte of the message
     std::uint8_t zoneHigh = 0;  // MA-7: byte 4 of the voice header (highest key of a zone)
+    // The wave of a wavetable voice that is on its way from a library file into a song (core/voicewave.h); null for
+    // every voice of a song, whose waves are the song's samples. Not part of the voice: never compared or saved.
+    std::shared_ptr<const Sample> carriedWave;
 
     bool isDrum() const;
     // Same voice: name, place and every stored parameter. Fields the chip and kind do not store are not compared,

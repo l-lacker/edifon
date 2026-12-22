@@ -295,6 +295,10 @@ const char* presetName(Chip chip, int bankMsb, int bankLsb, int program) {
     return chip == Chip::MA2 ? ma2Name(program) : kShortNames[program];
 }
 
+int kitWithoutBank(Chip chip) {
+    return layered(chip) ? 10 : 0;
+}
+
 const char* drumName(Chip chip, int kit, int key) {
     if (!namedKit(chip, kit) || key < kFirstDrum || key > kLastDrum) return "";
     return chip == Chip::MA2 ? ma2DrumName(key) : kDrums[key - kFirstDrum].name;

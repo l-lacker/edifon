@@ -20,6 +20,7 @@
 #include "core/smaf/text.h"
 #include "core/smaf/views.h"
 #include "core/smaf/voice_msg.h"
+#include "core/voicewave.h"
 
 namespace edifon::core {
 
@@ -284,9 +285,17 @@ void fitWaveVoice(Voice* v, const Sample& s, const audio::FittedWave& f, const s
     if (!f.result.loops.empty() && (loopEdited || wasTheLoop)) {
         lp = f.result.loops[0].start;
         ep = f.result.loops[0].end;
+    } else if (loopEdited && wasTheLoop) {
+        lp = ep = (std::uint32_t)std::min<std::size_t>(frames - 1, 65535);  // the loop was taken away: played once
     } else {
         lp = scaled(v->wave.loop);
         ep = scaled(v->wave.end);
+        // a voice that plays to the end of the sound goes on doing so; 16 bits cannot say where a long sound ends
+        const std::size_t last = s.sound.frames() == 0 ? 0 : s.sound.frames() - 1;
+        if (v->wave.end >= std::min<std::size_t>(last, 65535)) {
+            ep = std::max(ep, (std::uint32_t)std::min<std::size_t>(frames - 1, 65535));
+            if (v->wave.loop == v->wave.end) lp = ep;
+        }
     }
     const std::uint32_t top = (std::uint32_t)std::min<std::size_t>(frames, 65535);  // Yamaha's files end a wave at EP = its length
     ep = std::min(ep, top);
@@ -295,15 +304,28 @@ void fitWaveVoice(Voice* v, const Sample& s, const audio::FittedWave& f, const s
     v->wave.end = (std::uint16_t)ep;
 }
 
+// MA-2: whether the song has a drum of its own at a kit and key (-1: at any key).
+bool ma2SongDrum(const Song& song, int kit, int key) {
+    for (const std::shared_ptr<const Voice>& v : song.voices)
+        if (v && v->isDrum() && v->place.bankMsb == 0x80 + kit && (key < 0 || v->place.program == key)) return true;
+    return false;
+}
+
 // MA-2: the drum kit a channel plays from the built-in voices, or -1. An MA-2 drum sound is one voice per key (bank
 // 128 + kit, program = the key, as fm_temp.vma numbers them); a channel of the MIDI tools' drum bank (MSB 123,
 // program = the kit) or with the role Drums plays them by a program change before each note of another key.
-int ma2DrumKit(const Channel& ch, const VoiceRef& r) {
+int ma2DrumKit(const Song& song, const Channel& ch, const VoiceRef& r) {
     if (r.source != VoiceRef::Source::Preset) return -1;
-    // the kit is the program: 0 the 2-operator kit, 1 the 4-operator kit (fit.cpp drumPresetOk; um132_e p.65)
-    if (r.bankMsb == 123 || r.bankMsb == 125) return r.program <= 1 ? r.program : 0;
+    // the kit is the program: 0 the 2-operator kit, 1 the 4-operator kit (fit.cpp drumPresetOk; um132_e p.65), 2 to 9
+    // the song's own
+    if (r.bankMsb == 123 || r.bankMsb == 125) return r.program <= 1 || (r.program <= 9 && ma2SongDrum(song, r.program, -1)) ? r.program : 0;
     if ((r.bankMsb & 0x80) != 0) return r.bankMsb & 0x7F;
     return ch.role == ChannelRole::Drums ? 0 : -1;
+}
+
+// The kit whose voice a drum key plays: the channel's own, or kit 0 where a kit of the song has no sound for the key.
+int ma2KitOfKey(const Song& song, int kit, int key) {
+    return kit <= 1 || ma2SongDrum(song, kit, key) ? kit : 0;
 }
 
 // A voice from the default set (SmafExportOptions::defaultVoices) at a place, or the callback's.
@@ -341,17 +363,17 @@ std::set<std::pair<int, int>> ma2SilentDrumKeys(const Song& song, const std::vec
     for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
         const Channel& chan = song.channels[(std::size_t)g];
         if (chan.role == ChannelRole::Audio) continue;
-        const int kit = ma2DrumKit(chan, chan.voice);
+        const int kit = ma2DrumKit(song, chan, chan.voice);
         if (kit < 0 || flat[(std::size_t)g].notes.empty()) continue;
         Voice v;
         bool kitThere = false;
         for (int key = kMa2DrumKeyLow; key <= kMa2DrumKeyHigh && !kitThere; key++)
-            kitThere = defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, (std::uint8_t)key), key, &v);
+            kitThere = defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + (kit <= 1 ? kit : 0)), 0, (std::uint8_t)key), key, &v);
         if (!kitThere) continue;
         std::set<int> keys;
         for (const Note& n : flat[(std::size_t)g].notes) keys.insert(n.key);
         for (int key : keys)
-            if (!defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, (std::uint8_t)key), key, &v)) out.insert(std::make_pair(g, key));
+            if (!ma2SongDrum(song, kit, key) && !defaultVoiceAt(song, options, true, g, VoiceRef::preset((std::uint8_t)(0x80 + ma2KitOfKey(song, kit, key)), 0, (std::uint8_t)key), key, &v)) out.insert(std::make_pair(g, key));
     }
     return out;
 }
@@ -585,7 +607,7 @@ struct Builder {
             const bool soundChannel = !handy() && source == nullptr && ch.role == ChannelRole::Audio && ch.voice == VoiceRef();
             if (was != nullptr && was->voice == ch.voice && keptAny(SourceStateEvent::Voice)) writeKept(SourceStateEvent::Voice);
             else if (soundChannel && !(g % 16 == 9 && ch.voice == def)) addVoice(0, k, VoiceRef::preset(0x7D, 0, 0));
-            else if (handy() && source == nullptr && ma2DrumKit(ch, ch.voice) >= 0) {
+            else if (handy() && source == nullptr && ma2DrumKit(song, ch, ch.voice) >= 0) {
                 // an MA-2 drum channel selects a voice before each key (below)
             } else if (!(ch.voice == def)) addVoice(0, k, ch.voice);
             if (was != nullptr && was->volume == ch.volume && keptAny(SourceStateEvent::Volume)) writeKept(SourceStateEvent::Volume);
@@ -616,7 +638,7 @@ struct Builder {
                         o.value = s.value;
                         push((std::int64_t)s.tick, 5, o);
                     }
-            const int drumKit = handy() && newMa2File(source) ? ma2DrumKit(ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
+            const int drumKit = handy() && newMa2File(source) ? ma2DrumKit(song, ch, ch.voice) : -1;  // a file of MA-2 keeps its own program changes
             int lastDrumKey = -1;
             for (const Note& n : f.notes) {
                 if (drumKit >= 0 && silentDrumKeys.count(std::make_pair(g, (int)n.key)) != 0) {
@@ -625,7 +647,7 @@ struct Builder {
                 }
                 const std::int64_t start = ticks(n.start);
                 if (drumKit >= 0 && n.key != lastDrumKey) {
-                    addVoice(start, k, VoiceRef::preset((std::uint8_t)(0x80 + drumKit), 0, n.key));
+                    addVoice(start, k, VoiceRef::preset((std::uint8_t)(0x80 + ma2KitOfKey(song, drumKit, n.key)), 0, n.key));
                     lastDrumKey = n.key;
                 }
                 std::int64_t gate = ticks(n.start + n.length) - start;
@@ -948,7 +970,7 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                     std::size_t knownVoices, const SmafExportOptions& options, bool firstTrack, Findings* fin, Dropped* dropped,
                     std::int64_t* largestMove, std::size_t* clampedGates, const EventRank* rank, const SourceFile* source) {
     TrackOut out;
-    Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source};
+    Builder b{song, flat, spec, timebase, tbMs, dropped, largestMove, clampedGates, {}, 0, source, {}};
     std::set<std::pair<int, int>> silentDrumKeys;
     if (spec.format == smaf::kFormatHandyPhone && newMa2File(source)) silentDrumKeys = ma2SilentDrumKeys(song, flat, options);
     b.silentDrumKeys = silentDrumKeys;
@@ -1362,10 +1384,11 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                 if (song.channels[(std::size_t)g].role == ChannelRole::Audio) continue;  // the audio track
                 std::vector<VoiceRef> refs;
                 const Channel& chan = song.channels[(std::size_t)g];
-                const int kit = ma2DrumKit(chan, chan.voice);
+                const int kit = ma2DrumKit(song, chan, chan.voice);
                 if (kit >= 0) {
                     for (const Note& n : flat[(std::size_t)g].notes)
-                        if (silentDrumKeys.count(std::make_pair(g, (int)n.key)) == 0) refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + kit), 0, n.key));
+                        if (silentDrumKeys.count(std::make_pair(g, (int)n.key)) == 0 && !ma2SongDrum(song, kit, n.key))
+                            refs.push_back(VoiceRef::preset((std::uint8_t)(0x80 + ma2KitOfKey(song, kit, n.key)), 0, n.key));
                 } else {
                     refs.push_back(chan.voice);
                     for (const VoiceChange& v : flat[(std::size_t)g].voiceChanges) refs.push_back(v.voice);
@@ -1419,6 +1442,10 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
         // without a voice of the song there gets the default set's voice, as Yamaha's tools gave a new tune
         // (conversion.md 7); the chip's built-in banks need nothing
         std::set<std::tuple<int, int, int, int>> done;
+        // the waves the default voices bring with them get IDs beside the song's, and go in front of their voices
+        Song withWaves;
+        withWaves.target = song.target;
+        withWaves.samples = song.samples;
         for (int g = 0; g < (int)song.channels.size() && g < (int)flat.size(); g++) {
             if (flat[(std::size_t)g].notes.empty()) continue;
             std::vector<VoiceRef> refs;
@@ -1441,13 +1468,30 @@ TrackOut buildTrack(const Song& song, const std::vector<FlatChannel>& flat, cons
                     if (songHas) continue;
                     Voice v;
                     if (!defaultAt(g, r, key, &v)) continue;
-                    if (v.chip != song.target.chip && !clampVoice(&v, song.target.chip)) continue;
-                    const Bytes msg = smaf::encodeVoiceMessage(v);
-                    if (msg.empty()) continue;
-                    out.defaultVoices++;
-                    setup.insert(setup.end(), msg.begin(), msg.end());
-                    out.voiceBytes += msg.size();
-                    out.hasSetup = true;
+                    std::vector<Voice> zones(1, v);
+                    // an MA-7 voice of several key zones is one voice for each (smaf-voices.md 3.3.1)
+                    if (song.target.chip == Chip::MA7 && (v.place.key & 0x80) != 0 && options.defaultVoices != nullptr) {
+                        zones.clear();
+                        for (const Voice& d : *options.defaultVoices)
+                            if (d.place.bankMsb == v.place.bankMsb && d.place.bankLsb == v.place.bankLsb && d.place.program == v.place.program) zones.push_back(d);
+                        if (zones.empty()) zones.push_back(v);
+                    }
+                    for (Voice& z : zones) {
+                        if (z.chip != song.target.chip && !clampVoice(&z, song.target.chip)) continue;
+                        const std::size_t wavesBefore = withWaves.samples.size();
+                        settleCarriedWave(withWaves, &z);
+                        for (std::size_t w = wavesBefore; w < withWaves.samples.size(); w++) {
+                            const Bytes wave = fileWaveMessage(*withWaves.samples[w], song.target.chip);
+                            setup.insert(setup.end(), wave.begin(), wave.end());
+                            out.waveBytes += wave.size();
+                        }
+                        const Bytes msg = smaf::encodeVoiceMessage(z);
+                        if (msg.empty()) continue;
+                        out.defaultVoices++;
+                        setup.insert(setup.end(), msg.begin(), msg.end());
+                        out.voiceBytes += msg.size();
+                        out.hasSetup = true;
+                    }
                 }
             }
         }
@@ -1611,6 +1655,45 @@ bool sameInRealTime(const Song& a, const Song& b, int gridMs) {
 }
 
 }  // namespace
+
+bool carryVoiceWave(const Song& song, Voice* voice, Chip chip) {
+    voice->carriedWave.reset();
+    if (!playsRamWave(*voice)) return true;
+    const std::shared_ptr<const Sample> played = voiceWaveOf(song, *voice);
+    if (!played) return false;
+    const audio::WaveTarget target = wavetableTarget(chip);
+    const std::uint8_t flags = played->fileHeader.size() == 1 ? played->fileHeader[0] : 0;
+    if (sampleUnedited(played, nullptr, target)) {
+        voice->carriedWave = makeCarriedWave(played->name, played->waveNumber, flags, played->fileWave);
+        return true;
+    }
+    Findings quiet;
+    const audio::FittedWave f = fitSample(*played, target, 4, 0, &quiet);
+    if (!f.ok) return false;
+    fitWaveVoice(voice, *played, f, nullptr);
+    voice->carriedWave = makeCarriedWave(played->name, played->waveNumber, flags, f.wave);
+    return true;
+}
+
+bool voiceMessages(const Song& song, const Voice& voice, Chip chip, int waveId, std::vector<std::uint8_t>* wave, std::vector<std::uint8_t>* definition) {
+    wave->clear();
+    definition->clear();
+    Voice v = voice;
+    if (v.chip != chip && !clampVoice(&v, chip)) return false;
+    if (!carryVoiceWave(song, &v, chip)) return false;
+    if (v.carriedWave) {
+        v.wave.waveId = (std::uint8_t)(waveId & 0x7F);
+        smaf::WaveMessage m;
+        m.chip = chip;
+        m.id = v.wave.waveId;
+        m.flags = v.carriedWave->fileHeader[0];
+        m.samples = v.carriedWave->fileWave;
+        *wave = smaf::encodeWaveMessage(m);
+        if (wave->empty()) return false;
+    }
+    *definition = smaf::encodeVoiceMessage(v);
+    return !definition->empty();
+}
 
 bool needsDefaultVoices(const Song& song) {
     const Chip chip = song.target.chip;

@@ -268,6 +268,11 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
     root.set("markers", markers);
 
     root.set("masterVolume", I(song.masterVolume));
+    if (song.midiSystem != MidiSystem::None) root.set("midiSystem", I((int)song.midiSystem));  // since 1.4
+    if (song.soundBank && !song.soundBank->empty()) {
+        root.set("soundBank", Value::string("soundbank"));
+        pieces->add("soundbank", std::vector<std::uint8_t>(*song.soundBank));
+    }
 
     Value channels = Value::array();
     for (std::size_t i = 0; i < song.channels.size(); i++) {
@@ -365,12 +370,12 @@ Value songToJson(const Song& song, PieceSet* pieces, const ProjectExtras* extras
 Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Findings* findings) {
     Reader r{findings};
     Song song;
-    collectExtras(root, "", {"target", "time", "info", "markers", "masterVolume", "channels", "patterns", "playlist", "voices", "samples", "scripts", "source", "graphics"}, extras);
+    collectExtras(root, "", {"target", "time", "info", "markers", "masterVolume", "midiSystem", "soundBank", "channels", "patterns", "playlist", "voices", "samples", "scripts", "source", "graphics"}, extras);
 
     const Value& t = root.get("target");
     if (!t.isNull() && !t.isObject()) r.bad("target", "an object was expected");
-    const std::int64_t chip = r.integer(t, "chip", "target", 3, 1, 7);
-    if (chip == 1 || chip == 2 || chip == 3 || chip == 5 || chip == 7) {
+    const std::int64_t chip = r.integer(t, "chip", "target", 3, 0, 7);
+    if (chip == 0 || chip == 1 || chip == 2 || chip == 3 || chip == 5 || chip == 7) {
         song.target.chip = (Chip)chip;
     } else {
         r.bad("target/chip", "not a known chip");
@@ -433,6 +438,7 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
     collectExtras(mk, "markers", {"start", "stop", "loopStart", "loopEnd", "key"}, extras);
 
     song.masterVolume = (std::uint8_t)r.integer(root, "masterVolume", "", 100, 0, 255);
+    song.midiSystem = (MidiSystem)r.integer(root, "midiSystem", "", 0, 0, 4);
 
     const Value& chs = root.get("channels");
     std::size_t chCount = chs.size();
@@ -558,6 +564,11 @@ Song songFromJson(const Value& root, PieceSet* pieces, ProjectExtras* extras, Fi
         std::shared_ptr<const Script> v;
         if (!scripts.at(i).isNull() && !scriptFromJson(scripts.at(i), i, pieces, &v, findings)) v = nullptr;
         song.scripts.push_back(v);
+    }
+    if (root.get("soundBank").isString()) {
+        const std::vector<std::uint8_t>* bank = pieces->use(root.get("soundBank").asString());
+        if (bank != nullptr) song.soundBank = std::make_shared<const std::vector<std::uint8_t>>(*bank);
+        else r.bad("soundBank", "the sound bank is not in the file");
     }
     if (root.get("source").asBool()) {
         std::shared_ptr<const SourceFile> s;

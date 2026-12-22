@@ -6,6 +6,7 @@ namespace edifon::core {
 
 const char* chipName(Chip chip) {
     switch (chip) {
+        case Chip::Midi: return "MIDI";
         case Chip::MA1: return "MA-1";
         case Chip::MA2: return "MA-2";
         case Chip::MA3: return "MA-3";
@@ -13,6 +14,17 @@ const char* chipName(Chip chip) {
         case Chip::MA7: return "MA-7";
     }
     return "?";
+}
+
+const char* midiSystemName(MidiSystem system) {
+    switch (system) {
+        case MidiSystem::None: return "";
+        case MidiSystem::Gm: return "General MIDI";
+        case MidiSystem::Gs: return "Roland GS";
+        case MidiSystem::Xg: return "Yamaha XG";
+        case MidiSystem::Gm2: return "General MIDI 2";
+    }
+    return "";
 }
 
 const char* controlName(ControlId control) {
@@ -30,6 +42,22 @@ const char* controlName(ControlId control) {
         case kControlFineTune: return "Fine tune";
         case kControlCoarseTune: return "Coarse tune";
         case kControlMono: return "Mono";
+        case 2: return "Breath";
+        case 5: return "Portamento time";
+        case 65: return "Portamento";
+        case 66: return "Sostenuto";
+        case 67: return "Soft pedal";
+        case 71: return "Resonance";
+        case 72: return "Release time";
+        case 73: return "Attack time";
+        case 74: return "Brightness";
+        case 75: return "Decay time";
+        case 76: return "Vibrato rate";
+        case 77: return "Vibrato depth";
+        case 78: return "Vibrato delay";
+        case 91: return "Reverb send";
+        case 93: return "Chorus send";
+        case 94: return "Delay send";
     }
     return "Controller";
 }
@@ -40,6 +68,7 @@ int controlDefault(ControlId control) {
         case kControlPan: return 64;
         case kControlExpression: return 127;
         case kControlBendRange: return 2;
+        case 71: case 72: case 73: case 74: case 75: case 76: case 77: case 78: return 64;  // no change (GM2)
         default: return 0;
     }
 }
@@ -109,6 +138,7 @@ const Pattern* Song::pattern(int index) const {
 
 int channelCount(const Target& target) {
     switch (target.chip) {
+        case Chip::Midi: return 16 * (1 + (target.fmMode > 3 ? 3 : target.fmMode));
         case Chip::MA1: return 4;
         case Chip::MA7: return 32;
         default: return 16;
@@ -119,6 +149,13 @@ Song makeEmptySong(const Target& target) {
     Song s;
     s.target = target;
     s.channels.resize((std::size_t)channelCount(target));
+    if (target.isMidi()) {
+        s.masterVolume = 127;  // General MIDI's own; the chips' tools start lower
+        for (std::size_t i = 9; i < s.channels.size(); i += 16) {
+            s.channels[i].role = ChannelRole::Drums;
+            s.channels[i].followsKey = false;
+        }
+    }
     auto pattern = std::make_shared<Pattern>();
     pattern->name = "Pattern 1";
     s.patterns.push_back(pattern);

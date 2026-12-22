@@ -10,6 +10,11 @@
 // loop markers. A channel name needs a track of its own, so format 0 loses channel names. An unnamed channel
 // stays unnamed.
 //
+// A MIDI tune (Target::isMidi) is written for any player: the reset message of its system first, a message for every drum
+// channel that is not channel 10 (and for a melodic channel 10), its own messages and texts where they were, its texts
+// in UTF-8 where Latin-1 cannot hold them; START only when it is not the beginning. Song::soundBank is not written here:
+// core/convert/midi_file.h puts it into a RIFF MIDI file.
+//
 // Finding codes:
 //   convert.smf.text_lossy          Warning  a text had characters that Latin-1 cannot write; they became "?"
 //   convert.smf.song_voice_not_written Note  a channel uses a voice the song defines; a MIDI file cannot say that

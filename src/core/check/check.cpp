@@ -109,6 +109,7 @@ Song withNoteEnd(const Song& song, int channel, Tick start, int key, Tick newEnd
 bool controlKept(Chip chip, ControlId control) {
     if (control == kControlBankMsb || control == kControlBankLsb) return true;
     switch (chip) {
+        case Chip::Midi: return true;
         case Chip::MA1: return control == kControlModulation;
         case Chip::MA2:
             // the writer turns expression, velocity and bends into what a channel of the file has (ma2_channels.h)

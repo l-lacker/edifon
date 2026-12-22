@@ -209,12 +209,27 @@ DWORD WINAPI reportThread(void* p) {
     return 0;
 }
 
+// The registers of the place that calls this. On x86 RtlCaptureContext reads its caller's frame through EBP, so the
+// caller must have one: compiled without a frame pointer EBP holds any value, and the crash report crashed on it.
+#if defined(__GNUC__)
+__attribute__((noinline, optimize("no-omit-frame-pointer")))
+#elif defined(_MSC_VER)
+#pragma optimize("y", off)
+__declspec(noinline)
+#endif
+void captureContext(CONTEXT* context) {
+    ZeroMemory(context, sizeof *context);
+    RtlCaptureContext(context);
+}
+#if defined(_MSC_VER) && !defined(__GNUC__)
+#pragma optimize("", on)
+#endif
+
 // A made-up exception record for the ends that are not exceptions (terminate, abort): the report then points at
 // the place that called them.
 void reportWithoutException(DWORD code) {
     CONTEXT context;
-    ZeroMemory(&context, sizeof context);
-    RtlCaptureContext(&context);
+    captureContext(&context);
     EXCEPTION_RECORD record;
     ZeroMemory(&record, sizeof record);
     record.ExceptionCode = code;
@@ -273,8 +288,7 @@ void setCrashMessage(const std::string& text) {
 std::string writeCrashReportForTest(const std::string& folder, const char* version, unsigned long code, const void* address) {
     std::snprintf(g_version, sizeof g_version, "%s", version != nullptr ? version : "?");
     CONTEXT context;
-    ZeroMemory(&context, sizeof context);
-    RtlCaptureContext(&context);
+    captureContext(&context);
     EXCEPTION_RECORD record;
     ZeroMemory(&record, sizeof record);
     record.ExceptionCode = code;

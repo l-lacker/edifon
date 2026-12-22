@@ -66,6 +66,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "platform/crash.h"
+#include "platform/stall.h"
 #include "platform/dialogs.h"
 #include "platform/instance.h"
 #include "platform/path.h"
@@ -967,7 +968,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         g_inFrame = false;
         return state;
     };
-    if (!automated) g_modalFrame = [&]() { drawFrame(); };
+    if (!automated) {
+        g_modalFrame = [&]() { drawFrame(); };
+        // when the window stands still for seconds, a note of where it did goes beside the crash reports
+        const std::string data = edifon::platform::appDataDir();
+        if (!data.empty()) edifon::platform::watchStalls(hwnd, edifon::platform::join(data, "crashes"), edifon::core::versionString());
+    }
     while (!done) {
         // Sleep while nothing happens: wake for input, and a few times a second for blinking carets and timers.
         if (g_wakeFrames <= 0 && !shot && !script.active) MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
@@ -1003,6 +1009,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     }
 
     g_modalFrame = nullptr;
+    edifon::platform::stopWatchingStalls();
     if (!automated) {
         // remember the look, the language and where the window stood
         WINDOWPLACEMENT wp;

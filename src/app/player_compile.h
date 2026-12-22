@@ -44,10 +44,18 @@ core::Song songAsPlayed(const core::Song& song, bool songMode, int pattern);
 // pattern (with the controls and voice in force there, as flatten does), the tempo in force there becomes the first.
 core::Song songStartingAt(const core::Song& song, core::Tick tick);
 
-// The live MIDI message that defines a channel's own voice (VoiceRef::Source::Song) in user bank 7C/09 at program
-// midiChannel, in the MA-3 form the realtime converter takes (spec section 4.2): F0 43 79 06 7F 01 ... F7. Empty when
-// the voice cannot be written that way (a drum voice, a wavetable or AL voice, a voice that does not fit MA-3).
-std::vector<std::uint8_t> liveVoiceDefinition(const core::Song& song, int channel, int midiChannel);
+// What a key pressed on a channel needs before it: the messages that define the voice of the song that sounds there,
+// in the MA-3 form the live converter takes (engine-dll-api.md 4.2: F0 43 79 06 7F 01 ... F7, waves 03), and the bank
+// and program that select it. A melody voice goes to user bank 7C/09 at program midiChannel, the sound of a drum key to
+// drum kit 7D/00/9. The key says which: the drum, or the zone of an MA-7 voice of several. An AL part is left out, and
+// what MA-3 has not is clamped. waveId (0..31, what the live converter takes) is the ID the wave gets. Empty (no voice
+// message) when the key plays a preset or the voice cannot be written that way.
+struct LiveVoice {
+    std::vector<std::uint8_t> wave;   // the message of the wave it plays, or empty
+    std::vector<std::uint8_t> voice;  // empty: nothing to define
+    int bankMsb = 0x7C, bankLsb = 9, program = 0;
+};
+LiveVoice liveVoice(const core::Song& song, int channel, int midiChannel, int key, int waveId);
 
 // The beats of what is played, for the metronome: their times in milliseconds from the start, the first beat of
 // each bar accented (the meter map decides what a beat is), up to length (exclusive).

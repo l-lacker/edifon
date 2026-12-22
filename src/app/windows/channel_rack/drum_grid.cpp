@@ -39,7 +39,7 @@ int channelKit(const Song& song, int channel) {
     if (v.source != core::VoiceRef::Source::Preset) return -1;
     const bool drumBank = v.bankMsb == 125 || (song.target.chip == core::Chip::MA2 && v.bankMsb == 123);
     if (drumBank) return v.program;
-    return 0;  // no drum bank chosen: the channel plays the chip's first kit (assumed: Yamaha's tools do so)
+    return core::kitWithoutBank(song.target.chip);
 }
 
 std::string drumSoundName(const Song& song, int channel, int key) {

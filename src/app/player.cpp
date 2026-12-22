@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
 
 #include "app/app.h"
 #include "app/files.h"
@@ -311,13 +312,26 @@ struct Player::Impl {
     engine::Client live;
     bool liveStarted = false;
     struct LiveChannel {
-        bool valid = false;
-        core::VoiceRef voice;
-        int songVoice = -1;
-        std::vector<std::uint8_t> define;  // the voice message sent, so that an edited song voice is sent again
+        int msb = -1, lsb = -1, program = -1;  // the bank and program selected
         int volume = -1, pan = -1;
     } liveChannels[16];
+    // The voices of the tune the live host has, by bank, program and drum key: the messages sent, so that an edited
+    // voice is sent again. The host holds 32 waves in 8 KB; when it takes no more it starts again with none.
+    struct LiveDefinition {
+        std::vector<std::uint8_t> wave, voice;
+        int waveId = -1;
+    };
+    std::map<int, LiveDefinition> liveDefinitions;
+    int nextLiveWave = 0;
     bool songVoiceNoted = false;
+    void liveSend(std::initializer_list<int> bytes);
+    void liveSelect(int midi, int msb, int lsb, int program);
+    bool liveDefine(const core::Song& song, int channel, int midi, int key, LiveVoice* out);
+    void forgetLiveVoices() {
+        for (LiveChannel& c : liveChannels) c = LiveChannel();
+        liveDefinitions.clear();
+        nextLiveWave = 0;
+    }
     struct TimedOff {
         int channel, key;
         double atMs;
@@ -1148,7 +1162,7 @@ bool Player::Impl::ensureLive() {
     liveClient.store(nullptr);
     waitCallback();
     liveStarted = false;
-    for (LiveChannel& c : liveChannels) c = LiveChannel();
+    forgetLiveVoices();
     std::string error;
     engine::ClientOptions o;
     o.leadBlocks = 3;  // keys are heard sooner with less rendered ahead; the live host has little else to do
@@ -1175,6 +1189,72 @@ bool Player::Impl::ensureLive() {
     liveStarted = true;
     liveClient.store(&live);
     return true;
+}
+
+void Player::Impl::liveSend(std::initializer_list<int> bytes) {
+    std::uint8_t b[3];
+    std::size_t n = 0;
+    for (int x : bytes) b[n++] = (std::uint8_t)x;
+    live.midi(b, n);
+}
+
+void Player::Impl::liveSelect(int midi, int msb, int lsb, int program) {
+    LiveChannel& c = liveChannels[midi];
+    if (c.msb == msb && c.lsb == lsb && c.program == program) return;
+    c.msb = msb;
+    c.lsb = lsb;
+    c.program = program;
+    // a bank takes effect with the program change after it
+    liveSend({0xB0 | midi, 0, msb & 0x7F});
+    liveSend({0xB0 | midi, 32, lsb & 0x7F});
+    liveSend({0xC0 | midi, program & 0x7F});
+}
+
+// Sends the host the voice of the tune that a key plays, when it has not it yet. True when the host has it.
+bool Player::Impl::liveDefine(const core::Song& song, int channel, int midi, int key, LiveVoice* out) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        *out = liveVoice(song, channel, midi, key, 0);
+        if (out->voice.empty()) return false;
+        const int place = out->bankMsb << 16 | out->program << 8 | (out->bankMsb == 0x7D ? key : 0);
+        const auto known = liveDefinitions.find(place);
+        if (known != liveDefinitions.end()) {
+            if (known->second.waveId >= 0) *out = liveVoice(song, channel, midi, key, known->second.waveId);
+            if (known->second.voice == out->voice && known->second.wave == out->wave) return true;
+        }
+        LiveDefinition d;
+        const bool sameWave = known != liveDefinitions.end() && !out->wave.empty() && known->second.wave == out->wave;
+        if (sameWave) {
+            d.waveId = known->second.waveId;
+        } else if (!out->wave.empty()) {
+            // a wave of its own number: one sent again under its number takes memory a second time
+            d.waveId = nextLiveWave < 32 ? nextLiveWave++ : -1;
+            if (d.waveId >= 0) *out = liveVoice(song, channel, midi, key, d.waveId);
+        }
+        d.wave = out->wave;
+        d.voice = out->voice;
+        const bool fits = out->wave.empty() || d.waveId >= 0;
+        if (fits && (sameWave || d.wave.empty() || live.midi(d.wave.data(), d.wave.size()) == 0) && live.midi(d.voice.data(), d.voice.size()) == 0) {
+            liveDefinitions[place] = d;
+            // the voice of a program that is selected already counts from the next program change
+            for (LiveChannel& c : liveChannels)
+                if (c.msb == out->bankMsb && c.program == out->program) c.msb = -1;
+            return true;
+        }
+        if (attempt > 0) break;
+        // the wave memory is full: a new live sequence begins with all of it free
+        live.reinit();
+        forgetLiveVoices();
+        if (live.startLive() != 0) {
+            liveStarted = false;
+            liveClient.store(nullptr);
+            return false;
+        }
+    }
+    if (!songVoiceNoted) {
+        songVoiceNoted = true;
+        note("the engine did not take the voice of channel " + std::to_string(channel + 1) + " for keys; they sound with a built-in voice");
+    }
+    return false;
 }
 
 void Player::Impl::liveIdle() {
@@ -1438,7 +1518,7 @@ void Player::reset() {
     m.statusLine.clear();
     // another tune: its channels' voices are sent again with their next key
     if (m.liveWorker.running()) m.liveWorker.post([&m] {
-        for (Impl::LiveChannel& c : m.liveChannels) c = Impl::LiveChannel();
+        for (Impl::LiveChannel& c : m.liveChannels) c = Impl::LiveChannel();  // the definitions stay: they are compared
     });
 }
 
@@ -1470,57 +1550,33 @@ void Player::noteOnWith(const core::Song& song, int channel, int key, int veloci
     if (channel < 0 || channel >= (int)song.channels.size() || key < 0 || key > 127) return;
     if (!m.engineReady(engine::Chip::Ma5)) return;  // keys always sound through the MA-5
     m.ensureWorkers();
-    const core::Channel& ch = song.channels[(std::size_t)channel];
     const int midi = channel & 15;
-    core::VoiceRef ref = ch.voice;
-    // a voice of the song goes over as an MA-3 voice message when it can be one
-    const std::vector<std::uint8_t> define = liveVoiceDefinition(song, channel, midi);
-    const bool songVoice = ref.source == core::VoiceRef::Source::Song;
-    const int volume = ch.volume, pan = ch.pan;
-    const bool drums = ch.role == core::ChannelRole::Drums;
-    m.liveWorker.post([&m, midi, ref, define, songVoice, volume, pan, drums, key, velocity, channel] {
+    // the song as it is now: its parts are shared, not copied
+    const std::shared_ptr<const core::Song> played = std::make_shared<const core::Song>(song);
+    m.liveWorker.post([&m, midi, played, key, velocity, channel] {
         if (!m.ensureLive()) return;
+        const core::Channel& ch = played->channels[(std::size_t)channel];
+        const core::VoiceRef& ref = ch.voice;
+        const bool drums = ch.role == core::ChannelRole::Drums;
+        LiveVoice voice;
+        if (m.liveDefine(*played, channel, midi, key, &voice)) {
+            m.liveSelect(midi, voice.bankMsb, voice.bankLsb, voice.program);
+        } else {
+            if (!m.liveStarted) return;
+            if (ref.source == core::VoiceRef::Source::Song) m.liveSelect(midi, drums ? 0x78 : 0x79, 0, 0);
+            else if (ref.source == core::VoiceRef::Source::Preset && (ref.bankMsb != 0 || !drums)) m.liveSelect(midi, ref.bankMsb & 0x7F, ref.bankLsb & 0x7F, ref.program & 0x7F);
+            else m.liveSelect(midi, drums ? 0x78 : 0x79, 0, drums ? 0 : ref.program & 0x7F);
+        }
         Impl::LiveChannel& lc = m.liveChannels[midi];
-        auto send = [&m](std::initializer_list<int> bytes) {
-            std::uint8_t b[3];
-            std::size_t n = 0;
-            for (int x : bytes) b[n++] = (std::uint8_t)x;
-            m.live.midi(b, n);
-        };
-        const int voiceIndex = songVoice ? ref.voice : -1;
-        if (!lc.valid || lc.voice != ref || lc.songVoice != voiceIndex || lc.define != define) {
-            if (songVoice && !define.empty()) {
-                m.live.midi(define.data(), define.size());
-                send({0xB0 | midi, 0, 0x7C});
-                send({0xB0 | midi, 32, 9});
-                send({0xC0 | midi, midi});
-            } else if (songVoice) {
-                if (!m.songVoiceNoted) {
-                    m.songVoiceNoted = true;
-                    note("channel " + std::to_string(channel + 1) + " uses a voice of the song that is not an MA-3 FM voice; keys sound with program 0");
-                }
-                send({0xB0 | midi, 0, drums ? 0x78 : 0x79});
-                send({0xB0 | midi, 32, 0});
-                send({0xC0 | midi, 0});
-            } else if (ref.source == core::VoiceRef::Source::Preset) {
-                send({0xB0 | midi, 0, ref.bankMsb & 0x7F});
-                send({0xB0 | midi, 32, ref.bankLsb & 0x7F});
-                send({0xC0 | midi, ref.program & 0x7F});
-            }
-            lc.valid = true;
-            lc.voice = ref;
-            lc.songVoice = voiceIndex;
-            lc.define = define;
+        if (lc.volume != ch.volume) {
+            m.liveSend({0xB0 | midi, 7, ch.volume & 0x7F});
+            lc.volume = ch.volume;
         }
-        if (lc.volume != volume) {
-            send({0xB0 | midi, 7, volume & 0x7F});
-            lc.volume = volume;
+        if (lc.pan != ch.pan) {
+            m.liveSend({0xB0 | midi, 10, ch.pan & 0x7F});
+            lc.pan = ch.pan;
         }
-        if (lc.pan != pan) {
-            send({0xB0 | midi, 10, pan & 0x7F});
-            lc.pan = pan;
-        }
-        send({0x90 | midi, key & 0x7F, velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity)});
+        m.liveSend({0x90 | midi, key & 0x7F, velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity)});
     });
 }
 

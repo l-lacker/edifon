@@ -16,6 +16,7 @@ enum class Tool { Draw, Paint, Erase, Select, Zoom, Slice };
 struct View {
     int pattern = 0;        // the pattern being edited
     int channel = 0;        // the channel the piano roll and the voice window show
+    int drumKey = 36;       // the drum selected on a drum channel: the voice window shows it, a voice given goes to it
     bool songMode = false;  // play the playlist (true) or the current pattern (false)
 
     // player

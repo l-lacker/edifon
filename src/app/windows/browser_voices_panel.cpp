@@ -13,6 +13,7 @@
 #include "app/windows/browser/browser_files.h"
 #include "app/windows/browser/browser_voices.h"
 #include "app/windows/browser/browser_voices_panel.h"
+#include "app/windows/voice/voice_edit.h"
 #include "app/windows/voice/voice_give.h"
 #include "core/model/edit.h"
 #include "core/voicelib.h"
@@ -98,7 +99,7 @@ void hear(App& a, Panel& p, int source, int file, int voice) {
         p.notice = TR("This kind of voice cannot be heard here yet.");
         return;
     }
-    core::Voice v;
+    std::vector<core::Voice> v;
     if (!voiceFromSource(source, file, voice, &v)) {
         p.notice = TR("This voice could not be read from its file.");
         return;
@@ -106,7 +107,8 @@ void hear(App& a, Panel& p, int source, int file, int voice) {
     core::Song s = a.haveDocument ? a.doc.song() : core::makeEmptySong(core::Target());
     if (s.channels.empty()) return;
     const int channel = std::max(0, std::min(a.view.channel, (int)s.channels.size() - 1));
-    const core::VoiceRef ref = core::copyVoiceToSong(s, v, nullptr);
+    // a drum voice is heard as the pitch it was made for, the voice of a melody channel
+    const core::VoiceRef ref = core::copyVoicesToSong(s, v, nullptr);
     if (ref.source != core::VoiceRef::Source::Song) {
         char text[200];
         std::snprintf(text, sizeof text, TR("%s cannot play this kind of voice."), core::chipName(s.target.chip));
@@ -128,16 +130,18 @@ void give(App& a, Panel& p, int source, int file, int voice) {
         p.notice = TR("Start or open a tune first, then give it a voice.");
         return;
     }
-    core::Voice v;
+    std::vector<core::Voice> v;
     if (!voiceFromSource(source, file, voice, &v)) {
         p.notice = TR("This voice could not be read from its file.");
         return;
     }
     const int channel = std::max(0, std::min(a.view.channel, (int)a.doc.song().channels.size() - 1));
-    p.notice = voiceui::giveVoice(a, channel, v, "Copy a library voice into the tune");
+    p.notice = voiceui::giveVoices(a, channel, v, "Copy a library voice into the tune");
     if (p.notice.empty()) {
         char text[200];
-        std::snprintf(text, sizeof text, TR("Channel %d now plays %s."), channel + 1, v.name.c_str());
+        if (voiceui::channelKitOf(a.doc.song(), channel) >= 0)
+            std::snprintf(text, sizeof text, TR("Key %d of the drum channel %d now plays %s."), a.view.drumKey, channel + 1, v[0].name.c_str());
+        else std::snprintf(text, sizeof text, TR("Channel %d now plays %s."), channel + 1, v[0].name.c_str());
         p.notice = text;
     }
 }

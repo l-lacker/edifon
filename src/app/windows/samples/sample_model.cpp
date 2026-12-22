@@ -8,6 +8,8 @@
 #include "audio/decode.h"
 #include "core/audio/audiofile.h"
 #include "core/model/edit.h"
+#include "core/voicelib.h"
+#include "core/voicewave.h"
 #include "core/model/voice.h"
 #include "platform/file.h"
 #include "platform/path.h"
@@ -677,18 +679,13 @@ int addWaveVoice(Song& song, int index, int channel, std::string* why) {
     if (!supportFor(song.target).wavetable) return fail("This chip has no wavetable voices.");
     if (!useSample(song, index, Sample::Use::VoiceWave)) return fail("All the waves of the tune are taken.");
     const Sample& s = *song.samples[(std::size_t)index];
-    const Plan plan = planFor(s, song.target);
     core::Voice v = core::makeVoice(song.target.chip, core::VoiceKind::Wave);
     v.name = s.name;
-    v.wave.rom = false;
-    v.wave.waveId = (std::uint8_t)std::max(0, std::min(127, (int)s.waveNumber));
-    if (plan.ok) {
-        v.wave.fs = (std::uint16_t)std::min<std::uint32_t>(plan.rate, 65535u);
-        v.wave.mode = audio::codingToWavetableMode(plan.coding);
-    }
-    const int voice = core::addVoice(song, v);
-    song.channels[(std::size_t)channel].voice = core::VoiceRef::song(voice);
-    return voice;
+    if (!core::pointVoiceAtWave(song, &v, s.waveNumber)) return fail("There is no such sound.");
+    const core::VoiceRef ref = core::copyVoiceToSong(song, v);  // at a place no other voice has
+    if (ref.source != core::VoiceRef::Source::Song) return fail("This chip has no wavetable voices.");
+    song.channels[(std::size_t)channel].voice = ref;
+    return ref.voice;
 }
 
 bool sampleIsPlayed(const Song& song, int index) {

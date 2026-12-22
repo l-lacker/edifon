@@ -18,13 +18,26 @@ The Voice window shows the voice of the selected channel, the instrument it play
 
 Under the tool row you see which channel and what its voice is: a preset of the chip with its bank and program, or "This tune's own voice". **Choose a voice** opens a list. At the left are groups: the chip's banks and drum kits by their names, with the General MIDI families as captions; then the tune's own voices; then one group for each file of Yamaha's voice libraries. A click chooses the voice and plays a note, and the list stays open so that you can try the next one. The search box finds a voice by part of its name in every group.
 
-A library voice is copied into the tune when you choose it; one the chip cannot play is refused with a sentence, and one made for another chip says it was adapted. Library voices are offered on melody channels only; a drum channel plays a whole kit.
+A library voice is copied into the tune when you choose it; one the chip cannot play is refused with a sentence, and one made for another chip says it was adapted. On a drum channel the list offers kits for the whole channel, and with one drum chosen it offers sounds for that drum: see below.
 
 **Voice libraries** are Yamaha's voice files, which Edifon does not carry. When none are found the window says where it looked; see [[trouble-where]]. They are read in the background, so the list fills as files are read.
 
 # The tune's own voices
 
 A preset is built into the chip and cannot be changed itself. When Yamaha's default voice list has its settings, the editor shows them at once: change anything and the preset becomes the tune's own copy, given to the channel, which a line under the name says. Undo takes it back to the preset in one step. A preset whose settings are not known (a ROM voice, an MA-7 preset) offers **Make it my own** instead, which starts a voice of the tune with its name; for an FM voice you can choose 2 or 4 operators (4 is richer but leaves fewer notes at once). **Duplicate** makes a second voice from this one. Double-click the voice's name to rename it. The window says when other channels use the same voice; a change then changes them too.
+
+# One drum of a kit
+
+Each drum of a kit can have a sound of its own. Right-click a drum in the Voice window's list, or its name in the [[drums|drum grid]], for its menu:
+
+| Command | What it does |
+| --- | --- |
+| Hear it | plays the drum |
+| Choose a sound from the libraries | opens the list for this drum only: the drums of Yamaha's libraries first, then the drums of the preset kits, then the other voices. A voice made for melodies plays at one pitch, which the drum key of the editor sets |
+| Change its sound | opens the drum in the editor |
+| Back to the chip's own sound | takes the tune's sound away, and the chip plays its built-in drum again |
+
+A sound dragged from the [[browser]] onto a drum does the same as choosing it. The other drums stay as they are: on a key the tune does not define, the chip plays its built-in drum. If the channel plays the ROM kit, which cannot hold sounds of the tune, it moves to a free kit by itself.
 
 # Editing an FM voice
 
@@ -42,7 +55,7 @@ On MA-7 the rates of the envelopes go to 31 and every operator has a fixed frequ
 
 | Part | What it is |
 | --- | --- |
-| The wave | the wave a wavetable voice plays: one built into the chip, by number, or a wave of the tune, drawn with its loop and end. Its rate, loop and end are displays to drag |
+| The wave | the wave a wavetable voice plays: one built into the chip, by number, or a wave of the tune, drawn with its loop and end. Its rate, loop and end are displays to drag. A library or preset voice brings its wave with it. **Edit the wave** opens it in the [[samples]] window, and **From a sound file** makes the wave from a recording |
 | Filter | MA-7 voices and MA-5 AL voices: the cutoff as an envelope of five points to drag (at key-on, after attack, after decay, at key-up, at the end), its four rates, resonance, key follow and the filter's own LFO |
 | Pitch envelope | MA-7 wave voices: how the pitch moves while a note sounds. It needs the filter, which comes on with it, open |
 | Key zones | an MA-7 voice made of zones of keys: click a zone on the map to edit the voice of those keys |
@@ -60,7 +73,6 @@ Click the keys at the bottom to try the voice; with the window active, Z to M an
 | Kind | Why |
 | --- | --- |
 | The ROM kit | built into the chip: its sounds can be listed, not shown |
-| The sound of a wave | the wave plays as the file has it. Make one from a recording in [[samples]] |
 | A voice kept as raw bytes | its layout is not known, so it is kept byte for byte |
 
 > See [[words-voices]] for what FM, operators and wavetable voices are.

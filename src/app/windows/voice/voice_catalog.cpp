@@ -4,7 +4,9 @@
 
 #include <cstdio>
 
+#include "app/tr.h"
 #include "core/presets.h"
+#include "core/voicelib.h"
 
 namespace edifon::app::voiceui {
 
@@ -68,35 +70,78 @@ std::vector<ChooserGroup> chooserGroups(const core::Song& song, bool drums, cons
     own.name = "This tune's voices";
     own.translateName = true;
     for (int i = 0; i < (int)song.voices.size(); i++) {
+        if (!song.voices[(std::size_t)i]) continue;
         ChooserEntry e;
         e.ref = core::VoiceRef::song(i);
         e.name = core::voiceLabel(song, e.ref);
         own.entries.push_back(e);
     }
     groups.push_back(own);
-    if (libraries != nullptr && !drums) {
+    if (libraries != nullptr) {
         for (int i = 0; i < (int)libraries->files().size(); i++) {
             const core::CatalogueFile& f = libraries->files()[(std::size_t)i];
             if (!f.hasVoices || !f.usable || f.state == core::CatalogueFile::State::Failed) continue;
             // the tools' own voice lists are the presets above, already offered under their names
-            if (f.library == "Default") continue;
+            const bool preset = f.library == "Default";
+            if (preset && (!drums || f.name != core::defaultVoiceFile(song.target))) continue;
             ChooserGroup g;
             g.section = f.library.empty() ? std::string("Voice libraries") : f.library;
             g.translateSection = f.library.empty();
             g.name = f.name;
+            if (preset) {
+                g.section = "Built into the chip";
+                g.translateSection = true;
+                g.name = "Drums of the preset kits";
+                g.translateName = true;
+            }
             g.file = i;
             g.loaded = f.state == core::CatalogueFile::State::Loaded;
-            for (int k = 0; k < (int)f.voices.size(); k++) {
-                const core::CatalogueVoice& v = f.voices[(std::size_t)k];
-                if (v.drum) continue;
-                ChooserEntry e;
-                e.name = v.name.empty() ? "(no name)" : v.name;
-                e.file = i;
-                e.voice = k;
-                g.entries.push_back(e);
+            for (int pass = 0; pass < 2; pass++) {
+                const bool wantDrums = drums == (pass == 0);
+                if (preset && !wantDrums) break;
+                bool first = true;
+                int kit = -1;
+                for (int k = 0; k < (int)f.voices.size(); k++) {
+                    const core::CatalogueVoice& v = f.voices[(std::size_t)k];
+                    if (v.drum != wantDrums) continue;
+                    if (preset) {
+                        // the presets' kits by name; the user kits of the list are placeholders or copies
+                        const int of = v.place.bankMsb >= 0x80 ? v.place.bankMsb & 0x7F : v.place.program;
+                        const int key = v.place.bankMsb >= 0x80 ? v.place.program : v.place.key;
+                        if (of > 9 || v.name.empty() || v.name == "Default" || key < 24 || key > 84) continue;
+                        if (of != kit) {
+                            kit = of;
+                            char text[48];
+                            std::snprintf(text, sizeof text, TR("Kit %d"), of + 1);
+                            ChooserEntry h;
+                            h.header = true;
+                            h.name = text;
+                            g.entries.push_back(h);
+                        }
+                    } else if (first && pass == 1) {
+                        ChooserEntry h;
+                        h.header = true;
+                        h.name = wantDrums ? "Drums" : "Instruments";
+                        g.entries.push_back(h);
+                    }
+                    first = false;
+                    ChooserEntry e;
+                    e.name = v.name;
+                    if (e.name.empty() && v.drum) {  // a drum is known by its key all the same
+                        const int key = v.place.bankMsb >= 0x80 ? v.place.program : v.place.key;
+                        char text[48];
+                        std::snprintf(text, sizeof text, TR("Key %d"), key);
+                        e.name = text;
+                    }
+                    if (e.name.empty()) e.name = TR("(no name)");
+                    e.file = i;
+                    e.voice = k;
+                    g.entries.push_back(e);
+                }
             }
-            if (g.loaded && g.entries.empty()) continue;  // a file of drum voices only
-            groups.push_back(g);
+            if (g.loaded && g.entries.empty()) continue;
+            if (preset) groups.insert(groups.begin() + 1, g);  // under the kits, above the tune's voices
+            else groups.push_back(g);
         }
     }
     return groups;

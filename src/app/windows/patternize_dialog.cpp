@@ -399,7 +399,7 @@ bool joinIntoOnePattern(App& app) {
 void patternizeDialog(App& app, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Find the patterns", "patternize");
+    const WindowTitle title("Find the patterns", "patternize");
     static bool devDone = false;
     if (!devDone) {
         devDone = true;

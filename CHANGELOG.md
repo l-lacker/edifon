@@ -8,6 +8,8 @@ English | [Русский](CHANGELOG.ru.md)
 
 - A double click on the title bar, to maximize or restore the window, no longer crashes the program. Every press there
   closed the popups, and with none open the program read memory before the start of an empty list.
+- Settings, Export, Tune tools, the engine setup, Find the patterns, the tempo and the words dialog could crash the
+  program when opened, or not open: their title was read from memory already given back.
 - The window no longer waits for the disk. The window layout was written five seconds after any change of it, and the
   settings and the recovery copy held the window up too; on a busy disk these were stops of several seconds at random
   moments. Threads of their own write them now.

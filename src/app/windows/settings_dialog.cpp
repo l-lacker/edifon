@@ -567,7 +567,7 @@ void enginesPage(float) {
 void settingsDialog(App& app, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Settings", "settings");
+    const WindowTitle title("Settings", "settings");
     if (!g.opened) {
         begin(app);
         ImGui::OpenPopup(title);

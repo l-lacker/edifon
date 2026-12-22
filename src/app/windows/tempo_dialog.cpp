@@ -159,7 +159,7 @@ void strip(App& app, float height) {
 void tempoDialog(App& app, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Tempo and bars of this tune", "tempo");
+    const WindowTitle title("Tempo and bars of this tune", "tempo");
     if (!g.opened) {
         if (!app.haveDocument) {
             *open = false;

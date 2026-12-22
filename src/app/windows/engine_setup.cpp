@@ -392,7 +392,7 @@ bool engineSetupAcceptDrop(const std::vector<std::string>& paths) {
 void engineSetupDialog(App&, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Set up the sound engines", "enginesetup");
+    const WindowTitle title("Set up the sound engines", "enginesetup");
     if (!g.opened) {
         begin();
         ImGui::OpenPopup(title);

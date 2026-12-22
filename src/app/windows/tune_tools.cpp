@@ -650,7 +650,7 @@ void closeDialog(App& app, bool* open) {
 void tuneToolsDialog(App& app, bool* open) {
     if (open == nullptr) return;
     const Theme& t = theme();
-    const char* title = WindowTitle("Tune tools", "tunetools");
+    const WindowTitle title("Tune tools", "tunetools");
     // For development: EDIFON_TUNETOOLS_DEMO=1 replaces the tune with one that has things to change and to tidy up, at the
     // first time the dialog opens (tests/ui-scripts/tunetools).
     static bool devDone = false;

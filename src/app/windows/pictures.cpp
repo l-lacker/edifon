@@ -780,7 +780,7 @@ void wordsPopup(App& app) {
     State& s = st();
     WordsForm& f = s.words;
     const Theme& t = theme();
-    const char* title = f.editing ? WindowTitle("Edit words", "editwords") : WindowTitle("Add words", "addwords");
+    const WindowTitle title = f.editing ? WindowTitle("Edit words", "editwords") : WindowTitle("Add words", "addwords");
     if (s.openWords) {
         ImGui::OpenPopup(title);
         s.openWords = false;
@@ -1112,12 +1112,13 @@ void picturePopup(App& app) {
     State& s = st();
     PictureForm& f = s.picture;
     const Theme& t = theme();
+    const WindowTitle title("Add a picture", "addpicture");
     if (s.openPicture) {
-        ImGui::OpenPopup(WindowTitle("Add a picture", "addpicture"));
+        ImGui::OpenPopup(title);
         s.openPicture = false;
     }
     ImGui::SetNextWindowSize(ImVec2(px(560.0f), 0.0f), ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal(WindowTitle("Add a picture", "addpicture"), nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
     const gfx::ReducedPicture& r = f.reduced;
     char text[320];
     if (r.width == f.sourceW && r.height == f.sourceH)

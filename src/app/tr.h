@@ -7,6 +7,7 @@
 
 #include "core/message.h"
 #include "ui/i18n.h"
+#include "ui/widgets.h"
 
 #define TR(text) edifon::ui::T(text)
 
@@ -22,9 +23,15 @@ namespace edifon::app {
 // A window title that keeps its identity when the language changes: "Браузер###browser". Dear ImGui takes what
 // follows ### as the window's name, so layouts and docking do not depend on the words shown.
 struct WindowTitle {
-    char text[96];
+    char text[200];
     WindowTitle(const char* english, const char* id) { std::snprintf(text, sizeof text, "%s###%s", edifon::ui::T(english), id); }
-    operator const char*() const { return text; }
+    operator const char*() const& { return text; }
+    // The text lives in the title itself: "const char* t = WindowTitle(...)" would point at what is gone. Keep the title.
+    operator const char*() const&& = delete;
 };
+
+inline bool beginWindow(const WindowTitle& title, bool* open = nullptr, ImGuiWindowFlags flags = 0) {
+    return edifon::ui::beginWindow(title.text, open, flags);
+}
 
 }  // namespace edifon::app

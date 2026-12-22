@@ -111,7 +111,9 @@ bool controlKept(Chip chip, ControlId control) {
     switch (chip) {
         case Chip::MA1: return control == kControlModulation;
         case Chip::MA2:
-            return control == kControlModulation || control == kControlVolume || control == kControlPan || control == kControlPitchBend || control == kControlBendRange;
+            // the writer turns expression, velocity and bends into what a channel of the file has (ma2_channels.h)
+            return control == kControlModulation || control == kControlVolume || control == kControlPan || control == kControlExpression ||
+                   control == kControlPitchBend || control == kControlBendRange;
         case Chip::MA3:
         case Chip::MA5: return control != kControlFineTune && control != kControlCoarseTune;
         case Chip::MA7: return true;

@@ -1,5 +1,6 @@
 #include "app/windows/voice/voice_library.h"
 
+#include "app/default_voices.h"
 #include "app/files_ringtone.h"
 
 #include <atomic>
@@ -75,6 +76,7 @@ void startLibraries() {
 
 void restartLibraries() {
     forgetVoiceNameIndex();  // the folder may hold other voices now
+    forgetDefaultVoices();
     Libraries& s = state();
     s.stop = true;
     s.thread.join();

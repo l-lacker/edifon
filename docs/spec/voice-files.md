@@ -69,7 +69,7 @@ Voice record (26 bytes):
 | 3 | 1 | LFO (7-6), FB (5-3), ALG (2-0) | ALG 0, 1, 4, 5, 6, 7 seen (measured) |
 | 4 | 1 | BO (1-0) | |
 | 5 | 20 | 4 operators × 5 bytes | MA-2 operator layout (`smaf-voices.md` 3.1); 2-op voices still have 4 operators stored (read: go-smaf `ReadUnusedRest`; measured: sizes fixed) |
-| 25 | 1 | unknown | 00 in normal banks; 23, 24, 3C seen in drum banks (assumed: drum key) |
+| 25 | 1 | drum key | the key the voice sounds at when it is a drum; 00 in normal banks. Measured on 8 drums of LMI-MA2 and Funky_DEMO, whose notes in Yamaha's file have this key: 34, 35, 36, 40, 42, 47, 48 and 55 become 50, 33, 39, 68, 62, 14, 14 and 107 |
 
 **Mapping to the file.** The MA-2 voice message is `FF F0 <len> 43 03 <voice number> <record bytes 1..4+5n> F7`,
 where n is the operator count of ALG and the voice number (0..15) is chosen by the tool when it writes the file

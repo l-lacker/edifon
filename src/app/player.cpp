@@ -1428,7 +1428,7 @@ void Player::Impl::updateSize(const App& a, double now) {
             note("the size of the file is not known: " + r.why);
         }
     }
-    if (!a.haveDocument || !haveSmafExporter()) return;
+    if (!a.haveDocument) return;
     const std::uint64_t revision = a.doc.revision();
     if (revision != sizeSeen) {
         sizeSeen = revision;

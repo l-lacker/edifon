@@ -67,6 +67,7 @@ Compared comparedOf(Chip chip, VoiceKind kind) {
     Compared c;
     for (const VoiceParamInfo& p : voiceParams(chip, kind)) {
         if (p.group == ParamGroup::Place || p.hidden) continue;
+        if (chip == Chip::MA2 && p.id == VoiceParam::DrumKey) continue;  // no file holds it
         c.params.push_back(p);
         c.hasWs = c.hasWs || p.id == VoiceParam::Ws;
     }

@@ -457,6 +457,8 @@ void encodeMobile(const Sequence& seq, std::vector<std::uint8_t>* out) {
 
 }  // namespace
 
+std::uint8_t shortExpression(int step) { return kShortExpression[step & 15]; }
+
 const char* eventKindName(EventKind kind) {
     switch (kind) {
         case EventKind::Note: return "note";

@@ -1,5 +1,6 @@
 // The parts of the player that need the voice model. Apart from player.cpp because core/model/voice.h and
 // core/target.h each declare a VoiceKind of their own.
+#include "app/default_voices.h"
 #include "app/player_compile.h"
 
 #include "core/convert/smaf_export.h"
@@ -49,14 +50,33 @@ const core::Voice* voiceAt(const core::Song& song, int channel, int key) {
     return own;
 }
 
+// MA-2: the voice of the default set a key plays when the song has none there. The chip has no voices of its own, so a
+// file carries these and the engine's built-in ones would sound otherwise. False when the set has none.
+bool defaultVoiceAt(const core::Song& song, int channel, int key, core::Voice* out) {
+    const core::Channel& ch = song.channels[(std::size_t)channel];
+    const core::VoiceRef& r = ch.voice;
+    if (song.target.chip != core::Chip::MA2 || r.source != core::VoiceRef::Source::Preset || ch.role == core::ChannelRole::Audio) return false;
+    const bool drums = ch.role == core::ChannelRole::Drums || r.bankMsb == 123 || r.bankMsb == 125 || (r.bankMsb & 0x80) != 0;
+    const int bank = drums ? 0x80 + (kitPlayed(song, ch) == 1 ? 1 : 0) : r.bankMsb == 122 || r.bankMsb == 0 ? (int)r.bankLsb : (int)r.bankMsb;
+    const int program = drums ? key : (int)r.program;
+    for (const core::Voice& v : *defaultVoiceSet(song.target))
+        if (v.place.bankMsb == bank && v.place.program == program) {
+            *out = v;
+            return true;
+        }
+    return false;
+}
+
 }  // namespace
 
 LiveVoice liveVoice(const core::Song& song, int channel, int midiChannel, int key, int waveId) {
     LiveVoice out;
     if (channel < 0 || channel >= (int)song.channels.size()) return out;
     const core::Voice* found = voiceAt(song, channel, key);
-    if (found == nullptr || found->kind == core::VoiceKind::Raw) return out;
-    core::Voice v = *found;
+    core::Voice v;
+    if (found != nullptr) v = *found;
+    else if (!defaultVoiceAt(song, channel, key, &v)) return out;
+    if (v.kind == core::VoiceKind::Raw) return out;
     const bool drum = v.isDrum();
     v.place = core::VoicePlace();
     if (drum) {
@@ -64,6 +84,7 @@ LiveVoice liveVoice(const core::Song& song, int channel, int midiChannel, int ke
         out.bankLsb = 0;
         out.program = 9;
         v.place.key = (std::uint8_t)(key & 0x7F);
+        if (v.chip == core::Chip::MA2 && v.fm.drumKey == 0) v.fm.drumKey = v.place.key;
     } else {
         out.program = midiChannel & 0x7F;  // bank 9, the last user bank, is the workstation's own for keys
     }

@@ -103,7 +103,7 @@ PlaybackProgram compileForPlayback(const core::Song& song, bool songMode, int pa
             return p;
         }
         p.bytes.clear();
-    } else if (smaf && haveSmafExporter()) {
+    } else if (smaf) {
         if (compileSmaf(cut, &p.bytes, &p.fallback)) {
             p.kind = engine::FileKind::Smaf;
             return p;

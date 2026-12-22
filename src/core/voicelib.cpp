@@ -488,8 +488,7 @@ VoiceRef copyVoiceToSong(Song& song, const Voice& voice, Findings* findings, con
     Voice v = voice;
     v.place = place != nullptr ? *place : translatePlace(voice, chip);
     if (v.chip == Chip::MA2 && chip != Chip::MA2 && v.isDrum() && place == nullptr) {
-        // keep the drum key that clampVoice would not know about: the FM data's key byte follows the place
-        v.fm.drumKey = v.place.key;
+        if (v.fm.drumKey == 0) v.fm.drumKey = v.place.key;  // an MA-2 voice of a file does not say its key
     }
     if (!clampVoice(&v, chip)) {
         if (findings != nullptr)
@@ -544,7 +543,7 @@ VoiceRef copyVoicesToSong(Song& song, const std::vector<Voice>& zones, Findings*
     std::vector<Voice> copies = zones;
     for (Voice& z : copies) {
         const VoicePlace p = translatePlace(z, song.target.chip);
-        if (z.chip == Chip::MA2 && song.target.chip != Chip::MA2 && z.isDrum()) z.fm.drumKey = p.key;
+        if (z.chip == Chip::MA2 && song.target.chip != Chip::MA2 && z.isDrum() && z.fm.drumKey == 0) z.fm.drumKey = p.key;
         z.place = p;
     }
     if (!copies[0].isDrum()) {

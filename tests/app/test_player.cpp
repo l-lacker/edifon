@@ -10,6 +10,8 @@
 #include "app/app.h"
 #include "app/files.h"
 #include "app/player_clock.h"
+#include "app/default_voices.h"
+#include "app/files_ringtone.h"
 #include "app/player_compile.h"
 #include "core/model/edit.h"
 #include "core/smf/smf.h"
@@ -236,19 +238,8 @@ TEST_CASE("player: a recorded sound is heard once, followed, and ends by itself"
     p.shutdown();
 }
 
-TEST_CASE("player compile: SMAF when the exporter is there, MIDI with a reason when it cannot be") {
+TEST_CASE("player compile: SMAF, MIDI with a reason when it cannot be") {
     const core::Song song = makeDemoSong();
-    if (!haveSmafExporter()) {
-        const PlaybackProgram p = compileForPlayback(song, false, 0);
-        CHECK(p.kind == engine::FileKind::Midi);
-        CHECK(p.fallback.empty());  // nothing was wanted that could not be
-        std::size_t bytes = 1;
-        std::string why;
-        CHECK_FALSE(savedSize(song, &bytes, &why));
-        CHECK_FALSE(why.empty());
-        MESSAGE("this build has no SMAF exporter: the player plays MIDI and the size shows a dash");
-        return;
-    }
     const PlaybackProgram p = compileForPlayback(song, false, 0);
     CHECK(p.kind == engine::FileKind::Smaf);
     CHECK(engine::detectFileKind(core::ByteSpan(p.bytes)) == engine::FileKind::Smaf);
@@ -269,6 +260,28 @@ TEST_CASE("player compile: SMAF when the exporter is there, MIDI with a reason w
     const PlaybackProgram m = compileForPlayback(old, false, 0);
     CHECK(m.kind == engine::FileKind::Midi);
     CHECK_FALSE(m.fallback.empty());
+}
+
+TEST_CASE("player compile: an MA-2 tune plays as the file it is saved as") {
+    core::Target t;
+    t.chip = core::Chip::MA2;
+    if (defaultVoiceSet(t)->empty()) {
+        MESSAGE("no MA-2 voice list in the voices folder: the tune plays as MIDI");
+        return;
+    }
+    core::Song s = core::makeEmptySong(t);
+    for (int key : {60, 64, 67}) {
+        core::Note n;
+        n.length = 480;
+        n.key = (std::uint8_t)key;
+        core::addNote(core::editPart(s, 0, 0), n);
+    }
+    const PlaybackProgram p = compileForPlayback(s, true, 0);
+    CHECK(p.kind == engine::FileKind::Smaf);
+    std::vector<std::uint8_t> saved;
+    CHECK(writeRingtone(s, &saved, nullptr, nullptr, -1));
+    CHECK(saved == p.bytes);
+    CHECK_FALSE(liveVoice(s, 0, 0, 60, 0).voice.empty());  // its keys too
 }
 
 TEST_CASE("player: without a sound device, play stops at once and says why") {
@@ -399,14 +412,9 @@ TEST_CASE("player: the demo song through engine hosts on the null device") {
     frames(1200);
     CHECK(p.stats().clicks == 0);
 
-    // the size of the file: a number only with the SMAF exporter, a dash without
-    if (haveSmafExporter()) {
-        CHECK(waitFor([&] { return p.fileSize().known && p.fileSize().current; }, 10000));
-        CHECK(p.fileSize().bytes > 100);
-    } else {
-        frames(700);
-        CHECK_FALSE(p.fileSize().known);
-    }
+    // the size of the file
+    CHECK(waitFor([&] { return p.fileSize().known && p.fileSize().current; }, 10000));
+    CHECK(p.fileSize().bytes > 100);
 
     // a seek while playing
     p.seek(core::kTicksPerQuarter * 4);

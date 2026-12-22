@@ -55,7 +55,7 @@ TEST_CASE("vma: an FM bank by hand") {
         v.voice.place.bankMsb = 1;
         v.voice.place.program = (std::uint8_t)i;
         v.lead = (std::uint8_t)(i == 1 ? 5 : 0);
-        v.tail = (std::uint8_t)(i == 1 ? 0x3C : 0);
+        v.voice.fm.drumKey = (std::uint8_t)(i == 1 ? 0x3C : 0);
         bank.voices.push_back(v);
     }
     const Bytes out = writeVmaFm(bank);

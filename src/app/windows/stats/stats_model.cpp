@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "app/app.h"
+#include "app/default_voices.h"
 #include "app/tr.h"
 #include "app/windows/events/event_list.h"
 #include "core/convert/smaf_export.h"
@@ -53,7 +54,10 @@ bool Cache::update(const core::Song& song, std::uint64_t revision, bool busy) {
     bool haveReport = false;
     if (song.target.phrase == 0) {
         core::Findings ignored;
-        haveReport = !core::exportSmaf(song, core::SmafExportOptions(), &ignored, &report).empty();
+        const DefaultVoices defaults = defaultVoiceSet(song.target);  // the file a save would write
+        core::SmafExportOptions options;
+        options.defaultVoices = defaults.get();
+        haveReport = !core::exportSmaf(song, options, &ignored, &report).empty();
     }
     stats_ = core::statsOf(song, haveReport ? &report : nullptr);
     revision_ = revision;

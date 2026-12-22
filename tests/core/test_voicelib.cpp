@@ -417,6 +417,7 @@ TEST_CASE("voicelib: the default voices of Yamaha's tools load through the catal
             Voice back;
             REQUIRE(smaf::decodeVoiceMessage(ByteSpan(msg), &back));
             back.name = v.name;
+            if (c.chip == Chip::MA2) back.fm.drumKey = v.fm.drumKey;  // no message holds it: the notes play it
             CHECK(back == v);
             if (c.chip == Chip::MA2) CHECK(msg[2] == (operatorCount(v) == 4 ? 0x1C : 0x12));
         }

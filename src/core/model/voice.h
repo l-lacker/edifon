@@ -135,7 +135,7 @@ struct FmData {
     std::uint8_t panpot = 16;  // MA-3, MA-5: voice pan 0..31, used when pe is set
     bool pe = false;           // MA-3, MA-5: use the voice's pan instead of the channel's
     bool panLaw = false;       // MA-3, MA-5: bit 4 of the LFO/ALG byte, louder at the centre (measured; name assumed)
-    std::uint8_t drumKey = 0;  // MA-3, MA-5, MA-7: byte 0 of the voice data, the key a drum voice sounds at
+    std::uint8_t drumKey = 0;  // the key a drum voice sounds at: byte 0 of the voice data; on MA-2 in no message (the notes carry it), 0 = its own key
     bool filterOn = false;     // MA-7: bit 3 of the LFO/ALG byte, set in every voice with a filter block
     // How many operators the stored data has: 2 or 4. A 2-operator algorithm may come with all four stored (MA-3
     // files and the library files do this); the extra two are kept and do not sound.

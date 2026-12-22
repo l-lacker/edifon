@@ -1,27 +1,12 @@
-// The player's use of the SMAF exporter. Apart from player_compile.cpp because the exporter's header brings
+// What the player asks of the SMAF exporter. Apart from player_compile.cpp because the exporter's header brings
 // core/model/voice.h, whose VoiceKind is not core/target.h's.
+#include "app/default_voices.h"
 #include "app/player_compile.h"
-
 #include "core/convert/phrase_export.h"
+#include "core/convert/smaf_export.h"
 #include "core/model/edit.h"
 
-// The SMAF exporter is being finished in another branch; the player uses it as soon as the header is in the tree.
-#if defined(__has_include)
-#if __has_include("core/convert/smaf_export.h")
-#include "core/convert/smaf_export.h"
-#define EDIFON_PLAYER_SMAF 1
-#endif
-#endif
-
 namespace edifon::app {
-
-bool haveSmafExporter() {
-#ifdef EDIFON_PLAYER_SMAF
-    return true;
-#else
-    return false;
-#endif
-}
 
 namespace {
 
@@ -53,21 +38,18 @@ std::string firstError(const core::Findings& f) {
 }  // namespace
 
 bool compileSmaf(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why) {
-#ifdef EDIFON_PLAYER_SMAF
     core::Findings f;
-    std::vector<std::uint8_t> out = core::exportSmaf(withoutSilenced(played), core::SmafExportOptions(), &f, nullptr);
+    // with the voices the saved file gets, or an MA-2 tune would play as MIDI and sound unlike its file
+    const DefaultVoices defaults = defaultVoiceSet(played.target);
+    core::SmafExportOptions options;
+    options.defaultVoices = defaults.get();
+    std::vector<std::uint8_t> out = core::exportSmaf(withoutSilenced(played), options, &f, nullptr);
     if (f.hasErrors() || out.empty()) {
         if (why != nullptr) *why = firstError(f);
         return false;
     }
     bytes->swap(out);
     return true;
-#else
-    (void)played;
-    (void)bytes;
-    if (why != nullptr) *why = "this build has no SMAF exporter";
-    return false;
-#endif
 }
 
 bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why) {
@@ -82,21 +64,17 @@ bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, s
 }
 
 bool savedSize(const core::Song& song, std::size_t* bytes, std::string* why) {
-#ifdef EDIFON_PLAYER_SMAF
     core::Findings f;
-    const std::vector<std::uint8_t> out = core::exportSmaf(song, core::SmafExportOptions(), &f, nullptr);
+    const DefaultVoices defaults = defaultVoiceSet(song.target);
+    core::SmafExportOptions options;
+    options.defaultVoices = defaults.get();
+    const std::vector<std::uint8_t> out = core::exportSmaf(song, options, &f, nullptr);
     if (f.hasErrors() || out.empty()) {
         if (why != nullptr) *why = firstError(f);
         return false;
     }
     if (bytes != nullptr) *bytes = out.size();
     return true;
-#else
-    (void)song;
-    (void)bytes;
-    if (why != nullptr) *why = "this build has no SMAF exporter";
-    return false;
-#endif
 }
 
 }  // namespace edifon::app

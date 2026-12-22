@@ -1,6 +1,6 @@
 // What the player hands an engine: the song as it should sound, compiled into a file the engine takes.
 //
-// The tune is compiled to SMAF with core::exportSmaf when this build has the SMAF exporter, so that it sounds with
+// The tune is compiled to SMAF with core::exportSmaf, with the default voices a saved file gets, so that it sounds with
 // its own voices, sample channels and speech, exactly as the saved file will; when the exporter reports an error
 // (or the engine refuses its file) it falls back to a Standard MIDI File (core::exportSmf), which the engine's own
 // SMF player plays with the chip's preset voices, and says why. Everything that depends on the format is behind
@@ -27,10 +27,6 @@ struct PlaybackProgram {
     std::string fallback;       // MIDI although SMAF was wanted: why (the exporter's first error); empty otherwise
 };
 
-// Whether this build has the SMAF exporter (core/convert/smaf_export.h, found with __has_include in
-// player_smaf.cpp). After the header first appears, an existing build tree must compile player_smaf.cpp again
-// (ninja does not know it depends on a header that did not exist): touch it, or build afresh.
-bool haveSmafExporter();
 // A phrase song (Target::phrase) as played, as a SMAF Phrase file; false with the exporter's first error.
 bool compilePhrase(const core::Song& played, std::vector<std::uint8_t>* bytes, std::string* why);
 // The played song (silenced channels are left out) as SMAF bytes; false with the exporter's first error.

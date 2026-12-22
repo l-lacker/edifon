@@ -762,6 +762,7 @@ TEST_CASE("round trip: every legal voice encodes and decodes to itself") {
             Findings f;
             REQUIRE(decodeVoiceMessage(ByteSpan(m), &back, &f));
             back.name = v.name;
+            if (c.chip == Chip::MA2) back.fm.drumKey = v.fm.drumKey;  // the notes of a file play it, no message holds it
             const int chipNumber = (int)c.chip, kindNumber = (int)c.kind;
             CAPTURE(chipNumber);
             CAPTURE(kindNumber);

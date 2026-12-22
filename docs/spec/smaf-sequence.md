@@ -330,7 +330,9 @@ the four zero bytes are read as the end mark.
 
 These write the frequency registers of a voice directly ("direct pitch bend" in MW; the MA-2 tool's "SysEx Pitch Bend
 MSB/LSB", read GL LSC-MA7-UM100.txt L511-528). A `Bc` and a `Cc` message for the same channel at the same time are
-merged; with the key-on bit clear the note is keyed off. Corpus (measured): `43 03 90` 9,279 messages, `43 03 91` 302
+merged; with the key-on bit clear the note is keyed off. Layout of `hh`: bit 5 key on, bits 4-2 block, bits 1-0
+F-number high. The frequency is F-number x 2^block x 0.04738 Hz (measured EMU5, close to 49,716 Hz / 2^20), so that
+A in block 4 is 580: Yamaha's files write A2 as 580 in block 2 and G2 as 516. Corpus (measured): `43 03 90` 9,279 messages, `43 03 91` 302
 (not handled by MW; meaning unknown), `43 01 80` 22 (MA-1 files; not handled by MW). PD `channels.md` describes how
 such writes sound without notes.
 

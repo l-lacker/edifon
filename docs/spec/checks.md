@@ -22,6 +22,7 @@ chips play on; there a Warning below is an Error.
 | check.timing.long_note | Error | a note longer than 16511 timebase units (MA-2) | Gl100_e p.11 | none |
 | check.timing.off_grid | Advice | times not on the timebase grid are rounded; says by how much at most | Gl121 p.4, GL3 p.6 | none |
 | check.polyphony.fm / pcm / stream / hv / total / four_op / operators | Warning (strict: Error) | notes sounding at once against the mode's limits; a note that ends where another starts does not count; MA-2 counts operators (2 or 4 per note, 32 in all) and 4 operator notes (8) | GL3 p.6, UM5 p.7, GL5 p.7, UM7 p.8, Gl100_e p.4, um132_e p.56 | cut the earliest notes still sounding off where the overflow begins, one pass over the song; no fix when too many notes begin at one instant |
+| check.polyphony.channel | Warning | MA-2, a tune opened from an MA-2 file: notes that start together on a channel, which plays one at a time (conversion.md 2.3a); a new file spreads them by itself | read MW `Search_OffList2` | |
 | check.voices.count | Error (MA-7: Warning) | more than 128 voices in the song; a drum kit counts one voice per key | UM5 p.47, UM7 p.46, GL-L p.25 | none |
 | check.voices.change_while_sounding | Error (MA-7: Warning) | a voice change while a note of the channel sounds | UM5 p.89, UM-L p.78, Gl100_e p.5 | none |
 | check.voices.change_ignored | Warning | MA-1 keeps only the first voice of a channel | Gl121 p.5 | none |

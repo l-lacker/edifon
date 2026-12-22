@@ -2,7 +2,7 @@
 <!-- edifon-cli: runs as the user who started it (no elevation, no file and registry virtualisation) and says which
      Windows it knows. trustInfo uses the asm.v2 namespace, which Windows XP SP2 and later accept. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="Edifon.Cli" version="0.2.0.0" processorArchitecture="x86"/>
+  <assemblyIdentity type="win32" name="Edifon.Cli" version="0.3.0.0" processorArchitecture="x86"/>
   <description>Edifon command line</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>

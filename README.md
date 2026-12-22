@@ -157,7 +157,7 @@ MinGW toolchain, is in [docs/dev/building.md](docs/dev/building.md). The rules t
 
 ## State of the project
 
-This is version 0.2.0, the third public one; [CHANGELOG.md](CHANGELOG.md) says what is new. Everything described above is built and covered by more than a thousand
+This is version 0.3.0, the fourth public one; [CHANGELOG.md](CHANGELOG.md) says what is new. Everything described above is built and covered by more than a thousand
 tests. What is still open:
 
 - Edifon has not yet been run on a real Windows XP or Windows 7. The XP build is checked only by a static audit of

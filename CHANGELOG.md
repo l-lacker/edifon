@@ -2,7 +2,7 @@
 
 English | [Русский](CHANGELOG.ru.md)
 
-## Unreleased
+## 0.3.0
 
 ### Plain MIDI
 

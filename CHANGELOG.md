@@ -2,6 +2,32 @@
 
 English | [Русский](CHANGELOG.ru.md)
 
+## Unreleased
+
+### Plain MIDI
+
+- A new kind of tune: MIDI, for any player. It has the instruments of General MIDI, GS, XG or GM2, and no chip's limits.
+  New tunes and opened MIDI files are of this kind; what only a phone needs is hidden for them. The chip button turns a
+  MIDI tune into a ringtone and back.
+- MIDI tunes play with FluidSynth and the sound bank GeneralUser GS, both part of Edifon; Yamaha's engines are not needed.
+  Settings, Sound has the bank (any .sf2, .sf3 or .dls), the volume, the reverb (off at first) and the chorus. What would
+  clip is held back by a limiter. Starting in the middle sounds as the tune does there, with held notes.
+- An Instrument window with the 128 instruments, the variations of the sound bank and the drum kits, to hear and to give.
+- A MIDI file opened and saved keeps the messages Edifon has no control for: system exclusive, NRPN, key pressure, words,
+  markers and ports. A .rmi file with its own instruments plays with them and keeps them.
+- A ringtone whose Yamaha engine is missing plays with General MIDI instruments, and Edifon says so.
+
+### Ringtones of other phones
+
+- MLD (i-mode), PMD (au, tu-ka and others), iMelody, RTTTL and XMF open as MIDI tunes, in the program, in the browser, in
+  Convert many files and on the command line (`edifon-cli to-midi`).
+
+### Also
+
+- `edifon-cli render` and `play` take `--engine synth`, `--soundfont`, `--reverb`, `--chorus` and `--gain`.
+- `edifon-cli smaf-to-midi` writes General MIDI instruments instead of the chip's bank numbers.
+- Projects have format 1.4. An older Edifon does not know MIDI tunes.
+
 ## 0.2.0
 
 ### No hangs, no crash

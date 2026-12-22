@@ -16,7 +16,8 @@ The emulators are Yamaha's own code from 2003 to 2007. They keep their state in 
 one reproduces the reference output sample for sample, and a damaged file can send them through a stray pointer.
 A host process per player gives each of them a fresh machine, lets several run at once (playback, note audition,
 an export in the background, a render of the overview) and turns a crash into "the engine restarted" instead of a
-lost project. What the DLLs offer and how they are driven is in [spec/engine-dll-api.md](spec/engine-dll-api.md).
+lost project. MIDI tunes are played by FluidSynth, which has none of these troubles, in the program itself; see
+[dev/soundfont-player.md](dev/soundfont-player.md). What the DLLs offer and how they are driven is in [spec/engine-dll-api.md](spec/engine-dll-api.md).
 
 A host renders in blocks of 480 frames (10 ms at 48 kHz), the emulator's own unit. It writes the sound into a ring
 buffer in shared memory, with one status record per block: lamp, motor, still playing, position, peak levels. The
@@ -47,7 +48,8 @@ back to where the song was.
    data to voices and back, waves, HV scripts, graphics, contents information.
 3. **Song** (`core/model`): what the user edits, independent of any one file format.
 
-Import builds a Song from a SMAF or a Standard MIDI File. Export compiles a Song into a SMAF for a target chip, or
+Import builds a Song from a SMAF, a Standard MIDI File or a ringtone of another phone (`core/foreign`,
+[spec/foreign-formats.md](spec/foreign-formats.md)). Export compiles a Song into a SMAF for a target chip, or
 into a MIDI file. A Song that came from a SMAF keeps the original chunk tree; saving it for the same chip re-encodes
 only the parts that were edited, so opening a file, changing its title and saving it changes nothing else.
 
@@ -62,7 +64,9 @@ only the parts that were edited, so opening a file, changing its title and savin
   file is one pattern as long as the tune.
 - **Voices** (FM, wavetable, AL, drum sets), **samples**, **stream waves**, **HV scripts**, **pictures and text**,
   **contents information**, markers (start, stop, loop, phrases).
-- The **target**: chip generation and the choices that go with it (FM mode, timebase, edition).
+- The **target**: chip generation and the choices that go with it (FM mode, timebase, edition), or none: a MIDI tune
+  (`Target::midi()`, `Chip::Midi`), which has General MIDI's instruments, no limits, and is written as a MIDI file
+  without loss. `core::fitSong` turns one kind into the other.
 
 A Song is a value. An edit makes a new Song that shares everything it did not touch with the old one. Undo is a
 list of Songs.
@@ -78,7 +82,9 @@ feeds the meters in the toolbar, the Problems window and the command line.
 
 - `engine::Core`: loads a DLL pair, checks it against the manifest, boots it, loads a SMAF or MIDI file from memory,
   plays, seeks, takes live MIDI, renders blocks. Used inside `edifon-engine.exe`, one per process.
-- `engine::Client`: starts a host process and talks to it: two anonymous pipes for commands and replies, a ring of
+- `engine::SynthCore`: the same operations with FluidSynth and a sound bank, for MIDI tunes. `engine::LocalHost` runs it
+  on a thread of the program.
+- `engine::Client`: starts a host process, or a LocalHost for a MIDI tune, and talks to it: two anonymous pipes for commands and replies, a ring of
   64 blocks in shared memory for sound and status, the file to load in a shared memory block of its own. The audio
   thread reads the ring without locks; a host that ends or stops answering is noticed and can be started again.
 - The protocol is versioned; client and host of different versions refuse each other.
@@ -98,4 +104,5 @@ which only copies from the rings. Jobs run on worker threads and hand results to
 
 ## Third-party code
 
-Dear ImGui, miniaudio, stb and doctest, vendored in `third_party`. Yamaha's DLLs are not in the repository.
+Dear ImGui, miniaudio, FluidSynth with gcem, minimp3 and stb_vorbis, stb and doctest, vendored in `third_party`; the
+sound bank GeneralUser GS in `soundfonts`. Yamaha's DLLs are not in the repository.

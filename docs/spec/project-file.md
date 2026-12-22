@@ -13,7 +13,7 @@ All numbers are little-endian. The checksum covers every byte before it.
 | --- | --- | --- |
 | 0 | 6 | the ASCII bytes "EDIFON" |
 | 6 | 2 | format major version (now 1) |
-| 8 | 2 | format minor version (now 3; 1.1 added the graphics track, 1.2 target.phrase, 1.3 samples, scripts and voices) |
+| 8 | 2 | format minor version (now 4; 1.1 added the graphics track, 1.2 target.phrase, 1.3 samples, scripts and voices, 1.4 MIDI tunes) |
 | 10 | 4 | J: length of the JSON part in bytes |
 | 14 | 4 | N: number of binary pieces |
 | 18 | J | the JSON part: UTF-8, one object, written compact with a stable key order |
@@ -36,7 +36,7 @@ by saveProject, so that opening and saving a newer file with an older program do
 
 Keys, all optional on load (a missing key means the default of the model):
 
-- target: chip (1, 2, 3, 5, 7), fmMode, timebaseMs, compress, and since 1.2 phrase (1 or 2 for a SMAF Phrase song,
+- target: chip (1, 2, 3, 5, 7, and since 1.4 also 0, a MIDI tune, whose fmMode is the number of further ports), fmMode, timebaseMs, compress, and since 1.2 phrase (1 or 2 for a SMAF Phrase song,
   written only when not 0; a 1.0 or 1.1 reader keeps it as an unknown key of "target").
 - time: tempos, a list of [tick, microsPerQuarter]; meters, a list of [tick, numerator, denominator].
 - info: the twelve text fields of Info (title, artist, composer, lyricist, arranger, copyright, genre, vendor, carrier,
@@ -45,6 +45,9 @@ Keys, all optional on load (a missing key means the default of the model):
   "F# pentatonic major" (absent when none is set; flats such as "Bb minor" are read too). The key only helps drawing
   notes in the piano roll; no ringtone has it.
 - masterVolume.
+- midiSystem (since 1.4, only when not 0): what a MIDI tune asks the synthesizer for: 1 General MIDI, 2 GS, 3 XG, 4 General MIDI 2.
+- soundBank (since 1.4): the name of the piece with the instruments that came with a MIDI tune (an SF2 or DLS bank, "soundbank"),
+  absent when it brought none.
 - channels: a list of objects with name, color (0xAARRGGBB as a number), role (0 melody, 1 drums, 2 audio, 3 speech),
   voice, volume, pan, expression, bendRange, lamp, motor, followsKey, muted, solo, and drumLines when there are any
   (the keys of the drum lines added in the rack, in the order they were added; Edifon 0.x wrote the same key through

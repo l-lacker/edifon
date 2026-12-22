@@ -24,6 +24,9 @@ hand, previews files with seek, volume, key and speed, plays recorded sounds, sp
 position, levels, lamp, motor and the size of the file, and has a metronome. `edifon-cli render` and the Export
 dialog write WAV.
 
+MIDI tunes play with FluidSynth and a sound bank (`docs/dev/soundfont-player.md`), without Yamaha's engines, and a
+ringtone whose engine is missing plays that way too. Levels were compared with the fluidsynth program, not by ear.
+
 Open: keys played by hand on an MA-7 tune use MA-5 voices (the MA-7's live interface could not be driven); a seek
 into the middle drops notes that began earlier; phrases play on the MA-5 engine only.
 
@@ -70,8 +73,12 @@ Done. MIDI to SMAF and SMAF to MIDI for every chip, compared with Yamaha's own c
 (`docs/spec/conversion.md` section 7), loudness, cutting and fading, speed, transposing and tidying for the open
 tune and for many files at once, with recipes, in the window and on the command line.
 
-Other ringtone formats (i-melody MLD, PMD and the rest that PsmPlayer read) are named when met and not read or
-written. This is a decision, not an oversight: Edifon is a workshop for SMAF.
+The ringtones of other phones (MLD, PMD, iMelody, RTTTL, XMF) are read as MIDI tunes (`docs/spec/foreign-formats.md`)
+and not written.
+
+Open: those readers were tested on files made by the tests, not on files of real phones; recorded sounds in them are left
+out; the base key of PMD's drums is a guess from the notes. Feelsound (DXM), MFM and a few others are named and not read:
+nobody has published how they are built.
 
 ## 7. Multimedia
 

@@ -132,6 +132,10 @@ speech/look-silver.txt : --size 1280x800 --demo --theme silver ; EDIFON_SPEECH_D
 speech/look-scale15.txt : --size 1600x1000 --scale 1.5 --demo ; EDIFON_SPEECH_DEMO=1
 speech/* : --size 1280x800 --demo ; EDIFON_SPEECH_DEMO=1
 
+stats/empty.txt : --size 1280x800 --new --windows stats
+stats/red.txt : --size 1280x800 --demo --windows stats ; EDIFON_PROBLEMS_DEMO=errors
+stats/* : --size 1280x800 --demo --windows stats
+
 tunetools/cutfade-change.txt : --size 1280x800 --demo ; EDIFON_TUNETOOLS_DEMO=1
 tunetools/look.txt : --size 1280x800 --demo --theme silver
 tunetools/look-scale15.txt : --size 1280x800 --demo --theme silver --scale 1.5

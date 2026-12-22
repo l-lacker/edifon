@@ -25,6 +25,7 @@ struct Settings {
     int maxNotes = 0;
     int maxKilobytes = 0;
     bool cutToSize = false;
+    bool twoOperators = true;
     // loudness: by decibels, or to a level of the master volume (of the channel volumes on an MA-2)
     bool absolute = false;
     double db = 0.0;

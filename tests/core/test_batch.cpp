@@ -3,6 +3,7 @@
 #include <map>
 
 #include "core/batch.h"
+#include "core/target.h"
 #include "core/check/check.h"
 #include "core/convert/smf_export.h"
 #include "core/model/edit.h"
@@ -446,7 +447,8 @@ TEST_CASE("batch: a fit that optimises lists what it left out") {
     for (const Change& c : rep.files[0].changes) thinned = thinned || c.code.compare(0, 18, "optimize.controls.") == 0;
     CHECK(thinned);
     const Song out = loadProject(ByteSpan(disk.files["out/a.edifon"]));
-    CHECK(polyphonyOf(out).total <= 24);
+    CHECK(out.target.fmMode == 1);  // the mode of 32 FM notes: the one of 16 would lose too many
+    CHECK(polyphonyOf(out).total <= limitsOf(out.target).fmVoices + limitsOf(out.target).pcmVoices);
 }
 
 TEST_CASE("batch: the loudness carrier is the one of the chip the file is fitted to") {

@@ -164,6 +164,7 @@ int runOptimize(const std::vector<std::string>& args) {
             else chip = false;
         } else if (a == "--mode" && more) {
             const std::string m = args[++i];
+            options.twoOperators = false;  // the mode is the one asked for
             if (m == "fm16") target.fmMode = 0;
             else if (m == "fm32") target.fmMode = 1;
             else if (m == "all64") target.fmMode = 2;

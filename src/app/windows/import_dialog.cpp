@@ -307,7 +307,7 @@ void midiImportDialog(App& app) {
     hint(TR("Brings a heavy tune under the chip's limits: keeps the melody, the bass and the beat, and leaves out what is hardly heard. Off: only what the chip cannot play is changed"));
     const bool first = g.working && g.fitted.patterns.empty();
     if (g.working) std::snprintf(text, sizeof text, "%s", TR("Working it out..."));
-    else std::snprintf(text, sizeof text, g.report.empty() ? TR("The tune plays on %s as it is.") : TR("So that the tune plays on %s:"), fit::targetName(g.target).c_str());
+    else std::snprintf(text, sizeof text, g.report.empty() ? TR("The tune plays on %s as it is.") : TR("So that the tune plays on %s:"), fit::targetName(g.optimize && !g.working ? g.fitted.target : g.target).c_str());
     chips::wrappedDim(text);
     if (g.optimize && !first && g.after.notes > 0) {
         std::string size;

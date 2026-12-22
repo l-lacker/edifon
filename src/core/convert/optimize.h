@@ -3,13 +3,14 @@
 //
 // PsmPlayer 5.5 did this for the handsets of its time with a page of options per target (docs/research/psmplay.md 5.3
 // and 6.3): it cut the rest at the start, kept the higher notes of a chord, dropped controllers and bends finer than the
-// chip or the ear needs, and warned when the file was over its size. Here the same aims are met by measuring: a step
+// chip or the ear needs, and cut the tune off where the file reached its size. Here the same aims are met by measuring: a step
 // goes further only while the tune is still over a limit, and every alteration is listed as a Change like the fit's.
 //
 //   1. rests       whole bars without a note before the first one and after the last one go
 //   2. overlaps    a note that starts while its own key still sounds on the channel ends the earlier one (the chips tie
 //                  such notes into one)
-//   3. fit         fitSong with KeepMelody: the melody, the bass and the beat stay when notes must go
+//   3. fit         fitSong with KeepMelody: the melody, the bass and the beat stay when notes must go. On MA-3 and MA-5
+//                  in the mode of 32 notes of 2 operators when the mode of 16 would lose too many
 //   4. voices      more voices than a file of the chip defines (MA-2: 16): the least used play the nearest one of the
 //                  same family instead
 //   5. controllers points that repeat a value, that nothing sounds under, or that differ from the last kept one by less
@@ -32,6 +33,8 @@ struct OptimizeOptions {
     bool overlaps = true;
     bool voices = true;
     bool controls = true;
+    // MA-3 and MA-5 in the mode of 16 FM notes: take the mode of 32 notes of 2 operators when that saves much of the tune.
+    bool twoOperators = true;
     // The most bytes the file may have; 0 = the chip's own limit where it has one. Needs fileBytes.
     long long maxBytes = 0;
     bool cutToSize = false;  // cut the tune at a bar line when nothing else brings it under maxBytes

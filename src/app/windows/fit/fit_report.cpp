@@ -23,6 +23,7 @@ const Kind kKinds[] = {
     {"channels", "Channels"},
     {"roles", "Kinds of channel"},
     {"keys", "Notes out of range"},
+    {"pedal", "The pedal"},
     {"lengths", "Notes too long"},
     {"voices", "Voices"},
     {"polyphony", "Too many notes at once"},

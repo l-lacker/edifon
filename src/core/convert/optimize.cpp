@@ -99,6 +99,42 @@ void overlaps(Song& song, std::vector<Change>* changes) {
     }
 }
 
+// --- 3. the mode --------------------------------------------------------------------------------------------------
+
+// What the polyphony step of a fit cost: a note that went counts whole, one that was cut short half.
+double notesLost(const std::vector<Change>& changes) {
+    double lost = 0.0;
+    for (const Change& c : changes)
+        if (c.code == "fit.polyphony.over" && c.args.size() > 2) lost += 0.5 * std::atof(c.args[1].c_str()) + std::atof(c.args[2].c_str());
+    return lost;
+}
+
+long long changesOf(const std::vector<Change>& changes, const char* code) {
+    return (long long)std::count_if(changes.begin(), changes.end(), [code](const Change& c) { return c.code == code; });
+}
+
+const double kMostLost = 0.08;  // of the notes, before the simpler voices are the smaller loss
+
+// The fit for the target, or for its mode of 32 FM notes of 2 operators when the one of 16 loses much more of the tune:
+// PsmPlayer 5.5 writes every tune for a phone of 40 notes in that mode. A tune with 4 operator voices of its own stays.
+FitResult fitInTheBetterMode(const Song& song, const Target& target, const OptimizeOptions& options) {
+    FitResult plain = fitSong(song, target, options.fit);
+    if (!options.twoOperators || (target.chip != Chip::MA3 && target.chip != Chip::MA5) || target.fmMode != 0) return plain;
+    long long notes = 0;
+    for (const FlatChannel& f : flatten(song)) notes += (long long)f.notes.size();
+    const double lost = notesLost(plain.changes);
+    if (lost < kMostLost * (double)notes || (options.cancelled && options.cancelled())) return plain;
+    Target other = target;
+    other.fmMode = 1;
+    FitResult two = fitSong(song, other, options.fit);
+    if (notesLost(two.changes) * 2.0 > lost || changesOf(two.changes, "fit.voices.song_voice") > changesOf(plain.changes, "fit.voices.song_voice")) return plain;
+    addChange(&two.changes, "optimize.target.two_operators",
+              "{0} now plays 32 FM notes of 2 operators instead of 16 of 2 or 4: with 16, about {1} {1#note|notes} would have been removed or cut short. The voices are simpler, and none of the tune's own needs 4 operators.",
+              {chipName(target.chip), num((long long)(lost + 0.5))}, -1, -1, 1, -1);
+    std::rotate(two.changes.begin(), two.changes.end() - 1, two.changes.end());
+    return two;
+}
+
 // --- 4. voices ----------------------------------------------------------------------------------------------------
 
 // Drums that can stand in for one another, best first inside a row (General MIDI percussion keys).
@@ -441,7 +477,7 @@ OptimizeResult optimizeSong(const Song& input, const Target& target, const Optim
     if (options.rests) rests(song, &r.changes);
     if (options.overlaps) overlaps(song, &r.changes);
     {
-        FitResult f = fitSong(song, target, options.fit);
+        FitResult f = fitInTheBetterMode(song, target, options);
         song = std::move(f.song);
         r.changes.insert(r.changes.end(), f.changes.begin(), f.changes.end());
     }

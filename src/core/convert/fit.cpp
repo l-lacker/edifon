@@ -475,6 +475,44 @@ void lengths(Song& song, FitContext& ctx) {
     }
 }
 
+// Where the chip has no pedal (Hold), the notes themselves last until it goes up, or until their key is struck again.
+// Decided in each pattern by its own lane; no note goes past the end of its pattern.
+void pedal(Song& song, FitContext& ctx) {
+    if (controlKept(ctx.limits.chip, kControlHold)) return;
+    for (int ch = 0; ch < channelSlots(song); ch++) {
+        if (song.channels[(size_t)ch].role != ChannelRole::Melody) continue;
+        long long longer = 0;
+        Tick first = -1;
+        editParts(song, ch, [&](Part& part, int pattern) {
+            const ControlLane* lane = part.lane(kControlHold);
+            if (lane == nullptr || lane->points.empty()) return false;
+            const std::vector<ControlPoint>& points = lane->points;
+            const Tick last = patternLength(song, pattern);
+            Tick next[128];
+            std::fill(next, next + 128, last);
+            bool changed = false;
+            for (size_t i = part.notes.size(); i-- > 0;) {
+                Note& n = part.notes[i];
+                const Tick again = next[n.key & 127];
+                if (n.start < again) next[n.key & 127] = n.start;
+                // the pedal as the key goes up: the last point before that
+                auto p = std::lower_bound(points.begin(), points.end(), n.end(), [](const ControlPoint& c, Tick t) { return c.tick < t; });
+                if (p == points.begin() || (p - 1)->value < 64) continue;
+                while (p != points.end() && p->value >= 64) ++p;
+                const Tick end = std::min(again, p == points.end() ? last : p->tick);
+                if (end <= n.end()) continue;
+                n.length = end - n.start;
+                longer++;
+                if (first < 0 || n.start < first) first = n.start;
+                changed = true;
+            }
+            return changed;
+        });
+        if (longer > 0)
+            add(ctx, "fit.pedal.longer", "{0} {0#note|notes} of channel {1} now {0#lasts|last} until the pedal goes up: {2} has no pedal of its own.", {num(longer), num(ch + 1), chipOnly(ctx.limits)}, ch, first, longer, -1);
+    }
+}
+
 // --- 6. voices --------------------------------------------------------------------------------------------------
 
 namespace {
@@ -809,8 +847,10 @@ void polyphony(Song& song, FitContext& ctx) {
                 }
                 if (better) victim = a;
             }
-            // a melody note cut to less than 40 ms would be a click
-            if (all[victim]->start >= t || (keepMelody && startUs[i] - startUs[victim] < 40000)) dropped[victim] = 1;
+            // a melody note cut to less than 40 ms would be a click, and of a long note less than a sixteenth is a blip
+            const bool sliver = keepMelody && song.channels[(size_t)all[victim]->channel].role != ChannelRole::Drums && startUs[i] - startUs[victim] < 125000 &&
+                                t - all[victim]->start < kTicksPerQuarter / 4 && (t - all[victim]->start) * 4 < all[victim]->end - all[victim]->start;
+            if (all[victim]->start >= t || (keepMelody && startUs[i] - startUs[victim] < 40000) || sliver) dropped[victim] = 1;
             else {
                 end[victim] = t;
                 shortened[victim] = 1;
@@ -1089,7 +1129,10 @@ FitResult fitSong(const Song& song, const Target& target, const FitOptions& opti
     if (options.channels) fitstep::channels(r.song, ctx);
     if (options.roles) fitstep::roles(r.song, ctx);
     if (options.keys) fitstep::keys(r.song, ctx);
-    if (options.lengths) fitstep::lengths(r.song, ctx);
+    if (options.lengths) {
+        fitstep::pedal(r.song, ctx);
+        fitstep::lengths(r.song, ctx);
+    }
     if (options.voices) fitstep::voices(r.song, ctx);
     if (options.polyphony) fitstep::polyphony(r.song, ctx);
     if (options.stream) fitstep::stream(r.song, ctx);

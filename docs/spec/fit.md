@@ -107,7 +107,15 @@ Policies (`FitOptions::polyphonyPolicy`):
 | ThinChannels | a note of the least important channel, the oldest of that channel. Most important is the melody channel: a melody channel with at least 8 notes, at least four in five of them sounding alone in their channel, whose average key is the highest. The others rank by the sum of their notes' velocities (their number of notes times their average velocity); the lower channel number wins a tie | |
 | KeepMelody | the note missed least: the highest and the lowest note of what sounds and the drums stay, doubled notes and the inner notes of chords go first, a note in its release before one that starts. What the optimiser uses (section 7) | |
 
+With KeepMelody a note cut before 40 ms goes altogether, and so does one cut before a sixteenth (125 ms at most) that
+would have lasted more than four times as long: what is left of it is heard as a blip. On the test tune of section 7
+that took the blips from 21 to 7 on MA-2 and cost 14 notes of 1,437 (measured).
+
 `FitOptions::maxNotes` sets a total below the chip's own.
+
+A chip without Hold (MA-1, MA-2; `controlKept`) gets the pedal in the notes: before the notes are counted, one whose key
+goes up while the pedal is down lasts until the pedal goes up, its key is struck again or its pattern ends
+(`fit.pedal.longer`). A pedal that goes down in the tick the key goes up does not hold the note.
 
 ## 5. Velocity curves
 
@@ -139,14 +147,14 @@ round trip is not exact in whole numbers (64 becomes 90 and comes back as 64, bu
 
 The fit makes a tune legal; optimising makes a heavy one play well: a MIDI file written for a synthesizer of 64
 voices has chords, doubled parts and thousands of controller points that a phone reads late or drops. PsmPlayer did
-this with options for each chip (docs/research/psmplay.md 5.3 and 6.3); here every step measures the tune and goes only
+this with options for each chip (docs/research/psmplay.md 5.3 and 6.7); here every step measures the tune and goes only
 as far as a limit asks. The steps, each listed as a Change:
 
 | # | Step | What it does |
 |---|---|---|
 | 1 | rests | whole bars without a note before the first and after the last note go; not in a tune with patterns placed by hand, with pictures or words, or with a start marker |
 | 2 | overlaps | a note that starts while its own key still sounds ends the earlier one, which the chip would tie (`check.timing`) |
-| 3 | fit | sections 2 to 5 with KeepMelody |
+| 3 | fit | sections 2 to 5 with KeepMelody. On MA-3 and MA-5 in FM16, when the notes removed and half of those shortened are 8 % of the tune or more, and FM32 loses less than half of that and none of the song's own voices: in FM32 (`OptimizeOptions::twoOperators`) |
 | 4 | voices | MA-2: beyond 16 voices the least used play the nearest one of the same family |
 | 5 | controls | points that repeat a value, sound under no note (300 ms of release counted in) or are a step below the table go. A second of the tune over the chip's peak density takes coarser steps by itself; the average density and the size of the file raise the step everywhere |
 | 6 | size | notes doubled by another channel with the same voice go, then, if asked, the tune is cut at a bar line found by halving |
@@ -164,4 +172,5 @@ A point goes when it differs from the last one kept by less than this, or comes 
 
 Measured on a synthetic heavy file (11 channels, 2,376 notes, 18,430 control points, 68 notes at once, 1,192 bytes
 a second): MA-3 1,809 notes, 2,310 points, 19 at once, 324 bytes a second, 19 KB; MA-2 1,737 notes, 2,139 points, 16
-at once, 37 KB. No check has an error or a warning afterwards. Eight and a half minutes of it (22,275 notes) take 0.4 s.
+at once, 37 KB. No check has an error or a warning afterwards. The table compares PsmPlayer 5.5
+with Edifon on a second file (docs/research/psmplay.md 6.8). Eight and a half minutes of it (22,275 notes) take 0.4 s.

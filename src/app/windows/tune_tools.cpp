@@ -303,6 +303,12 @@ void optimizePage(const core::Song&) {
         hint(TR("Optimise the tune for this chip. The tune is then written for it"));
     }
     if (core::modeCount(s.target.chip) > 1) chips::modeChoice(&s.target, ImGui::CalcTextSize(TR("Mode")).x + px(10.0f));
+    if (s.target.chip == core::Chip::MA3 || s.target.chip == core::Chip::MA5) {
+        ImGui::BeginDisabled(s.target.fmMode != 0);
+        ImGui::Checkbox(TR("Simpler voices when too many notes would go"), &s.twoOperators);
+        ImGui::EndDisabled();
+        hint(TR("Takes the chip's mode of 32 notes of 2 operators when the mode of 16 notes would lose much of the tune"));
+    }
     ImGui::Dummy(ImVec2(0, px(2.0f)));
     const int most = std::max(1, chips::notesAtOnce(core::limitsOf(s.target)));
     float notes = (float)(s.maxNotes > 0 ? s.maxNotes : most), size = (float)s.maxKilobytes;
@@ -319,6 +325,18 @@ void optimizePage(const core::Song&) {
     ImGui::SameLine(0, px(6.0f));
     if (lcdDrag("##maxsize", &size, 0.0f, 4096.0f, 0.25f, s.maxKilobytes > 0 ? "%.0f" : TR("any"), 56.0f, TR("KB"))) s.maxKilobytes = (int)(size + 0.5f);
     hint(TR("The biggest file the phone takes, in kilobytes; 0 is any size. Drag, or double-click to type"));
+    ImGui::SameLine(0, px(4.0f));
+    if (ImGui::Button(TR("Phones"))) ImGui::OpenPopup("##phones");
+    hint(TR("The biggest ringtones the phones of the time took"));
+    if (ImGui::BeginPopup("##phones")) {
+        // what PsmPlayer 5.5 starts with, rounded down (docs/research/psmplay.md 5.3)
+        if (ImGui::MenuItem(TR("J-SKY, 16 notes"), TR("5 KB"))) s.maxKilobytes = 5;
+        if (ImGui::MenuItem(TR("MA-3, 40 notes"), TR("11 KB"))) s.maxKilobytes = 11;
+        if (ImGui::MenuItem(TR("EZweb, 16 notes"), TR("20 KB"))) s.maxKilobytes = 20;
+        ImGui::Separator();
+        if (ImGui::MenuItem(TR("Any size"))) s.maxKilobytes = 0;
+        ImGui::EndPopup();
+    }
     ImGui::SameLine(0, px(10.0f));
     ImGui::BeginDisabled(s.maxKilobytes <= 0);
     ImGui::Checkbox(TR("Cut the tune to fit"), &s.cutToSize);

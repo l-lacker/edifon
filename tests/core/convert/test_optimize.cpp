@@ -198,3 +198,65 @@ TEST_CASE("optimise: a light tune is left as it is") {
     const Song empty = emptySong(Chip::MA3);
     CHECK(optimizeSong(empty, targetOf(Chip::MA2)).after.notes == 0);
 }
+
+TEST_CASE("optimise: MA-3 takes the mode of 32 notes when the mode of 16 loses much, and only then") {
+    const Song heavy = heavySong(4);
+    const OptimizeResult r = optimizeSong(heavy, targetOf(Chip::MA3));
+    CHECK(r.song.target.fmMode == 1);
+    CHECK(find(r.changes, "optimize.target.two_operators") != nullptr);
+    OptimizeOptions off;
+    off.twoOperators = false;
+    const OptimizeResult one = optimizeSong(heavy, targetOf(Chip::MA3), off);
+    CHECK(one.song.target.fmMode == 0);
+    CHECK(one.after.notes < r.after.notes);
+
+    Song light = emptySong(Chip::MA3);
+    for (int i = 0; i < 32; i++) put(light, 0, i * 240, 200, 60 + i % 12);
+    CHECK(optimizeSong(light, targetOf(Chip::MA3)).song.target.fmMode == 0);
+
+    // a phone that plays no more than 8 notes gains nothing by it
+    OptimizeOptions few;
+    few.fit.maxNotes = 8;
+    CHECK(optimizeSong(heavy, targetOf(Chip::MA3), few).song.target.fmMode == 0);
+}
+
+TEST_CASE("fit: a long note that gives way at once goes, a short one is cut") {
+    Song s = emptySong(Chip::MA3);
+    FitOptions o;
+    o.polyphonyPolicy = PolyphonyPolicy::KeepMelody;
+    o.maxNotes = 4;
+    for (int k : {60, 64, 67, 72}) put(s, 0, 0, 1920, k, k == 64 ? 40 : 100);
+    put(s, 1, 100, 480, 36, 110);
+    for (int k : {60, 64, 67, 72}) put(s, 0, 3840, 200, k, k == 64 ? 40 : 100);
+    put(s, 1, 3940, 480, 36, 110);
+    const std::vector<FlatChannel> f = flatten(fitSong(s, targetOf(Chip::MA3), o).song);
+    int first = 0, second = 0;
+    for (const Note& n : f[0].notes) {
+        if (n.start == 0) first++;
+        else second++;
+        if (n.start == 0) CHECK(n.length == 1920);
+    }
+    CHECK(first == 3);
+    CHECK(second == 4);
+}
+
+TEST_CASE("fit: on a chip without a pedal the notes last until it goes up") {
+    Song s = emptySong(Chip::MA3);
+    put(s, 0, 0, 240, 60);      // the pedal is down when its key goes up
+    put(s, 0, 480, 240, 64);
+    put(s, 0, 720, 240, 60);    // the same key again: ends the first
+    put(s, 0, 1200, 240, 67);   // the pedal is up
+    Part& p = editPart(s, 0, 0);
+    setControl(p, kControlHold, 120, 127);
+    setControl(p, kControlHold, 1100, 0);
+    setControl(p, kControlHold, 1440, 127);
+    const FitResult r = fitSong(s, targetOf(Chip::MA2));
+    std::vector<Tick> ends;
+    const std::vector<FlatChannel> flat = flatten(r.song);
+    for (const Note& n : flat[0].notes) ends.push_back(n.end());
+    CHECK(ends == std::vector<Tick>{720, 1100, 1100, 1440});
+    REQUIRE(find(r.changes, "fit.pedal.longer") != nullptr);
+    CHECK(find(r.changes, "fit.pedal.longer")->count == 3);
+    // MA-3 has the pedal
+    CHECK(find(fitSong(s, targetOf(Chip::MA3)).changes, "fit.pedal.longer") == nullptr);
+}

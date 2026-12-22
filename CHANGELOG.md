@@ -42,8 +42,12 @@ English | [Русский](CHANGELOG.ru.md)
   chords missed least, MA-2 voices beyond sixteen, controller points nobody hears and, on request, the size of the
   file. It stops as soon as a limit is met and lists what it changed. It is among the tune tools, in the Problems
   window, in the MIDI import, in the batch conversion and in `edifon-cli optimize`.
-- PsmPlayer 5.5 itself could not be found, so its code was not studied. This follows descriptions of what it did and the
-  limits of the chips.
+- PsmPlayer 5.5 was studied, its code and its files, and the two were compared on the same tunes. For an MA-2 Edifon keeps
+  1,423 of 1,648 notes of a heavy test tune in 18 KB, PsmPlayer 994 in 45 KB; for an MA-3 both keep all, in 16 and 20 KB.
+- From PsmPlayer: an MA-3 or MA-5 takes its mode of 32 notes of 2 operators by itself when the mode of 16 would lose many
+  notes (it can be turned off), and "Phones" offers the file sizes the phones of the time took.
+- A long note is no longer cut to a scrap of a tenth of a second when others need its place: it goes altogether.
+- MA-1 and MA-2 have no pedal: notes held by it are now written as long as they sounded. Before, they broke off.
 - The notes of an MA-2 file are laid out over its channels as the chip plays them. Before, one note of a chord was
   left, and velocities and pitch bends were lost.
 

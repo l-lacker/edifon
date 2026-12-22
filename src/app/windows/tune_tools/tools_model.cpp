@@ -51,7 +51,7 @@ const char* toolUndoLabel(Tool tool) {
 }
 
 bool sameSettings(const Settings& a, const Settings& b) {
-    return a.target == b.target && a.maxNotes == b.maxNotes && a.maxKilobytes == b.maxKilobytes && a.cutToSize == b.cutToSize && a.absolute == b.absolute && a.db == b.db && a.level == b.level && a.cut == b.cut && a.fromBar == b.fromBar && a.toBar == b.toBar && a.silenceMs == b.silenceMs &&
+    return a.target == b.target && a.maxNotes == b.maxNotes && a.maxKilobytes == b.maxKilobytes && a.cutToSize == b.cutToSize && a.twoOperators == b.twoOperators && a.absolute == b.absolute && a.db == b.db && a.level == b.level && a.cut == b.cut && a.fromBar == b.fromBar && a.toBar == b.toBar && a.silenceMs == b.silenceMs &&
            a.fade == b.fade && a.fadeMs == b.fadeMs && a.fadeSteps == b.fadeSteps && a.percent == b.percent && a.semitones == b.semitones &&
            a.tidy.emptyChannels == b.tidy.emptyChannels && a.tidy.redundantControls == b.tidy.redundantControls && a.tidy.duplicateVoices == b.tidy.duplicateVoices &&
            a.tidy.zeroLengthNotes == b.tidy.zeroLengthNotes;
@@ -153,6 +153,7 @@ core::OptimizeOptions optimizeOptions(const Settings& s) {
     o.fit.maxNotes = s.maxNotes;
     o.maxBytes = (long long)s.maxKilobytes * 1024;
     o.cutToSize = s.cutToSize && s.maxKilobytes > 0;
+    o.twoOperators = s.twoOperators;
     return o;
 }
 

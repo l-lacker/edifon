@@ -13,9 +13,12 @@
 
 namespace edifon::engine {
 
-enum class Chip : std::uint8_t { Ma5 = 5, Ma7 = 7 };
+// The engines: Yamaha's emulators of two chips, and the SoundFont synthesizer (synth_core.h), which is no chip but is
+// driven the same way.
+enum class Chip : std::uint8_t { Synth = 1, Ma5 = 5, Ma7 = 7 };
 
-const char* chipName(Chip chip);           // "ma5", "ma7"
+const char* chipName(Chip chip);           // "ma5", "ma7", "synth"
+const char* engineTitle(Chip chip);        // for messages: "MA-5", "MA-7", "SoundFont"
 bool chipFromName(const std::string& name, Chip* chip);
 
 constexpr unsigned kSampleRate = 48000;

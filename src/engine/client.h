@@ -1,5 +1,6 @@
-// The workstation's side of an engine host: starts edifon-engine.exe for one engine, sends it commands, and reads
-// the sound and status it writes into shared memory.
+// The workstation's side of an engine host: starts edifon-engine.exe for one of Yamaha's engines, or a thread of this
+// process for the SoundFont engine (local_host.h), sends it commands, and reads the sound and status it writes into a
+// ring of blocks.
 //
 // Threads: the commands (start, load, play, ...) belong to one thread, the interface's or a worker's. A command waits
 // for the host's answer at most its timeout; a host that does not answer in time is stopped, and the call returns
@@ -15,6 +16,7 @@
 #include "core/bytes.h"
 #include "engine/core.h"
 #include "engine/protocol.h"
+#include "engine/synth_core.h"
 
 namespace edifon::engine {
 
@@ -30,6 +32,7 @@ struct ClientOptions {
 #endif
     unsigned commandTimeoutMs = 3000;
     unsigned loadTimeoutMs = 5000;
+    SynthOptions synth;               // for Chip::Synth: the bank and the effects
 };
 
 struct HostInfo {
@@ -37,6 +40,7 @@ struct HostInfo {
     std::string folder;
     unsigned pumpRva = 0;
     std::vector<DllInfo> dlls;  // version and hash of each DLL as the host found them
+    std::string bank;           // Chip::Synth: the sound bank it plays
     bool referenceBuilds = false;  // every DLL is in the manifest
     bool killedWithUs = false;     // the host is in this process's kill-on-close job (else only its own watchdog ends it)
 };
@@ -132,6 +136,9 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// Whether an engine could be started: its DLLs (or a sound bank) are there and a host can run. *searched: where it was looked.
+bool engineAvailable(Chip chip, const SynthOptions& synth, std::string* searched = nullptr);
 
 // Plays a file "as Yamaha's libraries decide": the MA-5 engine takes it if it can, the MA-7 engine what the MA-5
 // refuses (an MA-7 file, a contents class it does not play). Either client may be null or not started.

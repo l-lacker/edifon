@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "engine/host_link.h"
+#include "engine/local_host.h"
 #include "engine/locate.h"
 #include "engine/ring.h"
 #include "platform/file.h"
@@ -19,6 +20,9 @@ struct Client::Impl {
     ClientOptions options;
     std::string lastError;
     HostLink link;
+    // the SoundFont engine in place of a host process: a thread of this one, and the ring in memory of our own
+    std::unique_ptr<LocalHost> local;
+    std::vector<std::uint64_t> localMemory;
     Ring ring;
     std::uint32_t seq = 0;
     std::uint16_t lastFlush = 0;
@@ -51,13 +55,27 @@ struct Client::Impl {
     void closeAll() {
         ring = Ring();
         link.close();
+        local.reset();
         started = false;
+    }
+
+    // ---- whichever host it is ----
+    void* memory() const { return local ? (void*)localMemory.data() : link.memory(); }
+    bool running() { return local ? local->running() : link.isRunning(); }
+    void wake() {
+        if (local) local->wake();
+        else link.wake();
+    }
+    void waitSound(unsigned ms) {
+        if (local) local->waitSound(ms);
+        else link.waitSound(ms);
     }
 
     void markDead(const std::string& why) {
         if (!dead) lastError = why;
         dead = true;
-        if (link.started() && link.isRunning()) link.kill(1);
+        if (local) local->close();
+        else if (link.started() && link.isRunning()) link.kill(1);
     }
 
     int request(Request& q, Reply* out, unsigned timeoutMs);
@@ -83,6 +101,13 @@ int Client::Impl::request(Request& q, Reply* out, unsigned timeoutMs) {
     if (!started) return kNotOpen;
     if (dead) return kHostGone;
     platform::LockGuard lock(requestLock);
+    if (local) {  // done at once, on this thread: nothing is packed and nothing can fail to arrive
+        Reply reply;
+        local->execute(q, core::ByteSpan(), &reply);
+        if (out != nullptr) *out = reply;
+        if (reply.result != 0 && !reply.text.empty()) lastError = reply.text;
+        return reply.result;
+    }
     q.seq = ++seq;
     const std::vector<std::uint8_t> bytes = packRequest(q);
     // A request always fits the pipe's buffer, and only one is ever on its way (a reply that does not come in time
@@ -170,6 +195,21 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
         m.closeAll();
         return false;
     };
+    if (chip == Chip::Synth) {
+        m.localMemory.assign(sharedMemoryBytes(kRingBlocks) / sizeof(std::uint64_t) + 1, 0);
+        m.ring.attach(m.localMemory.data(), kRingBlocks);
+        m.ring.init(options.leadBlocks == 0 ? 1 : options.leadBlocks);
+        std::unique_ptr<LocalHost> host(new LocalHost);
+        std::string why;
+        if (!host->open(options.synth, m.localMemory.data(), &why)) return fail(why);
+        m.info.bank = host->bankPath();
+        m.info.referenceBuilds = true;
+        m.local = std::move(host);
+        m.started = true;
+        m.lastHeartbeat = 0;
+        m.heartbeatSeenAt = platform::monotonicMillis();
+        return true;
+    }
     std::string folder = options.folder;
     if (folder.empty()) {
         std::string searched;
@@ -244,7 +284,7 @@ bool Client::start(Chip chip, const ClientOptions& options, std::string* error) 
 void Client::shutdown() {
     Impl& m = *impl_;
     if (!m.started) return;
-    if (!m.dead && m.link.isRunning()) {
+    if (!m.dead && !m.local && m.link.isRunning()) {
         Request q;
         q.command = Command::Quit;
         m.request(q, nullptr, 500);
@@ -256,7 +296,7 @@ void Client::shutdown() {
 bool Client::alive() {
     Impl& m = *impl_;
     if (!m.started || m.dead) return false;
-    if (!m.link.isRunning()) {
+    if (!m.running()) {
         m.markDead("the engine host ended");
         return false;
     }
@@ -265,7 +305,7 @@ bool Client::alive() {
     if (hb != m.lastHeartbeat) {
         m.lastHeartbeat = hb;
         m.heartbeatSeenAt = now;
-    } else if (now - m.heartbeatSeenAt > 2000) {
+    } else if (now - m.heartbeatSeenAt > (m.local ? 15000 : 2000)) {  // our own thread is no vendor's code that hangs
         m.markDead("the engine host stopped answering and was stopped");
         return false;
     }
@@ -276,6 +316,10 @@ unsigned long Client::hostProcessId() const { return impl_->link.processId(); }
 
 void Client::killHost() {
     Impl& m = *impl_;
+    if (m.local) {
+        m.local->close();
+        return;
+    }
     if (m.link.started()) m.link.kill(9);
     m.link.wait(2000);
 }
@@ -287,6 +331,28 @@ LoadResult Client::load(core::ByteSpan data) {
     if (data.size == 0 || data.size > 64u * 1024 * 1024) {
         res.code = kBadArgument;
         res.message = data.size == 0 ? "the file is empty" : "the file is too large for an engine";
+        return res;
+    }
+    if (m.local) {
+        if (!m.started || m.dead) {
+            res.code = kHostGone;
+            res.message = m.lastError;
+            return res;
+        }
+        m.dropBlock.store(true, std::memory_order_release);
+        Request q;
+        q.command = Command::Load;
+        Reply reply;
+        {
+            platform::LockGuard lock(m.requestLock);
+            m.local->execute(q, data, &reply);
+        }
+        res.ok = reply.result == 0;
+        res.code = reply.result;
+        res.stage = reply.stage;
+        res.lengthMs = reply.value;
+        res.message = reply.text;
+        if (!res.ok) m.lastError = reply.text;
         return res;
     }
     // The file travels through a shared memory block of its own: the pipe stays small and never makes us wait.
@@ -389,7 +455,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
             if (out != nullptr) *out = *count;
         }
     } finish = {markCount, &count};
-    if (!m.started || m.link.memory() == nullptr) {
+    if (!m.started || m.memory() == nullptr) {
         mark(0.0, false);
         m.haveLastEnd = false;
         std::memset(out, 0, (std::size_t)frames * 4);
@@ -409,7 +475,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
                 mark(0.0, false);
                 std::memset(out, 0, (std::size_t)frames * 4);
                 if ((Mode)m.ring.header()->mode.load(std::memory_order_relaxed) == Mode::Play) m.underruns.fetch_add(1, std::memory_order_relaxed);
-                m.link.wake();
+                m.wake();
                 return;
             }
             m.current = index;
@@ -438,7 +504,7 @@ void Client::read(std::int16_t* out, std::uint32_t frames, ReadMark* marks, unsi
         if (m.offset == kBlockFrames) {
             m.ring.release(m.current);
             m.haveBlock = false;
-            m.link.wake();
+            m.wake();
         }
     }
 }
@@ -463,13 +529,13 @@ PlayStatus Client::status(bool takeClips) {
 
 unsigned Client::bufferedBlocks() const {
     const Impl& m = *impl_;
-    if (!m.started || m.link.memory() == nullptr) return 0;
+    if (!m.started || m.memory() == nullptr) return 0;
     return m.ring.fresh();
 }
 
 bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {
     Impl& m = *impl_;
-    if (!m.started || m.link.memory() == nullptr) return false;
+    if (!m.started || m.memory() == nullptr) return false;
     // the worker reads now (the device does not): the block the device last held is forgotten here as well
     if (m.dropBlock.exchange(false, std::memory_order_acquire)) {
         m.haveBlock = false;
@@ -481,13 +547,18 @@ bool Client::readBlock(BlockRecord* out, unsigned timeoutMs) {
         if (m.ring.nextBlock(&index)) {
             std::memcpy(out, m.ring.block(index), sizeof(BlockRecord));
             m.ring.release(index);
-            m.link.wake();
+            m.wake();
             return true;
         }
         const std::int64_t left = deadline - platform::monotonicMillis();
         if (left <= 0 || !alive()) return false;
-        m.link.waitSound((unsigned)(left < 50 ? left : 50));
+        m.waitSound((unsigned)(left < 50 ? left : 50));
     }
+}
+
+bool engineAvailable(Chip chip, const SynthOptions& synth, std::string* searched) {
+    if (chip == Chip::Synth) return synth.bank.empty() ? !findSoundBank(searched).empty() : platform::fileExists(synth.bank);
+    return !findEngineFolder(chip, searched).empty();
 }
 
 AutoLoad loadAuto(Client* ma5, Client* ma7, core::ByteSpan data) {

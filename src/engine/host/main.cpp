@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "engine/core.h"
+#include "engine/host_commands.h"
 #include "engine/ipc.h"
 #include "engine/protocol.h"
 #include "engine/ring.h"
@@ -103,7 +104,7 @@ bool openStdio(const std::string& memoryFile, Handles* h) {
 
 class Host {
 public:
-    Host(const Handles& h, Ring& ring) : h_(h), ring_(ring) {}
+    Host(const Handles& h, Ring& ring) : h_(h), ring_(ring), commands_(core_, ring) {}
 
     void openEngine(Chip chip, const std::string& folder, const OpenOptions& options) {
         if (!core_.open(chip, folder, options, &openError_) && openError_.empty()) openError_ = "the engine did not start";
@@ -118,50 +119,17 @@ public:
             if (avail < (long)kHeaderBytes) break;
             if (!handleOne()) return false;
         }
-        const Mode mode = (Mode)ring_.header()->mode.load(std::memory_order_relaxed);
-        if (mode != Mode::Idle && core_.isOpen()) {
-            std::uint32_t lead = ring_.header()->lead.load(std::memory_order_relaxed);
-            if (mode == Mode::Render || lead > ring_.capacity()) lead = ring_.capacity();
-            if (lead < 1) lead = 1;
-            // ahead of what the reader will play: blocks made stale by a flush do not count, so a host that no reader
-            // takes from yet (a second player host getting ready) still renders its lead after a start or a seek
-            if (ring_.fresh() < lead && !ring_.full()) {
-                renderOne();
-                return true;
-            }
+        if (commands_.wantsBlock()) {
+            commands_.renderOne();
+            ipc::setEvent(h_.data);
+            return true;
         }
         const ipc::Handle wait[2] = {h_.wake, h_.parent};
-        const int r = ipc::waitAny(wait, 2, h_.quietReader && mode != Mode::Idle ? 3 : 20);
+        const int r = ipc::waitAny(wait, 2, h_.quietReader && commands_.mode() != Mode::Idle ? 3 : 20);
         return r != 1 && r != -2;
     }
 
 private:
-    void renderOne() {
-        BlockRecord* b = ring_.slot();
-        BlockStatus st;
-        core_.render(b->pcm, &st);
-        b->index = blockIndex_++;
-        b->lamp = st.lamp;
-        b->motor = st.motor;
-        b->playing = st.playing;
-        b->reserved = 0;
-        b->positionMs = st.positionMs;
-        b->peakLeft = st.peakLeft;
-        b->peakRight = st.peakRight;
-        b->railSamples = st.railSamples;
-        b->flushCount = flushes_;
-        ring_.commit();
-        ipc::setEvent(h_.data);
-    }
-
-    void setMode(Mode m) { ring_.header()->mode.store((std::uint32_t)m, std::memory_order_release); }
-
-    // The sound of what was rendered ahead belongs to the state before this command: the client skips it.
-    void flush() {
-        ring_.flushAll();
-        flushes_++;
-    }
-
     bool handleOne() {
         unsigned char head[kHeaderBytes];
         if (!ipc::readAll(h_.commands, head, sizeof head)) return false;
@@ -199,8 +167,7 @@ private:
                 }
                 break;
             case Command::Load: {
-                setMode(Mode::Idle);
-                flush();
+                commands_.beforeLoad();
                 const std::size_t size = (std::size_t)(std::uint32_t)q.a;
                 // the client put a handle to the file's memory into this process; it is ours to close
                 ipc::Handle mapping = q.text.compare(0, 5, "file:") == 0 ? mapFile(q.text.substr(5)) : ipc::handleFromText(q.text);
@@ -209,76 +176,13 @@ private:
                     reply.result = kBadArgument;
                     reply.text = "the file did not arrive in the engine";
                 } else {
-                    const LoadResult r = core_.load(edifon::core::ByteSpan((const std::uint8_t*)view, size));
-                    reply.result = r.ok ? 0 : r.code;
-                    reply.value = r.lengthMs;
-                    reply.stage = r.stage;
-                    reply.kind = (std::uint8_t)r.kind;
-                    reply.text = r.message;
+                    commands_.loadReply(core_.load(edifon::core::ByteSpan((const std::uint8_t*)view, size)), &reply);
                 }
                 ipc::unmapView(view);
                 ipc::closeHandle(&mapping);
                 break;
             }
-            case Command::Start:
-                flush();
-                reply.result = core_.start(q.a, q.b);
-                setMode(reply.result == 0 ? (q.c == (int)Mode::Render ? Mode::Render : Mode::Play) : Mode::Idle);
-                break;
-            case Command::Stop:
-                reply.result = core_.stop();
-                setMode(Mode::Idle);
-                flush();
-                break;
-            case Command::Seek:
-                reply.result = core_.seek(q.a);
-                flush();
-                break;
-            case Command::SetVolume: reply.result = core_.setVolume(q.a); break;
-            case Command::SetTempo: reply.result = core_.setTempo(q.a); break;
-            case Command::SetKey: reply.result = core_.setKey(q.a); break;
-            case Command::Midi: reply.result = core_.midiMessage(q.bytes.data(), q.bytes.size()); break;
-            case Command::StartLive:
-                flush();
-                reply.result = core_.startLive();
-                if (reply.result == 0) setMode(Mode::Play);
-                break;
-            case Command::Unload:
-                core_.unload();
-                setMode(Mode::Idle);
-                flush();
-                break;
-            case Command::Reinit:
-                setMode(Mode::Idle);
-                flush();
-                if (!core_.reinit(&error)) {
-                    reply.result = kNotOpen;
-                    reply.text = error;
-                }
-                break;
-            case Command::SetMode:
-                if (q.a < 0 || q.a > 2) reply.result = kBadArgument;
-                else setMode((Mode)q.a);
-                break;
-            case Command::SetLead:
-                if (q.a < 1 || q.a > (int)ring_.capacity()) reply.result = kBadArgument;
-                else ring_.header()->lead.store((std::uint32_t)q.a);
-                break;
-            case Command::GetLength:
-                reply.value = core_.getLengthMs();
-                reply.result = reply.value < 0 ? reply.value : 0;
-                break;
-            case Command::Quit: keepGoing = false; break;
-            default:
-                reply.result = kBadArgument;
-                reply.text = "an unknown command";
-                break;
-        }
-        switch (q.command) {
-            case Command::Start: case Command::Stop: case Command::Seek: case Command::StartLive: case Command::Unload: case Command::Reinit:
-                reply.value = flushes_;
-                break;
-            default: break;
+            default: keepGoing = commands_.run(q, &reply); break;
         }
         send(reply);
         return keepGoing;
@@ -293,9 +197,8 @@ private:
     Handles h_;
     Ring& ring_;
     Core core_;
+    HostCommands<Core> commands_;
     std::string openError_;
-    std::uint32_t blockIndex_ = 0;
-    std::uint16_t flushes_ = 0;
 };
 
 // The watchdog thread: waits for the client's process to end, then ends this one at once.

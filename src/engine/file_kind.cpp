@@ -6,7 +6,8 @@
 
 namespace edifon::engine {
 
-const char* chipName(Chip chip) { return chip == Chip::Ma7 ? "ma7" : "ma5"; }
+const char* chipName(Chip chip) { return chip == Chip::Synth ? "synth" : (chip == Chip::Ma7 ? "ma7" : "ma5"); }
+const char* engineTitle(Chip chip) { return chip == Chip::Synth ? "SoundFont" : (chip == Chip::Ma7 ? "MA-7" : "MA-5"); }
 
 bool chipFromName(const std::string& name, Chip* chip) {
     if (name == "ma5") { *chip = Chip::Ma5; return true; }

@@ -7,7 +7,7 @@ target_include_directories(edifon_engine PUBLIC "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(edifon_engine PRIVATE ${EDIFON_WARNINGS})
 # version.dll and msi.dll are loaded at run time from the system folder (consent.h), not linked: a DLL of that name
 # beside the program would otherwise be loaded at its start
-target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core)
+target_link_libraries(edifon_engine PUBLIC edifon_platform edifon_core PRIVATE fluidsynth)
 
 # tools/engines.manifest is compiled in, so that a program checks DLLs against the list it was built with.
 set(_manifest "${CMAKE_SOURCE_DIR}/tools/engines.manifest")
@@ -17,6 +17,13 @@ set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(WRITE "${_generated}/engines_manifest.inc.tmp" "const char kManifestText[] = R\"edifon(${EDIFON_MANIFEST_TEXT})edifon\";\n")
 file(COPY_FILE "${_generated}/engines_manifest.inc.tmp" "${_generated}/engines_manifest.inc" ONLY_IF_DIFFERENT)
 target_include_directories(edifon_engine PRIVATE "${_generated}")
+
+# The sound bank of plain MIDI tunes goes beside the programs (findSoundBank in synth_core.h).
+file(GLOB _banks CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/soundfonts/*")
+foreach(_bank IN LISTS _banks)
+  get_filename_component(_name "${_bank}" NAME)
+  configure_file("${_bank}" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/soundfonts/${_name}" COPYONLY)
+endforeach()
 
 # The host loads Windows DLLs: it is a Windows program everywhere. On Linux and macOS EDIFON_ENGINE_HOST names one that
 # was built with MinGW (the mingw-i686-release preset), and it is put beside the programs.

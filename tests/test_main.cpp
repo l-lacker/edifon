@@ -47,7 +47,7 @@ int echoWide(int argc, char** argv) {
 __attribute__((noinline, no_sanitize("undefined")))
 #endif
 void writeNowhere() {
-    volatile int* nowhere = nullptr;
+    static int* volatile nowhere = nullptr;  // read when the program runs: a compiler that sees the null may drop the write
     *nowhere = 1;
 }
 

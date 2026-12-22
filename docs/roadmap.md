@@ -89,4 +89,6 @@ built-in help in both languages with F1 on every window, one running copy, file 
 without Yamaha's files, and a dialog that finds Yamaha's engines and voice lists on the computer and installs them.
 A beginner's five roads were walked by script twice and what they showed was put right.
 
-Open: a run on real Windows XP and Windows 7 hardware.
+Native programs for Linux and macOS, with the engine host in Wine (`docs/dev/linux-macos.md`).
+
+Open: a run on real Windows XP and Windows 7 hardware, and on a Mac.

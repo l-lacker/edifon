@@ -233,6 +233,12 @@ def main(argv=None):
     with open(os.path.join(out, 'README.txt'), 'w', newline='\r\n', encoding='utf-8') as fh:
         fh.write(README.format(version=version, engines='\n'.join(engine_lines), ma5=ENGINE_SOURCES['ma5'], ma7=ENGINE_SOURCES['ma7']))
 
+    for src, dst in (('CHANGELOG.md', 'CHANGES.txt'), ('CHANGELOG.ru.md', 'CHANGES.ru.txt')):  # as Notepad of XP reads them
+        with open(os.path.join(ROOT, src), encoding='utf-8') as fh:
+            text = fh.read()
+        with open(os.path.join(out, dst), 'w', newline='\r\n', encoding='utf-8-sig') as fh:
+            fh.write(text)
+
     zpath = os.path.join(a.dist, name + '.zip')
     if os.path.exists(zpath):
         os.remove(zpath)
